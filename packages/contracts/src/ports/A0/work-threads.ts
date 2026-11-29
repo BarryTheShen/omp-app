@@ -29,9 +29,25 @@ export type WorkThreadId = z.infer<typeof WorkThreadId>;
 export const WorkThreadKind = z.enum(["bug", "feature", "task", "question", "briefing"]);
 export type WorkThreadKind = z.infer<typeof WorkThreadKind>;
 
-/** Where it stands. "waiting" is waiting on the person (an answer, a test only they can run, their go). */
-export const WorkThreadState = z.enum(["open", "in_progress", "waiting", "done", "closed"]);
+/**
+ * Where it stands, as a repository's issues: open while there is work, closed once it is done or dropped. What waits on
+ * the person is not a state: it shows from the thread's unanswered questions.
+ */
+export const WorkThreadState = z.enum(["open", "closed"]);
 export type WorkThreadState = z.infer<typeof WorkThreadState>;
+
+/** The words releases before Open/Closed wrote, in threads' files and in chats still running their tools. */
+const OLDER_STATES: Readonly<Record<string, WorkThreadState>> = {
+  in_progress: "open",
+  waiting: "open",
+  done: "closed",
+};
+
+/** A state as it may be written: open or closed, or an older release's word for one of them. */
+export const WorkThreadStateWritten = z.preprocess(
+  (value) => (typeof value === "string" ? (OLDER_STATES[value] ?? value) : value),
+  WorkThreadState,
+);
 
 /** Who wrote an entry: the person (a page), a chat's agent (named by its chat), or the app itself. */
 export const WorkThreadAuthor = z.discriminatedUnion("kind", [
@@ -115,6 +131,9 @@ export const WorkThreadAnswer = z.strictObject({
 });
 export type WorkThreadAnswer = z.infer<typeof WorkThreadAnswer>;
 
+/** The note on an answer a chat recorded for the person, who gave it in the chat (`thread_resolve`). */
+export const WORK_THREAD_ANSWERED_IN_CHAT = "Answered in the chat";
+
 /**
  * What can be added to a thread after it is opened (the entry without its id, time and author, which the store
  * gives). `update` is the agent's progress note; `answer` answers one question of an ask and may be changed until
@@ -144,7 +163,7 @@ const SentPost = z.strictObject({
 });
 const MessagePost = z.strictObject({ type: z.literal("message"), text: Text });
 const LinkPost = z.strictObject({ type: z.literal("link"), link: WorkThreadLink });
-const StatePost = z.strictObject({ type: z.literal("state"), state: WorkThreadState });
+const StatePost = z.strictObject({ type: z.literal("state"), state: WorkThreadStateWritten });
 /** The chat that owns the thread changes (null: none, the main chat takes it). */
 const OwnerPost = z.strictObject({ type: z.literal("owner"), owner: ThreadId.nullable() });
 

@@ -1,13 +1,15 @@
 import {
   type FolderPath,
   type ThreadId,
+  WORK_THREAD_ANSWERED_IN_CHAT,
+  WORK_THREAD_TEXT_MAX,
   type WorkThreadAuthor,
   type WorkThreadEntry,
   WorkThreadId,
   WorkThreadKind,
   WorkThreadLink,
   WorkThreadPost,
-  WorkThreadState,
+  WorkThreadStateWritten,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
@@ -40,8 +42,17 @@ const OpenParams = z.object({
   // The person may open a thread with its title only; a chat says what it is about.
   text: z.string().trim().min(1),
 });
-const ReadParams = z.object({ id: WorkThreadId.optional(), state: WorkThreadState.optional() });
+const ReadParams = z.object({
+  id: WorkThreadId.optional(),
+  state: WorkThreadStateWritten.optional(),
+});
 const IdParams = z.object({ id: WorkThreadId });
+const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
+const ResolveParams = z.object({
+  id: WorkThreadId,
+  ask: z.string().min(1).max(64).optional(),
+  text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX),
+});
 const LinkParams = z.object({
   id: WorkThreadId,
   kind: z.enum(["commit", "issue", "release", "url", "chat"]),
@@ -245,10 +256,74 @@ export async function answerThreadCall(
         );
       }
       case "thread_state": {
-        const parsed = IdParams.safeParse(params);
+        const parsed = StateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        await post(parsed.data.id, { type: "state", state: (params as { state?: unknown }).state });
-        return said(`Thread ${parsed.data.id} is ${(params as { state: string }).state} now.`);
+        await post(parsed.data.id, { type: "state", state: parsed.data.state });
+        return said(`Thread ${parsed.data.id} is ${parsed.data.state} now.`);
+      }
+      case "thread_resolve": {
+        const parsed = ResolveParams.safeParse(params);
+        if (!parsed.success) return refused(issues(parsed.error));
+        const { id, text } = parsed.data;
+        const summary = thread(id);
+        if (summary.owner !== chat.threadId) {
+          return refused(
+            `Thread ${summary.id} is ${ownerIn(summary, chat.threadId)}'s: only the chat that asked resolves its questions.`,
+          );
+        }
+        const askIds =
+          parsed.data.ask === undefined
+            ? (store.read(id)?.entries ?? []).flatMap((entry) =>
+                entry.type === "question" ? [entry.id] : [],
+              )
+            : [parsed.data.ask];
+        const resolved: string[] = [];
+        const given: string[] = [];
+        for (const askId of askIds) {
+          const ask = store.askOf(id, askId);
+          if (ask === null) return refused(`There is no ask ${askId} in thread ${id}.`);
+          const open = ask.questions.filter((question) => !ask.sent.has(question.id));
+          if (open.length === 0) continue;
+          for (const question of open) {
+            const held = ask.answers.get(question.id);
+            if (held !== undefined) {
+              // What the person answered in the thread stands; it was only not sent yet.
+              given.push(
+                `- ${question.id} of ask ${askId}: ${
+                  held.skipped
+                    ? "skipped"
+                    : [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join("; ")
+                }`,
+              );
+              continue;
+            }
+            await post(id, {
+              type: "answer",
+              ask: askId,
+              questionId: question.id,
+              answer: {
+                picked: [],
+                typed: text,
+                note: WORK_THREAD_ANSWERED_IN_CHAT,
+                skipped: false,
+              },
+            });
+            resolved.push(`${question.id} of ask ${askId}`);
+          }
+          await post(id, { type: "sent", ask: askId, questionIds: open.map((one) => one.id) });
+        }
+        if (resolved.length === 0 && given.length === 0)
+          return said(`Thread ${id} has no questions still open.`);
+        return said(
+          [
+            resolved.length === 0
+              ? `No question of thread ${id} was left without an answer.`
+              : `Resolved in thread ${id}: ${resolved.join(", ")}.`,
+            ...(given.length === 0
+              ? []
+              : ["The user had already answered these in the thread:", ...given]),
+          ].join("\n"),
+        );
       }
       case "thread_link": {
         const parsed = LinkParams.safeParse(params);

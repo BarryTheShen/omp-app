@@ -3,7 +3,7 @@
  * instead of inventing new CSS — see tool-render.css for the `tv-` classes.
  */
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { createContext, use, useMemo, useState } from "react";
 import { highlightCode } from "./highlight";
 import type { ToolRenderHost, ToolResultImage, ToolResultLike } from "./types";
 import { replaceTabs, resultImagesOf, resultTextOf, shortenPath, stripAnsi } from "./util";
@@ -182,8 +182,15 @@ function openImage(img: ToolResultImage): void {
 	}
 }
 
+/**
+ * omp-app: how a result image opens full size. Null (the default) opens it in a new window; a page in a frame that may
+ * not open windows (the lite view) gives its own viewer.
+ */
+export const OpenImageContext = createContext<((img: ToolResultImage) => void) | null>(null);
+
 /** Thumbnails for every image block in a result; click opens full size. */
 export function ResultImages({ result }: { result: ToolResultLike | undefined }): ReactNode {
+	const open = use(OpenImageContext) ?? openImage;
 	const images = resultImagesOf(result);
 	if (images.length === 0) return null;
 	return (
@@ -193,7 +200,7 @@ export function ResultImages({ result }: { result: ToolResultLike | undefined })
 					key={i}
 					type="button"
 					style={{ all: "unset", display: "inline-flex" }}
-					onClick={() => openImage(img)}
+					onClick={() => open(img)}
 					aria-label={`Open tool result image ${i + 1}`}
 				>
 					<img className="tv-img" src={`data:${img.mimeType};base64,${img.data}`} alt={`tool result ${i + 1}`} />

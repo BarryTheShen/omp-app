@@ -90,4 +90,33 @@ realTest.describe("new UI: a reply's links to files", () => {
       await context.close();
     },
   );
+
+  realTest(
+    "in the lite view, a link to a file opens it over the view, and the back button returns to the chat",
+    async ({ realApp, browser }) => {
+      seedFiles(realApp.folder);
+      const context = await browser.newContext({ viewport: { width: 400, height: 800 } });
+      const page = await realApp.open({ path: "/lite", context });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        timeout: 120_000,
+      });
+      await box.fill("file_links");
+      await box.press("Enter");
+      const report = transcript(page).getByRole("link", { name: "Full report" });
+      await expect(report).toBeVisible({ timeout: 90_000 });
+
+      await report.click();
+      const file = page.getByRole("region", { name: "File report.md" });
+      await expect(file).toContainText("Team matrix", { timeout: 30_000 });
+      await page.getByRole("button", { name: "Chat", exact: true }).click();
+      await expect(file).toHaveCount(0);
+      await transcript(page).getByRole("link", { name: "Elsewhere" }).click();
+      await expect(page.getByText(/outside\.md is outside this chat's folder/)).toBeVisible({
+        timeout: 30_000,
+      });
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
 });

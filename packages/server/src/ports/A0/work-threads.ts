@@ -69,7 +69,7 @@ export function openedNotice(
     `${named(summary)} (${kind}), opened by the person for this chat${text === "" ? "; the title is the whole message" : ":"}`,
     ...asked,
     "",
-    `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}). In this chat, one line at most, naming the thread.`,
+    `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }
 

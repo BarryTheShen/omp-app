@@ -59,6 +59,7 @@ describe("Workbench's tools, as the server answers them", () => {
     });
 
     await call(OWNER, "thread_update", { id, text: "Found it", progress: { done: 1, total: 3 } });
+    // A chat still running an older release's tools says "in_progress": it is open.
     await call(OWNER, "thread_state", { id, state: "in_progress" });
     await call(OWNER, "thread_link", { id, kind: "commit", sha: "6d3db1dc2" });
     await call(OWNER, "thread_link", {
@@ -67,21 +68,19 @@ describe("Workbench's tools, as the server answers them", () => {
       url: "https://github.com/o/r/issues/98",
     });
     expect(store.read(id)?.summary).toMatchObject({
-      state: "in_progress",
+      state: "open",
       progress: { done: 1, total: 3 },
     });
 
     const timeline = words(await call(OTHER, "thread_read", { id }));
-    expect(timeline).toContain(
-      'thread1 [in_progress, 1/3] bug: "Slow new chat", owner chat chat-owner',
-    );
+    expect(timeline).toContain('thread1 [open, 1/3] bug: "Slow new chat", owner chat chat-owner');
     expect(timeline).toContain('chat chat-owner "omp-app" update (1/3):\nFound it');
     expect(timeline).toContain('link: {"kind":"commit","sha":"6d3db1dc2"}');
     const list = words(await call(OWNER, "thread_read", {}));
-    expect(list).toBe(
-      '1 thread(s):\n- thread1 [in_progress, 1/3] bug: "Slow new chat", owner this chat',
-    );
-    expect(words(await call(OWNER, "thread_read", { state: "done" }))).toBe("No threads.");
+    expect(list).toBe('1 thread(s):\n- thread1 [open, 1/3] bug: "Slow new chat", owner this chat');
+    expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toBe("No threads.");
+    await call(OWNER, "thread_state", { id, state: "closed" });
+    expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toContain("[closed, 1/3]");
   });
 
   test("only the owner asks, a subagent only reads, and a call that does not fit is refused in words", async () => {
@@ -125,5 +124,52 @@ describe("Workbench's tools, as the server answers them", () => {
     const empty = await call(OWNER, "thread_open", { title: "", kind: "bug", text: "x" });
     expect(empty.isError).toBe(true);
     expect(store.list()).toHaveLength(1);
+  });
+
+  test("a question answered in the chat is resolved: it shows answered with the person's words, and waits on nobody", async () => {
+    const { store, call } = await setup();
+    await call(OWNER, "thread_open", { title: "Recall", kind: "question", text: "limit" });
+    const id = WorkThreadId.parse("thread1");
+    await call(OWNER, "thread_ask", {
+      id,
+      questions: [
+        { id: "limit", question: "30 s?", options: [{ label: "Yes" }, { label: "No" }] },
+        { id: "count", question: "How many candidates?" },
+      ],
+    });
+    // The person answered one in the thread (held, not sent), then the rest in the chat.
+    await store.post(
+      id,
+      {
+        type: "answer",
+        ask: "e2",
+        questionId: "limit",
+        answer: { picked: ["Yes"], skipped: false },
+      },
+      { kind: "person" },
+    );
+    expect(store.read(id)?.summary.unanswered).toBe(1);
+
+    const other = await call(OTHER, "thread_resolve", { id, text: "keep 300" });
+    expect(other.isError).toBe(true);
+
+    const resolved = words(await call(OWNER, "thread_resolve", { id, text: "keep 300" }));
+    expect(resolved).toContain("Resolved in thread thread1: count of ask e2.");
+    expect(resolved).toContain(
+      "The user had already answered these in the thread:\n- limit of ask e2: Yes",
+    );
+    expect(store.read(id)?.summary.unanswered).toBe(0);
+    const ask = store.askOf(id, "e2");
+    expect(ask?.answers.get("count")).toEqual({
+      picked: [],
+      typed: "keep 300",
+      note: "Answered in the chat",
+      skipped: false,
+    });
+    expect(ask?.answers.get("limit")?.picked).toEqual(["Yes"]);
+    expect([...(ask?.sent ?? [])].sort()).toEqual(["count", "limit"]);
+    expect(words(await call(OWNER, "thread_resolve", { id, text: "again" }))).toBe(
+      "Thread thread1 has no questions still open.",
+    );
   });
 });

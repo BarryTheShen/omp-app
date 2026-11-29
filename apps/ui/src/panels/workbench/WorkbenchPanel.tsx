@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   type ThreadId,
+  WORK_THREAD_ANSWERED_IN_CHAT,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadId,
@@ -12,7 +13,7 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import type { QuestionRecord } from "@omp-app/contracts/chat-host";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, CircleCheck, Plus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +36,9 @@ import {
   threadFromMessage,
   useWorkThread,
   useWorkThreadList,
+  waitsOnYou,
 } from "./threads";
+import { WorkbenchBox } from "./WorkbenchBox";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -54,13 +57,7 @@ const KINDS: readonly { readonly kind: WorkThreadKind; readonly label: string }[
   { kind: "question", label: "Question" },
 ];
 
-const STATE_LABELS: Record<WorkThreadState, string> = {
-  open: "Open",
-  in_progress: "In progress",
-  waiting: "Waiting on you",
-  done: "Done",
-  closed: "Closed",
-};
+const STATE_LABELS: Record<WorkThreadState, string> = { open: "Open", closed: "Closed" };
 
 const kindLabel = (kind: WorkThreadKind): string =>
   kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
@@ -213,8 +210,8 @@ function WorkbenchMessage({
   const [text, setText] = useKeptText(client, `compose:${here}`);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const send = (): void => {
-    const message = threadFromMessage(text);
+  const send = (value: string): void => {
+    const message = threadFromMessage(value);
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
@@ -230,13 +227,15 @@ function WorkbenchMessage({
   };
   return (
     <footer className="flex shrink-0 flex-col gap-1.5 border-t border-l2 px-2 py-2">
-      <Textarea
-        aria-label="Message the Workbench"
-        rows={2}
+      <WorkbenchBox
+        client={client}
+        label="Message the Workbench"
         placeholder="Ask or tell this chat something: Enter opens a thread for it"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onEnter(send)}
+        text={text}
+        setText={setText}
+        onSend={send}
+        busy={busy}
+        sendLabel="Open a thread for it"
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -301,10 +300,9 @@ export function ThreadRow({
   readonly thread: WorkThreadSummary;
   readonly onOpen: () => void;
 }): ReactNode {
-  const waits =
-    thread.unanswered > 0
-      ? `, ${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"} for you`
-      : "";
+  const waits = waitsOnYou(thread)
+    ? `, waiting on you: ${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`
+    : "";
   return (
     <button
       type="button"
@@ -322,11 +320,9 @@ export function ThreadRow({
       </span>
       <span className="flex items-center gap-2 text-xs text-t3">
         <span>{kindLabel(thread.kind)}</span>
-        {thread.state === "open" ? null : (
-          <span
-            className={`rounded-full border px-1.5 ${thread.state === "waiting" ? "border-warn-ink text-warn-ink" : "border-l2"}`}
-          >
-            {STATE_LABELS[thread.state]}
+        {waitsOnYou(thread) && (
+          <span className="rounded-full border border-warn-ink px-1.5 text-warn-ink">
+            Waiting on you
           </span>
         )}
         {thread.progress !== null && (
@@ -455,8 +451,8 @@ export function ThreadView({
     );
   const { summary, entries } = read;
   const asks = asksIn(entries);
-  const send = (): void => {
-    const text = reply.trim();
+  const send = (value: string): void => {
+    const text = value.trim();
     if (text === "") return;
     run(async () => {
       await client.port(WorkThreadsPort).message({ id, text });
@@ -474,28 +470,21 @@ export function ThreadView({
         <h2 className="px-1 text-sm font-medium text-t1">{summary.title}</h2>
         <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-t3">
           <span>{kindLabel(summary.kind)}</span>
-          <label className="flex items-center gap-1">
-            <span className="sr-only">State</span>
-            <select
-              aria-label="State"
-              className="rounded-md border border-l2 bg-l1 px-1.5 py-0.5 text-xs text-t1"
-              value={summary.state}
-              disabled={busy}
-              onChange={(event) =>
-                run(() =>
-                  client
-                    .port(WorkThreadsPort)
-                    .setState({ id, state: event.target.value as WorkThreadState }),
-                )
-              }
-            >
-              {Object.entries(STATE_LABELS).map(([state, label]) => (
-                <option key={state} value={state}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span>{STATE_LABELS[summary.state]}</span>
+          <button
+            type="button"
+            className="text-accent-ink underline disabled:opacity-50"
+            disabled={busy}
+            onClick={() =>
+              run(() =>
+                client
+                  .port(WorkThreadsPort)
+                  .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
+              )
+            }
+          >
+            {summary.state === "open" ? "Close thread" : "Reopen"}
+          </button>
           {summary.owner !== null && openChat !== undefined && (
             <button
               type="button"
@@ -569,28 +558,24 @@ export function ThreadView({
           ))}
       </ol>
       <footer className="flex shrink-0 flex-col gap-1.5 border-t border-l2 px-2 py-2">
-        <Textarea
-          aria-label="Write in the thread"
-          rows={2}
+        <WorkbenchBox
+          client={client}
+          label="Write in the thread"
           placeholder={
             summary.owner === null
               ? "Write in the thread (the main chat gets it); Enter sends"
               : "Write in the thread (its chat gets it); Enter sends"
           }
-          value={reply}
-          onChange={(event) => setReply(event.target.value)}
-          onKeyDown={onEnter(send)}
+          text={reply}
+          setText={setReply}
+          onSend={send}
+          busy={busy}
         />
-        <div className="flex items-center gap-2">
-          <Button size="sm" disabled={busy || reply.trim() === ""} onClick={send}>
-            Send
-          </Button>
-          {problem !== null && (
-            <span role="alert" className="text-xs text-bad-ink">
-              {problem}
-            </span>
-          )}
-        </div>
+        {problem !== null && (
+          <span role="alert" className="text-xs text-bad-ink">
+            {problem}
+          </span>
+        )}
       </footer>
     </section>
   );
@@ -646,7 +631,9 @@ function EntryBody({
         </span>
       );
     case "state":
-      return <span className="text-xs text-t2">Set to {STATE_LABELS[entry.state]}</span>;
+      return (
+        <span className="text-xs text-t2">{entry.state === "open" ? "Reopened" : "Closed"}</span>
+      );
     case "owner":
       return (
         <span className="text-xs text-t2">
@@ -714,12 +701,19 @@ export function AskCard({
   const [problem, setProblem] = useState<string | null>(null);
   const formId = useId();
   const open = records.filter((record) => !sent.has(record.questionId));
-  if (open.length === 0)
+  if (open.length === 0) {
+    const inChat = records.some(
+      (record) => ask?.answers.get(record.questionId)?.note === WORK_THREAD_ANSWERED_IN_CHAT,
+    );
     return (
       <section
         aria-label="Answered questions"
-        className="flex flex-col gap-1 rounded-lg border border-l2 px-3 py-2 text-xs"
+        className="flex flex-col gap-1 rounded-lg border border-ok-ink/40 bg-ok/10 px-3 py-2 text-xs"
       >
+        <span className="flex items-center gap-1.5 font-medium text-ok-ink">
+          <CircleCheck className="size-3.5" />
+          {inChat ? "Answered (in the chat)" : "Answered"}
+        </span>
         {records.map((record) => {
           const answer = ask?.answers.get(record.questionId);
           return (
@@ -735,6 +729,7 @@ export function AskCard({
         })}
       </section>
     );
+  }
   const ready = open.filter((record) => decided(drafts.get(record.questionId) as Draft));
   const all = ready.length === open.length;
   const send = (): void => {

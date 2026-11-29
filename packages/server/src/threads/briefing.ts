@@ -21,16 +21,9 @@ export function lastBriefingAt(now: number, hour: number = BRIEFING_HOUR): numbe
   return at.getTime();
 }
 
+/** A thread waits on the person while it is open and holds questions with no answer. */
 const waitsOnYou = (thread: WorkThreadSummary): boolean =>
-  thread.unanswered > 0 || thread.state === "waiting";
-
-const STATE_WORDS: Record<WorkThreadSummary["state"], string> = {
-  open: "open",
-  in_progress: "in progress",
-  waiting: "waiting on you",
-  done: "done",
-  closed: "closed",
-};
+  thread.state === "open" && thread.unanswered > 0;
 
 /** A chat's name as the chat list shows it; null before omp named it. */
 export type ChatTitleOf = (threadId: ThreadId) => Promise<string | null>;
@@ -41,7 +34,7 @@ function line(thread: WorkThreadSummary, chats: ReadonlyMap<ThreadId, string>): 
   const bar = thread.progress === null ? "" : `, ${thread.progress.done}/${thread.progress.total}`;
   const asks = thread.unanswered > 0 ? `, ${thread.unanswered} question(s) for you` : "";
   const last = thread.last === null ? "" : `: ${thread.last.text}`;
-  return `- **${thread.title}**${chat} (${STATE_WORDS[thread.state]}${bar}${asks})${last}`;
+  return `- **${thread.title}**${chat} (${thread.state}${bar}${asks})${last}`;
 }
 
 /**
@@ -69,7 +62,7 @@ export async function writeBriefing(
     }
   const moved = threads.filter((summary) => summary.updatedAt > now - DAY_MS);
   const waiting = threads.filter(waitsOnYou);
-  const working = threads.filter((summary) => summary.state === "in_progress");
+  const going = threads.filter((summary) => summary.state === "open" && !waitsOnYou(summary));
   const day = new Intl.DateTimeFormat("en", {
     weekday: "long",
     month: "long",
@@ -83,7 +76,7 @@ export async function writeBriefing(
     `Briefing for ${day}.`,
     part("Moved since yesterday", moved, "Nothing moved."),
     part("Waiting on you", waiting, "Nothing waits on you."),
-    part("In progress", working, "Nothing in progress."),
+    part("Open", going, "Nothing else is open."),
   ]
     .join("\n\n")
     .slice(0, 20_000);

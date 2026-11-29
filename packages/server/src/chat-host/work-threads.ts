@@ -41,6 +41,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     description: [
       "Workbench (the app's place for the user's work, one thread per bug, feature or task) keeps what you do for the user where they follow it.",
       "Open a thread for each request that is real work, then post your updates, questions and results in it (thread_update, thread_ask, thread_state, thread_link); the chat gets one line with the thread's id.",
+      "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work; close it (thread_state closed) once it is done.",
       "Answers and messages the user writes in a thread reach you as a notice from the thread. Returns the id.",
     ].join(" "),
     parameters: {
@@ -63,12 +64,12 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_read",
     label: "Read Workbench threads",
     description:
-      "Without an id: the threads, newest activity first, with their state and owner. With an id: that thread's whole timeline. Read a thread before you take it up.",
+      "Without an id: the threads, newest activity first, with their state (open or closed), owner and unanswered questions. With an id: that thread's whole timeline. Read a thread before you take it up.",
     parameters: {
       type: "object",
       properties: {
         id: ID,
-        state: { type: "string", enum: ["open", "in_progress", "waiting", "done", "closed"] },
+        state: { type: "string", enum: ["open", "closed"] },
       },
     },
     reads: true,
@@ -77,7 +78,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_update",
     label: "Post a Workbench update",
     description:
-      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships.",
+      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state).",
     parameters: {
       type: "object",
       properties: { id: ID, text: { type: "string" }, progress: PROGRESS },
@@ -132,16 +133,44 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
   },
   {
     name: "thread_state",
-    label: "Set a Workbench thread's state",
-    description:
-      'Sets where a thread stands: "in_progress" while you work on it, "waiting" when it waits on the user (an answer, a test only they can run, their go), "done" when it is finished, "closed" when it is dropped.',
+    label: "Open or close a Workbench thread",
+    description: [
+      'A thread is "open" while there is work on it and "closed" once it is done or dropped, as a repository\'s issues.',
+      "Close a thread as soon as its work is finished, dropped, merged into another thread, or answered; reopen it if the work starts again.",
+      "Leave only live work open: the user reads the open list as what is still going on. What waits on the user shows by itself from unanswered questions (thread_ask); there is no state for it.",
+    ].join(" "),
     parameters: {
       type: "object",
       properties: {
         id: ID,
-        state: { type: "string", enum: ["open", "in_progress", "waiting", "done", "closed"] },
+        state: { type: "string", enum: ["open", "closed"] },
       },
       required: ["id", "state"],
+    },
+  },
+  {
+    name: "thread_resolve",
+    label: "Resolve a Workbench thread's questions",
+    description: [
+      "Marks a thread's unanswered questions answered when the user answered them somewhere else, usually in this chat: give their answer in their words.",
+      "The questions then show as answered in Workbench and stop waiting on the user. Answers they already gave in the thread but that were not sent yet come back in the result.",
+      "Use it whenever the user answers in the chat a question you asked in a thread; never answer for them what they did not say.",
+    ].join(" "),
+    parameters: {
+      type: "object",
+      properties: {
+        id: ID,
+        ask: {
+          type: "string",
+          description:
+            "The ask's id (thread_ask returns it, thread_read shows it); without it, every ask of the thread with questions still open",
+        },
+        text: {
+          type: "string",
+          description: "The user's answer as they gave it, for every question it resolves",
+        },
+      },
+      required: ["id", "text"],
     },
   },
   {

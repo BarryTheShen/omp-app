@@ -9,13 +9,12 @@ import {
 import { useEffect, useState } from "react";
 import { follow } from "../../follow";
 
-/** Whether a thread waits on the person: a question with no answer, or the agent set it waiting. */
+/** Whether a thread waits on the person: it is open and holds a question with no answer. */
 export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
-  thread.unanswered > 0 || thread.state === "waiting";
+  thread.state === "open" && thread.unanswered > 0;
 
-/** Whether a thread is open: open, in progress or waiting on you; done and closed ones are closed. */
-export const isOpen = (thread: WorkThreadSummary): boolean =>
-  thread.state !== "done" && thread.state !== "closed";
+/** Whether a thread is open: work on it goes on; a closed one is done or dropped. */
+export const isOpen = (thread: WorkThreadSummary): boolean => thread.state === "open";
 
 /** The list's tabs, as a repository's issues have them. */
 export const FILTERS = ["Open", "Closed"] as const;

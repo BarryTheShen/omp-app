@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { type SpeechSettingsRead, SpeechToTextPort } from "@omp-app/contracts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { follow } from "../follow";
 import { canCapture } from "./capture";
 import { VoiceSession, type VoiceSnapshot } from "./session";
@@ -58,3 +58,33 @@ export function useVoiceAvailable(client: AppClient): boolean {
     settings?.settings.enabled === true && settings.settings.servers.length > 0 && canCapture()
   );
 }
+
+/**
+ * Voice input for one text box (the chat's message box, Workbench's boxes): whether its mic shows, whether this box or
+ * another holds the page's one recording, and `start`, which records for this box unless another records already.
+ */
+export function useVoiceInput(client: AppClient): {
+  readonly available: boolean;
+  readonly session: VoiceSession;
+  readonly snapshot: VoiceSnapshot;
+  readonly recordingHere: boolean;
+  readonly recordingElsewhere: boolean;
+  readonly start: () => void;
+} {
+  const owner = useId();
+  const available = useVoiceAvailable(client);
+  const { session, snapshot } = useVoice(client);
+  const recordingHere = snapshot.phase !== "idle" && snapshot.owner === owner;
+  const recordingElsewhere = snapshot.phase !== "idle" && !recordingHere;
+  const start = (): void => {
+    if (!recordingElsewhere) void session.start(owner);
+  };
+  return { available, session, snapshot, recordingHere, recordingElsewhere, start };
+}
+
+/** A recording's words after what the box holds, with one space between. */
+export const withSpoken = (before: string, spoken: string): string => {
+  const words = spoken.trim();
+  if (words === "") return before;
+  return before === "" || /\s$/.test(before) ? before + words : `${before} ${words}`;
+};

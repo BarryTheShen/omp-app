@@ -13,6 +13,7 @@ export const WORK_THREAD_TOOLS = [
   "thread_ask",
   "thread_state",
   "thread_link",
+  "thread_resolve",
 ] as const;
 export const WorkThreadTool = z.enum(WORK_THREAD_TOOLS);
 export type WorkThreadTool = z.infer<typeof WorkThreadTool>;

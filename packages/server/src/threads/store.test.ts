@@ -79,13 +79,13 @@ describe("Workbench threads", () => {
     await store.post(relay.id, { type: "link", link: { kind: "commit", sha: "c3f173da8" } }, AGENT);
     await store.post(relay.id, { type: "link", link: { kind: "commit", sha: "c3f173da8" } }, AGENT);
     clock.now = 4_000;
-    await store.post(slow.id, { type: "state", state: "in_progress" }, AGENT);
+    await store.post(slow.id, { type: "state", state: "closed" }, AGENT);
     await store.post(slow.id, { type: "owner", owner: CHAT }, AGENT);
 
     const listed = store.list();
     expect(listed.map((thread) => thread.title)).toEqual(["Slow new chat", "Browser relay"]);
     expect(listed[0]).toMatchObject({
-      state: "in_progress",
+      state: "closed",
       owner: CHAT,
       updatedAt: 4_000,
       entries: 3,
@@ -107,6 +107,22 @@ describe("Workbench threads", () => {
       "e3",
       "e4",
     ]);
+  });
+
+  test("read the states older releases wrote as open or closed", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const ids = [];
+    for (const title of ["Was in progress", "Was waiting", "Was done"])
+      ids.push((await store.open({ title, kind: "task", text: "x", owner: CHAT }, AGENT)).id);
+    const by = JSON.stringify(AGENT);
+    for (const [index, word] of ["in_progress", "waiting", "done"].entries())
+      await appendFile(
+        join(root, "threads", `${ids[index]}.jsonl`),
+        `{"id":"e2","at":2000,"by":${by},"type":"state","state":"${word}"}\n`,
+      );
+    const again = await open(root);
+    expect(ids.map((id) => again.read(id)?.summary.state)).toEqual(["open", "open", "closed"]);
   });
 
   test("drop a last line cut short, so the next entry is a line of its own and reads back", async () => {

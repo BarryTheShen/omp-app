@@ -60,7 +60,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       // Under its chat's name (the chat is named by its first message).
       const group = board.getByRole("region", { name: /^Threads of call_tool thread_open/ });
       await group
-        .getByRole("button", { name: /^Service setup, Open, 2 questions for you/ })
+        .getByRole("button", { name: /^Service setup, Open, waiting on you: 2 questions/ })
         .click();
       const thread = board.getByRole("region", { name: "Thread: Service setup" });
       const card = thread.getByRole("region", { name: "Questions: Database, Name" });

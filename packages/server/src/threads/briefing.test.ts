@@ -24,7 +24,7 @@ const at = (day: number, hour: number, minute = 0): number =>
   new Date(2026, 10, day, hour, minute).getTime();
 
 describe("the daily briefing", () => {
-  test("is written once a day over every chat's threads: what moved, what waits on you, what is in progress", async () => {
+  test("is written once a day over every chat's threads: what moved, what waits on you, what else is open", async () => {
     await Bun.write(join(DATA, ".keep"), "");
     const root = await mkdtemp(join(DATA, "briefing-"));
     roots.push(root);
@@ -34,7 +34,7 @@ describe("the daily briefing", () => {
       { title: "Old work", kind: "task", text: "done long ago", owner: null },
       CHAT,
     );
-    await store.post(old.id, { type: "state", state: "done" }, CHAT);
+    await store.post(old.id, { type: "state", state: "closed" }, CHAT);
     clock.now = at(26, 15);
     const relay = await store.open(
       { title: "Browser relay", kind: "feature", text: "drive the browser", owner: OWNER },
@@ -45,7 +45,6 @@ describe("the daily briefing", () => {
       { type: "update", text: "M3 done", progress: { done: 3, total: 4 } },
       CHAT,
     );
-    await store.post(relay.id, { type: "state", state: "in_progress" }, CHAT);
     const voice = await store.open(
       { title: "Voice mode", kind: "feature", text: "plan", owner: null },
       CHAT,
@@ -68,14 +67,12 @@ describe("the daily briefing", () => {
         [
           "**Moved since yesterday**",
           "- **Voice mode** (open, 1 question(s) for you): Approve?",
-          "- **Browser relay** in omp-app (in progress, 3/4): M3 done",
+          "- **Browser relay** in omp-app (open, 3/4): M3 done",
         ].join("\n"),
         ["**Waiting on you**", "- **Voice mode** (open, 1 question(s) for you): Approve?"].join(
           "\n",
         ),
-        ["**In progress**", "- **Browser relay** in omp-app (in progress, 3/4): M3 done"].join(
-          "\n",
-        ),
+        ["**Open**", "- **Browser relay** in omp-app (open, 3/4): M3 done"].join("\n"),
       ].join("\n\n"),
     );
 

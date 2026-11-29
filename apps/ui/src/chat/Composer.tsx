@@ -19,7 +19,6 @@ import {
   type ReactNode,
   use,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -50,7 +49,7 @@ import { matchesHotkey } from "../tour/keys";
 import { onScreenKeyboard } from "../viewport";
 import { RecentRecordings } from "../voice/RecentRecordings";
 import { RecordingBar } from "../voice/RecordingBar";
-import { useVoice, useVoiceAvailable } from "../voice/useVoice";
+import { useVoiceInput, withSpoken } from "../voice/useVoice";
 import { type AttachedFile, MAX_FILE_BYTES, pastesCopiedFiles } from "./attachedFiles";
 import { type Attachment, readImages } from "./attachments";
 import { type BoxToken, keepWhole, snapSelection, tokensIn } from "./boxTokens";
@@ -279,15 +278,14 @@ export const Composer = memo(function Composer({
    * Voice input (V259): the mic shows while it is on, a transcription server is named and this browser can record. The
    * page has one recording at a time; the box that started it shows the recording bar in its own place.
    */
-  const voiceOwner = useId();
-  const voiceAvailable = useVoiceAvailable(controller.client);
-  const voice = useVoice(controller.client);
-  const recordingHere = voice.snapshot.phase !== "idle" && voice.snapshot.owner === voiceOwner;
-  const recordingElsewhere = voice.snapshot.phase !== "idle" && !recordingHere;
+  const {
+    available: voiceAvailable,
+    recordingHere,
+    recordingElsewhere,
+    start: startVoice,
+    ...voice
+  } = useVoiceInput(controller.client);
   const [recentOpen, setRecentOpen] = useState(false);
-  const startVoice = (): void => {
-    if (!recordingElsewhere) void voice.session.start(voiceOwner);
-  };
   // On a phone the model chip is in the ＋ sheet: what opens the model menu (a failed request's "Switch model") opens
   // the sheet too, so the menu has its chip.
   useEffect(() => {
@@ -1039,10 +1037,8 @@ export const Composer = memo(function Composer({
   ) : null;
   /** A recording's text goes into the box after what is typed; Send then sends it, as the Send button would. */
   const takeVoice = (spoken: string, andSend: boolean): void => {
-    const words = spoken.trim();
-    if (words !== "") {
-      const before = textRef.current;
-      const next = before === "" || /\s$/.test(before) ? before + words : `${before} ${words}`;
+    const next = withSpoken(textRef.current, spoken);
+    if (next !== textRef.current) {
       update(next);
       setCaret(next.length);
       caretLater(next, next.length, true);

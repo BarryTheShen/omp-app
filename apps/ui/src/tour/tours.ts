@@ -3067,13 +3067,35 @@ const WORKBENCH_OPEN_CLOSED_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Open and Closed",
-      text: "<b>Workbench</b> has two tabs, as a repository's issues: <b>Open</b>, with what waits on you first, and <b>Closed</b>. In progress and Waiting on you show as labels on a thread.",
+      text: "<b>Workbench</b> has two tabs, as a repository's issues: <b>Open</b>, with what waits on you first, and <b>Closed</b>. <b>Waiting on you</b> shows on a thread while a question in it has no answer.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "The briefing is on the dashboard",
       text: "Each morning at 9:00 the <b>Briefing</b> on the dashboard sums up every chat's threads: what moved, what waits on you, what is in progress.",
+      action: next,
+    },
+  ],
+};
+
+/** Open/closed only, questions answered in the chat, voice in Workbench, files and images in the lite view. */
+const WORKBENCH_TIDY_TOUR: Tour = {
+  id: "workbench-tidy-2026-11-29",
+  title: "Workbench, tidier",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Open or closed",
+      text: "A thread in <b>Workbench</b> is open or closed, nothing else; chats close theirs when the work is done. <b>Waiting on you</b> shows by itself while a question has no answer, and an answered card turns green.",
+      action: next,
+    },
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Answer anywhere",
+      text: "Answer a thread's question in the chat and the chat marks it answered in the thread. Workbench's boxes take voice input too: the mic or Alt+V.",
       action: next,
     },
   ],
@@ -3993,6 +4015,13 @@ const OMP_19_1_1_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-29-workbench-tidy",
+    when: "2026-11-29T17:45:00Z",
+    summary:
+      "Workbench threads are only open or closed, and Waiting on you shows by itself while a question is unanswered; a question you answer in the chat is marked answered in its thread; Workbench's boxes take voice input; in the lite view, a reply's file links and result images open over the view.",
+    tours: [WORKBENCH_TIDY_TOUR],
+  },
   {
     id: "2026-11-28-workbench-message-box",
     when: "2026-11-28T02:35:00Z",
