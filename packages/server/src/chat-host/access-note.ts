@@ -61,7 +61,7 @@ export const MESSAGES_NOTE = [
   "",
   "## Workbench threads",
   "",
-  "Keep this chat's Workbench tidy, as a repository's issues: one thread per piece of work (read the list with `thread_read` and post in the thread that already holds it rather than opening another); post the result when the work is done and close the thread (`thread_state` closed) at once; close threads that are dropped, merged or answered; leave open only what is still going on. When the person answers in the chat a question you asked in a thread, record it there with `thread_resolve` (their words), so it shows answered and stops waiting on them.",
+  "Keep this chat's Workbench tidy, as a repository's issues: one thread per piece of work (read the list with `thread_read` and post in the thread that already holds it rather than opening another); post the result when the work is done and close the thread (`thread_state` closed) at once; close threads that are dropped, merged or answered; leave open only what is still going on. A thread's kind says what it is: bug, feature or task for real work, question for a quick question or short answer; answer a question thread in it and close it right after (one left open closes by itself a day after its last entry, once nothing in it waits on the person). When the person answers in the chat a question you asked in a thread, record it there with `thread_resolve` (their words), so it shows answered and stops waiting on them.",
 ].join("\n");
 
 /** omp's append prompt with a note after it. */

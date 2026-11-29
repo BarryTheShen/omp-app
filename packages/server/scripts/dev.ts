@@ -142,6 +142,7 @@ import { type AppServer, createAppServer } from "../src/server";
 import { answerThreadCall } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
+import { startIdleQuestionCloser } from "../src/threads/idle";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
@@ -979,6 +980,11 @@ export async function createCompositionServer(
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });
+  // Quick questions (threads of kind Question) close by themselves a day after the last word, once nothing waits on you.
+  const stopIdleCloser = startIdleQuestionCloser({
+    store: workThreadStore,
+    onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
+  });
   // omp's questions that stop a chat until you answer, in every chat, for the dashboard and Workbench, and `changed`
   // to every device.
   const questions = createQuestionsRuntime({
@@ -1232,6 +1238,7 @@ export async function createCompositionServer(
           runningChats.stop();
           todos.stop();
           stopBriefings();
+          stopIdleCloser();
           workThreads.stop();
           await workThreadStore.settled();
           siyuanCopy.stop();

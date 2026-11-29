@@ -3079,6 +3079,22 @@ const WORKBENCH_OPEN_CLOSED_TOUR: Tour = {
   ],
 };
 
+/** Quick questions close by themselves. */
+const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
+  id: "workbench-question-timer-2026-11-29",
+  title: "Quick questions close by themselves",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Questions close by themselves",
+      text: "A <b>Workbench</b> thread of kind Question (what the message box opens) closes by itself a day after its last entry, once nothing in it waits on you. Bugs, features and tasks stay open until their work is done.",
+      action: next,
+    },
+  ],
+};
+
 /** Open/closed only, questions answered in the chat, voice in Workbench, files and images in the lite view. */
 const WORKBENCH_TIDY_TOUR: Tour = {
   id: "workbench-tidy-2026-11-29",
@@ -4015,6 +4031,13 @@ const OMP_19_1_1_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-29-workbench-question-timer",
+    when: "2026-11-29T18:05:00Z",
+    summary:
+      "Quick questions in Workbench (threads of kind Question) close by themselves a day after their last entry, once nothing in them waits on you; chats are told to use Question for quick ones and close them when answered.",
+    tours: [WORKBENCH_QUESTION_TIMER_TOUR],
+  },
   {
     id: "2026-11-29-workbench-tidy",
     when: "2026-11-29T17:45:00Z",
