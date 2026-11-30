@@ -46,6 +46,11 @@ Each device that opens the app pairs once, and stays paired until it is removed:
   devices        list the paired devices; devices remove <device> removes one, by its id (or the
                  start of it) or its name: its key stops working and its open windows close
 
+A job's word to a Workbench thread when it ends, so the thread follows the work by itself:
+  thread <thread id> [--step <name or number>] [--text <words>] [--close]
+                 tick the step the job finished, post its words, close the thread (one or more);
+                 for example: bash release.sh && omp-app thread <thread id> --step Release --close
+
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
   relay <app address>
@@ -104,7 +109,8 @@ export type LauncherArgs = {
     | "debug-report"
     | "maintenance"
     | "device-ssh"
-    | "relay";
+    | "relay"
+    | "thread";
   readonly folder: string | undefined;
   readonly port: number | undefined;
   readonly open: boolean;
@@ -122,7 +128,46 @@ export type LauncherArgs = {
   readonly accessAlias?: string;
   /** For `relay <address>`: the app to carry the relay extension's connection to, and how. */
   readonly relay?: RelayCommand;
+  /** For `thread <id> …`: what a job tells a Workbench thread when it ends. */
+  readonly thread?: ThreadHookCommand;
 };
+
+/** `omp-app thread <id> [--step <name|number>] [--text <words>] [--close]`. */
+export interface ThreadHookCommand {
+  readonly id: string;
+  readonly step?: string | number;
+  readonly text?: string;
+  readonly close: boolean;
+}
+
+/** `thread`'s words after the command; a message when they are not a thread and something to tell it. */
+export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | string {
+  const id = argv[0] ?? "";
+  if (id === "" || id.startsWith("-"))
+    return "Name the thread: omp-app thread <thread id> --step <step> | --text <words> | --close.";
+  let step: string | number | undefined;
+  let text: string | undefined;
+  let close = false;
+  for (let at = 1; at < argv.length; at++) {
+    const flag = argv[at];
+    if (flag === "--close") close = true;
+    else if (flag === "--step" || flag === "--text") {
+      const value = argv[at + 1];
+      if (value === undefined || value === "") return `${flag} needs a value.`;
+      at += 1;
+      if (flag === "--text") text = value;
+      else step = /^[0-9]+$/.test(value) ? Number(value) : value;
+    } else return `omp-app thread takes --step, --text and --close, not ${flag}.`;
+  }
+  if (step === undefined && text === undefined && !close)
+    return "Say what happened: --step <step>, --text <words> or --close.";
+  return {
+    id,
+    close,
+    ...(step === undefined ? {} : { step }),
+    ...(text === undefined ? {} : { text }),
+  };
+}
 
 /** `omp-app relay <address> [--code <code>] [--port <n>]`. */
 export interface RelayCommand {
@@ -151,6 +196,12 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     return argv.length === 2 && AccessAlias.safeParse(alias).success
       ? { ok: true, args: { ...NO_ARGS, command: "device-ssh", accessAlias: alias } }
       : { ok: false, message: "Use omp-app device-ssh <machine>, as the app's ssh config does." };
+  }
+  if (argv[0] === "thread") {
+    const thread = parseThreadHook(argv.slice(1));
+    return typeof thread === "string"
+      ? { ok: false, message: thread }
+      : { ok: true, args: { ...NO_ARGS, command: "thread", thread } };
   }
   // `pair` and `devices` take nothing else: `devices remove <device>` names one device.
   if (argv[0] === "pair") {

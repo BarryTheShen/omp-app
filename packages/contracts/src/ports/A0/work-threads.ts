@@ -134,6 +134,28 @@ export type WorkThreadAnswer = z.infer<typeof WorkThreadAnswer>;
 /** The note on an answer a chat recorded for the person, who gave it in the chat (`thread_resolve`). */
 export const WORK_THREAD_ANSWERED_IN_CHAT = "Answered in the chat";
 
+/** Where a job on the server's computer ticks a thread's step, posts to it or closes it (`omp-app thread`). */
+export const WORK_THREAD_HOOK_PATH = "/threads/hook";
+
+/**
+ * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --close`): the step it finished (by its
+ * name, or its number from 1), words to post, whether the thread is done. At least one of them.
+ */
+export const WorkThreadHook = z
+  .strictObject({
+    id: WorkThreadId,
+    step: z
+      .union([z.string().trim().min(1).max(WORK_THREAD_LABEL_MAX), z.number().int().min(1)])
+      .optional(),
+    text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX).optional(),
+    close: z.boolean().optional(),
+  })
+  .refine(
+    (hook) => hook.step !== undefined || hook.text !== undefined || hook.close === true,
+    "Say what happened: a step, words, or close.",
+  );
+export type WorkThreadHook = z.infer<typeof WorkThreadHook>;
+
 /**
  * What can be added to a thread after it is opened (the entry without its id, time and author, which the store
  * gives). `update` is the agent's progress note; `answer` answers one question of an ask and may be changed until

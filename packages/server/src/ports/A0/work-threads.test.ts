@@ -62,8 +62,48 @@ async function setup(
   const handlers = runtime.registration.handlers as Record<string, (args: unknown) => unknown>;
   const call = <T>(method: string, args: unknown): Promise<T> =>
     Promise.resolve().then(() => handlers[method]?.(args) as T);
-  return { store, sent, events, call };
+  return { store, sent, events, call, hook: runtime.hook };
 }
+
+describe("a job's word to a thread (omp-app thread)", () => {
+  test("ticks the step it names or numbers, posts its words, closes the thread, all as the app; refuses a step it lacks", async () => {
+    const { store, hook } = await setup();
+    const thread = await store.open(
+      { title: "Release", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    expect((await failure(hook({ id: thread.id, step: "Build" }))).message).toContain("no steps");
+    await store.post(
+      thread.id,
+      { type: "progress", progress: { done: 1, total: 3, steps: ["Build", "Test", "Release"] } },
+      { kind: "chat", threadId: CHAT, title: "omp-app" },
+    );
+    expect((await hook({ id: thread.id, step: "test" })).progress?.done).toBe(2);
+    // A step already done stays done: a later job never moves the bar back.
+    expect((await hook({ id: thread.id, step: 1 })).progress?.done).toBe(2);
+    const after = await hook({
+      id: thread.id,
+      step: "Release",
+      text: "Shipped 0.3.1755.",
+      close: true,
+    });
+    expect(after).toMatchObject({ state: "closed", progress: { done: 3 } });
+    expect(
+      store
+        .read(thread.id)
+        ?.entries.slice(-3)
+        .map((entry) => [entry.type, entry.by.kind]),
+    ).toEqual([
+      ["progress", "app"],
+      ["update", "app"],
+      ["state", "app"],
+    ]);
+    expect((await failure(hook({ id: thread.id, step: "Deploy" }))).message).toContain(
+      "its steps: Build, Test, Release",
+    );
+    expect((await failure(hook({ id: thread.id }))).message).toContain("Say what happened");
+  });
+});
 
 async function failure(work: Promise<unknown>): Promise<AppFailure> {
   const caught = await work.then(

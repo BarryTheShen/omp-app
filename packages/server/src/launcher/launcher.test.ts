@@ -12,6 +12,7 @@ import {
   ompSearchPath,
   PortTakenError,
   parseLauncherArgs,
+  parseThreadHook,
   portIsFree,
   readRunningInstance,
   recordInstance,
@@ -27,6 +28,25 @@ async function tempFile(): Promise<string> {
   dirs.push(dir);
   return join(dir, "state", "instance.json");
 }
+
+describe("omp-app thread", () => {
+  test("reads the thread, a step by name or number, words and --close; refuses nothing to say or an unknown option", () => {
+    expect(parseThreadHook(["mx1", "--step", "Release", "--close"])).toEqual({
+      id: "mx1",
+      step: "Release",
+      close: true,
+    });
+    expect(parseThreadHook(["mx1", "--step", "3", "--text", "Built."])).toEqual({
+      id: "mx1",
+      step: 3,
+      text: "Built.",
+      close: false,
+    });
+    expect(parseThreadHook(["mx1"])).toContain("Say what happened");
+    expect(parseThreadHook(["--close"])).toContain("Name the thread");
+    expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
+  });
+});
 
 describe("parseLauncherArgs", () => {
   test("defaults to running in the current folder and opening the browser", () => {

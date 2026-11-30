@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** A job ticks its thread's step or closes it when it ends (`omp-app thread`). */
+const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
+  id: "workbench-thread-hook-2026-11-30",
+  title: "Threads that follow a job",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Ticked when the job ends",
+      text: "A chat can hook a long job (a build, tests, a release) to its <b>Workbench</b> thread: when the job finishes, the thread's step is ticked, its words posted or the thread closed, shown as the app's entry, without the chat coming back to it.",
+      action: next,
+    },
+  ],
+};
+
 /** A thread opened from Workbench's message box or New thread takes the keys. */
 const WORKBENCH_FOCUS_TOUR: Tour = {
   id: "workbench-focus-2026-11-30",
@@ -4101,6 +4117,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-thread-hook",
+    when: "2026-11-30T18:40:00Z",
+    summary:
+      "Workbench threads can follow a job by themselves: a chat hooks a build, test run or release to its thread (omp-app thread), and when the job ends the step is ticked or the thread closed, shown as the app's entry.",
+    tours: [WORKBENCH_THREAD_HOOK_TOUR],
+  },
   {
     id: "2026-11-30-workbench-question-hour",
     when: "2026-11-30T18:00:00Z",

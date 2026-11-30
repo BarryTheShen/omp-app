@@ -6,6 +6,7 @@ import {
   type ThreadId,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
+  WorkThreadHook,
   WorkThreadId,
   type WorkThreadKind,
   type WorkThreadList,
@@ -144,6 +145,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly stop: () => void;
   /** Tells every device to read the list again (the day's briefing is written). */
   readonly refreshed: () => void;
+  /**
+   * A job's word to a thread when it ends (`omp-app thread`, the server's `/threads/hook`): ticks the step it finished,
+   * posts its words, closes the thread; written as the app. Refuses (with why) a thread or step it does not know.
+   */
+  readonly hook: (args: unknown) => Promise<WorkThreadSummary>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -327,9 +333,43 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return null;
     },
   };
+  const hook = (args: unknown): Promise<WorkThreadSummary> =>
+    refusedAsArgs(async () => {
+      const parsed = WorkThreadHook.safeParse(args);
+      if (!parsed.success)
+        throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
+      const { id, step, text, close } = parsed.data;
+      let summary = found(id);
+      if (step !== undefined) {
+        const progress = summary.progress;
+        if (progress === null) throw new WorkThreadRefused(`thread ${id} has no steps to tick`);
+        const at =
+          typeof step === "number"
+            ? step - 1
+            : (progress.steps ?? []).findIndex((name) => name.toLowerCase() === step.toLowerCase());
+        if (at < 0 || at >= progress.total)
+          throw new WorkThreadRefused(
+            `thread ${id} has no step ${typeof step === "number" ? step : `"${step}"`}${progress.steps === undefined ? "" : `; its steps: ${progress.steps.join(", ")}`}`,
+          );
+        if (at + 1 > progress.done)
+          summary = (
+            await store.post(
+              summary.id,
+              { type: "progress", progress: { ...progress, done: at + 1 } },
+              APP,
+            )
+          ).summary;
+      }
+      if (text !== undefined)
+        summary = (await store.post(summary.id, { type: "update", text }, APP)).summary;
+      if (close === true && summary.state !== "closed")
+        summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
+      return summary;
+    });
   return {
     registration: { port: WorkThreadsPort, context, handlers },
     stop,
     refreshed: () => context.publish(changed, { id: null, at: now() }),
+    hook,
   };
 }

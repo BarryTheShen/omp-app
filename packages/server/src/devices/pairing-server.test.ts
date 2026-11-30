@@ -6,10 +6,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  AppFailure,
   DEVICE_COOKIE,
   PAIRING_PATHS,
   SOCKET_DEVICE_PROTOCOL_PREFIX,
   SOCKET_PROTOCOL,
+  WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
 import { type AppServer, createAppServer } from "../server";
 import {
@@ -374,6 +376,37 @@ describe("device pairing on a running server", () => {
     });
     const listed = await fetch(`${app.url}${PAIRING_PATHS.devices}`, { headers: bearer });
     expect(await listed.json()).toEqual({ devices: [], requests: [] });
+  });
+
+  test("a job's word to a thread (omp-app thread) is taken only with the launch token from this computer, never from a page", async () => {
+    const told: unknown[] = [];
+    const app = createAppServer({
+      port: 0,
+      token: "launch-token",
+      uiRoot: `${FIXTURES}/ui`,
+      threadHook: async (args) => {
+        told.push(args);
+        if ((args as { id?: string }).id === "gone")
+          throw new AppFailure({ code: "not_found", message: "no thread gone", retryable: false });
+        return { id: "mx1", state: "closed" };
+      },
+    });
+    apps.push(app);
+    const send = (headers: Record<string, string>, body: unknown = { id: "mx1", close: true }) =>
+      fetch(`${app.url}${WORK_THREAD_HOOK_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const bearer = { authorization: "Bearer launch-token" };
+    expect((await send({})).status).toBe(401);
+    expect((await send({ authorization: "Bearer guess" })).status).toBe(401);
+    expect((await send({ ...bearer, origin: app.url })).status).toBe(403);
+    expect(told).toEqual([]);
+    const done = await send(bearer);
+    expect([done.status, await done.json()]).toEqual([200, { id: "mx1", state: "closed" }]);
+    const gone = await send(bearer, { id: "gone", close: true });
+    expect([gone.status, await gone.json()]).toEqual([404, { error: "no thread gone" }]);
   });
 
   test("the machine route names the computer a page is on, to the app's own pages and by POST only", async () => {

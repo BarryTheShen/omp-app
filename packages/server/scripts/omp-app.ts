@@ -7,7 +7,13 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { AppFailure, DeviceList, PAIRING_PATHS, PairingCode } from "@omp-app/contracts";
+import {
+  AppFailure,
+  DeviceList,
+  PAIRING_PATHS,
+  PairingCode,
+  WORK_THREAD_HOOK_PATH,
+} from "@omp-app/contracts";
 import { probeOmp } from "../src/capabilities/omp-version";
 import { runDeviceSsh } from "../src/devices/access/device-ssh";
 import { accessProxySocket, accessRuntimeFolder } from "../src/devices/access/paths";
@@ -333,6 +339,31 @@ if (args.command === "relay" && args.relay !== undefined) {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => carrier.stop());
   const why = await carrier.done;
   if (why !== "stopped") fail(why);
+  process.exit(0);
+}
+if (args.command === "thread" && args.thread !== undefined) {
+  const running = await readRunningInstance(instanceFile(Bun.env, home), {
+    alive: isAlive,
+    responds,
+  });
+  const link = running === null ? undefined : serverLink(running.url);
+  if (link === undefined)
+    fail("the app is not running: start it first (systemctl --user start omp-app, or omp-app).");
+  const response = await fetch(`${link.origin}${WORK_THREAD_HOOK_PATH}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${link.token}`, "content-type": "application/json" },
+    body: JSON.stringify(args.thread),
+  }).catch((error: unknown) => fail(`could not reach the app: ${String(error)}`));
+  const value = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    title?: string;
+    state?: string;
+    progress?: { done: number; total: number } | null;
+  };
+  if (!response.ok) fail(value.error ?? `the app answered ${response.status}`);
+  const steps =
+    value.progress == null ? "" : `, ${value.progress.done}/${value.progress.total} steps`;
+  console.log(`${value.title ?? args.thread.id}: ${value.state ?? "?"}${steps}`);
   process.exit(0);
 }
 if (args.command === "pair" || args.command === "devices") {

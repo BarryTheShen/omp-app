@@ -84,7 +84,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_update",
     label: "Post a Workbench update",
     description:
-      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
+      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). A long job (a build, tests, a release) can do this itself when it ends: on the app's computer, add `omp-app thread <id> --step <step name or number> [--text <words>] [--close]` to its command (`build.sh && omp-app thread <id> --step Build`), and the step is ticked or the thread closed as the job finishes, without you coming back. Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
     parameters: {
       type: "object",
       properties: { id: ID, text: { type: "string" }, progress: PROGRESS },
@@ -143,7 +143,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     label: "Open or close a Workbench thread",
     description: [
       'A thread is "open" while there is work on it and "closed" once it is done or dropped, as a repository\'s issues.',
-      "Close a thread as soon as its work is finished, dropped, or merged into another thread; reopen it if the work starts again. A question thread is not closed when answered: it closes by itself an hour after its last entry.",
+      "Close a thread as soon as its work is finished, dropped, or merged into another thread; reopen it if the work starts again. When the work ends with a job (a build, a release), let the job close it: `omp-app thread <id> --close` at the end of its command. A question thread is not closed when answered: it closes by itself an hour after its last entry.",
       "Leave only live work open: the user reads the open list as what is still going on. What waits on the user shows by itself from unanswered questions (thread_ask); there is no state for it.",
     ].join(" "),
     parameters: {
