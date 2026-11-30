@@ -1,0 +1,36 @@
+name: ios-spike
+on:
+  push:
+    branches: [ios-spike]
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Capacitor sync (web assets and generated config into the iOS project)
+        working-directory: apps/ios
+        run: npm install --no-audit --no-fund && npx cap sync ios
+      - name: Xcode
+        run: xcodebuild -version && swift --version
+      - name: Build an unsigned device app
+        working-directory: apps/ios/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package the .ipa
+        working-directory: apps/ios/ios/App
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qr omp-app-spike.ipa Payload
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Payload/App.app/Info.plist
+          lipo -info Payload/App.app/App
+          ls -la omp-app-spike.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omp-app-spike-ipa
+          path: apps/ios/ios/App/omp-app-spike.ipa
