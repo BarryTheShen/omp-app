@@ -13,13 +13,18 @@ const LAST_UP_KEY = "omp-app:last-up";
 /** How long after the page was last up a load still comes back to its chat (#2819). */
 const KEEP_CHAT_MS = 60 * 60 * 1000;
 
-/** Reloads the page; the chat shown now is shown again after it. */
-export function reloadKeepingChat(): void {
+/** The next load of this page comes back to the chat shown now (the app's own reload, or the iPhone app's new pages). */
+export function keepChatOnNextLoad(): void {
   try {
     sessionStorage.setItem(KEY, "1");
   } catch {
     // No session storage (a private window's full storage): a plain reload.
   }
+}
+
+/** Reloads the page; the chat shown now is shown again after it. */
+export function reloadKeepingChat(): void {
+  keepChatOnNextLoad();
   reloadPage("keep-chat");
 }
 

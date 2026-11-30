@@ -4,7 +4,9 @@ import { pairingCodeOf, serverOriginOf } from "./app";
 describe("the server's address typed in the iPhone app", () => {
   test("a bare host is HTTPS; an address with a path or a pairing link gives its origin", () => {
     expect(serverOriginOf("box.tail1234.ts.net")).toBe("https://box.tail1234.ts.net");
-    expect(serverOriginOf(" https://box.tail1234.ts.net/chats ")).toBe("https://box.tail1234.ts.net");
+    expect(serverOriginOf(" https://box.tail1234.ts.net/chats ")).toBe(
+      "https://box.tail1234.ts.net",
+    );
     expect(serverOriginOf("https://box.tail1234.ts.net/#pair=ABCD2345")).toBe(
       "https://box.tail1234.ts.net",
     );

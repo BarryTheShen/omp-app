@@ -32,18 +32,29 @@ const keep = embed?.keepsCredential === true || nativeApp !== null ? "host" : nu
 /**
  * Into the app: the address loses the pairing code (its query, a panel's settings, stays), and the page loads again,
  * signed in by its new key: a cookie, or for a panel whose host keeps it, the key the host is handed first; the iPhone
- * app keeps the server's address with the key.
+ * app keeps the server's address with the key, and says so (`failed`) when its Keychain refuses them: the code is used
+ * up by then, so the screen must not just stay as it was.
  */
-function openApp(key: string | undefined, server: string | null): void {
+function openApp(
+  key: string | undefined,
+  server: string | null,
+  failed: (why: string) => void,
+): void {
   if (key !== undefined) embed?.keepCredential(key);
   const kept =
     nativeApp !== null && key !== undefined && server !== null
       ? nativeApp.keep({ origin: server, key })
       : Promise.resolve();
-  void kept.then(() => {
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    reloadPage("paired");
-  });
+  void kept.then(
+    () => {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      reloadPage("paired");
+    },
+    (error: unknown) =>
+      failed(
+        `The server paired this iPhone, but it could not keep the key: ${error instanceof Error ? error.message : String(error)}. Pair again with a new code.`,
+      ),
+  );
 }
 
 /**
@@ -128,7 +139,7 @@ export function PairingScreen({
             const claimed = answer.value;
             if (claimed.status === "paired") {
               alive = false;
-              openApp(claimed.key, serverOrigin);
+              openApp(claimed.key, serverOrigin, setProblem);
               return;
             }
             if (claimed.status === "denied" || claimed.status === "expired") {
@@ -179,7 +190,7 @@ export function PairingScreen({
           return;
         }
         const entered = answer.value;
-        if (entered.status === "paired") openApp(entered.key, serverOrigin);
+        if (entered.status === "paired") openApp(entered.key, serverOrigin, setProblem);
         else if (entered.status === "wrong")
           setCodeNote(
             `That code is not right: ${entered.triesLeft} ${entered.triesLeft === 1 ? "try" : "tries"} left.`,

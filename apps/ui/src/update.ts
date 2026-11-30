@@ -1,5 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import { useEffect, useState } from "react";
+import { nativeApp } from "./native/app";
+import { keepChatOnNextLoad } from "./reloadKeepsChat";
 
 /** How often an open page asks whether the app it runs is still the one served. */
 const CHECK_EVERY_MS = 10 * 60_000;
@@ -18,14 +20,50 @@ function runningEntryScript(): string | null {
   return null;
 }
 
+/** What the page knows of newer pages than its own. */
+export type AppUpdate =
+  | { readonly kind: "none" }
+  /** The server serves another build: a reload loads it. */
+  | { readonly kind: "served" }
+  /** The iPhone app downloaded the server's build, ready to open (`openDownloaded`). */
+  | { readonly kind: "downloaded"; readonly build: string }
+  /** The iPhone app could not take the server's build: why, in a person's words. */
+  | { readonly kind: "not-taken"; readonly reason: string };
+
+const NONE: AppUpdate = { kind: "none" };
+
+/**
+ * The server's build against this page's. A browser asks for the page (`/`); the iPhone app carries its own pages, so its
+ * native side compares them with the server's list and downloads the server's build when they differ (#112).
+ */
+async function servedUpdate(mine: string): Promise<AppUpdate> {
+  if (nativeApp === null) {
+    const answer = await fetch("/", { cache: "no-store" });
+    const served = entryScriptOf(answer.ok ? await answer.text() : "");
+    return served !== null && served !== mine ? { kind: "served" } : NONE;
+  }
+  const server = await nativeApp.server();
+  if (server === null) return NONE;
+  const taken = await nativeApp.takePages(server.origin, mine);
+  if (taken.state === "staged") return { kind: "downloaded", build: taken.build };
+  if (taken.state === "failed") return { kind: "not-taken", reason: taken.reason };
+  return NONE;
+}
+
+/** The iPhone app opens the server's build it downloaded, back on the chat shown now; the build confirms its start. */
+export function openDownloaded(build: string): void {
+  keepChatOnNextLoad();
+  void nativeApp?.openPages(build);
+}
+
 /**
  * Whether the app was updated since this page loaded (#2787). A release or a UI deploy serves another build, while an
  * open page keeps running its own until it reloads, and the server's answers can stop fitting it ("Server returned an
  * invalid result"). Checked when the connection opens again (a release restarts the server), when the page is shown
  * or focused again (a UI deploy restarts nothing), and every 10 minutes.
  */
-export function useAppUpdated(client: AppClient): boolean {
-  const [updated, setUpdated] = useState(false);
+export function useAppUpdated(client: AppClient): AppUpdate {
+  const [update, setUpdate] = useState<AppUpdate>(NONE);
   useEffect(() => {
     const mine = runningEntryScript();
     if (mine === null) return;
@@ -34,11 +72,9 @@ export function useAppUpdated(client: AppClient): boolean {
     const check = (): void => {
       if (!alive || checking) return;
       checking = true;
-      fetch("/", { cache: "no-store" })
-        .then((answer) => (answer.ok ? answer.text() : ""))
-        .then((html) => {
-          const served = entryScriptOf(html);
-          if (alive && served !== null && served !== mine) setUpdated(true);
+      servedUpdate(mine)
+        .then((found) => {
+          if (alive && found.kind !== "none") setUpdate(found);
         })
         .catch(() => undefined)
         .finally(() => {
@@ -62,5 +98,5 @@ export function useAppUpdated(client: AppClient): boolean {
       window.clearInterval(timer);
     };
   }, [client]);
-  return updated;
+  return update;
 }

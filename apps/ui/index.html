@@ -9,6 +9,9 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="omp" />
+    <!-- The native side these pages need from the iPhone app (apps/ios, OmpPages.swift's nativeLevel): an app with less
+      does not take them from the server. Raise it with any page code that calls something new in the app. -->
+    <meta name="omp-app-native" content="1" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- Older iOS: drawn under the status bar, as iOS 26 and later draw every Home Screen app. -->

@@ -12,8 +12,18 @@ public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "forgetKey", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "forgetKey", returnType: CAPPluginReturnPromise),
+        // The server's pages (OmpPages.swift).
+        CAPPluginMethod(name: "takePages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openPages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "confirmPages", returnType: CAPPluginReturnPromise),
+        // Files the page makes, through the share sheet (OmpFiles.swift).
+        CAPPluginMethod(name: "shareFile", returnType: CAPPluginReturnPromise)
     ]
+
+    override public func load() {
+        OmpPages.launched(bridge)
+    }
 
     private let service = "app.ompapp.client.server"
     private let originAccount = "origin"
@@ -32,8 +42,12 @@ public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("An address and a key are needed")
             return
         }
-        guard write(originAccount, origin), write(keyAccount, key) else {
-            call.reject("The Keychain did not keep them")
+        let status = write(originAccount, origin)
+        let keyStatus = status == errSecSuccess ? write(keyAccount, key) : status
+        guard keyStatus == errSecSuccess else {
+            // iOS's own words for the refusal, with its code (-34018: the app has no Keychain rights).
+            let why = (SecCopyErrorMessageString(keyStatus, nil) as String?) ?? "error"
+            call.reject("the Keychain refused them (\(why), \(keyStatus))")
             return
         }
         call.resolve()
@@ -62,12 +76,12 @@ public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         return String(data: data, encoding: .utf8)
     }
 
-    private func write(_ account: String, _ value: String) -> Bool {
+    private func write(_ account: String, _ value: String) -> OSStatus {
         remove(account)
         var item = query(account)
         item[kSecValueData as String] = Data(value.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        return SecItemAdd(item as CFDictionary, nil)
     }
 
     private func remove(_ account: String) {

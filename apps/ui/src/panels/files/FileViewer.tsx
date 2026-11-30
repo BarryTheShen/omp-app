@@ -25,6 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { openMadeFile } from "@/native/app";
 import { loadable } from "../../loadable";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { previewDocument } from "./htmlPreview";
@@ -550,7 +551,7 @@ export function FileViewer({
               <Button
                 variant="secondary"
                 disabled={url === null}
-                onClick={() => url !== null && window.open(url, "_blank", "noopener")}
+                onClick={() => url !== null && openMadeFile(url, name)}
               >
                 <ExternalLink /> Open
               </Button>

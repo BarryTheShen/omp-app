@@ -39,15 +39,41 @@ Once, on the computer and the phone:
    **Ask to pair** and allow the request on a paired device.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
-refresh or an update. Removing it in Settings → App → Devices signs it out at once; it then asks to pair again, with
-the address filled in.
+refresh or an update. Removing it in Settings → App → Devices signs it out at once: the app says "This iPhone is no
+longer paired with the server." with **Pair again**, which opens pairing with the address filled in. If the iPhone
+cannot keep the key, the pairing screen says so (the code is used up by then): pair again with a new code.
+
+**Another server:** the app opens one server. Settings → App → Server shows it and has **Pair with another server**;
+remove the iPhone in the first server's Devices too.
+
+## What works differently in the app?
+
+- **Files** the app makes (a download, "Open" on a PDF, a tool's image opened full size) go to the iPhone's share sheet:
+  Save to Files, AirDrop, or another app. The app has no tabs or downloads list.
+- **Voice input and photos** ask for the microphone and the camera the first time, as any app does.
+- **Links** to other sites open in Safari.
+
+## How does it stay current with my server?
+
+By itself. The app is installed with the pages of its release, and your server's pages change with every server
+update. Each time the app connects, it compares its pages with the server's (`/app-pages.json` lists every file of the
+server's pages with its SHA-256). When they differ it downloads the server's pages in the background, checks each file,
+and shows "The app was updated. Reload to use the new version."; **Reload** opens them, back on the chat you had open,
+and the app keeps opening them after that. Nothing is downloaded when they are the same.
+
+- **Pages that need a newer app** (they call something the installed app's native part does not have) are not taken:
+  the banner says "The server has newer pages than this app, which could not take them" with the reason. Install the
+  newest `omp-app.ipa` then.
+- **Pages that fail to start** are dropped after 30 seconds: the app goes back to the pages it was installed with and
+  does not take that build again. The banner says they "did not start in this app".
+- **A server older than this** lists no pages; the app keeps its own.
 
 ## How do I update it to a new build?
 
 Install the new `omp-app.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
 file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
-empty data. Update the app when you update the server: the app carries its pages, so an old app may not understand a
-much newer server.
+empty data. A new build opens its own pages first, then takes the server's as above. Only a change to the app's native
+part needs a new build; the release notes say when.
 
 ## How do I renew its signature every 7 days?
 
