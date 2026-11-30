@@ -68,6 +68,41 @@ const Text = z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX);
 const FirstText = z.string().trim().max(WORK_THREAD_TEXT_MAX);
 const Label = z.string().trim().min(1).max(WORK_THREAD_LABEL_MAX);
 
+/** The image types a message may carry: those omp's models read. */
+export const WORK_THREAD_IMAGE_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+] as const;
+const ImageType = z.enum(WORK_THREAD_IMAGE_TYPES);
+/** The most images one message carries, and their bytes together: as the chat's own message box takes them. */
+export const WORK_THREAD_IMAGES_MAX = 8;
+export const WORK_THREAD_IMAGE_BYTES_MAX = 10 * 1024 * 1024;
+
+/**
+ * An image the person sent with a message: kept beside the thread's file (`<app data>/threads/<id>.files/<name>`), the
+ * entry naming it (`e3-1.png`: the entry's id, its place in the message).
+ */
+export const WorkThreadImage = z.strictObject({
+  name: z.string().regex(/^e\d{1,6}-\d{1,2}\.(png|jpg|gif|webp)$/),
+  mimeType: ImageType,
+  bytes: z.number().int().min(1),
+});
+export type WorkThreadImage = z.infer<typeof WorkThreadImage>;
+const Images = z.array(WorkThreadImage).max(WORK_THREAD_IMAGES_MAX).optional();
+
+/** An image as a page sends it: its bytes in base64 (at most 10 MB of bytes, a third more in base64). */
+export const WorkThreadImageUpload = z.strictObject({
+  data: z
+    .string()
+    .min(1)
+    .max(Math.ceil((WORK_THREAD_IMAGE_BYTES_MAX * 4) / 3) + 4),
+  mimeType: ImageType,
+});
+export type WorkThreadImageUpload = z.infer<typeof WorkThreadImageUpload>;
+const Uploads = z.array(WorkThreadImageUpload).max(WORK_THREAD_IMAGES_MAX).optional();
+
 /** How far the work is: `done` of `total` steps, with the steps' names when the agent gave them. */
 export const WorkThreadProgress = z
   .strictObject({
@@ -183,7 +218,8 @@ const SentPost = z.strictObject({
   ask: z.string().min(1).max(64),
   questionIds: z.array(z.string().min(1).max(64)).min(1).max(WORK_THREAD_QUESTIONS_MAX),
 });
-const MessagePost = z.strictObject({ type: z.literal("message"), text: Text });
+/** The person writes in the thread: words, images, or both (the images kept beside the thread). */
+const MessagePost = z.strictObject({ type: z.literal("message"), text: FirstText, images: Images });
 const LinkPost = z.strictObject({ type: z.literal("link"), link: WorkThreadLink });
 const StatePost = z.strictObject({ type: z.literal("state"), state: WorkThreadStateWritten });
 /** The chat that owns the thread changes (null: none, the main chat takes it). */
@@ -211,6 +247,8 @@ export const OpenWorkThreadArgs = z.strictObject({
   kind: WorkThreadKind,
   text: FirstText,
   owner: ThreadId.nullable(),
+  /** Images the person opened it with, kept beside it. */
+  images: Images,
 });
 export type OpenWorkThreadArgs = z.infer<typeof OpenWorkThreadArgs>;
 
@@ -313,18 +351,27 @@ export const WorkThreadsPort = definePort({
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
     },
-    /** Opens a thread and hands its first text to the chat it goes to. */
+    /** Opens a thread and hands its first text, and the images sent with it, to the chat it goes to. */
     open: {
       args: z.strictObject({
         title: Title,
         kind: WorkThreadKind,
         text: FirstText,
         to: WorkThreadTarget,
+        images: Uploads,
       }),
       result: WorkThreadSummary,
     },
-    /** The person writes in a thread: kept, and sent to its chat. */
-    message: { args: z.strictObject({ ...ById, text: Text }), result: WorkThreadSummary },
+    /** The person writes in a thread (words, images or both): kept, and sent to its chat. */
+    message: {
+      args: z.strictObject({ ...ById, text: FirstText, images: Uploads }),
+      result: WorkThreadSummary,
+    },
+    /** One image a message carried (its entry's `images`), for the page to show. */
+    image: {
+      args: z.strictObject({ ...ById, name: WorkThreadImage.shape.name }),
+      result: z.strictObject({ data: z.string(), mimeType: ImageType }),
+    },
     /**
      * Answers one question of an ask (or skips it); once every question of the ask has one, the answers go to the
      * chat together. An answer not sent yet can be changed.

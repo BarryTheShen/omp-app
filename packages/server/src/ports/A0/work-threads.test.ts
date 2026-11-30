@@ -26,6 +26,8 @@ interface Sent {
   readonly target: TaskTarget;
   readonly source: string | undefined;
   readonly text: string;
+  /** The images that went with the notice, as the chat gets them. */
+  readonly images: readonly unknown[];
 }
 
 async function setup(
@@ -52,10 +54,10 @@ async function setup(
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    deliver: async (target, text) => {
+    deliver: async (target, text, images = []) => {
       if (options.failDelivery === true) throw new Error("the chat could not be opened");
       const notice = splitAppNotice(text);
-      sent.push({ target, source: notice?.source, text: notice?.text ?? text });
+      sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
       return target.kind === "chat" ? target.threadId : NEW;
     },
   });
@@ -234,6 +236,74 @@ describe("Workbench's port", () => {
     await call("setMainChat", { threadId: MAIN });
     await call("message", { id: loose.id, text: "now to main" });
     expect(sent.at(-1)?.target).toEqual({ kind: "chat", threadId: MAIN });
+  });
+
+  test("keeps the images the person sends beside the thread, and hands them to its chat with the notice", async () => {
+    const { sent, call, store } = await setup();
+    const png = Buffer.from("89504e470d0a1a0a-not-really-a-png").toString("base64");
+    const jpeg = Buffer.from("ffd8ffe0-not-really-a-jpeg").toString("base64");
+    const thread = await call<WorkThreadSummary>("open", {
+      title: "An image",
+      kind: "question",
+      text: "",
+      to: { kind: "chat", threadId: CHAT },
+      images: [{ data: png, mimeType: "image/png" }],
+    });
+    expect(sent.at(-1)?.images).toEqual([{ type: "image", data: png, mimeType: "image/png" }]);
+    expect(sent.at(-1)?.text).toContain(store.imagePath(thread.id, "e1-1.png"));
+    expect(store.read(thread.id)?.entries[0]).toMatchObject({
+      images: [{ name: "e1-1.png", mimeType: "image/png", bytes: 33 }],
+    });
+    expect(await call<unknown>("image", { id: thread.id, name: "e1-1.png" })).toEqual({
+      data: png,
+      mimeType: "image/png",
+    });
+
+    // Images alone in a reply: kept, shown on the row as images, handed over with their paths.
+    const summary = await call<WorkThreadSummary>("message", {
+      id: thread.id,
+      text: "",
+      images: [
+        { data: jpeg, mimeType: "image/jpeg" },
+        { data: png, mimeType: "image/png" },
+      ],
+    });
+    expect(summary.last?.text).toBe("2 images");
+    expect(sent.at(-1)?.images).toHaveLength(2);
+    expect(sent.at(-1)?.text).toContain("The person sent 2 images with it");
+    expect(sent.at(-1)?.text).toContain(store.imagePath(thread.id, "e2-1.jpg"));
+    expect(sent.at(-1)?.text).toContain(store.imagePath(thread.id, "e2-2.png"));
+    expect(
+      Buffer.from(await Bun.file(store.imagePath(thread.id, "e2-1.jpg")).arrayBuffer()),
+    ).toEqual(Buffer.from(jpeg, "base64"));
+    // Words alone carry none.
+    await call("message", { id: thread.id, text: "Words only" });
+    expect(sent.at(-1)?.images).toEqual([]);
+
+    // Nothing at all, an image the thread does not have, and more than 10 MB together are refused; nothing is kept.
+    const entries = store.read(thread.id)?.entries.length;
+    expect((await failure(call("message", { id: thread.id, text: "" }))).message).toContain(
+      "Write something or add an image",
+    );
+    expect((await failure(call("image", { id: thread.id, name: "e9-1.png" }))).appError.code).toBe(
+      "not_found",
+    );
+    const big = Buffer.alloc(6 * 1024 * 1024, 1).toString("base64");
+    const tooBig = await failure(
+      call("message", {
+        id: thread.id,
+        text: "two big ones",
+        images: [
+          { data: big, mimeType: "image/png" },
+          { data: big, mimeType: "image/png" },
+        ],
+      }),
+    );
+    expect(tooBig.message).toContain("12.0 MB together");
+    expect(store.read(thread.id)?.entries.length).toBe(entries);
+    expect(
+      await Bun.file(store.imagePath(thread.id, `e${(entries ?? 0) + 1}-1.png`)).exists(),
+    ).toBe(false);
   });
 
   test("sends an ask's answers together once each question has one, skips left out, and takes no answer after", async () => {

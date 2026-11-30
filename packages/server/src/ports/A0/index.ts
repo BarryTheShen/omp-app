@@ -1,5 +1,5 @@
 import type { SessionFilePath, TaskTarget, ThreadId, UsagePauseHold } from "@omp-app/contracts";
-import type { ChatHostHello } from "@omp-app/contracts/chat-host";
+import type { ChatHostHello, ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { CommandSession } from "../../modules/A1/gateway/command-session";
 import type { OmpProcess } from "../../process";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
@@ -106,7 +106,7 @@ export interface A0Runtime {
     deliver(
       target: TaskTarget,
       text: string,
-      options?: { readonly steer?: boolean },
+      options?: { readonly steer?: boolean; readonly images?: readonly ChatHostImage[] },
     ): Promise<TaskDelivery>;
     /** When the 5-hour window of the chat's provider next resets, by the last usage reading; null: not known. */
     resetOf(threadId: ThreadId): Promise<number | null>;

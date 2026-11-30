@@ -69,6 +69,7 @@ import {
 import {
   type ChatEvent,
   type ChatHostHello,
+  type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
   HOST_METHOD_ANSWERS,
@@ -2363,7 +2364,7 @@ export class ChatSessionPortRuntime {
   async deliverTask(
     target: TaskTarget,
     text: string,
-    options: { readonly steer?: boolean } = {},
+    options: { readonly steer?: boolean; readonly images?: readonly ChatHostImage[] } = {},
   ): Promise<TaskDelivery> {
     // While an omp update moves the chats to the new omp, a task waits: it would open a chat or start a turn mid-move.
     await this.#updateHoldRestored;
@@ -2407,9 +2408,14 @@ export class ChatSessionPortRuntime {
         const first = text.replace(/\s+/g, " ").trim();
         if (first !== "") entry.firstPrompt = first.slice(0, FIRST_PROMPT_CHARS);
       }
+      // Images (a Workbench message's) go with the text, as the message box sends them.
+      const images =
+        options.images !== undefined && options.images.length > 0
+          ? { images: [...options.images] }
+          : {};
       await entry.client.send(
         "prompt",
-        state.isStreaming ? { text, streamingBehavior: "steer" } : { text },
+        state.isStreaming ? { text, ...images, streamingBehavior: "steer" } : { text, ...images },
       ).answer;
       this.#context.logger?.info("chat_session.task_sent", { threadId });
       return { outcome: "sent", threadId };

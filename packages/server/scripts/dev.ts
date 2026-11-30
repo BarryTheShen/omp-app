@@ -965,8 +965,9 @@ export async function createCompositionServer(
     store: workThreadStore,
     publish,
     titleOf: chatTitle,
-    deliver: async (target, text) => {
-      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true });
+    deliver: async (target, text, images) => {
+      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });
+      // A chat that cannot take it now gets the notice later from the queue: its words name where the images are kept.
       if (delivery.outcome === "sent") return delivery.threadId;
       if (delivery.outcome === "gone") throw new Error(delivery.problem);
       await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });

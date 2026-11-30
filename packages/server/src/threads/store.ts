@@ -3,11 +3,14 @@ import { join } from "node:path";
 import {
   type OpenWorkThreadArgs,
   ThreadId,
+  WORK_THREAD_IMAGE_BYTES_MAX,
   WorkBriefing,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
   WorkThreadEntry,
   WorkThreadId,
+  type WorkThreadImage,
+  type WorkThreadImageUpload,
   type WorkThreadPost,
   type WorkThreadQuestion,
   type WorkThreadSummary,
@@ -18,6 +21,16 @@ import { IDLE_CLOSED_TEXTS } from "./idle";
 
 const FOLDER = "threads";
 const SUFFIX = ".jsonl";
+/** A thread's images: a folder beside its file (`<id>.files`), never read as a thread. */
+const FILES = ".files";
+const EXTENSIONS: Readonly<Record<WorkThreadImageUpload["mimeType"], string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+/** "1 image", "3 images": a message of images only, on the list's row. */
+const imagesWord = (count: number): string => (count === 1 ? "1 image" : `${count} images`);
 /** The main chat, beside the threads' files (not a `.jsonl`, so never read as a thread). */
 const SETTINGS = "settings.json";
 const Settings = z.object({ mainChat: ThreadId.nullable() });
@@ -94,7 +107,11 @@ function wordsOf(entry: WorkThreadEntry): string | null {
   switch (entry.type) {
     case "created":
     case "message":
-      return entry.text === "" ? null : entry.text;
+      return entry.text !== ""
+        ? entry.text
+        : (entry.images?.length ?? 0) > 0
+          ? imagesWord(entry.images?.length ?? 0)
+          : null;
     case "update":
       return entry.text === "" || IDLE_CLOSED_TEXTS.has(entry.text) ? null : entry.text;
     case "question":
@@ -344,13 +361,19 @@ export class WorkThreadStore {
     };
   }
 
-  /** Opens a thread: its file, with the `created` entry as its first line. */
-  open(args: OpenWorkThreadArgs, by: WorkThreadAuthor): Promise<WorkThreadSummary> {
+  /** Opens a thread: its file, with the `created` entry as its first line; images sent with it, beside it. */
+  open(
+    args: OpenWorkThreadArgs,
+    by: WorkThreadAuthor,
+    uploads: readonly WorkThreadImageUpload[] = [],
+  ): Promise<WorkThreadSummary> {
     return this.#serial(async () => {
       const id = WorkThreadId.parse(this.#newId());
       if (this.#threads.has(id)) throw new WorkThreadRefused(`thread ${id} exists already`);
+      const images = await this.#saveImages(id, "e1", uploads);
       const entry = WorkThreadEntry.parse({
         ...args,
+        ...(images === undefined ? {} : { images }),
         id: "e1",
         at: this.#now(),
         by,
@@ -364,19 +387,28 @@ export class WorkThreadStore {
     });
   }
 
-  /** Adds an entry to a thread, once it is checked against the thread as it is; answers the entry as written. */
+  /**
+   * Adds an entry to a thread, once it is checked against the thread as it is; answers the entry as written. A message's
+   * images are kept beside the thread first, named after the entry.
+   */
   post(
     id: WorkThreadId,
     post: WorkThreadPost,
     by: WorkThreadAuthor,
+    uploads: readonly WorkThreadImageUpload[] = [],
   ): Promise<{ readonly summary: WorkThreadSummary; readonly entry: WorkThreadEntry }> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
       if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
       check(kept, post);
+      if (uploads.length > 0 && post.type !== "message")
+        throw new WorkThreadRefused("only a message carries images");
+      const entryId = `e${kept.entries.length + 1}`;
+      const images = await this.#saveImages(id, entryId, uploads);
       const entry = WorkThreadEntry.parse({
         ...post,
-        id: `e${kept.entries.length + 1}`,
+        ...(images === undefined ? {} : { images }),
+        id: entryId,
         at: this.#now(),
         by,
       });
@@ -385,6 +417,63 @@ export class WorkThreadStore {
       this.#tell(kept.summary);
       return { summary: kept.summary, entry };
     });
+  }
+
+  /** Where an image of a thread is kept (`<id>.files/<name>`), for a chat to read it with its own tools. */
+  imagePath(id: WorkThreadId, name: string): string {
+    return join(this.#filesOf(id), name);
+  }
+
+  /** One image a message of the thread carried, in base64; null when the thread has none of that name. */
+  async image(
+    id: WorkThreadId,
+    name: string,
+  ): Promise<{ readonly data: string; readonly mimeType: WorkThreadImage["mimeType"] } | null> {
+    const kept = this.#threads.get(id);
+    const image = kept?.entries
+      .flatMap((entry) =>
+        entry.type === "message" || entry.type === "created" ? (entry.images ?? []) : [],
+      )
+      .find((each) => each.name === name);
+    if (image === undefined) return null;
+    const bytes = await readFile(this.imagePath(id, image.name)).catch(() => null);
+    return bytes === null ? null : { data: bytes.toString("base64"), mimeType: image.mimeType };
+  }
+
+  #filesOf(id: WorkThreadId): string {
+    return join(this.folder, `${id}${FILES}`);
+  }
+
+  /**
+   * Writes a message's images beside its thread, `<entry>-<n>.<ext>`; refused, with nothing written, past 10 MB
+   * together or when one is empty. Undefined for none.
+   */
+  async #saveImages(
+    id: WorkThreadId,
+    entryId: string,
+    uploads: readonly WorkThreadImageUpload[],
+  ): Promise<WorkThreadImage[] | undefined> {
+    if (uploads.length === 0) return undefined;
+    const decoded = uploads.map((upload) => ({
+      upload,
+      bytes: Buffer.from(upload.data, "base64"),
+    }));
+    if (decoded.some(({ bytes }) => bytes.length === 0))
+      throw new WorkThreadRefused("an image is empty");
+    const total = decoded.reduce((sum, { bytes }) => sum + bytes.length, 0);
+    if (total > WORK_THREAD_IMAGE_BYTES_MAX)
+      throw new WorkThreadRefused(
+        `the images are ${(total / 1024 / 1024).toFixed(1)} MB together; a message takes ${WORK_THREAD_IMAGE_BYTES_MAX / 1024 / 1024} MB`,
+      );
+    const folder = this.#filesOf(id);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const images: WorkThreadImage[] = [];
+    for (const [index, { upload, bytes }] of decoded.entries()) {
+      const name = `${entryId}-${index + 1}.${EXTENSIONS[upload.mimeType]}`;
+      await writeFile(join(folder, name), bytes, { mode: 0o600 });
+      images.push({ name, mimeType: upload.mimeType, bytes: bytes.length });
+    }
+    return images;
   }
 
   subscribe(listener: WorkThreadListener): () => void {

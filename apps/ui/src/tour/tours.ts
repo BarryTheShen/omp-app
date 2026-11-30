@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Images in Workbench's boxes (#119). */
+const WORKBENCH_IMAGES_TOUR: Tour = {
+  id: "workbench-images-2026-11-30",
+  title: "Images in Workbench",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Send images",
+      text: "<b>Workbench</b>'s message box and a thread's reply box take images: paste, drop or <b>Add images</b>. The thread shows them, and its chat gets them with your message.",
+      action: next,
+    },
+  ],
+};
+
 /** A thread with news from its chat has a dot until it is read (#118). */
 const WORKBENCH_NEWS_TOUR: Tour = {
   id: "workbench-news-2026-11-30",
@@ -4165,6 +4181,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-images",
+    when: "2026-11-30T23:13:00Z",
+    summary:
+      "Workbench's message box and a thread's reply box take images (paste, drop or Add images): the thread shows them, and its chat gets them with the message, as from its own message box.",
+    tours: [WORKBENCH_IMAGES_TOUR],
+  },
   {
     id: "2026-11-30-workbench-news",
     when: "2026-11-30T23:04:00Z",

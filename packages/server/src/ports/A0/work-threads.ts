@@ -1,3 +1,4 @@
+import type { WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
   type StreamKey,
@@ -17,6 +18,7 @@ import {
   type WorkThreadTarget,
   withAppNotice,
 } from "@omp-app/contracts";
+import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortRegistration } from "../../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 
@@ -29,7 +31,11 @@ export interface WorkThreadsContext {
    * Puts a notice into a chat: at once, also while a turn runs, else once the chat is free; a `new` target starts a
    * chat for it. Answers the chat it went to, when known.
    */
-  readonly deliver: (target: TaskTarget, text: string) => Promise<ThreadId | null>;
+  readonly deliver: (
+    target: TaskTarget,
+    text: string,
+    images?: readonly ChatHostImage[],
+  ) => Promise<ThreadId | null>;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
   readonly now?: () => number;
@@ -61,28 +67,47 @@ async function refusedAsArgs<T>(work: () => Promise<T>): Promise<T> {
 const named = (summary: Pick<WorkThreadSummary, "id" | "title">): string =>
   `Thread ${summary.id} "${summary.title}"`;
 
+/**
+ * The images a notice carries, as the chat reads them: they come with the notice when it reaches the chat at once; their
+ * files stay beside the thread, for the chat's own `read` later (or when the notice waited for a free chat).
+ */
+function imagesLine(paths: readonly string[]): string[] {
+  if (paths.length === 0) return [];
+  const count = paths.length === 1 ? "an image" : `${paths.length} images`;
+  return [
+    "",
+    `The person sent ${count} with it, kept at (open with your read tool when you need ${paths.length === 1 ? "it" : "them"}): ${paths.join(", ")}`,
+  ];
+}
+
 /** The notice that hands a thread the person opened to its chat. */
 export function openedNotice(
   summary: WorkThreadSummary,
   kind: WorkThreadKind,
   text: string,
+  images: readonly string[] = [],
 ): string {
   // Opened with its title only (the message box, or the form without details): the title is what the person asks.
   const asked = text === "" ? [] : ["", text];
   return [
     `${named(summary)} (${kind}), opened by the person for this chat${text === "" ? "; the title is the whole message" : ":"}`,
     ...asked,
+    ...imagesLine(images),
     "",
     `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }
 
-/** The notice for what the person wrote in a thread. */
-export function messageNotice(summary: WorkThreadSummary, text: string): string {
+/** The notice for what the person wrote (or the images they sent) in a thread. */
+export function messageNotice(
+  summary: WorkThreadSummary,
+  text: string,
+  images: readonly string[] = [],
+): string {
   return [
     `${named(summary)}: the person wrote:`,
-    "",
-    text,
+    ...(text === "" ? [] : ["", text]),
+    ...imagesLine(images),
     "",
     `Reply in the thread, not in this chat (thread_update; its id: ${summary.id}). In this chat, one line at most, naming the thread.`,
   ].join("\n");
@@ -171,9 +196,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   /** The chat a thread's notices go to: its owner, else the main chat; null when neither is there. */
   const chatOf = (summary: WorkThreadSummary): ThreadId | null => summary.owner ?? store.mainChat();
-  const deliverTo = async (threadId: ThreadId, text: string): Promise<void> => {
+  const deliverTo = async (
+    threadId: ThreadId,
+    text: string,
+    images: readonly ChatHostImage[] = [],
+  ): Promise<void> => {
     try {
-      await context.deliver({ kind: "chat", threadId }, withAppNotice(THREAD_NOTICE_SOURCE, text));
+      await context.deliver(
+        { kind: "chat", threadId },
+        withAppNotice(THREAD_NOTICE_SOURCE, text),
+        images,
+      );
     } catch (error) {
       throw new AppFailure({
         code: "unavailable",
@@ -182,6 +215,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       });
     }
   };
+  /** A message's images as its chat gets them: inline with the notice, and where their files are kept. */
+  const sentImages = (
+    id: WorkThreadId,
+    kept: readonly WorkThreadImage[] | undefined,
+    uploads: readonly WorkThreadImageUpload[],
+  ): { readonly paths: string[]; readonly inline: ChatHostImage[] } => ({
+    paths: (kept ?? []).map((image) => store.imagePath(id, image.name)),
+    inline: uploads.map((upload) => ({
+      type: "image",
+      data: upload.data,
+      mimeType: upload.mimeType,
+    })),
+  });
   /** Sends an ask's answers that are ready and not sent yet: marks them sent, then hands them to the chat. */
   const sendReady = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
     const state = store.askOf(summary.id, ask);
@@ -242,23 +288,39 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
-        const { title, kind, text, to } = args as {
+        const {
+          title,
+          kind,
+          text,
+          to,
+          images = [],
+        } = args as {
           title: string;
           kind: WorkThreadKind;
           text: string;
           to: WorkThreadTarget;
+          images?: readonly WorkThreadImageUpload[];
         };
         const owner =
           to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
         if (to.kind === "main" && owner === null)
           throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
-        const summary = await store.open({ title, kind, text, owner }, PERSON);
-        const notice = withAppNotice(THREAD_NOTICE_SOURCE, openedNotice(summary, kind, text));
+        const summary = await store.open({ title, kind, text, owner }, PERSON, images);
+        const first = store.read(summary.id)?.entries[0];
+        const sent = sentImages(
+          summary.id,
+          first?.type === "created" ? first.images : undefined,
+          images,
+        );
+        const notice = withAppNotice(
+          THREAD_NOTICE_SOURCE,
+          openedNotice(summary, kind, text, sent.paths),
+        );
         const target: TaskTarget =
           owner === null ? (to as TaskTarget) : { kind: "chat", threadId: owner };
         let took: ThreadId | null;
         try {
-          took = await context.deliver(target, notice);
+          took = await context.deliver(target, notice, sent.inline);
         } catch (error) {
           throw new AppFailure({
             code: "unavailable",
@@ -273,16 +335,44 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }),
     message: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
-        const { id, text } = args as { id: string; text: string };
+        const {
+          id,
+          text,
+          images = [],
+        } = args as { id: string; text: string; images?: readonly WorkThreadImageUpload[] };
+        if (text === "" && images.length === 0)
+          throw new WorkThreadRefused("Write something or add an image.");
         const before = found(id);
         // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
         if (before.state === "closed")
           await store.post(before.id, { type: "state", state: "open" }, PERSON);
-        const { summary } = await store.post(before.id, { type: "message", text }, PERSON);
+        const { summary, entry } = await store.post(
+          before.id,
+          { type: "message", text },
+          PERSON,
+          images,
+        );
+        const sent = sentImages(
+          summary.id,
+          entry.type === "message" ? entry.images : undefined,
+          images,
+        );
         const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, messageNotice(summary, text));
+        if (chat !== null)
+          await deliverTo(chat, messageNotice(summary, text, sent.paths), sent.inline);
         return summary;
       }),
+    image: async (args: unknown) => {
+      const { id, name } = args as { id: string; name: string };
+      const image = await store.image(found(id).id, name);
+      if (image === null)
+        throw new AppFailure({
+          code: "not_found",
+          message: `Thread ${id} has no image ${name}.`,
+          retryable: false,
+        });
+      return image;
+    },
     answer: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, ask, questionId, answer } = args as {

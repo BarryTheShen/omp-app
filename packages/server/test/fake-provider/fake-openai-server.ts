@@ -578,6 +578,17 @@ function reply(request: Request): Reply {
   }
   if (last?.role === "tool") return { text: `tool said: ${text(last.content)}` };
   const prompt = last?.role === "user" ? text(last.content) : "";
+  // `count_images`: how many images came with the message that asks (a Workbench message's images, #119), as `images: N`.
+  if (prompt.includes("count_images")) {
+    const parts = Array.isArray(last?.content) ? (last.content as unknown[]) : [];
+    const images = parts.filter(
+      (part) =>
+        typeof part === "object" &&
+        part !== null &&
+        ["image_url", "input_image", "image"].includes(String((part as { type?: unknown }).type)),
+    ).length;
+    return { text: `images: ${images}` };
+  }
   // omp's request to name the chat (`title-fork.md`, #2798): one card title, as a model gives it.
   if (prompt.includes("<title-request>"))
     return { text: '<title emoji="🧪" code="FAKE">Fake chat title marker</title>' };

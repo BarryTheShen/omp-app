@@ -6,6 +6,8 @@ import {
   type WorkThreadAuthor,
   type WorkThreadEntry,
   type WorkThreadId,
+  type WorkThreadImage,
+  type WorkThreadImageUpload,
   type WorkThreadKind,
   type WorkThreadLink,
   type WorkThreadProgress,
@@ -32,6 +34,7 @@ import {
 import {
   type KeyboardEvent,
   type ReactNode,
+  use,
   useEffect,
   useId,
   useLayoutEffect,
@@ -42,12 +45,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import { isImeEnter } from "../../keys/ime";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptText, useKeptValue } from "./kept";
@@ -69,6 +74,19 @@ import { WorkbenchBox } from "./WorkbenchBox";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
+
+/** The pictures waiting in a box, as a message to the server carries them (nothing for none). */
+const uploadsOf = (
+  images: readonly Attachment[],
+): { images?: { data: string; mimeType: WorkThreadImageUpload["mimeType"] }[] } =>
+  images.length === 0
+    ? {}
+    : {
+        images: images.map((each) => ({
+          data: each.image.data,
+          mimeType: each.image.mimeType as WorkThreadImageUpload["mimeType"],
+        })),
+      };
 
 const WHEN = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -309,16 +327,28 @@ function WorkbenchMessage({
   latest.current = text;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [images, setImages] = useState<readonly Attachment[]>([]);
   const send = (value: string): void => {
-    const message = threadFromMessage(value);
+    // Images alone: the thread is named after them.
+    const message =
+      threadFromMessage(value) ??
+      (images.length === 0
+        ? null
+        : { title: images.length === 1 ? "An image" : `${images.length} images`, text: "" });
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
     client
       .port(WorkThreadsPort)
-      .open({ ...message, kind: "question", to: { kind: "chat", threadId: here } })
+      .open({
+        ...message,
+        kind: "question",
+        to: { kind: "chat", threadId: here },
+        ...uploadsOf(images),
+      })
       .then((thread) => {
         setText(afterSend(latest.current, value));
+        setImages([]);
         onOpened(thread.id);
       })
       .catch((failure: unknown) => setProblem(failureText(failure)))
@@ -336,6 +366,7 @@ function WorkbenchMessage({
         busy={busy}
         sendLabel="Open a thread for it"
         hint={busy ? "Opening a thread…" : "Opens a thread"}
+        images={{ list: images, set: setImages }}
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -634,6 +665,7 @@ export function ThreadView({
 }): ReactNode {
   const read = useWorkThread(client, id);
   const [reply, setReply] = useKeptText(client, `reply:${id}`);
+  const [replyImages, setReplyImages] = useState<readonly Attachment[]>([]);
   const latestReply = useRef(reply);
   latestReply.current = reply;
   const [busy, setBusy] = useState(false);
@@ -704,10 +736,12 @@ export function ThreadView({
   const asks = asksIn(entries);
   const send = (value: string): void => {
     const text = value.trim();
-    if (text === "") return;
+    if (text === "" && replyImages.length === 0) return;
+    const sending = replyImages;
     run(async () => {
-      await client.port(WorkThreadsPort).message({ id, text });
+      await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(sending) });
       setReply(afterSend(latestReply.current, value));
+      setReplyImages((now) => now.filter((each) => !sending.includes(each)));
       // What you wrote shows: the end comes into view, wherever you were reading.
       atEnd.current = true;
     });
@@ -835,6 +869,7 @@ export function ThreadView({
                 ? "The main chat gets it"
                 : "Its chat gets it"
           }
+          images={{ list: replyImages, set: setReplyImages }}
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
@@ -855,7 +890,10 @@ function eventText(
 ): { icon: LucideIcon; text: ReactNode } | null {
   switch (entry.type) {
     case "created":
-      return entry.text === "" ? { icon: CircleDot, text: "opened it" } : null;
+      // Opened with its title only: one line. Images sent with it are its body, so it is an entry of its own then.
+      return entry.text === "" && (entry.images?.length ?? 0) === 0
+        ? { icon: CircleDot, text: "opened it" }
+        : null;
     case "state":
       return entry.state === "open"
         ? { icon: CircleDot, text: "reopened it" }
@@ -954,8 +992,11 @@ function EntryBody({
     case "created":
     case "message":
       return (
-        <div className="text-sm break-words text-t1">
-          <Markdown text={entry.text} />
+        <div className="flex flex-col gap-1.5 text-sm break-words text-t1">
+          {entry.text !== "" && <Markdown text={entry.text} />}
+          {(entry.images?.length ?? 0) > 0 && (
+            <EntryImages client={client} thread={thread} images={entry.images ?? []} />
+          )}
         </div>
       );
     case "update":
@@ -974,6 +1015,79 @@ function EntryBody({
     default:
       return null;
   }
+}
+
+/** Images read from the server while the page is open, by thread and name: a thread's timeline reads each once. */
+const IMAGES = new Map<string, Promise<{ readonly data: string; readonly mimeType: string }>>();
+
+/**
+ * A message's images, small in the timeline (drawn here from their bytes, not through Markdown, which keeps pictures as
+ * links); a click opens one full size, as a tool's image does.
+ */
+function EntryImages({
+  client,
+  thread,
+  images,
+}: {
+  readonly client: AppClient;
+  readonly thread: WorkThreadId;
+  readonly images: readonly WorkThreadImage[];
+}): ReactNode {
+  const open = use(OpenImageContext) ?? openImage;
+  const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let live = true;
+    for (const image of images) {
+      const key = `${thread}/${image.name}`;
+      let reading = IMAGES.get(key);
+      if (reading === undefined) {
+        reading = client.port(WorkThreadsPort).image({ id: thread, name: image.name });
+        IMAGES.set(key, reading);
+        reading.catch(() => IMAGES.delete(key));
+      }
+      reading
+        .then((read) => {
+          if (live) setShown((now) => ({ ...now, [image.name]: read.data }));
+        })
+        .catch(() => {
+          if (live) setMissing((now) => [...now, image.name]);
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [client, thread, images]);
+  return (
+    <ul aria-label="Images" className="flex flex-wrap gap-1.5">
+      {images.map((image, index) => {
+        const data = shown[image.name];
+        const label = `Image ${index + 1} of ${images.length}`;
+        return (
+          <li key={image.name}>
+            {data === undefined ? (
+              <span className="flex h-24 w-32 items-center justify-center rounded-md border border-l2 bg-l1 text-xs text-t3">
+                {missing.includes(image.name) ? "Not found" : "Loading…"}
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-label={`Open ${label.toLowerCase()} full size`}
+                className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => open({ type: "image", data, mimeType: image.mimeType })}
+              >
+                <img
+                  src={`data:${image.mimeType};base64,${data}`}
+                  alt={label}
+                  className="max-h-40 max-w-full rounded-md border border-l2 object-contain"
+                />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** A question card's answers you changed, by question id, as they are kept until sent. */

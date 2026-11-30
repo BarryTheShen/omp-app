@@ -347,4 +347,66 @@ realTest.describe("Workbench", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "images go with a Workbench message: the chat gets them with the notice, and the thread shows them",
+    async ({ realApp }) => {
+      // A one-pixel PNG, as a picked file.
+      const pixel = {
+        name: "pixel.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      };
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      // A model that reads images (omp drops them for one that does not): the fake provider's Fake Vision.
+      await page.getByRole("button", { name: /^Model: / }).click();
+      await page.getByPlaceholder("Find a model").fill("fake vision");
+      await page
+        .getByRole("group", { name: "fake", exact: true })
+        .getByRole("option", { name: /^Fake Vision/ })
+        .click();
+      await expect(page.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
+        "Model: Fake Vision",
+      );
+      await send(page, "hello");
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+
+      // The message box with words and an image: a thread opens, and its chat counts the image it was sent.
+      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const panel = workbench(page);
+      await panel.locator('input[type="file"]').setInputFiles(pixel);
+      await expect(
+        panel.getByRole("list", { name: "Images to send" }).getByRole("img"),
+      ).toHaveCount(1);
+      await panel.getByRole("textbox", { name: "Message the Workbench" }).fill("count_images here");
+      await panel.getByRole("button", { name: "Open a thread for it" }).click();
+      const thread = panel.getByRole("region", { name: "Thread: count_images here" });
+      await expect(thread).toBeVisible();
+      await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
+      await expect(transcript(page)).toContainText("The person sent an image with it");
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      // Each image is a button that opens it full size (the picture inside is the button's content, not a role of its own).
+      const shown = timeline.getByRole("button", { name: "Open image 1 of 1 full size" });
+      await expect(shown).toBeVisible({ timeout: 10_000 });
+      // Drawn from the server's copy: the one-pixel PNG decodes.
+      await expect(shown.locator("img")).toHaveJSProperty("naturalWidth", 1);
+
+      // A reply of an image alone: sent, shown, and the box is empty again.
+      await thread.locator('input[type="file"]').setInputFiles(pixel);
+      const reply = thread.getByRole("button", { name: "Send" });
+      await expect(reply).toBeEnabled();
+      await reply.click();
+      await expect(shown).toHaveCount(2, { timeout: 10_000 });
+      await expect(thread.getByRole("list", { name: "Images to send" })).toHaveCount(0);
+      await expect(transcript(page)).toContainText(": the person wrote:", { timeout: 60_000 });
+      mkdirSync(screenshots, { recursive: true });
+      await page.screenshot({ path: join(screenshots, "workbench-images-dark.png") });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

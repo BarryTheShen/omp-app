@@ -89,12 +89,20 @@ function rowOf(summary: WorkThreadSummary, chat: ThreadId): string {
   return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${waits}`;
 }
 
-/** One entry of a timeline as the agent reads it. */
-function entryLines(entry: WorkThreadEntry, chat: ThreadId): string {
+/** One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`). */
+function entryLines(
+  entry: WorkThreadEntry,
+  chat: ThreadId,
+  imagePath: (name: string) => string,
+): string {
   const head = `${entry.id} ${new Date(entry.at).toISOString()} ${whoIn(entry.by, chat)}`;
+  const images =
+    (entry.type === "created" || entry.type === "message") && (entry.images?.length ?? 0) > 0
+      ? `\n[images, open with your read tool: ${(entry.images ?? []).map((image) => imagePath(image.name)).join(", ")}]`
+      : "";
   switch (entry.type) {
     case "created":
-      return `${head} opened it (${entry.kind}):\n${entry.text}`;
+      return `${head} opened it (${entry.kind}):\n${entry.text}${images}`;
     case "update": {
       const bar =
         entry.progress === undefined ? "" : ` (${entry.progress.done}/${entry.progress.total})`;
@@ -116,7 +124,7 @@ function entryLines(entry: WorkThreadEntry, chat: ThreadId): string {
     case "sent":
       return `${head} sent the answers to ${entry.questionIds.join(", ")} of ask ${entry.ask}`;
     case "message":
-      return `${head} wrote:\n${entry.text}`;
+      return `${head} wrote:\n${entry.text}${images}`;
     case "link":
       return `${head} linked ${JSON.stringify(entry.link)}`;
     case "state":
@@ -216,7 +224,9 @@ export async function answerThreadCall(
             rowOf(read.summary, chat.threadId).slice(2),
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
             "",
-            ...read.entries.map((entry) => entryLines(entry, chat.threadId)),
+            ...read.entries.map((entry) =>
+              entryLines(entry, chat.threadId, (name) => store.imagePath(read.summary.id, name)),
+            ),
           ].join("\n"),
         );
       }
