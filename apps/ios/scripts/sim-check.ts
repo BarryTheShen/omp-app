@@ -10,7 +10,7 @@
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -114,6 +114,9 @@ async function startServer(port: number, uiRoot?: string): Promise<void> {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  // Everything the server says goes into the run's output (`server.log`), for a step that fails on the server's side.
+  for (const stream of [child.stdout, child.stderr])
+    stream?.on("data", (chunk) => void appendFile(join(OUT, "server.log"), chunk));
   const line = await waitForLine(child, (value) => value.startsWith("APP_ROOT_READY "), 120_000);
   const ready = JSON.parse(line.slice("APP_ROOT_READY ".length)) as { url: string; token: string };
   server = { child, url: ready.url, token: ready.token };
@@ -263,7 +266,11 @@ class Inspector {
   }
 
   async evaluate<T>(expression: string): Promise<T> {
-    const answer = await this.send("Runtime.evaluate", { expression, returnByValue: true });
+    // A page that reloaded (pairing, Reload, new pages) lost the helpers: they come back before the expression runs.
+    const answer = await this.send("Runtime.evaluate", {
+      expression: `if (typeof window.__sim === "undefined") { ${PAGE_HELPERS} }\n;${expression}`,
+      returnByValue: true,
+    });
     const result = answer.result as { value?: T; description?: string } | undefined;
     if (answer.wasThrown === true) throw new Error(`page threw: ${result?.description ?? "?"}`);
     return result?.value as T;
@@ -274,9 +281,10 @@ class Inspector {
   }
 }
 
-/** The app's page in the inspector proxy's list, once the app has drawn it. */
+/** The app's page in the inspector proxy's list, once the app has drawn it; the app is launched again once if not. */
 async function attach(ms = 60_000): Promise<Inspector> {
   const until = Date.now() + ms;
+  let relaunched = false;
   let last = "";
   while (Date.now() < until) {
     try {
@@ -298,9 +306,19 @@ async function attach(ms = 60_000): Promise<Inspector> {
     } catch (error) {
       last = String(error);
     }
+    if (!relaunched && until - Date.now() < ms / 2) {
+      relaunched = true;
+      log(`no page after ${ms / 2000} s (app running: ${appRunning()}); launching it again`);
+      spawnSync("xcrun", ["simctl", "terminate", udid, BUNDLE]);
+      await sleep(1_000);
+      spawnSync("xcrun", ["simctl", "launch", udid, BUNDLE]);
+    }
     await sleep(1_000);
   }
-  throw new Error(`the app's page never showed in the inspector (last: ${last})`);
+  spawnSync("xcrun", ["simctl", "io", udid, "screenshot", join(OUT, "no-page.png")]);
+  throw new Error(
+    `the app's page never showed in the inspector (app running: ${appRunning()}; last: ${last})`,
+  );
 }
 
 // ---- Page helpers: run inside the app's page ------------------------------------------------------------------------
@@ -459,12 +477,13 @@ await step("pairs with a pasted pairing link", async () => {
 await step("sends a message and the fake model answers", async () => {
   await act(`__sim.fill("Message", "Say hello from the simulator")`);
   await act(`__sim.click("Send")`);
+  // The fake model answers "pong" to a message it has no rule for.
   const ms = await waitFor(
     "the fake model's answer",
-    `document.querySelectorAll('[aria-label="Transcript"] *').length > 0 && ${hasText("Say hello from the simulator")}`,
+    `${hasText("Say hello from the simulator")} && /\\bpong\\b/.test(document.querySelector('[aria-label="Transcript"]')?.innerText ?? "")`,
     60_000,
   );
-  return `message shown in ${ms} ms`;
+  return `answered in ${ms} ms`;
 });
 
 // The sheet stays open (nothing taps it here); the relaunch that follows closes it.
@@ -480,13 +499,22 @@ await step("a file the page makes opens the share sheet", async () => {
 });
 
 await step("the microphone: asking for it does not end the app", async () => {
+  const context = await page.evaluate<string>(
+    `JSON.stringify({ href: location.href, secure: window.isSecureContext, mediaDevices: typeof navigator.mediaDevices })`,
+  );
+  if (
+    !(await page.evaluate<boolean>(
+      "!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)",
+    ))
+  )
+    throw new Error(`the page has no getUserMedia: ${context}`);
   await page.evaluate(
     `(window.__mic = "asking", navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => { window.__mic = "granted " + stream.getAudioTracks().length; stream.getTracks().forEach((t) => t.stop()); }, (error) => { window.__mic = "refused " + error.name + ": " + error.message; }), "asked")`,
   );
   await sleep(5_000);
-  if (!appRunning()) throw new Error("the app ended after asking for the microphone");
+  if (!appRunning()) throw new Error(`the app ended after asking for the microphone (${context})`);
   const answer = await page.evaluate<string>("window.__mic");
-  return `still running; getUserMedia: ${answer}`;
+  return `still running; getUserMedia: ${answer}; ${context}`;
 });
 
 await step("relaunched, it opens the paired server without pairing again", async () => {
@@ -655,6 +683,13 @@ await step("removed on the server: the app asks to pair again and keeps the addr
   const mine = devices.devices.find((device) => device.kind === "iphone-app");
   if (mine === undefined) throw new Error("the app's device is gone already");
   await own("/pair/remove", { deviceId: mine.id });
+  await waitFor(
+    "the pairing screen or Pair again",
+    `${PAIRING} || !!__sim.button("Pair again")`,
+    60_000,
+  );
+  const banner = await page.evaluate<boolean>(`!!__sim.button("Pair again")`);
+  if (banner) await act(`__sim.click("Pair again")`);
   await waitFor("the pairing screen", PAIRING, 60_000);
   simctl("terminate", udid, BUNDLE);
   await sleep(2_000);
@@ -688,6 +723,8 @@ const report = [
 await writeFile(join(OUT, "report.md"), `${report}\n`);
 console.log(report);
 
+// The server's own log folder too, for a chat that failed on its side.
+cpSync(dirs.logs, join(OUT, "server-logs"), { recursive: true });
 page.close();
 proxy?.kill();
 await stopServer();
