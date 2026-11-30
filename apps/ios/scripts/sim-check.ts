@@ -565,10 +565,18 @@ await step("sent to the background and back, it stays connected", async () => {
 
 await step("busy: twenty messages in a row, sent or queued while the chat answers", async () => {
   await messageBox();
+  const box = `(document.querySelector('[aria-label="Message"]') || {}).value`;
   for (let index = 1; index <= 20; index++) {
+    // The box empties once the app took the message (sent, or queued while the chat answers); the next waits for it,
+    // so a message the app dropped is named rather than raced past.
+    await waitFor(`an empty box before burst message ${index}`, `${box} === ""`, 10_000);
     await act(`__sim.fill("Message", "Burst message ${index}")`);
-    await page.evaluate(`__sim.click("Send") === "ok" || __sim.click("Queue")`);
-    await sleep(300);
+    const pressed = await page.evaluate<string>(
+      `__sim.click("Send") === "ok" ? "Send" : __sim.click("Queue") === "ok" ? "Queue" : "neither"`,
+    );
+    if (pressed === "neither")
+      throw new Error(`burst message ${index}: neither Send nor Queue could be pressed`);
+    await waitFor(`burst message ${index} taken (${pressed})`, `${box} === ""`, 10_000);
   }
   await waitFor("the last burst message", hasText("Burst message 20"), 120_000);
   if (!appRunning()) throw new Error("the app ended during the burst");
@@ -710,10 +718,15 @@ await step("removed on the server: the app asks to pair again and keeps the addr
   simctl("launch", udid, BUNDLE);
   await attachPage();
   await waitFor("the pairing screen after relaunch", PAIRING, 60_000);
+  // The address comes back from the Keychain a moment after the screen shows.
+  await waitFor(
+    "the kept address",
+    `((__sim.field("Your server's address") || {}).value || "").includes(${JSON.stringify(String(PORT))})`,
+    15_000,
+  );
   const address = await page.evaluate<string>(
     `(__sim.field("Your server's address") || {}).value || ""`,
   );
-  if (!address.includes(String(PORT))) throw new Error(`the address was not kept: "${address}"`);
   return `pairing screen, address kept: ${address}`;
 });
 

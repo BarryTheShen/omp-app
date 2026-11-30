@@ -13,8 +13,28 @@ const WINDOWS_EDGE =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0";
 
 const page = { standalone: false, desktopWindow: false } as const;
+/** An iPad (and the iPhone app on one) asks for the desktop site: its user agent is a Mac's. */
+const MAC_SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15";
 
 describe("the pairing screen's guess at this device", () => {
+  test("an iPad, whose user agent is a Mac's, is told apart by its touch screen; a Mac is not", () => {
+    expect(
+      guessDevice({ userAgent: MAC_SAFARI, ...page, nativeApp: true, touchPoints: 5 }, null),
+    ).toEqual({
+      name: "omp app on iPad",
+      kind: "iphone-app",
+    });
+    expect(
+      guessDevice(
+        { userAgent: MAC_SAFARI, standalone: true, desktopWindow: false, touchPoints: 5 },
+        null,
+      ).name,
+    ).toBe("Home Screen app on iPad");
+    expect(guessDevice({ userAgent: MAC_SAFARI, ...page, touchPoints: 0 }, null).name).toBe(
+      "Safari on Mac",
+    );
+  });
   test("a Home Screen app and the same iPhone in Safari, named for the computer and, without it, the system", () => {
     expect(
       guessDevice({ userAgent: IPHONE, standalone: true, desktopWindow: false }, "my-phone"),

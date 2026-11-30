@@ -31,13 +31,16 @@ export interface DeviceSigns {
   readonly nativeApp?: boolean;
   /** The name of the app that frames this page as a panel (the embed host's `hello`: "zen", "vscode"); none when it is no panel. */
   readonly host?: string | null;
+  /** Touch points the screen takes (`navigator.maxTouchPoints`): an iPad says "Macintosh" in its user agent, a Mac has none. */
+  readonly touchPoints?: number;
 }
 
-function systemOf(agent: string): string {
+function systemOf(agent: string, touchPoints = 0): string {
   if (/iPad/.test(agent)) return "iPad";
   if (/iPhone|iPod/.test(agent)) return "iPhone";
   if (/Android/.test(agent)) return "Android";
-  if (/Macintosh|Mac OS X/.test(agent)) return "Mac";
+  // iPadOS asks for the desktop site and names itself a Mac; only its touch screen tells it apart.
+  if (/Macintosh|Mac OS X/.test(agent)) return touchPoints > 1 ? "iPad" : "Mac";
   if (/Windows/.test(agent)) return "Windows";
   if (/CrOS/.test(agent)) return "Chromebook";
   if (/Linux/.test(agent)) return "Linux";
@@ -74,7 +77,7 @@ function panelOf(host: string): string {
  * beside the name; a browser's name says which browser, so two on one computer differ.
  */
 export function guessDevice(signs: DeviceSigns, machine: string | null): DeviceGuess {
-  const place = machine ?? systemOf(signs.userAgent);
+  const place = machine ?? systemOf(signs.userAgent, signs.touchPoints);
   if (signs.nativeApp === true) return { name: named("omp app", place), kind: "iphone-app" };
   if (signs.desktopWindow) return { name: named("Desktop app", place), kind: "desktop-window" };
   if (signs.standalone) return { name: named("Home Screen app", place), kind: "home-screen-app" };
@@ -87,6 +90,7 @@ export function guessThisDevice(host: string | null, machine: string | null): De
   return guessDevice(
     {
       userAgent: navigator.userAgent,
+      touchPoints: navigator.maxTouchPoints,
       standalone:
         ("standalone" in navigator && navigator.standalone === true) ||
         matchMedia("(display-mode: standalone)").matches,
