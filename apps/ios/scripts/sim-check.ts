@@ -551,7 +551,7 @@ await step("sent to the background and back, it stays connected", async () => {
   return `ready ${ms} ms after coming back`;
 });
 
-await step("busy: twenty messages and the panels opened and closed", async () => {
+await step("busy: twenty messages in a row, sent or queued while the chat answers", async () => {
   for (let index = 1; index <= 20; index++) {
     await act(`__sim.fill("Message", "Burst message ${index}")`);
     await page.evaluate(`__sim.click("Send") === "ok" || __sim.click("Queue")`);

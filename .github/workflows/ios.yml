@@ -88,6 +88,22 @@ jobs:
           xcrun simctl terminate "$device" app.ompapp.client || true
           echo "SIM_UDID=$device" >>"$GITHUB_ENV"
 
+      # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4; the
+      # Bun above builds the UI), as platforms.yml does.
+      - name: Build the chat host with Bun 1.4.5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/chat-host-bun"
+          cd "$RUNNER_TEMP/chat-host-bun"
+          gh release download bun-v1.4.5 --repo oven-sh/bun --pattern bun-darwin-aarch64.zip --pattern SHASUMS256.txt
+          grep ' bun-darwin-aarch64.zip$' SHASUMS256.txt | shasum -a 256 -c -
+          unzip -q bun-darwin-aarch64.zip
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/chat-host-bun/bun-darwin-aarch64/bun" packages/server/scripts/build-chat-host.ts "$RUNNER_TEMP/app/chat-host"
+          echo "OMP_APP_CHAT_HOST_BIN=$RUNNER_TEMP/app/chat-host" >>"$GITHUB_ENV"
+
       # The app against a throwaway server of this checkout with omp's fake model, driven through WebKit's inspector:
       # pairing, the Keychain across a relaunch, a server restart, the background, the microphone, a busy session, a
       # device removed (apps/ios/scripts/sim-check.ts).
