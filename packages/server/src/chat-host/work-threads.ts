@@ -41,7 +41,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     description: [
       "Workbench (the app's place for the user's work, one thread per bug, feature or task) keeps what you do for the user where they follow it.",
       "Open a thread for each request that is real work, then post your updates, questions and results in it (thread_update, thread_ask, thread_state, thread_link); the chat gets one line with the thread's id.",
-      "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work; close it (thread_state closed) once it is done.",
+      "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work, so a message asking for several things gets a thread for each; close it (thread_state closed) once it is done.",
       'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself an hour after its last entry, once nothing in it waits on the user, so they can read the answer and follow up first.',
       "Answers and messages the user writes in a thread reach you as a notice from the thread. Returns the id.",
     ].join(" "),

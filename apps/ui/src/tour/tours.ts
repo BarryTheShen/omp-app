@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** A message asking for several things becomes a thread for each. */
+const WORKBENCH_SPLIT_TOUR: Tour = {
+  id: "workbench-split-2026-11-30",
+  title: "One thread per request",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Several asks, several threads",
+      text: "Ask a chat for several things in one message, in the chat or in a thread, and it opens a <b>Workbench</b> thread for each, answering where you wrote with their names, so each piece is followed and closed on its own.",
+      action: next,
+    },
+  ],
+};
+
 /** A job ticks its thread's step or closes it when it ends (`omp-app thread`). */
 const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
   id: "workbench-thread-hook-2026-11-30",
@@ -4133,6 +4149,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-split",
+    when: "2026-11-30T22:58:00Z",
+    summary:
+      "A message asking a chat for several things, in the chat or in a Workbench thread, becomes a thread for each: the chat answers where you wrote with the new threads, then works in each one.",
+    tours: [WORKBENCH_SPLIT_TOUR],
+  },
   {
     id: "2026-11-30-iphone-app",
     when: "2026-11-30T18:42:00Z",
