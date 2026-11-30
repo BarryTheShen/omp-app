@@ -39,8 +39,19 @@ Once, on the computer and the phone:
    **Ask to pair** and allow the request on a paired device.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
-refresh or an update. Removing it in Settings → App → Devices signs it out at once; it then asks to pair again, with
-the address filled in.
+refresh or an update. Removing it in Settings → App → Devices signs it out at once: the app says "This iPhone is no
+longer paired with the server." with **Pair again**, which opens pairing with the address filled in. If the iPhone
+cannot keep the key, the pairing screen says so (the code is used up by then): pair again with a new code.
+
+**Another server:** the app opens one server. Settings → App → Server shows it and has **Pair with another server**;
+remove the iPhone in the first server's Devices too.
+
+## What works differently in the app?
+
+- **Files** the app makes (a download, "Open" on a PDF, a tool's image opened full size) go to the iPhone's share sheet:
+  Save to Files, AirDrop, or another app. The app has no tabs or downloads list.
+- **Voice input and photos** ask for the microphone and the camera the first time, as any app does.
+- **Links** to other sites open in Safari.
 
 ## How does it stay current with my server?
 

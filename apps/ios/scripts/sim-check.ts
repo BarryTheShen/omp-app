@@ -447,8 +447,19 @@ async function step(name: string, run: () => Promise<unknown>): Promise<void> {
   await evidence(name).catch(() => undefined);
 }
 
-const READY = `!!document.querySelector('[data-app-root="true"]') && !!document.querySelector('[aria-label="Message"]')`;
+// Ready: the app is drawn with a message box, or (an iPad, which opens on no chat) with its New chat.
+const READY = `!!document.querySelector('[data-app-root="true"]') && (!!document.querySelector('[aria-label="Message"]') || !!__sim.button("New chat"))`;
 const PAIRING = `!!document.querySelector('main[aria-label="Pair this device"]')`;
+/** A chat's message box: on an iPad that opened on no chat, New chat first. */
+async function messageBox(): Promise<void> {
+  if (await page.evaluate<boolean>(`!!document.querySelector('[aria-label="Message"]')`)) return;
+  await act(`__sim.click("New chat")`);
+  await waitFor(
+    "a new chat's message box",
+    `!!document.querySelector('[aria-label="Message"]')`,
+    15_000,
+  );
+}
 
 await step("first screen asks for the server and a code", async () => {
   await waitFor("the pairing screen", PAIRING);
@@ -475,6 +486,7 @@ await step("pairs with a pasted pairing link", async () => {
 });
 
 await step("sends a message and the fake model answers", async () => {
+  await messageBox();
   await act(`__sim.fill("Message", "Say hello from the simulator")`);
   await act(`__sim.click("Send")`);
   // The fake model answers "pong" to a message it has no rule for.
@@ -552,6 +564,7 @@ await step("sent to the background and back, it stays connected", async () => {
 });
 
 await step("busy: twenty messages in a row, sent or queued while the chat answers", async () => {
+  await messageBox();
   for (let index = 1; index <= 20; index++) {
     await act(`__sim.fill("Message", "Burst message ${index}")`);
     await page.evaluate(`__sim.click("Send") === "ok" || __sim.click("Queue")`);
