@@ -18,6 +18,16 @@ export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
 /** Whether a thread is open: work on it goes on; a closed one is done or dropped. */
 export const isOpen = (thread: WorkThreadSummary): boolean => thread.state === "open";
 
+/** Whether a chat or the app added something to a thread since the person last read it (on any device). */
+export const isNew = (thread: WorkThreadSummary): boolean =>
+  thread.heardAt != null && thread.heardAt > (thread.seenAt ?? 0);
+
+/** How many of a chat's threads have something new for the person: the dot on Workbench's button. */
+export const newIn = (here: string | null, threads: readonly WorkThreadSummary[] | null): number =>
+  here === null
+    ? 0
+    : (threads ?? []).filter((thread) => thread.owner === here && isNew(thread)).length;
+
 /**
  * What of a chat waits on you, as its Workbench counts it everywhere (the side panel's button, the phone's Details):
  * what stops the chat (omp's questions, a plan) and its threads that wait on you.

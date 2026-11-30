@@ -327,6 +327,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (chat !== null) await deliverTo(chat, handedNotice(summary));
         return summary;
       }),
+    seen: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, at } = args as { id: string; at: number };
+        return store.seen(found(id).id, at);
+      }),
     setMainChat: async (args: unknown): Promise<null> => {
       await store.setMainChat((args as { threadId: ThreadId | null }).threadId);
       context.publish(changed, { id: null, at: now() });

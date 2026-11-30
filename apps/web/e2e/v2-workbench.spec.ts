@@ -266,13 +266,84 @@ realTest.describe("Workbench", () => {
       await expect(panel.getByRole("button", { name: "Recall limit, Open" })).toBeVisible({
         timeout: 10_000,
       });
+      // Nothing waits on you; the thread the chat opened is news until you read it.
       await expect(
-        rail(page).getByRole("button", { name: "Workbench", exact: true }),
+        rail(page).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
       ).toBeVisible();
       await panel.getByRole("button", { name: "Recall limit, Open" }).click();
       const answered = workbench(page).getByRole("region", { name: "Answered questions" });
       await expect(answered).toContainText("Answered (in the chat)");
       await expect(answered).toContainText("Limit: 30 s");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a thread with news from its chat lights up in the list and on Workbench's button until you read it, on every page",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(page, "hello");
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+
+      // Your own thread and words are no news to you.
+      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const panel = workbench(page);
+      await panel.getByRole("textbox", { name: "Message the Workbench" }).fill("Release status?");
+      await panel.getByRole("textbox", { name: "Message the Workbench" }).press("Enter");
+      const notice = transcript(page)
+        .getByText(/Thread [a-z0-9]+ "Release status\?"/)
+        .first();
+      await expect(notice).toBeVisible({ timeout: 60_000 });
+      const id = /Thread ([a-z0-9]+) "Release status\?"/.exec(
+        (await notice.textContent()) ?? "",
+      )?.[1];
+      expect(id).toBeTruthy();
+      await panel
+        .getByRole("region", { name: "Thread: Release status?" })
+        .getByRole("button", { name: "Threads" })
+        .click();
+      await expect(panel.getByRole("button", { name: /^Release status\?, Open$/ })).toBeVisible();
+
+      // The chat writes in it: the row and the button light up, here and on another page.
+      await send(page, `call_tool thread_update ${JSON.stringify({ id, text: "Building now." })}`);
+      await expect(transcript(page).getByText(/tool said: Posted/)).toBeVisible({
+        timeout: 90_000,
+      });
+      const row = panel.getByRole("button", {
+        name: "Release status?, Open, new since you read it",
+        exact: true,
+      });
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      await expect(row.locator("[data-new]")).toBeVisible();
+      await expect(
+        rail(page).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
+      ).toBeVisible();
+      mkdirSync(screenshots, { recursive: true });
+      await page.screenshot({ path: join(screenshots, "workbench-news-dark.png") });
+      const other = await realApp.open({ path: "/" });
+      await other
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^hello/ })
+        .click();
+      await expect(
+        rail(other).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
+      ).toBeVisible({ timeout: 60_000 });
+
+      // Read on one page: it is no news on either.
+      await row.click();
+      await expect(
+        panel.getByRole("region", { name: "Thread: Release status?" }).getByRole("list", {
+          name: "Timeline",
+        }),
+      ).toContainText("Building now.");
+      await expect(rail(other).getByRole("button", { name: "Workbench", exact: true })).toBeVisible(
+        { timeout: 10_000 },
+      );
+      await expect(
+        rail(page).getByRole("button", { name: "Workbench", exact: true }),
+      ).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

@@ -23,6 +23,9 @@ const SETTINGS = "settings.json";
 const Settings = z.object({ mainChat: ThreadId.nullable() });
 /** The day's briefing, beside them too. */
 const BRIEFING = "briefing.json";
+/** When the person last read each thread (`seen`), beside them as well: one time per thread id. */
+const SEEN = "seen.json";
+const Seen = z.record(z.string(), z.number());
 /** How much of the latest words a row shows. */
 const LAST_TEXT_MAX = 160;
 
@@ -101,6 +104,28 @@ function wordsOf(entry: WorkThreadEntry): string | null {
   }
 }
 
+/**
+ * Whether an entry can be new to the person: one a chat or the app added that says or asks something, moves the
+ * progress or links something (a new thread from a chat too). Their own entries, answers handed over, owner moves and
+ * closes or reopens are not; neither is the note the app leaves when it closes an idle question.
+ */
+function heard(entry: WorkThreadEntry): boolean {
+  if (entry.by.kind === "person") return false;
+  switch (entry.type) {
+    case "created":
+    case "question":
+    case "progress":
+    case "link":
+      return true;
+    case "update":
+      return wordsOf(entry) !== null || entry.progress !== undefined;
+    case "message":
+      return wordsOf(entry) !== null;
+    default:
+      return false;
+  }
+}
+
 const unansweredIn = (asks: ReadonlyMap<string, Ask>): number => {
   let count = 0;
   for (const ask of asks.values()) count += ask.questions.size - ask.answers.size;
@@ -152,6 +177,7 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
   }
   const words = wordsOf(entry);
   if (words !== null) summary.last = { type: entry.type, text: cut(words), at: entry.at };
+  if (heard(entry)) summary.heardAt = Math.max(summary.heardAt ?? 0, entry.at);
   summary.unanswered = unansweredIn(kept.asks);
   summary.entries = kept.entries.length;
   kept.summary = summary;
@@ -174,6 +200,7 @@ function started(id: WorkThreadId, entry: WorkThreadEntry & { type: "created" })
       links: [],
       last: null,
       entries: 0,
+      heardAt: null,
     },
     entries: [],
     asks: new Map(),
@@ -198,6 +225,7 @@ export class WorkThreadStore {
   #queue: Promise<unknown> = Promise.resolve();
   #mainChat: ThreadId | null = null;
   #briefing: WorkBriefing | null = null;
+  readonly #seen = new Map<WorkThreadId, number>();
 
   private constructor(folder: string, options: WorkThreadStoreOptions) {
     this.folder = folder;
@@ -237,6 +265,7 @@ export class WorkThreadStore {
         // A briefing it cannot read: none until the next is written.
       }
     }
+    await store.#loadSeen();
     return store;
   }
 
@@ -264,6 +293,24 @@ export class WorkThreadStore {
     return this.#serial(async () => {
       await writeFileAtomic(join(this.folder, BRIEFING), `${JSON.stringify(briefing)}\n`);
       this.#briefing = briefing;
+    });
+  }
+
+  /**
+   * The person read a thread up to `at`: kept for every device, and told as a change. A time before the kept one (or
+   * after now) moves nothing back or ahead.
+   */
+  seen(id: WorkThreadId, at: number): Promise<WorkThreadSummary> {
+    return this.#serial(async () => {
+      const kept = this.#threads.get(id);
+      if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      const time = Math.min(at, this.#now());
+      if (time <= (this.#seen.get(id) ?? 0)) return kept.summary;
+      this.#seen.set(id, time);
+      await this.#writeSeen();
+      kept.summary = { ...kept.summary, seenAt: time };
+      this.#tell(kept.summary);
+      return kept.summary;
     });
   }
 
@@ -364,6 +411,44 @@ export class WorkThreadStore {
 
   #tell(summary: WorkThreadSummary): void {
     for (const listener of [...this.#listeners]) listener(summary);
+  }
+
+  /**
+   * The times the person read the threads. Without the file (a server from before it), every thread counts as read up
+   * to its latest news, so nothing lights up at once after the update; then it is written.
+   */
+  async #loadSeen(): Promise<void> {
+    const text = await readFile(join(this.folder, SEEN), "utf8").catch(() => null);
+    let parsed: Record<string, number> | null = null;
+    if (text !== null) {
+      try {
+        const read = Seen.safeParse(JSON.parse(text));
+        if (read.success) parsed = read.data;
+      } catch {
+        // A file it cannot read: as without one.
+      }
+    }
+    if (parsed === null) {
+      for (const [id, kept] of this.#threads)
+        if (kept.summary.heardAt != null) this.#seen.set(id, kept.summary.heardAt);
+      await this.#writeSeen();
+    } else {
+      for (const [id, time] of Object.entries(parsed)) {
+        const thread = WorkThreadId.safeParse(id);
+        if (thread.success && this.#threads.has(thread.data)) this.#seen.set(thread.data, time);
+      }
+    }
+    for (const [id, time] of this.#seen) {
+      const kept = this.#threads.get(id);
+      if (kept !== undefined) kept.summary = { ...kept.summary, seenAt: time };
+    }
+  }
+
+  async #writeSeen(): Promise<void> {
+    await writeFileAtomic(
+      join(this.folder, SEEN),
+      `${JSON.stringify(Object.fromEntries(this.#seen))}\n`,
+    );
   }
 
   /** A thread's file folded; a last line cut short is dropped from the file; a line it cannot read is skipped. */

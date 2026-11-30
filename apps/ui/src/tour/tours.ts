@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** A thread with news from its chat has a dot until it is read (#118). */
+const WORKBENCH_NEWS_TOUR: Tour = {
+  id: "workbench-news-2026-11-30",
+  title: "Threads with news",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "A dot for news",
+      text: "When a chat writes in a thread, asks there or moves its progress, the thread gets a dot in <b>Workbench</b>, and Workbench's button a dot too. Reading the thread clears it, on every device; nothing is sent as a notification.",
+      action: next,
+    },
+  ],
+};
+
 /** A message asking for several things becomes a thread for each. */
 const WORKBENCH_SPLIT_TOUR: Tour = {
   id: "workbench-split-2026-11-30",
@@ -4149,6 +4165,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-news",
+    when: "2026-11-30T23:04:00Z",
+    summary:
+      "A Workbench thread its chat added something to since you last read it has a dot, and Workbench's button too (Details on a phone); reading the thread clears it on every device. No notification goes out.",
+    tours: [WORKBENCH_NEWS_TOUR],
+  },
   {
     id: "2026-11-30-workbench-split",
     when: "2026-11-30T22:58:00Z",

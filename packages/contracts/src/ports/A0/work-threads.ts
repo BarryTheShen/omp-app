@@ -251,6 +251,13 @@ export const WorkThreadSummary = z.strictObject({
   /** The latest entry that has words, cut short, for the row. */
   last: z.strictObject({ type: z.string(), text: z.string(), at: z.number() }).nullable(),
   entries: z.number().int().min(1),
+  /**
+   * The latest entry a chat or the app added that the person has not written (words, a question, progress, a link):
+   * what can be new to them. Null before any; absent from an older server.
+   */
+  heardAt: z.number().nullable().optional(),
+  /** When the person last read the thread, on any device (`seen`); absent before they did, or from an older server. */
+  seenAt: z.number().optional(),
 });
 export type WorkThreadSummary = z.infer<typeof WorkThreadSummary>;
 
@@ -345,6 +352,11 @@ export const WorkThreadsPort = definePort({
       args: z.strictObject({ ...ById, owner: ThreadId.nullable() }),
       result: WorkThreadSummary,
     },
+    /**
+     * The person read the thread up to `at` (the newest entry their page showed): it is no longer new to them, on any
+     * device. A time before the one kept changes nothing.
+     */
+    seen: { args: z.strictObject({ ...ById, at: z.number() }), result: WorkThreadSummary },
     setMainChat: { args: z.strictObject({ threadId: ThreadId.nullable() }), result: z.null() },
   },
   events: {

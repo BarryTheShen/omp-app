@@ -8,7 +8,7 @@ import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { PANELS } from "./registry";
-import { useWorkbenchWaiting } from "./workbench/threads";
+import { newIn, useWorkbenchWaiting } from "./workbench/threads";
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -32,6 +32,8 @@ export function PanelRail({
   const { open, panel } = usePanelState();
   // What stops the chat (omp's questions, a plan) and its threads that wait on you: counted on Workbench's button.
   const workbenchWaiting = useWorkbenchWaiting(chat, workThreads);
+  // Its threads with something new since you read them: a dot, when nothing waits on you there (the count says more).
+  const workbenchNew = newIn(chat?.threadId ?? null, workThreads);
   return (
     <nav
       aria-label="Side panel"
@@ -43,7 +45,13 @@ export function PanelRail({
       {PANELS.map((item) => {
         const shown = open && item.id === panel;
         const count = item.id === "workbench" ? workbenchWaiting : 0;
-        const label = count > 0 ? `${item.title}, ${count} waiting for you` : item.title;
+        const fresh = item.id === "workbench" && count === 0 && workbenchNew > 0;
+        const label =
+          count > 0
+            ? `${item.title}, ${count} waiting for you`
+            : fresh
+              ? `${item.title}, ${workbenchNew} with news`
+              : item.title;
         return (
           <Tooltip key={item.id}>
             <TooltipTrigger
@@ -66,6 +74,13 @@ export function PanelRail({
                 >
                   {count}
                 </span>
+              )}
+              {fresh && (
+                <span
+                  data-new=""
+                  aria-hidden="true"
+                  className="absolute top-0.5 right-0.5 size-2 rounded-full bg-primary"
+                />
               )}
             </TooltipTrigger>
             <TooltipContent side="left">

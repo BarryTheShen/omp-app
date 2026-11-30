@@ -281,6 +281,77 @@ describe("Workbench threads", () => {
     ]);
   });
 
+  test("mark what a chat adds as new to the person until they read it, kept across a restart", async () => {
+    const root = await folder();
+    const clock = { now: 1_000 };
+    const store = await open(root, clock);
+    const isNew = (summary: { heardAt?: number | null; seenAt?: number }) =>
+      summary.heardAt != null && summary.heardAt > (summary.seenAt ?? 0);
+    // The person's own thread and words are never news to them.
+    const mine = await store.open({ title: "Mine", kind: "task", text: "do it", owner: CHAT }, YOU);
+    expect(mine.heardAt).toBeNull();
+    clock.now = 2_000;
+    expect(isNew((await store.post(mine.id, { type: "message", text: "more" }, YOU)).summary)).toBe(
+      false,
+    );
+    // A chat's update is; a close by the chat, an answer handed over, or the app's idle note is not.
+    clock.now = 3_000;
+    const told = (
+      await store.post(mine.id, { type: "update", text: "Done the first part." }, AGENT)
+    ).summary;
+    expect(told.heardAt).toBe(3_000);
+    expect(isNew(told)).toBe(true);
+    clock.now = 4_000;
+    const closed = (await store.post(mine.id, { type: "state", state: "closed" }, AGENT)).summary;
+    expect(closed.heardAt).toBe(3_000);
+    // A thread a chat opens is news at once.
+    const theirs = await store.open(
+      { title: "Theirs", kind: "question", text: "", owner: CHAT },
+      AGENT,
+    );
+    expect(isNew(theirs)).toBe(true);
+    // Read: not new; a time before the kept one moves nothing back, one ahead of now is kept as now.
+    clock.now = 5_000;
+    const read = await store.seen(mine.id, 3_000);
+    expect(read.seenAt).toBe(3_000);
+    expect(isNew(read)).toBe(false);
+    expect((await store.seen(mine.id, 2_000)).seenAt).toBe(3_000);
+    expect((await store.seen(theirs.id, 9_999_999)).seenAt).toBe(5_000);
+    // News after the read lights it again.
+    clock.now = 6_000;
+    expect(
+      isNew(
+        (await store.post(mine.id, { type: "progress", progress: { done: 1, total: 2 } }, AGENT))
+          .summary,
+      ),
+    ).toBe(true);
+    await store.settled();
+    const again = await open(root, clock);
+    const byId = new Map(again.list().map((summary) => [summary.id, summary]));
+    expect(byId.get(mine.id)).toMatchObject({ heardAt: 6_000, seenAt: 3_000 });
+    expect(byId.get(theirs.id)).toMatchObject({ heardAt: 4_000, seenAt: 5_000 });
+    await expect(again.seen(WorkThreadId.parse("nosuch1"), 1)).rejects.toBeInstanceOf(
+      WorkThreadRefused,
+    );
+  });
+
+  test("count every thread as read on the first start after the update, so nothing lights up at once", async () => {
+    const root = await folder();
+    const clock = { now: 1_000 };
+    const before = await open(root, clock);
+    const thread = await before.open({ title: "Old", kind: "task", text: "", owner: CHAT }, AGENT);
+    clock.now = 2_000;
+    await before.post(thread.id, { type: "update", text: "News from before the update." }, AGENT);
+    await before.settled();
+    // As a server from before it left the folder: no seen file.
+    await rm(join(before.folder, "seen.json"));
+    const after = await open(root, clock);
+    expect(after.list()[0]).toMatchObject({ heardAt: 2_000, seenAt: 2_000 });
+    expect(JSON.parse(await readFile(join(after.folder, "seen.json"), "utf8"))).toEqual({
+      [thread.id]: 2_000,
+    });
+  });
+
   test("show a row's latest words as plain text: Markdown's marks off, its lines joined", async () => {
     const store = await open(await folder());
     const thread = await store.open(

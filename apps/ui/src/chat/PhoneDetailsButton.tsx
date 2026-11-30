@@ -20,11 +20,14 @@ const NO_CHAT = {
 export function PhoneDetailsButton({
   chat,
   waiting,
+  fresh,
   onOpen,
 }: {
   readonly chat: ChatController | null;
   /** What of the chat waits on you (its Workbench's count, as the side panel's button shows it on a computer). */
   readonly waiting: number;
+  /** Its Workbench threads with something new since you read them: a dot when nothing waits on you. */
+  readonly fresh: number;
   /** Opens the chat's details at `panel`, or at the panel shown last (`null`). */
   readonly onOpen: (panel: "progress" | "agents" | "workbench" | null) => void;
 }): ReactNode {
@@ -36,7 +39,8 @@ export function PhoneDetailsButton({
   const running = agents.filter(
     (agent) => agent.status === "running" || agent.status === "pending",
   ).length;
-  // Something waits on you: the button carries its count, as the side panel's Workbench button does, and opens there.
+  // Something waits on you: the button carries its count, as the side panel's Workbench button does, and opens there;
+  // a thread with news only, a dot.
   const badge =
     waiting > 0 ? (
       <span
@@ -45,8 +49,16 @@ export function PhoneDetailsButton({
       >
         {waiting}
       </span>
+    ) : fresh > 0 ? (
+      <span
+        data-new=""
+        aria-hidden="true"
+        className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary"
+      />
     ) : null;
-  const waits = waiting > 0 ? `${waiting} waiting for you. ` : "";
+  const waits =
+    waiting > 0 ? `${waiting} waiting for you. ` : fresh > 0 ? `${fresh} with news. ` : "";
+  const workbench = waiting > 0 || fresh > 0;
   if (tasks.length === 0 && agents.length === 0)
     return (
       <Button
@@ -55,7 +67,7 @@ export function PhoneDetailsButton({
         className="relative size-11 shrink-0 text-t2"
         aria-label={`${waits}Details`}
         data-tour="chat-details-button"
-        onClick={() => onOpen(waiting > 0 ? "workbench" : null)}
+        onClick={() => onOpen(workbench ? "workbench" : null)}
       >
         <Info />
         {badge}
@@ -77,7 +89,7 @@ export function PhoneDetailsButton({
       className="relative h-11 shrink-0 gap-2 px-2 text-xs text-t2 tabular-nums"
       aria-label={`${waits}${said}. Details`}
       data-tour="chat-details-button"
-      onClick={() => onOpen(waiting > 0 ? "workbench" : tasks.length > 0 ? "progress" : "agents")}
+      onClick={() => onOpen(workbench ? "workbench" : tasks.length > 0 ? "progress" : "agents")}
     >
       {tasks.length > 0 && (
         <span data-tour="todos" className="flex items-center gap-1">

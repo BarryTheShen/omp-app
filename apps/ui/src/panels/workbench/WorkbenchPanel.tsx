@@ -32,6 +32,7 @@ import {
 import {
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -55,6 +56,7 @@ import {
   FILTERS,
   type Filter,
   filtered,
+  isNew,
   sinceText,
   tabName,
   threadFromMessage,
@@ -404,12 +406,13 @@ export function ThreadRow({
 }): ReactNode {
   const now = useMinute();
   const waiting = waitsOnYou(thread);
+  const fresh = isNew(thread);
   const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
   const waits = waiting ? `, waiting on you: ${questions}` : "";
   return (
     <button
       type="button"
-      aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}`}
+      aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}${fresh ? ", new since you read it" : ""}`}
       title={thread.title}
       onClick={onOpen}
       className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""}`}
@@ -418,9 +421,19 @@ export function ThreadRow({
         <span className="flex shrink-0 text-t3" title={kindLabel(thread.kind)}>
           <KindMark kind={thread.kind} />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium text-t1">
+        <span
+          className={`min-w-0 flex-1 truncate text-[0.8125rem] text-t1 ${fresh ? "font-semibold" : "font-medium"}`}
+        >
           {thread.title}
         </span>
+        {fresh && (
+          <span
+            data-new=""
+            aria-hidden="true"
+            title="New since you read it"
+            className="size-2 shrink-0 rounded-full bg-primary"
+          />
+        )}
         <time
           dateTime={new Date(thread.updatedAt).toISOString()}
           title={WHEN.format(thread.updatedAt)}
@@ -652,6 +665,23 @@ export function ThreadView({
     }
     if (atEnd.current) list.scrollTop = list.scrollHeight;
   }, [count]);
+  // Shown, the thread is read: what was new in it is not any more, on every device (the dot in the list and on
+  // Workbench's button). A page in the background marks it once it is looked at.
+  const heardAt = read?.summary.heardAt ?? null;
+  const seenAt = read?.summary.seenAt ?? 0;
+  useEffect(() => {
+    if (heardAt === null || heardAt <= seenAt) return;
+    const mark = (): void => {
+      if (document.visibilityState === "visible")
+        void client
+          .port(WorkThreadsPort)
+          .seen({ id, at: heardAt })
+          .catch(() => undefined);
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [client, id, heardAt, seenAt]);
   const back = (
     <Button
       size="sm"
