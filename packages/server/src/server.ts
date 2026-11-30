@@ -140,6 +140,19 @@ function originAllowed(origin: string | null, policy: UpgradePolicy): boolean {
   return (policy.origins ?? defaultOrigins(policy.port)).includes(origin);
 }
 
+/**
+ * The app's own native shells, which carry its pages inside them: the iPhone app's (Capacitor serves them from this
+ * origin, #112). Such a page pairs with a one-time code (or a request a paired device allows) and opens the socket with
+ * the device key it was given; it never signs in with the launch token, and a removed device's key stops working.
+ */
+export const NATIVE_APP_ORIGINS: readonly string[] = ["capacitor://localhost"];
+
+/** Whether a request comes from one of the app's native shells, to an address of this server. */
+export function fromNativeApp(request: Request, policy: UpgradePolicy): boolean {
+  const origin = request.headers.get("origin");
+  return origin !== null && NATIVE_APP_ORIGINS.includes(origin) && hostAllowed(request, policy);
+}
+
 function hostAllowed(request: Request, policy: UpgradePolicy): boolean {
   const host = request.headers.get("host")?.toLowerCase();
   if (host !== undefined && host === policy.remote?.host) return true;
@@ -188,7 +201,8 @@ export function authorizeWebSocketUpgrade(
   const url = new URL(request.url);
   const candidate = url.searchParams.get("token") ?? "";
   if (!hostAllowed(request, policy)) return forbiddenUpgrade();
-  if (!originAllowed(request.headers.get("origin"), policy)) {
+  const native = fromNativeApp(request, policy);
+  if (!native && !originAllowed(request.headers.get("origin"), policy)) {
     return { closeCode: 4403, reason: "origin not allowed" };
   }
   // The first key that names a paired device: the cookie, the protocols, then `?device=` (a panel loaded before its key
@@ -202,6 +216,8 @@ export function authorizeWebSocketUpgrade(
     const deviceId = key === undefined ? undefined : policy.deviceForKey?.(key);
     if (deviceId !== undefined) return { deviceId };
   }
+  // A native shell signs in with its device key only, never with the launch token.
+  if (native) return { closeCode: 4401, reason: "not paired" };
   const remotePage =
     policy.remote !== undefined && request.headers.get("origin") === policy.remote.origin;
   if (policy.deviceForKey !== undefined && (candidate === "" || remotePage)) {
@@ -408,6 +424,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const answer = await pairingRoute(request, url, {
           pairing: devices,
           fromAppPage: (each) => fromAppPage(each, policy()),
+          fromNativeApp: (each) => fromNativeApp(each, policy()),
           fromThisComputer: (each) => fromThisComputer(each, bunServer.port ?? port),
           overHttps,
           isLaunchToken: (candidate) => constantTimeEqual(token, candidate),

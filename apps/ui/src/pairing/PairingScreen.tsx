@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WindowServerChoice } from "../desktop/ServerSection";
 import { embed, useEmbed } from "../lite/embed";
+import { nativeApp, pairingCodeOf, serverOriginOf } from "../native/app";
 import { reloadPage } from "../pageReload";
 import { guessThisDevice } from "./device-name";
 import { frameOfThisPage, pairingInsideNotice } from "./framed-by";
-import { askMachine, askToPair, claimPairing, enterPairingCode } from "./pairing-api";
+import { askMachine, askToPair, claimPairing, enterPairingCode, pairWith } from "./pairing-api";
 
 /** How often the screen asks whether its request was answered. */
 const CLAIM_EVERY_MS = 1_500;
@@ -22,17 +23,27 @@ type AskState =
 /** The digits as shown: "482 913". */
 const spaced = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`;
 
-/** A panel whose host keeps its key (`/lite?embed=1`) asks for it with the answer that pairs. */
-const keep = embed?.keepsCredential === true ? "host" : null;
+/**
+ * A panel whose host keeps its key (`/lite?embed=1`), and the iPhone app, which keeps it in the Keychain, ask for it with
+ * the answer that pairs.
+ */
+const keep = embed?.keepsCredential === true || nativeApp !== null ? "host" : null;
 
 /**
  * Into the app: the address loses the pairing code (its query, a panel's settings, stays), and the page loads again,
- * signed in by its new key: a cookie, or for a panel whose host keeps it, the key the host is handed first.
+ * signed in by its new key: a cookie, or for a panel whose host keeps it, the key the host is handed first; the iPhone
+ * app keeps the server's address with the key.
  */
-function openApp(key: string | undefined): void {
+function openApp(key: string | undefined, server: string | null): void {
   if (key !== undefined) embed?.keepCredential(key);
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-  reloadPage("paired");
+  const kept =
+    nativeApp !== null && key !== undefined && server !== null
+      ? nativeApp.keep({ origin: server, key })
+      : Promise.resolve();
+  void kept.then(() => {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    reloadPage("paired");
+  });
 }
 
 /**
@@ -66,14 +77,35 @@ export function PairingScreen({
   const [codeNote, setCodeNote] = useState<ReactNode>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The iPhone app asks for the server's address (the one paired with before is offered again); a page is the server's.
+  const serverId = useId();
+  const [server, setServer] = useState("");
+  const serverOrigin = nativeApp === null ? null : serverOriginOf(server);
+  /** Points the pairing calls at the server; false (with a word why) when the app has no address yet. */
+  const toServer = (): boolean => {
+    if (nativeApp === null) return true;
+    if (serverOrigin === null) {
+      setProblem("Enter your server's address first, as you open it in a browser.");
+      return false;
+    }
+    pairWith(serverOrigin);
+    return true;
+  };
 
   useEffect(() => {
     let alive = true;
-    void askMachine().then((asked) => {
-      if (!alive) return;
-      setMachine(asked);
+    if (nativeApp !== null) {
+      // The app's page is no computer of the server's: no name to ask for; the address used before comes back.
       setMachineAsked(true);
-    });
+      void nativeApp.lastOrigin().then((last) => {
+        if (alive && last !== null) setServer((now) => (now === "" ? last : now));
+      });
+    } else
+      void askMachine().then((asked) => {
+        if (!alive) return;
+        setMachine(asked);
+        setMachineAsked(true);
+      });
     return () => {
       alive = false;
     };
@@ -96,7 +128,7 @@ export function PairingScreen({
             const claimed = answer.value;
             if (claimed.status === "paired") {
               alive = false;
-              openApp(claimed.key);
+              openApp(claimed.key, serverOrigin);
               return;
             }
             if (claimed.status === "denied" || claimed.status === "expired") {
@@ -113,10 +145,11 @@ export function PairingScreen({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [waitingFor]);
+  }, [waitingFor, serverOrigin]);
 
   const startAsking = (): void => {
     setProblem(null);
+    if (!toServer()) return;
     setAsk({ kind: "asking" });
     void frameOfThisPage()
       .then((frame) => askToPair(name.trim(), guess.kind, frame))
@@ -132,9 +165,10 @@ export function PairingScreen({
   const submitCode = (event?: FormEvent): void => {
     event?.preventDefault();
     if (busy) return;
-    setBusy(true);
     setProblem(null);
     setCodeNote(null);
+    if (!toServer()) return;
+    setBusy(true);
     void frameOfThisPage()
       .then((frame) =>
         enterPairingCode(normalizePairingCode(code), name.trim(), guess.kind, keep, frame),
@@ -145,7 +179,7 @@ export function PairingScreen({
           return;
         }
         const entered = answer.value;
-        if (entered.status === "paired") openApp(entered.key);
+        if (entered.status === "paired") openApp(entered.key, serverOrigin);
         else if (entered.status === "wrong")
           setCodeNote(
             `That code is not right: ${entered.triesLeft} ${entered.triesLeft === 1 ? "try" : "tries"} left.`,
@@ -172,18 +206,47 @@ export function PairingScreen({
   });
 
   const nameField = (
-    <div className="flex flex-col gap-1.5 text-left">
-      <label htmlFor={nameId} className="text-xs text-t3">
-        This device's name
-      </label>
-      <Input
-        id={nameId}
-        value={name}
-        maxLength={60}
-        onChange={(event) => setTypedName(event.target.value)}
-        disabled={ask.kind === "asking" || ask.kind === "waiting"}
-      />
-    </div>
+    <>
+      {nativeApp !== null && (
+        <div className="flex flex-col gap-1.5 text-left">
+          <label htmlFor={serverId} className="text-xs text-t3">
+            Your server's address
+          </label>
+          <Input
+            id={serverId}
+            value={server}
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="https://your-computer.your-tailnet.ts.net"
+            // A pairing link pasted whole (`https://…/#pair=<code>`) gives both the address and the code.
+            onChange={(event) => {
+              const typed = event.target.value;
+              const pasted = pairingCodeOf(typed);
+              if (pasted !== null) {
+                setServer(serverOriginOf(typed) ?? typed);
+                setCode(pasted);
+                setMode("code");
+              } else setServer(typed);
+            }}
+            disabled={ask.kind === "asking" || ask.kind === "waiting"}
+          />
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5 text-left">
+        <label htmlFor={nameId} className="text-xs text-t3">
+          This device's name
+        </label>
+        <Input
+          id={nameId}
+          value={name}
+          maxLength={60}
+          onChange={(event) => setTypedName(event.target.value)}
+          disabled={ask.kind === "asking" || ask.kind === "waiting"}
+        />
+      </div>
+    </>
   );
 
   return (

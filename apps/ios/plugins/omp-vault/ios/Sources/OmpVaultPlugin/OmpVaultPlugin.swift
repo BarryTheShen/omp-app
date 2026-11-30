@@ -1,0 +1,76 @@
+import Foundation
+import Security
+import Capacitor
+
+/// The paired server's address and the device key it gave the app, kept in the iPhone's Keychain (#112). The key opens
+/// the app's connection to that server; it stays on this phone only (`ThisDeviceOnly`), survives app updates and
+/// signature refreshes with the same Apple ID, and is readable once the phone was unlocked after a restart.
+@objc(OmpVaultPlugin)
+public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "OmpVaultPlugin"
+    public let jsName = "OmpVault"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetKey", returnType: CAPPluginReturnPromise)
+    ]
+
+    private let service = "app.ompapp.client.server"
+    private let originAccount = "origin"
+    private let keyAccount = "key"
+
+    @objc func get(_ call: CAPPluginCall) {
+        var result: [String: Any] = [:]
+        if let origin = read(originAccount) { result["origin"] = origin }
+        if let key = read(keyAccount) { result["key"] = key }
+        call.resolve(result)
+    }
+
+    @objc func set(_ call: CAPPluginCall) {
+        guard let origin = call.getString("origin"), let key = call.getString("key"),
+              !origin.isEmpty, !key.isEmpty else {
+            call.reject("An address and a key are needed")
+            return
+        }
+        guard write(originAccount, origin), write(keyAccount, key) else {
+            call.reject("The Keychain did not keep them")
+            return
+        }
+        call.resolve()
+    }
+
+    @objc func forgetKey(_ call: CAPPluginCall) {
+        remove(keyAccount)
+        call.resolve()
+    }
+
+    private func query(_ account: String) -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    private func read(_ account: String) -> String? {
+        var request = query(account)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var found: AnyObject?
+        guard SecItemCopyMatching(request as CFDictionary, &found) == errSecSuccess,
+              let data = found as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func write(_ account: String, _ value: String) -> Bool {
+        remove(account)
+        var item = query(account)
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    private func remove(_ account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@omp-app/ios",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "bun run --cwd ../ui build && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/ios": "8.6.3",
+    "omp-vault": "file:./plugins/omp-vault"
+  }
+}
