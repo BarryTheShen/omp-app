@@ -4026,11 +4026,34 @@ const OMP_19_1_1_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.3.0 (2026-11-30). */
+const OMP_19_3_0_TOUR: Tour = {
+  id: "omp-19-3-0",
+  title: "omp 19.3.0",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.3.0",
+      text: "Your chats run on omp 19.3.0 now, up from 19.1.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-omp-19-3-0",
+    when: "2026-11-30T07:33:55Z",
+    summary:
+      "Your chats run on omp 19.3.0 now, up from 19.1.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_3_0_TOUR],
+  },
   {
     id: "2026-11-29-workbench-question-timer",
     when: "2026-11-29T18:05:00Z",

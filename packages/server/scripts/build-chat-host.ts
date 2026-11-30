@@ -73,7 +73,9 @@ async function embeddedStatsDashboard(): Promise<Record<string, string>> {
 
 /**
  * omp's packages in its legacy-module registry, as `BUNDLED_PACKAGES` in its `scripts/legacy-pi-virtual-module.ts` at
- * v18.18.5 names them by monorepo folder (agent, ai, catalog, coding-agent, natives, tui, utils).
+ * v19.3.0 names them by monorepo folder (agent, ai, catalog, coding-agent, natives, ui, utils, omptype). Since omp 19.2
+ * pi-tui has no root shim (its reactive runtime, theme and painter registries are shared through its modules), and
+ * omptype is shared so extensions use the host's schema runtime.
  */
 const LEGACY_PI_PACKAGES = [
   {
@@ -96,13 +98,9 @@ const LEGACY_PI_PACKAGES = [
     rootWildcard: null,
   },
   { name: "@oh-my-pi/pi-natives", identifier: "PiNatives", rootShim: null, rootWildcard: null },
-  {
-    name: "@oh-my-pi/pi-tui",
-    identifier: "PiTui",
-    rootShim: "legacy-pi-tui-shim.ts",
-    rootWildcard: "nested",
-  },
+  { name: "@oh-my-pi/pi-tui", identifier: "PiUi", rootShim: null, rootWildcard: "nested" },
   { name: "@oh-my-pi/pi-utils", identifier: "PiUtils", rootShim: null, rootWildcard: "flat" },
+  { name: "@oh-my-pi/omptype", identifier: "OmpType", rootShim: null, rootWildcard: "flat" },
 ] as const;
 
 function bindingForSubpath(identifier: string, subpath: string): string {
@@ -182,9 +180,13 @@ async function legacyPiModulesSource(): Promise<string> {
       if (!/\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/.test(sourceSuffix)) continue;
       const rootWildcard = exportPrefix === "" || exportPrefix === "/";
       if (rootWildcard && !pkg.rootWildcard) continue;
+      // A `.js` target names TypeScript sources: Bun resolves `x.js` to `x.ts` / `x.tsx` (omp 19.3).
+      const sourceSuffixes = sourceSuffix === ".js" ? [".ts", ".tsx"] : [sourceSuffix];
       const matches: string[] = [];
       try {
-        for await (const match of new Bun.Glob(`**/*${sourceSuffix}`).scan({
+        for await (const match of new Bun.Glob(
+          sourceSuffix === ".js" ? "**/*.{ts,tsx}" : `**/*${sourceSuffix}`,
+        ).scan({
           cwd: join(packageRoot, sourcePrefix),
           onlyFiles: true,
         })) {
@@ -194,9 +196,10 @@ async function legacyPiModulesSource(): Promise<string> {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       for (const match of matches.sort()) {
-        if (!match.endsWith(sourceSuffix)) continue;
+        const suffix = sourceSuffixes.find((candidate) => match.endsWith(candidate));
+        if (suffix === undefined) continue;
         if (rootWildcard && pkg.rootWildcard === "flat" && match.includes("/")) continue;
-        const basename = match.slice(0, match.length - sourceSuffix.length);
+        const basename = match.slice(0, match.length - suffix.length);
         const segments = basename.split("/");
         if (segments.some((segment) => segment.startsWith(".") || segment.startsWith("_")))
           continue;
@@ -251,7 +254,9 @@ const output = await Bun.build({
   format: "esm",
   bytecode: true,
   splitting: true,
-  naming: { chunk: "chunks/[name]-[hash].[ext]" },
+  // As omp 19.3's compile-binary.ts: the registry imports every exported module, so side-effect-only modules become
+  // facade chunks of identical content and hash; the source folder in each name keeps same-named ones apart.
+  naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
   minify: { identifiers: false, keepNames: true },
   plugins: [createJsonParsePlugin(), await legacyPiModulesPlugin()],
   compile: {

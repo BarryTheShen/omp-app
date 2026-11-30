@@ -59,11 +59,11 @@ describe("the chat host's search engines", () => {
           keyPage: "https://kagi.com/settings/api",
           keyHint: "KG_...",
         });
-        // Kimi's key is Kimi Code's sign-in.
+        // Kimi's key is Kimi Code's sign-in (omp 19.3 names it "Kimi Code (China)"; the global one is another provider).
         expect(engineIn(engines, "kimi")).toMatchObject({
           access: "sign_in",
           keyProvider: "kimi-code",
-          keyProviderName: "Kimi Code",
+          keyProviderName: "Kimi Code (China)",
         });
         expect(engineIn(engines, "duckduckgo")).toMatchObject({ access: "none", ready: true });
         // The session model's placeholder is no engine.
@@ -132,7 +132,7 @@ describe("the chat host's search engines", () => {
         await expect(
           chat.client.request("set_search_key", { engine: "kimi", key: KEY_A }),
         ).rejects.toMatchObject({
-          message: "Kimi signs in with a Kimi Code account, not a key.",
+          message: "Kimi signs in with a Kimi Code (China) account, not a key.",
         });
         await expect(
           chat.client.request("set_search_key", { engine: "nope", key: KEY_A }),

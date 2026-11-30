@@ -146,8 +146,8 @@ export type SlashCommandSource = ChatHostCommand["source"];
 export type ContextUsage = NonNullable<ChatHostState["contextUsage"]>;
 export type { BashResult } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
 export type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
-export type { Goal } from "@oh-my-pi/pi-tui/tools/goal";
-export type { TodoItem, TodoPhase } from "@oh-my-pi/pi-tui/tools/todo";
+export type { Goal } from "@oh-my-pi/pi-coding-agent/tools/details/goal";
+export type { TodoItem, TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 
 // Subagents.
 export type {

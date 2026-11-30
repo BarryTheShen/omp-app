@@ -97,7 +97,7 @@ jobs:
 
       # The chat host (packages/server/scripts/build-chat-host.ts) is compiled by the Bun omp's release is built with,
       # which that script names; on Bun 1.3.14 each chat kept about 130 MB more memory. The build scripts read CHAT_HOST_BUN.
-      - name: Install Bun 1.4.4 for the chat host
+      - name: Install Bun 1.4.5 for the chat host
         if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chat-host-bun"
           cd "$RUNNER_TEMP/chat-host-bun"
-          gh release download bun-v1.4.4 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
+          gh release download bun-v1.4.5 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
           grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
           unzip -q bun-linux-x64.zip
           echo "CHAT_HOST_BUN=$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" >>"$GITHUB_ENV"
@@ -340,13 +340,13 @@ jobs:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false
 
-      - name: Install Bun 1.3.14, and 1.4.4 for the chat host
+      - name: Install Bun 1.3.14, and 1.4.5 for the chat host
         env:
           GH_TOKEN: ${{ github.token }}
           ASSET: ${{ matrix.bun }}
         run: |
           set -euo pipefail
-          for version in 1.3.14 1.4.4; do
+          for version in 1.3.14 1.4.5; do
             mkdir -p "$RUNNER_TEMP/bun-$version"
             cd "$RUNNER_TEMP/bun-$version"
             gh release download "bun-v$version" --repo oven-sh/bun --pattern "$ASSET.zip" --pattern SHASUMS256.txt
@@ -354,7 +354,7 @@ jobs:
             unzip -q "$ASSET.zip"
           done
           echo "$RUNNER_TEMP/bun-1.3.14/$ASSET" >>"$GITHUB_PATH"
-          echo "CHAT_HOST_BUN=$RUNNER_TEMP/bun-1.4.4/$ASSET/bun" >>"$GITHUB_ENV"
+          echo "CHAT_HOST_BUN=$RUNNER_TEMP/bun-1.4.5/$ASSET/bun" >>"$GITHUB_ENV"
 
       - name: Install Rust (stable)
         run: |

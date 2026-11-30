@@ -4,12 +4,12 @@
  */
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import type {
   SubagentEventPayload,
   SubagentLifecyclePayload,
   SubagentProgressPayload,
 } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { AgentProgress } from "@oh-my-pi/pi-tui/tools/task";
 import { z } from "zod";
 
 /** `off`: no events; `progress`: lifecycle and progress events; `events`: also each subagent's own session events. */

@@ -16,8 +16,8 @@ import {
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import { isMCPToolName } from "@oh-my-pi/pi-coding-agent/tools/builtin-names";
+import { PROPOSE_COMMAND_NAME } from "@oh-my-pi/pi-coding-agent/tools/details/resolve";
 import { proposeDispatchDetails } from "@oh-my-pi/pi-coding-agent/tools/resolve";
-import { PROPOSE_COMMAND_NAME } from "@oh-my-pi/pi-tui/tools/resolve";
 import { prompt } from "@oh-my-pi/pi-utils";
 import type { ApprovePlanResult, PlanFile, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import approvedPlanPrompt from "../../node_modules/@oh-my-pi/pi-coding-agent/src/prompts/system/plan-mode-approved.md" with {
@@ -91,8 +91,9 @@ export class PlanMode {
     }
     if (enabled) await this.#enter();
     else if (session.getPlanModeState()?.enabled && session.isStreaming) {
-      // Inside omp's mode-exit teardown, so a message queued during the stopped turn starts once the tools are back.
-      await session.runModeExitTeardown(async () => {
+      // Inside omp's teardown that holds queued turns, so a message queued during the stopped turn starts once the
+      // tools are back (omp 19.3 renamed `runModeExitTeardown` to `withQueueDrainPaused`).
+      await session.withQueueDrainPaused(async () => {
         await this.#interrupt();
         await this.#leave({ persist: true });
       });

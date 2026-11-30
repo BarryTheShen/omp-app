@@ -85,8 +85,8 @@ const LOOK_MS = 1_500;
 export interface RelayDiscovery {
   /** Lists `port` for the chats until the returned function runs. */
   publish(port: number): Promise<() => Promise<void>>;
-  /** The relays published now, as `http://127.0.0.1:<port>`, the newest first. */
-  endpoints(): string[];
+  /** The relays published now, as `http://127.0.0.1:<port>`, the newest first (omp 19.3 also asks Windows: async). */
+  endpoints(): Promise<string[]>;
 }
 
 const OMP_DISCOVERY: RelayDiscovery = {
@@ -230,7 +230,7 @@ export class EdgeRelay implements RelayHost {
         ? this.#remote.relay.address()
         : this.#carriers > 0
           ? own
-          : (this.#discovery.endpoints().find((published) => published !== own) ?? own);
+          : ((await this.#discovery.endpoints()).find((published) => published !== own) ?? own);
     this.#state = await this.#look(address);
     return this.#state;
   }

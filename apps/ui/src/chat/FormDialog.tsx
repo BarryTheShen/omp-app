@@ -56,6 +56,7 @@ function Spans({ spans }: { readonly spans: readonly FormSpan[] }): ReactNode {
       );
     if (span.style === "strong") return <strong key={key}>{span.text}</strong>;
     if (span.style === "em") return <em key={key}>{span.text}</em>;
+    if (span.style === "mark") return <mark key={key}>{span.text}</mark>;
     return <span key={key}>{span.text}</span>;
   });
 }

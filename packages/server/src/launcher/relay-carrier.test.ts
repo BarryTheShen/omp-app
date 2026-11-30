@@ -8,6 +8,12 @@ import { openDevicePairing } from "../devices";
 import { createAppServer } from "../server";
 import { startRelayCarrier } from "./relay-carrier";
 
+const OMP_VERSION = (
+  (await Bun.file(
+    join(import.meta.dir, "../../node_modules/@oh-my-pi/pi-coding-agent/package.json"),
+  ).json()) as { version: string }
+).version;
+
 function freePort(): number {
   const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const port = probe.port as number;
@@ -37,7 +43,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   // omp's discovery in memory: the real one writes under the user's `~/.omp`.
   const relay = new EdgeRelay({
     port: freePort(),
-    discovery: { publish: async () => async () => undefined, endpoints: () => [] },
+    discovery: { publish: async () => async () => undefined, endpoints: async () => [] },
   });
   cleanup.push(() => relay.stop());
   const app = createAppServer({
@@ -63,7 +69,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
       },
       say: (line) => said.push(line),
       // No relay of omp's native host on this computer: the user's own `~/.omp` is not read.
-      endpoints: () => [],
+      endpoints: async () => [],
     });
   const code = devices.desk.newCode().code;
   expect(await start("WRONG1")).toStartWith("Not paired: that code is not right");
@@ -130,7 +136,7 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
           published.splice(published.indexOf(port), 1);
         };
       },
-      endpoints: () => published.map((port) => `http://127.0.0.1:${port}`),
+      endpoints: async () => published.map((port) => `http://127.0.0.1:${port}`),
     },
   });
   cleanup.push(() => relay.stop());
@@ -190,7 +196,7 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
     code: devices.desk.newCode().code,
     askCode: async () => "",
     say: () => undefined,
-    endpoints: () => (browserRuns ? [`http://127.0.0.1:${browserRelay.port}`] : []),
+    endpoints: async () => (browserRuns ? [`http://127.0.0.1:${browserRelay.port}`] : []),
   });
   if (typeof carrier === "string") throw new Error(carrier);
   cleanup.push(() => carrier.stop());
@@ -211,7 +217,8 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
     ompRelayVersion: string;
   };
   expect(version.webSocketDebuggerUrl).toBe(`ws://${proxy}/cdp`);
-  expect(version.ompRelayVersion).toBe("19.1.1");
+  // The relay is omp's own (the installed omp's version), reached through the proxy.
+  expect(version.ompRelayVersion).toBe(OMP_VERSION);
   // A web page cannot use the proxy.
   expect(
     (await fetch(`http://${proxy}/json/version`, { headers: { origin: "https://example.com" } }))

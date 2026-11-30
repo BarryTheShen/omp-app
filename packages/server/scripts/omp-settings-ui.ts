@@ -12,12 +12,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { orderedSettings } from "@oh-my-pi/pi-coding-agent/config/all-settings";
-import {
-  SETTING_TABS,
-  TAB_GROUPS,
-  TAB_LEADS,
-  TAB_METADATA,
-} from "@oh-my-pi/pi-tui/overlays/settings-defs";
+import { SETTING_TABS, TAB_GROUPS } from "@oh-my-pi/pi-coding-agent/config/settings-defs";
+import { SETTINGS_PAGES } from "@oh-my-pi/pi-coding-agent/ui/overlays/settings/pages";
 
 /** The omp release the definitions come from: the version in the package folder `all-settings` resolves to. */
 function ompVersion(): string {
@@ -87,7 +83,9 @@ export interface UiSettings {
  * at omp 18.12.6; the keys after `branchSummary.enabled` (`tui.colorfulMarkdown`, `tui.maxFps`, `tui.motion`,
  * `tui.spinnerInterval`, `display.advisorCollapsedLines`, `btw.inject`, `composer.predictionAlternatives`,
  * `extensionHandlers.modeControl`, `extensionRenderers.*`, `async.printWake` and `session.worktreeScope`, which only
- * omp's resume pickers read) were decided at omp 18.18.5.
+ * omp's resume pickers read) were decided at omp 18.18.5; `display.toolActivity` (which replaced the terminal-only
+ * `display.hideToolActivity`), `startup.modelScopeNotice` (omp's start-up screen) and the `tui.*` keys after
+ * `session.worktreeScope` (all read only by `modes/interactive-mode.ts`) were decided at omp 19.3.0.
  * `completion.notify` and `error.notify` are not here: omp reads them only in its terminal, and the app
  * reads them too, for the desktop window's notifications (`apps/ui/src/desktop/notify.ts`).
  */
@@ -100,7 +98,7 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "composer.tokenRate",
   "display.cacheMissMarker",
   "display.collapseCompacted",
-  "display.hideToolActivity",
+  "display.toolActivity",
   "display.pinnedAgents",
   "display.shimmer",
   "display.showTokenUsage",
@@ -179,6 +177,17 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "extensionRenderers.transcriptPresenters",
   "async.printWake",
   "session.worktreeScope",
+  "startup.modelScopeNotice",
+  "tui.copyOnSelect",
+  "tui.exitTranscript",
+  "tui.fullscreenMouse",
+  "tui.screen",
+  "tui.scrollbar",
+  "tui.showLinkUrl",
+  "tui.vimShowCommand",
+  "tui.vimStartMode",
+  "tui.vimYankToClipboard",
+  "tui.wheelLines",
 ]);
 
 /**
@@ -352,8 +361,8 @@ export function ompSettingsForUi(): UiSettings {
     omp: ompVersion(),
     tabs: SETTING_TABS.map((id) => ({
       id,
-      label: TAB_METADATA[id].label,
-      lead: TAB_LEADS[id],
+      label: SETTINGS_PAGES[id].label,
+      lead: SETTINGS_PAGES[id].lead,
       groups: [...TAB_GROUPS[id]],
     })),
     settings,

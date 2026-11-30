@@ -327,8 +327,11 @@ realTest.describe("new UI settings", () => {
     );
     await openSettings(page);
     await tab(page, "Providers").click();
-    // The test environment gives omp an Anthropic key: signed in; the others are one choice away.
-    await expect(signIn.getByRole("listitem", { name: "Anthropic" })).toContainText("Signed in", {
+    // The test environment gives omp an Anthropic key: signed in; the others are one choice away. omp 19.3 names the
+    // provider "Anthropic (Claude Pro/Max)" beside a separate "…, 1-year token" sign-in.
+    await expect(
+      signIn.getByRole("listitem", { name: "Anthropic (Claude Pro/Max)", exact: true }),
+    ).toContainText("Signed in", {
       timeout: 30_000,
     });
     const signInButton = signIn.getByRole("button", { name: "Sign in", exact: true });

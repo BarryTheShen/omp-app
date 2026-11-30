@@ -3,7 +3,7 @@
  * (18.12.6 `modes/rpc/rpc-live.ts`, `rpc-mode.ts:2188-2211`).
  */
 import type { LiveTranscript } from "@oh-my-pi/pi-coding-agent/live/controller";
-import type { LivePhase } from "@oh-my-pi/pi-tui/apps/live-visualizer";
+import type { LivePhase } from "@oh-my-pi/pi-coding-agent/modes/view-model/apps/live-visualizer";
 import { z } from "zod";
 
 export const LiveStartParams = z.object({

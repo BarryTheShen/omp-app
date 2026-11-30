@@ -5,8 +5,12 @@
  * themselves, so here the extensions' providers stack on one that offers nothing, and the page shows their rows after its
  * own. Each row carries the text and caret the provider makes of the box when the row is taken.
  */
+
+import type {
+  AutocompleteItem,
+  AutocompleteProvider,
+} from "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete";
 import type { AutocompleteProviderFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import type { AutocompleteItem, AutocompleteProvider } from "@oh-my-pi/pi-tui/autocomplete";
 import type { ExtensionCompletion } from "@omp-app/contracts/chat-host";
 
 /** At most this many rows; a provider that offers more is cut. */

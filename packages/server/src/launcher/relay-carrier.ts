@@ -81,7 +81,7 @@ export interface RelayCarrierOptions {
   readonly askCode: () => Promise<string>;
   readonly say: (line: string) => void;
   /** The relays omp's native hosts published on this computer, newest first (omp's discovery unless given). */
-  readonly endpoints?: () => string[];
+  readonly endpoints?: () => Promise<string[]>;
 }
 
 /** A running carrier: `done` settles when it stops for good (its key removed, or `stop`). */

@@ -24,8 +24,15 @@ import {
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { getRoleInfo } from "@oh-my-pi/pi-coding-agent/config/model-roles";
+import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { createModelBrowserSource } from "@oh-my-pi/pi-coding-agent/modes/model-browser-source";
+import {
+  buildBrowserItems,
+  resolveRoleAssignments,
+  scopedRolePool,
+  sortModelItems,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/model-browser";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import {
   describeModelCompactionPoint,
@@ -37,18 +44,11 @@ import {
   cfgRetryFallbackChains,
 } from "@oh-my-pi/pi-coding-agent/session/settings";
 import {
-  buildBrowserItems,
-  resolveRoleAssignments,
-  scopedRolePool,
-  sortModelItems,
-} from "@oh-my-pi/pi-tui/overlays/model-browser";
-import { formatModelSelectorValue } from "@oh-my-pi/pi-tui/overlays/model-selector";
-import {
   AUTO_THINKING,
-  type ConfiguredThinkingLevel,
   concreteThinkingLevel,
   parseConfiguredThinkingLevel,
-} from "@oh-my-pi/pi-tui/thinking";
+} from "@oh-my-pi/pi-coding-agent/thinking/levels";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import type {
   AssignModelRoleParams,
   ClearModelRoleParams,

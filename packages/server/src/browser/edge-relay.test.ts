@@ -62,7 +62,7 @@ function memoryDiscovery(): RelayDiscovery & { readonly published: number[] } {
         published.splice(published.indexOf(port), 1);
       };
     },
-    endpoints: () => published.map((port) => `http://127.0.0.1:${port}`),
+    endpoints: async () => published.map((port) => `http://127.0.0.1:${port}`),
   };
 }
 

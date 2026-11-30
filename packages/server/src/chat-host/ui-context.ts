@@ -20,8 +20,10 @@ import {
   getExtensionUISelectOptionLabel,
   timedOutAskDialogResult,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import type { ExtensionTheme } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/render-types";
 import type { AutocompleteProviderFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import { type Theme, theme } from "@oh-my-pi/pi-tui/theme";
+import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import {
   type AskAnswer,
   type ChatHostHostMethod,
@@ -34,6 +36,14 @@ import {
   type UiEvent,
   type ValueAnswer,
 } from "@omp-app/contracts/chat-host";
+// omp's `.tsx` modules are outside its package exports (`./*` maps to `src/*.ts`): loaded by path, as omp's own runner
+// loads it, and typed from omp's own declaration of it (the server does not compile omp's JSX).
+// @ts-expect-error TS6142: the server's tsconfig has no `jsx`; the type comes from the declaration below.
+import { extensionTheme as extensionThemeByPath } from "../../node_modules/@oh-my-pi/pi-coding-agent/src/ui/extensions/render-output.tsx";
+
+const extensionTheme =
+  extensionThemeByPath as typeof import("@oh-my-pi/pi-coding-agent/ui/extensions/render-output").extensionTheme;
+
 import { formData, readForm, untouchedFormData } from "./form";
 
 interface PendingRequest {
@@ -559,25 +569,20 @@ export class HostUIContext implements ExtensionUIContext {
     this.completionProviders.push(factory);
   }
 
-  setEditorComponent(): void {}
-
-  getEditorComponent(): undefined {
-    return undefined;
-  }
-
-  get theme(): Theme {
-    return theme;
+  // As omp's RPC mode (`modes/rpc/rpc-mode.ts`): the theme a renderer reads, and no theme list or switching.
+  get theme(): ExtensionTheme {
+    return extensionTheme(currentTheme());
   }
 
   getAllThemes(): Promise<{ name: string; path: string | undefined }[]> {
     return Promise.resolve([]);
   }
 
-  getTheme(): Promise<Theme | undefined> {
+  getTheme(): Promise<ExtensionTheme | undefined> {
     return Promise.resolve(undefined);
   }
 
-  setTheme(): Promise<{ success: boolean; error?: string }> {
+  setTheme(_theme: string | Theme): Promise<{ success: boolean; error?: string }> {
     return Promise.resolve({ success: false, error: "Themes are not switched from the app" });
   }
 

@@ -12,15 +12,14 @@ import {
   fieldQuestions,
   type HtmlFormData,
   textValue,
-} from "@oh-my-pi/pi-tui/html-form/data";
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import {
   type HtmlForm,
   type FormBlock as OmpFormBlock,
   type FormField as OmpFormField,
   type FormSpan as OmpFormSpan,
   parseHtmlForm,
-} from "@oh-my-pi/pi-tui/html-form/parse";
-import { loadMedia, type Media, svgMedia } from "@oh-my-pi/pi-tui/media";
+} from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type {
   FormAnswer,
   FormBlock,
@@ -28,6 +27,7 @@ import type {
   FormField,
   FormSpan,
 } from "@omp-app/contracts/chat-host";
+import { loadMedia, type Media, svgMedia } from "./form-media";
 
 /** A form as omp parsed it, and as a page draws it. */
 export interface ReadForm {

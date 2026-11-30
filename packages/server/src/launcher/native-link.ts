@@ -22,7 +22,7 @@ export interface NativeLinkOptions {
   /** Opens a socket to the app as the paired device. */
   readonly connect: (url: string) => WebSocket;
   /** The relays published on this computer, newest first (omp's discovery unless given). */
-  readonly endpoints?: () => string[];
+  readonly endpoints?: () => Promise<string[]>;
   readonly say: (line: string) => void;
   /** The app answered 4401: this computer's device was removed. */
   readonly unpaired: () => void;
@@ -153,18 +153,26 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
       control.send(JSON.stringify({ t: "http", id: message.id, ...reply }));
   };
 
-  const look = (): void => {
-    if (stopped) return;
-    const relay = endpoints()[0] ?? null;
-    // A browser that quit, or another one newer: the link follows the relay the chats here would use.
-    if (linked !== null && linked.relay !== relay) {
-      linked.control.close(1000);
-      linked = null;
+  // One look at a time: omp's discovery is asynchronous (omp 19.3), and the timer must not stack them.
+  let looking = false;
+  const look = async (): Promise<void> => {
+    if (stopped || looking) return;
+    looking = true;
+    try {
+      const relay = (await endpoints().catch(() => []))[0] ?? null;
+      if (stopped) return;
+      // A browser that quit, or another one newer: the link follows the relay the chats here would use.
+      if (linked !== null && linked.relay !== relay) {
+        linked.control.close(1000);
+        linked = null;
+      }
+      if (relay !== null && linked === null && Date.now() >= retryAt) link(relay);
+    } finally {
+      looking = false;
     }
-    if (relay !== null && linked === null && Date.now() >= retryAt) link(relay);
   };
-  look();
-  const timer = setInterval(look, LOOK_MS);
+  void look();
+  const timer = setInterval(() => void look(), LOOK_MS);
   return {
     stop: () => {
       stopped = true;

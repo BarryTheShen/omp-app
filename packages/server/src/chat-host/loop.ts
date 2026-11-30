@@ -57,9 +57,9 @@ import {
   logoutCredential,
 } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/logout";
 import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "@oh-my-pi/pi-coding-agent/tools/todo";
 import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
-import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
 import {
   CHAT_HOST_FEATURES,
   CHAT_HOST_METHODS,

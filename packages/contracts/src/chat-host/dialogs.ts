@@ -8,7 +8,7 @@ import type {
   ExtensionApprovalPrompt,
   ExtensionWidgetOptions,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import type { ExtensionAskDialogQuestion } from "@oh-my-pi/pi-tui/overlays/ask-dialog";
+import type { ExtensionAskDialogQuestion } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/ask-dialog";
 import { z } from "zod";
 
 /** The dialog closed without an answer; `timedOut` when the server's own countdown ran out. */
@@ -117,7 +117,7 @@ export interface AskDialog extends Timed {
 /** A run of a form's text with its emphasis (omp's `FormSpan`); `"\n"` in `text` is a line break. */
 export interface FormSpan {
   readonly text: string;
-  readonly style?: "code" | "strong" | "em";
+  readonly style?: "code" | "strong" | "em" | "mark";
 }
 
 /** One answer of a choice: its label, and whether it is ticked at the start or cannot be picked. */

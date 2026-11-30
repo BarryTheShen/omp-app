@@ -5,8 +5,12 @@
  * `overlays/model-browser.ts`). The menu takes that order without the role and history steps, so each provider's newest
  * models come first, and lists the history apart, as Recent.
  */
+
+import {
+  buildBrowserItems,
+  sortModelItems,
+} from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/model-browser";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { buildBrowserItems, sortModelItems } from "@oh-my-pi/pi-tui/overlays/model-browser";
 import type { ModelMenu } from "@omp-app/contracts/chat-host";
 
 /** How many of omp's recently used models the menu lists. */

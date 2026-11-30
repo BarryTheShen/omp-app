@@ -116,8 +116,8 @@ import {
   cfgToolsApprovalMode,
   cfgToolsIntentTracing,
 } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { ensureTheme, initTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import { ensureTheme, initTheme } from "@oh-my-pi/pi-tui/theme";
 import {
   directoryIsMissing,
   getAgentDir,
@@ -157,7 +157,7 @@ export async function createChatSession(
   notice: NoticeSink,
 ): Promise<ChatSession> {
   const args = [...rawArgs];
-  await ensureTheme();
+  ensureTheme();
   const parsed = parseArgs(args);
   await applyStartupCwd(parsed);
   if (parsed.fileArgs.length > 0) {
@@ -218,13 +218,12 @@ export async function createChatSession(
   if (parsed.hideThinking) cfgHideThinkingBlock.override(settings, true);
   if (parsed.advisor) cfgAdvisorEnabled.override(settings, true);
   if (parsed.externalThinking) cfgExternalThinking.override(settings, true);
-  await initTheme(
-    false,
-    cfgSymbolPreset.get(settings),
-    cfgColorBlindMode.get(settings),
-    cfgThemeDark.get(settings),
-    cfgThemeLight.get(settings),
-  );
+  initTheme({
+    symbolPreset: cfgSymbolPreset.get(settings),
+    colorBlindMode: cfgColorBlindMode.get(settings),
+    dark: cfgThemeDark.get(settings),
+    light: cfgThemeLight.get(settings),
+  });
 
   await credentialScopedCaches;
   let scopedModels = await resolveScopedModels(parsed, modelRegistry, settings);
