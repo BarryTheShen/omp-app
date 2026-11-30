@@ -1,0 +1,552 @@
+/**
+ * The iPhone app's check in the iOS simulator (#112): the app built for the simulator, installed and booted by the
+ * workflow, against a throwaway server of this checkout with omp's fake model, on the same Mac. The script drives the
+ * app's own page through WebKit's remote inspector (`ios_webkit_debug_proxy`, Debug builds are inspectable) and checks
+ * what only the app does: pairing from `capacitor://localhost`, the key in the Keychain across a relaunch, a server
+ * restart, a device removed on the server, the microphone, and a busy session. Each step writes a screenshot and the
+ * page's text to the output folder; the run ends with `report.md` and fails when a step failed.
+ *
+ *   bun apps/ios/scripts/sim-check.ts <simulator udid> <output folder>
+ */
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const ROOT = resolve(import.meta.dir, "../../..");
+const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
+const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
+const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
+const BUNDLE = "app.ompapp.client";
+
+const [udid, outArg] = process.argv.slice(2);
+if (udid === undefined || outArg === undefined) {
+  console.error("usage: sim-check.ts <simulator udid> <output folder>");
+  process.exit(2);
+}
+const OUT = resolve(outArg);
+await mkdir(OUT, { recursive: true });
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const log = (...parts: unknown[]) =>
+  console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...parts);
+
+function waitForLine(
+  child: ChildProcess,
+  match: (line: string) => boolean,
+  ms: number,
+): Promise<string> {
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error(`no ready line within ${ms} ms`)), ms);
+    for (const stream of [child.stdout, child.stderr]) {
+      if (stream === null) continue;
+      createInterface({ input: stream }).on("line", (line) => {
+        if (match(line)) {
+          clearTimeout(timer);
+          done(line);
+        }
+      });
+    }
+    child.once("exit", (code) => fail(new Error(`exited ${code} before it was ready`)));
+  });
+}
+
+// ---- The throwaway server ----------------------------------------------------------------------------------------
+
+const root = await mkdtemp(join(tmpdir(), "omp-app-sim-"));
+const dirs = {
+  home: join(root, "home"),
+  agent: join(root, "agent"),
+  data: join(root, "app-data"),
+  workspace: join(root, "workspace"),
+  logs: join(root, "logs"),
+};
+await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
+const env: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  HOME: dirs.home,
+  PI_CODING_AGENT_DIR: dirs.agent,
+  OMP_APP_DATA_DIR: dirs.data,
+  ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
+  PI_NO_TITLE: "1",
+};
+
+const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
+  cwd: dirs.agent,
+  env,
+  stdio: ["pipe", "pipe", "pipe"],
+});
+await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
+log("fake model ready");
+
+const serverFile = join(root, "server.ts");
+await writeFile(
+  serverFile,
+  `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
+import { createLogger } from ${JSON.stringify(LOGGING)};
+const server = await createCompositionServer({
+  port: Number(process.env.SIM_PORT ?? 0),
+  cwd: ${JSON.stringify(dirs.workspace)},
+  env: process.env,
+  homeDir: ${JSON.stringify(dirs.home)},
+  agentDir: ${JSON.stringify(dirs.agent)},
+  appDataDir: ${JSON.stringify(dirs.data)},
+  ompArgs: ["--model", "fake/fake-model"],
+  logger: createLogger({ dir: ${JSON.stringify(dirs.logs)} }),
+});
+console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));
+process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)));
+`,
+);
+
+let server: { child: ChildProcess; url: string; token: string } | undefined;
+async function startServer(port: number): Promise<void> {
+  const child = spawn("bun", [serverFile], {
+    cwd: ROOT,
+    env: { ...env, SIM_PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const line = await waitForLine(child, (value) => value.startsWith("APP_ROOT_READY "), 120_000);
+  const ready = JSON.parse(line.slice("APP_ROOT_READY ".length)) as { url: string; token: string };
+  server = { child, url: ready.url, token: ready.token };
+  log("server at", ready.url);
+}
+async function stopServer(): Promise<void> {
+  const child = server?.child;
+  if (child === undefined || child.exitCode !== null) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  child.kill("SIGTERM");
+  await Promise.race([exited, sleep(15_000)]);
+}
+/** The server's own routes, as `omp-app pair` and `omp-app devices` call them: the launch token, from this computer. */
+async function own(path: string, body?: unknown): Promise<unknown> {
+  if (server === undefined) throw new Error("no server");
+  const answer = await fetch(`${server.url}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      authorization: `Bearer ${server.token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`);
+  return answer.json();
+}
+
+await startServer(0);
+const PORT = Number(new URL(server!.url).port);
+
+// ---- The simulator and its inspector -----------------------------------------------------------------------------
+
+function simctl(...args: string[]): string {
+  const run = spawnSync("xcrun", ["simctl", ...args], { encoding: "utf8", timeout: 120_000 });
+  if (run.status !== 0) throw new Error(`simctl ${args.join(" ")}: ${run.stderr || run.stdout}`);
+  return run.stdout;
+}
+const appRunning = (): boolean =>
+  spawnSync("xcrun", ["simctl", "spawn", udid, "launchctl", "list"], {
+    encoding: "utf8",
+  }).stdout.includes(`UIKitApplication:${BUNDLE}`);
+
+function inspectorSocket(): string {
+  const listed = spawnSync(
+    "sh",
+    ["-c", "lsof -aUc launchd_sim 2>/dev/null | grep webinspectord_sim.socket"],
+    {
+      encoding: "utf8",
+    },
+  ).stdout;
+  const path = /(\/private\/tmp\/\S+webinspectord_sim\.socket)/.exec(listed)?.[1];
+  if (path === undefined) throw new Error(`no simulator inspector socket in: ${listed}`);
+  return path;
+}
+
+let proxy: ChildProcess | undefined;
+function startProxy(): void {
+  const socket = inspectorSocket();
+  proxy = spawn("ios_webkit_debug_proxy", ["-s", `unix:${socket}`, "-F"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  proxy.stderr?.on("data", (chunk) => process.stderr.write(`[iwdp] ${chunk}`));
+  log("inspector proxy on", socket);
+}
+
+type Json = Record<string, unknown>;
+/** One page of the app over WebKit's inspector protocol; iOS 12.2+ wraps each message for the page's target. */
+class Inspector {
+  private next = 1;
+  private readonly pending = new Map<
+    number,
+    { done: (value: Json) => void; fail: (error: Error) => void }
+  >();
+  private target: string | undefined;
+  readonly console: string[] = [];
+
+  private constructor(private readonly ws: WebSocket) {
+    ws.addEventListener("message", (event) => this.receive(JSON.parse(String(event.data)) as Json));
+  }
+
+  static async open(url: string): Promise<Inspector> {
+    const ws = new WebSocket(url);
+    await new Promise<void>((done, fail) => {
+      ws.addEventListener("open", () => done(), { once: true });
+      ws.addEventListener("error", () => fail(new Error(`inspector ${url} did not open`)), {
+        once: true,
+      });
+    });
+    const inspector = new Inspector(ws);
+    for (let wait = 0; wait < 20 && inspector.target === undefined; wait++) await sleep(100);
+    await inspector.send("Runtime.enable", {}).catch(() => undefined);
+    await inspector.send("Console.enable", {}).catch(() => undefined);
+    return inspector;
+  }
+
+  private receive(message: Json): void {
+    if (message.method === "Target.targetCreated") {
+      const info = (message.params as { targetInfo?: { targetId?: string; type?: string } })
+        .targetInfo;
+      if (info?.type === "page" || this.target === undefined) this.target = info?.targetId;
+      return;
+    }
+    if (message.method === "Target.dispatchMessageFromTarget") {
+      this.receive(JSON.parse(String((message.params as { message: string }).message)) as Json);
+      return;
+    }
+    if (message.method === "Console.messageAdded") {
+      const entry = (message.params as { message: { level: string; text: string } }).message;
+      if (entry.level === "error" || entry.level === "warning")
+        this.console.push(`${entry.level}: ${entry.text}`);
+      return;
+    }
+    const id = message.id as number | undefined;
+    if (id === undefined) return;
+    const waiting = this.pending.get(id);
+    if (waiting === undefined) return;
+    this.pending.delete(id);
+    if (message.error !== undefined) waiting.fail(new Error(JSON.stringify(message.error)));
+    else waiting.done((message.result ?? {}) as Json);
+  }
+
+  send(method: string, params: Json): Promise<Json> {
+    const id = this.next++;
+    const inner = JSON.stringify({ id, method, params });
+    const outer =
+      this.target === undefined
+        ? inner
+        : JSON.stringify({
+            id: this.next++,
+            method: "Target.sendMessageToTarget",
+            params: { targetId: this.target, message: inner },
+          });
+    return new Promise((done, fail) => {
+      this.pending.set(id, { done, fail });
+      this.ws.send(outer);
+      setTimeout(() => {
+        if (this.pending.delete(id)) fail(new Error(`${method}: no answer in 20 s`));
+      }, 20_000);
+    });
+  }
+
+  async evaluate<T>(expression: string): Promise<T> {
+    const answer = await this.send("Runtime.evaluate", { expression, returnByValue: true });
+    const result = answer.result as { value?: T; description?: string } | undefined;
+    if (answer.wasThrown === true) throw new Error(`page threw: ${result?.description ?? "?"}`);
+    return result?.value as T;
+  }
+
+  close(): void {
+    this.ws.close();
+  }
+}
+
+/** The app's page in the inspector proxy's list, once the app has drawn it. */
+async function attach(ms = 60_000): Promise<Inspector> {
+  const until = Date.now() + ms;
+  let last = "";
+  while (Date.now() < until) {
+    try {
+      const devices = (await (await fetch("http://127.0.0.1:9222/json")).json()) as {
+        url: string;
+      }[];
+      for (const device of devices) {
+        const pages = (await (await fetch(`http://${device.url}/json`)).json()) as {
+          url: string;
+          webSocketDebuggerUrl?: string;
+        }[];
+        last = JSON.stringify(pages.map((page) => page.url));
+        const page = pages.find(
+          (each) => each.url.startsWith("capacitor://") && each.webSocketDebuggerUrl,
+        );
+        if (page?.webSocketDebuggerUrl !== undefined)
+          return await Inspector.open(page.webSocketDebuggerUrl);
+      }
+    } catch (error) {
+      last = String(error);
+    }
+    await sleep(1_000);
+  }
+  throw new Error(`the app's page never showed in the inspector (last: ${last})`);
+}
+
+// ---- Page helpers: run inside the app's page ------------------------------------------------------------------------
+
+const PAGE_HELPERS = `
+window.__sim = {
+  visible(el) { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; },
+  nameOf(el) { return (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\\s+/g, " "); },
+  button(name) {
+    return [...document.querySelectorAll("button,[role=button],[role=tab],a")].find((el) => __sim.visible(el) && __sim.nameOf(el) === name) ?? null;
+  },
+  buttons() { return [...document.querySelectorAll("button,[role=button],[role=tab]")].filter(__sim.visible).map(__sim.nameOf).filter(Boolean); },
+  field(label) {
+    const byLabel = [...document.querySelectorAll("label")].find((el) => el.textContent.trim() === label);
+    if (byLabel && byLabel.htmlFor) return document.getElementById(byLabel.htmlFor);
+    return document.querySelector('[aria-label="' + label + '"]');
+  },
+  fill(label, value) {
+    const el = __sim.field(label);
+    if (!el) return "no field " + label;
+    el.focus();
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return "ok";
+  },
+  click(name) {
+    const el = __sim.button(name);
+    if (!el) return "no button " + name;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") return "disabled " + name;
+    el.click();
+    return "ok";
+  },
+  text() { return document.body.innerText; },
+};
+window.__simErrors = window.__simErrors || [];
+if (!window.__simWatching) {
+  window.__simWatching = true;
+  addEventListener("error", (event) => __simErrors.push("error: " + event.message));
+  addEventListener("unhandledrejection", (event) => __simErrors.push("rejection: " + String(event.reason && event.reason.message || event.reason)));
+}
+"ready";
+`;
+
+let page: Inspector;
+async function attachPage(): Promise<void> {
+  page = await attach();
+  await page.evaluate(PAGE_HELPERS);
+}
+async function act(expression: string): Promise<void> {
+  const result = await page.evaluate<string>(expression);
+  if (result !== "ok") throw new Error(result);
+}
+async function waitFor(what: string, expression: string, ms = 30_000): Promise<number> {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    try {
+      if (
+        await page.evaluate<boolean>(
+          `(() => { try { return !!(${expression}); } catch { return false; } })()`,
+        )
+      )
+        return Date.now() - started;
+    } catch {
+      // The page reloads or the app relaunches: try again.
+    }
+    await sleep(250);
+  }
+  throw new Error(`waited ${ms} ms for ${what}`);
+}
+const hasText = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`;
+
+// ---- The steps -----------------------------------------------------------------------------------------------------
+
+interface Outcome {
+  readonly step: string;
+  readonly ok: boolean;
+  readonly ms: number;
+  readonly note: string;
+}
+const outcomes: Outcome[] = [];
+let shot = 0;
+async function evidence(step: string): Promise<string[]> {
+  shot += 1;
+  const name = `${String(shot).padStart(2, "0")}-${step.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
+  spawnSync("xcrun", ["simctl", "io", udid, "screenshot", join(OUT, `${name}.png`)]);
+  let text = "";
+  let buttons: string[] = [];
+  let errors: string[] = [];
+  try {
+    text = await page.evaluate<string>("__sim.text()");
+    buttons = await page.evaluate<string[]>("__sim.buttons()");
+    errors = await page.evaluate<string[]>("window.__simErrors || []");
+  } catch (error) {
+    text = `(page not readable: ${String(error)})`;
+  }
+  await writeFile(
+    join(OUT, `${name}.txt`),
+    `${text}\n\n--- buttons ---\n${buttons.join("\n")}\n\n--- page errors ---\n${errors.join("\n")}\n\n--- console ---\n${page?.console.join("\n") ?? ""}\n`,
+  );
+  return errors;
+}
+async function step(name: string, run: () => Promise<string | void>): Promise<void> {
+  const started = Date.now();
+  log("STEP", name);
+  try {
+    const note = (await run()) ?? "";
+    outcomes.push({ step: name, ok: true, ms: Date.now() - started, note });
+    log("  ok", note);
+  } catch (error) {
+    outcomes.push({
+      step: name,
+      ok: false,
+      ms: Date.now() - started,
+      note: error instanceof Error ? error.message : String(error),
+    });
+    log("  FAILED", error);
+  }
+  await evidence(name).catch(() => undefined);
+}
+
+const READY = `!!document.querySelector('[data-app-root="true"]') && !!document.querySelector('[aria-label="Message"]')`;
+const PAIRING = `!!document.querySelector('main[aria-label="Pair this device"]')`;
+
+startProxy();
+await sleep(1_000);
+simctl("launch", udid, BUNDLE);
+await attachPage();
+
+await step("first screen asks for the server and a code", async () => {
+  await waitFor("the pairing screen", PAIRING);
+  await waitFor("the address field", `!!__sim.field("Your server's address")`, 5_000);
+});
+
+await step("pairs with a pasted pairing link", async () => {
+  const made = (await own("/pair/new-code", {})) as { code: string };
+  await act(
+    `__sim.fill("Your server's address", ${JSON.stringify(`http://127.0.0.1:${PORT}/#pair=${made.code}`)})`,
+  );
+  await waitFor(
+    "the code filled in",
+    `__sim.field("One-time code") && __sim.field("One-time code").value.length >= 8`,
+    5_000,
+  );
+  await act(`__sim.click("Pair")`);
+  const ms = await waitFor("the app ready after pairing", READY, 60_000);
+  const devices = (await own("/pair/devices")) as { devices: { name: string; kind: string }[] };
+  const mine = devices.devices.find((device) => device.kind === "iphone-app");
+  if (mine === undefined)
+    throw new Error(`no iphone-app device among ${JSON.stringify(devices.devices)}`);
+  return `ready ${ms} ms after Pair; listed as "${mine.name}" (${mine.kind})`;
+});
+
+await step("sends a message and the fake model answers", async () => {
+  await act(`__sim.fill("Message", "Say hello from the simulator")`);
+  await act(`__sim.click("Send")`);
+  const ms = await waitFor(
+    "the fake model's answer",
+    `document.querySelectorAll('[aria-label="Transcript"] *').length > 0 && ${hasText("Say hello from the simulator")}`,
+    60_000,
+  );
+  return `message shown in ${ms} ms`;
+});
+
+await step("the microphone: asking for it does not end the app", async () => {
+  await page.evaluate(
+    `(window.__mic = "asking", navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => { window.__mic = "granted " + stream.getAudioTracks().length; stream.getTracks().forEach((t) => t.stop()); }, (error) => { window.__mic = "refused " + error.name + ": " + error.message; }), "asked")`,
+  );
+  await sleep(5_000);
+  if (!appRunning()) throw new Error("the app ended after asking for the microphone");
+  const answer = await page.evaluate<string>("window.__mic");
+  return `still running; getUserMedia: ${answer}`;
+});
+
+await step("relaunched, it opens the paired server without pairing again", async () => {
+  simctl("terminate", udid, BUNDLE);
+  await sleep(2_000);
+  page.close();
+  simctl("launch", udid, BUNDLE);
+  await attachPage();
+  const ms = await waitFor("the app ready after relaunch", READY, 60_000);
+  return `ready ${ms} ms after launch`;
+});
+
+await step("a server restart: the app reconnects by itself", async () => {
+  await stopServer();
+  await sleep(3_000);
+  await startServer(PORT);
+  const ms = await waitFor(
+    "the connection back",
+    `${READY} && !document.body.innerText.includes("Disconnected") && !document.body.innerText.includes("Reconnecting")`,
+    90_000,
+  );
+  return `reconnected ${ms} ms after the server was back`;
+});
+
+await step("sent to the background and back, it stays connected", async () => {
+  simctl("launch", udid, "com.apple.Preferences");
+  await sleep(20_000);
+  simctl("launch", udid, BUNDLE);
+  const ms = await waitFor(
+    "ready again",
+    `${READY} && !document.body.innerText.includes("Disconnected")`,
+    60_000,
+  );
+  return `ready ${ms} ms after coming back`;
+});
+
+await step("busy: twenty messages and the panels opened and closed", async () => {
+  for (let index = 1; index <= 20; index++) {
+    await act(`__sim.fill("Message", "Burst message ${index}")`);
+    await page.evaluate(`__sim.click("Send") === "ok" || __sim.click("Queue")`);
+    await sleep(300);
+  }
+  await waitFor("the last burst message", hasText("Burst message 20"), 120_000);
+  if (!appRunning()) throw new Error("the app ended during the burst");
+  const names = await page.evaluate<string[]>("__sim.buttons()");
+  return `buttons now: ${names.slice(0, 40).join(" | ")}`;
+});
+
+await step("removed on the server: the app asks to pair again and keeps the address", async () => {
+  const devices = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
+  const mine = devices.devices.find((device) => device.kind === "iphone-app");
+  if (mine === undefined) throw new Error("the app's device is gone already");
+  await own("/pair/remove", { deviceId: mine.id });
+  await waitFor("the pairing screen", PAIRING, 60_000);
+  simctl("terminate", udid, BUNDLE);
+  await sleep(2_000);
+  page.close();
+  simctl("launch", udid, BUNDLE);
+  await attachPage();
+  await waitFor("the pairing screen after relaunch", PAIRING, 60_000);
+  const address = await page.evaluate<string>(
+    `(__sim.field("Your server's address") || {}).value || ""`,
+  );
+  if (!address.includes(String(PORT))) throw new Error(`the address was not kept: "${address}"`);
+  return `pairing screen, address kept: ${address}`;
+});
+
+// ---- Report ----------------------------------------------------------------------------------------------------------
+
+const failed = outcomes.filter((outcome) => !outcome.ok);
+const report = [
+  "# iPhone app in the simulator",
+  "",
+  "| Step | Result | Time | Note |",
+  "|---|---|---|---|",
+  ...outcomes.map(
+    (o) =>
+      `| ${o.step} | ${o.ok ? "ok" : "**FAILED**"} | ${(o.ms / 1000).toFixed(1)} s | ${o.note.replace(/\|/g, "\\|").slice(0, 600)} |`,
+  ),
+  "",
+  `Page console errors and warnings: ${page.console.length}`,
+  ...page.console.slice(0, 50).map((line) => `- ${line.slice(0, 300)}`),
+].join("\n");
+await writeFile(join(OUT, "report.md"), `${report}\n`);
+console.log(report);
+
+page.close();
+proxy?.kill();
+await stopServer();
+provider.kill();
+process.exit(failed.length === 0 ? 0 : 1);

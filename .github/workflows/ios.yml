@@ -6,7 +6,7 @@ name: ios
 
 on:
   push:
-    branches: [main, ios-app]
+    branches: [main, ios-app, ios-stress]
     paths:
       - apps/ios/**
       - apps/ui/**
@@ -82,10 +82,24 @@ jobs:
           sleep 20
           xcrun simctl io "$device" screenshot first-screen.png
           ls -la first-screen.png
+          xcrun simctl terminate "$device" app.ompapp.client || true
+          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
+
+      # The app against a throwaway server of this checkout with omp's fake model, driven through WebKit's inspector:
+      # pairing, the Keychain across a relaunch, a server restart, the background, the microphone, a busy session, a
+      # device removed (apps/ios/scripts/sim-check.ts).
+      - name: Check the app against a server in the simulator
+        run: |
+          set -euo pipefail
+          brew install ios-webkit-debug-proxy >/dev/null
+          xcrun simctl privacy "$SIM_UDID" grant microphone app.ompapp.client || true
+          bun apps/ios/scripts/sim-check.ts "$SIM_UDID" apps/ios/sim-check
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: omp-app-ios
           path: |
             apps/ios/ios/App/omp-app.ipa
             apps/ios/ios/App/first-screen.png
+            apps/ios/sim-check
