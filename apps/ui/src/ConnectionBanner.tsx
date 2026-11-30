@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { lastReturnAt, onReturn } from "./linkCheck";
 import { reconnectOrReload } from "./linkRescue";
+import { nativeApp } from "./native/app";
+import { reloadPage } from "./pageReload";
 import { reloadKeepingChat } from "./reloadKeepsChat";
 import { openDownloaded, useAppUpdated } from "./update";
 
@@ -11,7 +13,11 @@ export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]>,
   expired:
     "This link has expired. Open the app with the link omp-app printed when it last started.",
   invalid: "This link is not valid. Open the app with the link omp-app printed.",
-  unpaired: "This device is not paired with the app. Reload the page to pair it.",
+  // The iPhone app has no reload of its own: it says so in its words and offers Pair again (below).
+  unpaired:
+    nativeApp === null
+      ? "This device is not paired with the app. Reload the page to pair it."
+      : "This iPhone is no longer paired with the server.",
   origin: "The app does not accept connections from this page's address.",
 };
 
@@ -120,6 +126,11 @@ export function ConnectionBanner({
       {reconnecting && (
         <Button size="xs" variant="secondary" onClick={() => reconnectOrReload(client)}>
           Reconnect now
+        </Button>
+      )}
+      {state.refusal === "unpaired" && nativeApp !== null && (
+        <Button size="xs" variant="secondary" onClick={() => reloadPage("pair-again")}>
+          Pair again
         </Button>
       )}
       {!reconnecting && state.refusal === undefined && (
