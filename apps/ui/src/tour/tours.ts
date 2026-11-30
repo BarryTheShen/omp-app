@@ -3095,6 +3095,22 @@ const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
   ],
 };
 
+/** A thread opened from Workbench's message box or New thread takes the keys. */
+const WORKBENCH_FOCUS_TOUR: Tour = {
+  id: "workbench-focus-2026-11-30",
+  title: "Write on at once",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Ready to type",
+      text: "Open a thread from <b>Workbench</b>'s message box or <b>New thread</b>, and its box is ready: keep typing to write in it.",
+      action: next,
+    },
+  ],
+};
+
 /** Workbench's redesign: the chat's own box, rows like issues, a thread's head and steps, the phone's count. */
 const WORKBENCH_REDESIGN_TOUR: Tour = {
   id: "workbench-redesign-2026-11-30",
@@ -4069,6 +4085,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-focus",
+    when: "2026-11-30T11:45:00Z",
+    summary:
+      "A thread you open from Workbench's message box or New thread is ready to type in: its box takes the keys at once on a computer.",
+    tours: [WORKBENCH_FOCUS_TOUR],
+  },
   {
     id: "2026-11-30-workbench-redesign",
     when: "2026-11-30T11:15:00Z",

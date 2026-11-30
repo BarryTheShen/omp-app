@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { Mic, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isImeEnter } from "../../keys/ime";
@@ -28,6 +28,7 @@ export function WorkbenchBox({
   busy,
   sendLabel = "Send",
   hint = "",
+  autoFocus = false,
 }: {
   readonly client: AppClient;
   readonly label: string;
@@ -39,11 +40,17 @@ export function WorkbenchBox({
   readonly sendLabel?: string;
   /** A short word on the box's foot, left of its buttons (what Enter does, or that a send runs). */
   readonly hint?: string;
+  /** The box takes the keys when it appears (on a computer: a phone's keyboard is not raised unasked). */
+  readonly autoFocus?: boolean;
 }): ReactNode {
   const voice = useVoiceInput(client);
   const [recentOpen, setRecentOpen] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const phone = isPhone();
+  // Once it is asked to (it appears for a thread just opened): on a computer only.
+  useEffect(() => {
+    if (autoFocus && !phone) box.current?.focus({ preventScroll: true });
+  }, [autoFocus, phone]);
   const send = (value: string): void => {
     if (value.trim() === "" || busy) return;
     onSend(value);

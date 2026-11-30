@@ -183,11 +183,18 @@ export function WorkbenchPanel({
   /** The chat you are in, once omp gave it its id: the Workbench is its. */
   const here = chat?.threadId ?? null;
   const [view, setShownView] = useState<View>(() => viewOf(here));
+  /** The thread you just opened, whose reply box takes the keys once (not one you come back to later). */
+  const [justOpened, setJustOpened] = useState<WorkThreadId | null>(null);
   // Where you were in each chat's Workbench (a thread, the list, the form) comes back when you return to that chat or
   // open the panel again, for as long as the page is open.
   const setView = (next: View): void => {
     if (here !== null) SHOWN.set(here, next);
     setShownView(next);
+    setJustOpened(null);
+  };
+  const opened = (id: WorkThreadId): void => {
+    setView({ kind: "thread", id });
+    setJustOpened(id);
   };
   const [filter, setFilter] = useState<Filter>("Open");
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
@@ -218,6 +225,7 @@ export function WorkbenchPanel({
         chat={chat}
         openChat={openChat}
         onBack={() => setView({ kind: "list" })}
+        focusReply={justOpened === view.id}
       />
     );
   if (view.kind === "new")
@@ -225,7 +233,7 @@ export function WorkbenchPanel({
       <NewThread
         client={client}
         here={here}
-        onOpened={(id) => setView({ kind: "thread", id })}
+        onOpened={opened}
         onCancel={() => setView({ kind: "list" })}
       />
     );
@@ -275,11 +283,7 @@ export function WorkbenchPanel({
           </ul>
         )}
       </div>
-      <WorkbenchMessage
-        client={client}
-        here={here}
-        onOpened={(id) => setView({ kind: "thread", id })}
-      />
+      <WorkbenchMessage client={client} here={here} onOpened={opened} />
     </div>
   );
 }
@@ -602,6 +606,7 @@ export function ThreadView({
   openChat,
   onBack,
   listBeside = false,
+  focusReply = false,
 }: {
   readonly client: AppClient;
   readonly id: WorkThreadId;
@@ -611,6 +616,8 @@ export function ThreadView({
   readonly onBack: () => void;
   /** The list stands beside the thread on a wide page (the dashboard): Back shows only when it does not. */
   readonly listBeside?: boolean;
+  /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
+  readonly focusReply?: boolean;
 }): ReactNode {
   const read = useWorkThread(client, id);
   const [reply, setReply] = useKeptText(client, `reply:${id}`);
@@ -783,6 +790,7 @@ export function ThreadView({
       </div>
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
         <WorkbenchBox
+          autoFocus={focusReply}
           client={client}
           label="Write in the thread"
           placeholder="Reply in the thread…"
