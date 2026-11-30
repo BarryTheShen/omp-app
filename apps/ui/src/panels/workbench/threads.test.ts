@@ -1,5 +1,47 @@
+import type { AppClient } from "@omp-app/client";
 import { describe, expect, test } from "vitest";
-import { afterSend, sinceText, threadFromMessage } from "./threads";
+import { afterSend, sharedListOf, sinceText, threadFromMessage } from "./threads";
+
+describe("a page's Workbench list", () => {
+  /** A connection whose list answers when told to, and whose `changed` the test fires. */
+  function connection() {
+    const answers: ((list: unknown) => void)[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({ list: () => new Promise((resolve) => answers.push(resolve)) }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return { client, answers, fire: () => changed({ id: null }), settle };
+  }
+
+  test("every part of the page shares one read, and changes during a read bring one more read, not one each", async () => {
+    const { client, answers, fire, settle } = connection();
+    const shared = sharedListOf(client);
+    const stops = Array.from({ length: 6 }, () => shared.subscribe(() => undefined));
+    await settle();
+    expect(answers).toHaveLength(1);
+    // An answer posts several entries: five changes while the first read is out.
+    for (let n = 0; n < 5; n++) fire();
+    expect(answers).toHaveLength(1);
+    answers[0]?.({ threads: [] });
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[1]?.({ threads: [] });
+    await settle();
+    expect(answers).toHaveLength(2);
+    expect(shared.getSnapshot().list).toEqual({ threads: [] });
+    for (const stop of stops) stop();
+  });
+});
 
 describe("a thread from the Workbench's message box", () => {
   test("a short one-line message is the title, with no text of its own", () => {

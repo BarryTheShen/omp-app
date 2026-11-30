@@ -28,7 +28,13 @@ interface Sent {
   readonly text: string;
 }
 
-async function setup(options: { failDelivery?: boolean } = {}) {
+async function setup(
+  options: {
+    failDelivery?: boolean;
+    titleOf?: (threadId: ThreadId) => Promise<string | null>;
+    now?: () => number;
+  } = {},
+) {
   await Bun.write(join(DATA, ".keep"), "");
   const root = await mkdtemp(join(DATA, "threads-port-"));
   roots.push(root);
@@ -44,6 +50,8 @@ async function setup(options: { failDelivery?: boolean } = {}) {
   const runtime = createWorkThreadsRuntime({
     store,
     publish: (_stream, payload) => events.push(payload),
+    ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
+    ...(options.now === undefined ? {} : { now: options.now }),
     deliver: async (target, text) => {
       if (options.failDelivery === true) throw new Error("the chat could not be opened");
       const notice = splitAppNotice(text);
@@ -65,6 +73,32 @@ async function failure(work: Promise<unknown>): Promise<AppFailure> {
   expect(caught).toBeInstanceOf(AppFailure);
   return caught as AppFailure;
 }
+
+describe("Workbench's list", () => {
+  test("lists asked for together share one reading, and a chat's name serves a minute before it is read again", async () => {
+    let reads = 0;
+    const clock = { now: 1_000 };
+    const { call, store } = await setup({
+      titleOf: async () => {
+        reads += 1;
+        await Bun.sleep(20);
+        return "omp-app";
+      },
+      now: () => clock.now,
+    });
+    await store.open({ title: "One", kind: "task", text: "x", owner: CHAT }, { kind: "person" });
+    const lists = await Promise.all(
+      Array.from({ length: 20 }, () => call<{ chats: { title: string | null }[] }>("list", {})),
+    );
+    expect(lists.every((list) => list.chats[0]?.title === "omp-app")).toBe(true);
+    expect(reads).toBe(1);
+    await call("list", {});
+    expect(reads).toBe(1);
+    clock.now += 61_000;
+    await call("list", {});
+    expect(reads).toBe(2);
+  });
+});
 
 describe("Workbench's port", () => {
   test("hands a thread the person opens to the chat they picked, as a notice naming the thread", async () => {

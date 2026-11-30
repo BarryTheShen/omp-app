@@ -6,7 +6,7 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { follow } from "../../follow";
 import { useWaiting } from "../../questions/waiting";
@@ -111,41 +111,98 @@ export function threadFromMessage(
   return { title, text: title === whole ? "" : whole };
 }
 
-/**
- * Workbench's list, kept current from the server's `changed`, and read again after an outage; null until first read.
- * An older server has no Workbench: the list stays null and `missing` is true.
- */
-export function useWorkThreadList(client: AppClient): {
+/** What a page knows of Workbench's list: null until first read; `missing` when the server has no Workbench. */
+interface ListState {
   readonly list: WorkThreadList | null;
   readonly missing: boolean;
-} {
-  const [list, setList] = useState<WorkThreadList | null>(null);
-  const [missing, setMissing] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const read = (): void => {
-      client
-        .port(WorkThreadsPort)
-        .list({})
-        .then(
-          (listed) => {
-            if (!active) return;
-            setList(listed);
-            setMissing(false);
-          },
-          () => active && setMissing(true),
-        );
-    };
-    read();
-    const stopChanged = follow(client.subscribe(WorkThreadsPort, "changed"), read);
-    const stopOutage = client.onOutage(read);
+}
+
+/**
+ * One connection's list, shared by every part of the page that shows it (the rail's count, the panel, the dashboard's
+ * parts, the phone's Details button): read once per change, not once per part. A change while a read runs asks for one
+ * more read after it, however many changes came (an answer posts several entries at once); so a page sends at most one
+ * list request at a time. Before this each part read the list on every change, and a page sent a dozen at once.
+ */
+class SharedList {
+  #state: ListState = { list: null, missing: false };
+  readonly #listeners = new Set<() => void>();
+  #reading = false;
+  #again = false;
+  #stop: (() => void) | null = null;
+
+  readonly client: AppClient;
+
+  constructor(client: AppClient) {
+    this.client = client;
+  }
+
+  readonly getSnapshot = (): ListState => this.#state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    if (this.#stop === null) {
+      const stopChanged = follow(this.client.subscribe(WorkThreadsPort, "changed"), this.#read);
+      const stopOutage = this.client.onOutage(this.#read);
+      this.#stop = () => {
+        stopChanged();
+        stopOutage();
+      };
+      this.#read();
+    }
     return () => {
-      active = false;
-      stopChanged();
-      stopOutage();
+      this.#listeners.delete(listener);
+      if (this.#listeners.size > 0) return;
+      // The last part that showed it went: the page stops following, and the next one reads the list afresh.
+      this.#stop?.();
+      this.#stop = null;
     };
-  }, [client]);
-  return { list, missing };
+  };
+
+  readonly #read = (): void => {
+    if (this.#reading) {
+      this.#again = true;
+      return;
+    }
+    this.#reading = true;
+    this.client
+      .port(WorkThreadsPort)
+      .list({})
+      .then(
+        (list) => this.#set({ list, missing: false }),
+        () => this.#set({ list: this.#state.list, missing: true }),
+      )
+      .finally(() => {
+        this.#reading = false;
+        if (!this.#again || this.#stop === null) return;
+        this.#again = false;
+        this.#read();
+      });
+  };
+
+  #set(state: ListState): void {
+    this.#state = state;
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+const SHARED = new WeakMap<AppClient, SharedList>();
+/** The page's one copy of the list for this connection (exported for its test). */
+export const sharedListOf = (client: AppClient): SharedList => {
+  let shared = SHARED.get(client);
+  if (shared === undefined) {
+    shared = new SharedList(client);
+    SHARED.set(client, shared);
+  }
+  return shared;
+};
+
+/**
+ * Workbench's list, kept current from the server's `changed`, and read again after an outage; null until first read.
+ * An older server has no Workbench: the list stays null and `missing` is true. Every part of a page shares one copy.
+ */
+export function useWorkThreadList(client: AppClient): ListState {
+  const shared = sharedListOf(client);
+  return useSyncExternalStore(shared.subscribe, shared.getSnapshot);
 }
 
 /** One thread's timeline, read again whenever that thread changes; null until read, or when it is gone. */

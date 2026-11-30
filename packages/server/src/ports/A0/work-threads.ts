@@ -41,6 +41,9 @@ const PERSON: WorkThreadAuthor = { kind: "person" };
 /** What the app itself writes (whose chat took a thread). */
 const APP: WorkThreadAuthor = { kind: "app" };
 
+/** How long a chat's name, read for the list, serves before it is read again. */
+export const CHAT_TITLE_KEPT_MS = 60_000;
+
 /** A change a thread cannot take reaches the page as its own words, not as a server fault. */
 async function refusedAsArgs<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -192,23 +195,40 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     return after;
   };
 
+  // A chat's name is read from its session file, which for a long chat is large and keeps changing: a name read in the
+  // last minute serves every list asked for meanwhile, and lists asked for while one is being made share it (pages read
+  // the list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30).
+  const titles = new Map<ThreadId, { readonly title: string | null; readonly at: number }>();
+  const titleOfChat = async (threadId: ThreadId): Promise<string | null> => {
+    const titleOf = context.titleOf;
+    if (titleOf === undefined) return null;
+    const known = titles.get(threadId);
+    if (known !== undefined && now() - known.at < CHAT_TITLE_KEPT_MS) return known.title;
+    const title = ((await titleOf(threadId).catch(() => null)) ?? null)?.slice(0, 200) ?? null;
+    titles.set(threadId, { title, at: now() });
+    return title;
+  };
+  let listing: Promise<WorkThreadList> | null = null;
+  const makeList = async (): Promise<WorkThreadList> => {
+    const threads = store.list();
+    const owners = [
+      ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
+    ];
+    const chats =
+      context.titleOf === undefined
+        ? []
+        : await Promise.all(
+            owners.map(async (threadId) => ({ threadId, title: await titleOfChat(threadId) })),
+          );
+    return { threads, mainChat: store.mainChat(), chats, briefing: store.briefing() };
+  };
+
   const handlers = {
-    list: async (): Promise<WorkThreadList> => {
-      const threads = store.list();
-      const owners = [
-        ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
-      ];
-      const titleOf = context.titleOf;
-      const chats =
-        titleOf === undefined
-          ? []
-          : await Promise.all(
-              owners.map(async (threadId) => ({
-                threadId,
-                title: ((await titleOf(threadId).catch(() => null)) ?? null)?.slice(0, 200) ?? null,
-              })),
-            );
-      return { threads, mainChat: store.mainChat(), chats, briefing: store.briefing() };
+    list: (): Promise<WorkThreadList> => {
+      listing ??= makeList().finally(() => {
+        listing = null;
+      });
+      return listing;
     },
     read: (args: unknown) => {
       const summary = found((args as { id: string }).id);
