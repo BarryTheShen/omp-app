@@ -19,7 +19,25 @@ interface VaultPlugin {
   set(server: NativeServer): Promise<void>;
   /** Drops the key; the address stays, so pairing again needs only a new code. */
   forgetKey(): Promise<void>;
+  /** The server's pages (`OmpPages.swift`): downloaded and checked unless they are the running ones; never rejects. */
+  takePages(asked: { origin: string; running: string }): Promise<NativePages>;
+  /** Opens a downloaded build now and at every launch; it must confirm its start within 30 s. */
+  openPages(asked: { build: string }): Promise<void>;
+  /** The running pages started: they stay, and other downloaded builds go. */
+  confirmPages(): Promise<void>;
+  /** A file the page made, offered in the share sheet (Save to Files, AirDrop, other apps); `shared` once it closes. */
+  shareFile(file: { name: string; base64: string }): Promise<{ readonly shared: boolean }>;
 }
+
+/**
+ * What the app did with the server's pages: the same as the running ones, a build ready to open, a server that lists
+ * none (older than the app's pages), or why it could not take them.
+ */
+export type NativePages =
+  | { readonly state: "same"; readonly build: string }
+  | { readonly state: "staged"; readonly build: string }
+  | { readonly state: "unlisted" }
+  | { readonly state: "failed"; readonly reason: string };
 
 const IN_APP = typeof window !== "undefined" && window.location.protocol === "capacitor:";
 
@@ -60,4 +78,34 @@ export const nativeApp =
         },
         keep: (server: NativeServer): Promise<void> => Vault.set(server),
         forgetKey: (): Promise<void> => Vault.forgetKey().catch(() => undefined),
+        takePages: (origin: string, running: string): Promise<NativePages> =>
+          Vault.takePages({ origin, running }).catch(
+            (error: unknown): NativePages => ({ state: "failed", reason: String(error) }),
+          ),
+        openPages: (build: string): Promise<void> => Vault.openPages({ build }),
+        confirmPages: (): Promise<void> => Vault.confirmPages().catch(() => undefined),
+        /** A file the page made (a download, an image or PDF opened), in the share sheet. */
+        async shareFile(blob: Blob, name: string): Promise<void> {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let binary = "";
+          for (let at = 0; at < bytes.length; at += 0x8000)
+            binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+          await Vault.shareFile({ name, base64: btoa(binary) });
+        },
       };
+
+/**
+ * Opens a file the page made (a `blob:` address) as a browser opens it in a new tab. The iPhone app has no tabs and hands
+ * such an address to iOS, which cannot open it: there it goes to the share sheet instead.
+ */
+export function openMadeFile(url: string, name: string): void {
+  const app = nativeApp;
+  if (app === null) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  void fetch(url)
+    .then((answer) => answer.blob())
+    .then((blob) => app.shareFile(blob, name))
+    .catch(() => undefined);
+}

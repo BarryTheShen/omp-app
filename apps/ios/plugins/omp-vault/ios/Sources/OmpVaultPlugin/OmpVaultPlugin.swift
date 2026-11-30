@@ -12,8 +12,18 @@ public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "forgetKey", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "forgetKey", returnType: CAPPluginReturnPromise),
+        // The server's pages (OmpPages.swift).
+        CAPPluginMethod(name: "takePages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openPages", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "confirmPages", returnType: CAPPluginReturnPromise),
+        // Files the page makes, through the share sheet (OmpFiles.swift).
+        CAPPluginMethod(name: "shareFile", returnType: CAPPluginReturnPromise)
     ]
+
+    override public func load() {
+        OmpPages.launched(bridge)
+    }
 
     private let service = "app.ompapp.client.server"
     private let originAccount = "origin"

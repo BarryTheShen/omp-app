@@ -6,7 +6,7 @@ name: ios
 
 on:
   push:
-    branches: [main, ios-app, ios-stress]
+    branches: [main, ios-app, ios-stress, ios-stress-fix]
     paths:
       - apps/ios/**
       - apps/ui/**

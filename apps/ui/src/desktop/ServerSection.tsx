@@ -1,6 +1,8 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { nativeApp } from "../native/app";
+import { reloadPage } from "../pageReload";
 import {
   type Bridge,
   type DesktopServers,
@@ -46,20 +48,65 @@ export function otherServer(
 
 /**
  * The App tab's Server section. In the desktop window: this computer's server and the servers on other computers the
- * window opened, each one click away, and a pasted link to another (`focusLink` puts the cursor there). In a browser:
- * the server the page came from, and another server's address, which the page goes to.
+ * window opened, each one click away, and a pasted link to another (`focusLink` puts the cursor there). In the iPhone
+ * app: the server it paired with, and pairing with another. In a browser: the server the page came from, and another
+ * server's address, which the page goes to.
  */
 export function ServerSection({ focusLink }: { readonly focusLink: boolean }): ReactNode {
   const bridge = desktopBridge();
   return (
     <section aria-label="Server" data-tour="server">
       <h3 className="mt-6 text-xs font-medium text-t3">Server</h3>
-      {bridge === null ? (
-        <PageServer focusLink={focusLink} />
-      ) : (
+      {bridge !== null ? (
         <WindowServers bridge={bridge} focusLink={focusLink} />
+      ) : nativeApp !== null ? (
+        <AppServer />
+      ) : (
+        <PageServer focusLink={focusLink} />
       )}
     </section>
+  );
+}
+
+/**
+ * In the iPhone app: the server it paired with. Its page is not on that server (`capacitor://localhost`), and an address
+ * the page goes to would open in Safari, so another server means pairing with it: the app opens one server.
+ */
+function AppServer(): ReactNode {
+  const [origin, setOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void nativeApp?.server().then((server) => {
+      if (alive) setOrigin(server?.origin ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return (
+    <>
+      <div className="flex items-center gap-4 border-b border-l1 py-3">
+        <p className="min-w-0 flex-1 text-sm text-t1">Connected to</p>
+        <p className="truncate font-mono text-xs text-t2">
+          {origin === null ? "…" : new URL(origin).host}
+        </p>
+      </div>
+      <div className="py-3">
+        <p className="text-sm text-t1">Use another server</p>
+        <p className="mt-0.5 text-xs text-t3">
+          This app opens one server. Pairing with another ends this server's pairing on this iPhone;
+          remove the iPhone in this server's Settings → App → Devices too.
+        </p>
+        <Button
+          className="mt-2"
+          variant="secondary"
+          size="sm"
+          onClick={() => void nativeApp?.forgetKey().then(() => reloadPage("pair-another-server"))}
+        >
+          Pair with another server
+        </Button>
+      </div>
+    </>
   );
 }
 

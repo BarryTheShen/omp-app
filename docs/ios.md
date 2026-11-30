@@ -42,12 +42,27 @@ The app keeps the address and its key in the iPhone's Keychain: it reopens witho
 refresh or an update. Removing it in Settings → App → Devices signs it out at once; it then asks to pair again, with
 the address filled in.
 
+## How does it stay current with my server?
+
+By itself. The app is installed with the pages of its release, and your server's pages change with every server
+update. Each time the app connects, it compares its pages with the server's (`/app-pages.json` lists every file of the
+server's pages with its SHA-256). When they differ it downloads the server's pages in the background, checks each file,
+and shows "The app was updated. Reload to use the new version."; **Reload** opens them, back on the chat you had open,
+and the app keeps opening them after that. Nothing is downloaded when they are the same.
+
+- **Pages that need a newer app** (they call something the installed app's native part does not have) are not taken:
+  the banner says "The server has newer pages than this app, which could not take them" with the reason. Install the
+  newest `omp-app.ipa` then.
+- **Pages that fail to start** are dropped after 30 seconds: the app goes back to the pages it was installed with and
+  does not take that build again. The banner says they "did not start in this app".
+- **A server older than this** lists no pages; the app keeps its own.
+
 ## How do I update it to a new build?
 
 Install the new `omp-app.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
 file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
-empty data. Update the app when you update the server: the app carries its pages, so an old app may not understand a
-much newer server.
+empty data. A new build opens its own pages first, then takes the server's as above. Only a change to the app's native
+part needs a new build; the release notes say when.
 
 ## How do I renew its signature every 7 days?
 

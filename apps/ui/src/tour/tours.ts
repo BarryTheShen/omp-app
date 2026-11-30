@@ -3127,6 +3127,22 @@ const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
   ],
 };
 
+/** The iPhone app (#112): installed from a release's .ipa, current with the server by itself. */
+const IPHONE_APP_TOUR: Tour = {
+  id: "iphone-app-2026-11-30",
+  title: "An app for the iPhone",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "omp app on the iPhone",
+      text: "Each release now has an iPhone app (<b>omp-app_&lt;version&gt;.ipa</b>), installed with a free Apple ID from your computer and paired with a one-time code. It keeps your server's address and its key in the iPhone's Keychain, and takes your server's newest pages by itself: <b>Reload</b> on its banner opens them.",
+      action: next,
+    },
+  ],
+};
+
 /** A thread opened from Workbench's message box or New thread takes the keys. */
 const WORKBENCH_FOCUS_TOUR: Tour = {
   id: "workbench-focus-2026-11-30",
@@ -4117,6 +4133,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-iphone-app",
+    when: "2026-11-30T18:42:00Z",
+    summary:
+      "An iPhone app: each release carries omp-app_<version>.ipa, installed with a free Apple ID (iloader and SideStore) and paired with a one-time code. It keeps the server's address and key in the Keychain, and takes the server's newer pages by itself, so a server update needs no reinstall.",
+    tours: [IPHONE_APP_TOUR],
+  },
   {
     id: "2026-11-30-workbench-thread-hook",
     when: "2026-11-30T18:40:00Z",

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { lastReturnAt, onReturn } from "./linkCheck";
 import { reconnectOrReload } from "./linkRescue";
 import { reloadKeepingChat } from "./reloadKeepsChat";
-import { useAppUpdated } from "./update";
+import { openDownloaded, useAppUpdated } from "./update";
 
 /** What a refused link means, in the words a person acts on. */
 export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]>, string> = {
@@ -79,12 +79,28 @@ export function ConnectionBanner({
     state.state === "connecting" ||
     (reconnecting && !long)
   ) {
-    if (!updated) return null;
+    if (updated.kind === "none") return null;
+    if (updated.kind === "not-taken")
+      return (
+        <div role="status" className={PLACE}>
+          <span className="size-1.5 shrink-0 rounded-full bg-warn" />
+          <span className="min-w-0">
+            The server has newer pages than this app, which could not take them ({updated.reason}).
+            Install the app's newest release.
+          </span>
+        </div>
+      );
     return (
       <div role="status" className={PLACE}>
         <span className="size-1.5 shrink-0 rounded-full bg-accent-ink" />
         <span className="min-w-0">The app was updated. Reload to use the new version.</span>
-        <Button size="xs" variant="secondary" onClick={reloadKeepingChat}>
+        <Button
+          size="xs"
+          variant="secondary"
+          onClick={() =>
+            updated.kind === "downloaded" ? openDownloaded(updated.build) : reloadKeepingChat()
+          }
+        >
           Reload
         </Button>
       </div>

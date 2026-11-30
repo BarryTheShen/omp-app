@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { CapabilityMap as CapabilityMapType, ServerFrame } from "@omp-app/contracts";
 import {
+  APP_PAGES_PATH,
   APP_PROTOCOL,
   CapabilityMap,
   LINK_SILENCE_LIMIT_SECONDS,
@@ -30,6 +31,7 @@ import type { PortRegistry } from "./registry/ports";
 import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
 import { EventReplayHub } from "./replay";
+import { appPagesOf } from "./ui-pages";
 
 const DEFAULT_PORT = 4317;
 const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -534,6 +536,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         // One leading slash only: `/v2//elsewhere.example` must not become a link to another site.
         const rest = url.pathname.slice(FORMER_UI_PREFIX.length).replace(/^\/+/, "");
         return redirect(`/${rest}${url.search}`);
+      }
+      // The pages the iPhone app takes when they differ from its own (#112): every file of the build, by its hash.
+      if (url.pathname === APP_PAGES_PATH) {
+        const pages = await appPagesOf(uiRoot);
+        return pages === null
+          ? new Response("Not found", { status: 404, headers: STATIC_HEADERS })
+          : Response.json(pages, { headers: { ...STATIC_HEADERS, "Cache-Control": "no-store" } });
       }
       // The lite view: the new UI's page, which the panels and the pages `frameAncestors` names may frame.
       if (url.pathname === LITE_PATH) {
