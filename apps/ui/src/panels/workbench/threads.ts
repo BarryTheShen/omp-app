@@ -7,7 +7,9 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import type { ChatController } from "../../chat/controller";
 import { follow } from "../../follow";
+import { useWaiting } from "../../questions/waiting";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
 export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
@@ -15,6 +17,22 @@ export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
 
 /** Whether a thread is open: work on it goes on; a closed one is done or dropped. */
 export const isOpen = (thread: WorkThreadSummary): boolean => thread.state === "open";
+
+/**
+ * What of a chat waits on you, as its Workbench counts it everywhere (the side panel's button, the phone's Details):
+ * what stops the chat (omp's questions, a plan) and its threads that wait on you.
+ */
+export function useWorkbenchWaiting(
+  chat: ChatController | null,
+  threads: readonly WorkThreadSummary[] | null,
+): number {
+  const stops = useWaiting(chat);
+  const here = chat?.threadId ?? null;
+  if (here === null) return 0;
+  return (
+    stops + (threads ?? []).filter((thread) => thread.owner === here && waitsOnYou(thread)).length
+  );
+}
 
 /** The list's tabs, as a repository's issues have them. */
 export const FILTERS = ["Open", "Closed"] as const;
@@ -36,6 +54,39 @@ export function filtered(
 /** A tab's name with its count: "Open 5", "Closed 3". */
 export const tabName = (filter: Filter, threads: readonly WorkThreadSummary[]): string =>
   `${filter} ${filtered(threads, filter).length}`;
+
+const DAY_MONTH = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
+
+/** How long ago something moved, as a list row says it: "now", "5m", "3h", "2d", then the day ("Nov 3"). */
+export function sinceText(at: number, now: number = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days}d` : DAY_MONTH.format(at);
+}
+
+/** The time, again each minute: rows that say how long ago something moved stay right while the list sits open. */
+export function useMinute(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/**
+ * What stays in a box once its text was sent: what was typed after it while it went (the box's text then starts with
+ * what was sent), else the box as it is when it was changed meanwhile, else nothing. As the chat's own box: only
+ * what was sent leaves it.
+ */
+export function afterSend(now: string, sent: string): string {
+  if (now === sent) return "";
+  return now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now;
+}
 
 /** How long a title taken from a message may be. */
 export const MESSAGE_TITLE_MAX = 80;

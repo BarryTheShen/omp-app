@@ -11,6 +11,12 @@ import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown
 /** The radio value of Other…: no choice can have it, as the host refuses empty labels. */
 const OTHER = "\u0000other";
 
+/**
+ * A choice that is only "Other" ("Other…", "Other...", "Other"): the card's own Other… row is that choice, so the
+ * asker's copy is not drawn a second time.
+ */
+export const isOtherLabel = (label: string): boolean => /^other[\s.…:]*$/i.test(label.trim());
+
 /** A choice's row, all of it its target: on a phone 44 px for one line, the mark beside its first line. */
 const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 
@@ -129,6 +135,7 @@ export function QuestionFields({
               <Textarea
                 id={writtenId}
                 rows={2}
+                className="max-h-[40dvh] resize-none"
                 value={typed ?? ""}
                 placeholder="Write your answer"
                 onChange={(event) => onChange({ ...draft, typed: event.target.value })}
@@ -140,30 +147,32 @@ export function QuestionFields({
               className="flex min-w-0 flex-col gap-2 max-sm:gap-0"
               aria-label={record.question}
             >
-              {record.options.map((option, at) => (
-                // biome-ignore lint/a11y/noLabelWithoutControl: the tick box inside is the control
-                <label key={option.label} className={CHOICE_ROW}>
-                  <Checkbox
-                    className="mt-0.5"
-                    aria-label={option.label}
-                    checked={picked.includes(option.label)}
-                    onCheckedChange={(checked) =>
-                      onChange({
-                        ...draft,
-                        picked:
-                          checked === true
-                            ? [...picked, option.label]
-                            : picked.filter((label) => label !== option.label),
-                      })
-                    }
-                  />
-                  <OptionText
-                    label={option.label}
-                    description={option.description}
-                    recommended={record.recommended === at}
-                  />
-                </label>
-              ))}
+              {record.options.map((option, at) =>
+                isOtherLabel(option.label) ? null : (
+                  // biome-ignore lint/a11y/noLabelWithoutControl: the tick box inside is the control
+                  <label key={option.label} className={CHOICE_ROW}>
+                    <Checkbox
+                      className="mt-0.5"
+                      aria-label={option.label}
+                      checked={picked.includes(option.label)}
+                      onCheckedChange={(checked) =>
+                        onChange({
+                          ...draft,
+                          picked:
+                            checked === true
+                              ? [...picked, option.label]
+                              : picked.filter((label) => label !== option.label),
+                        })
+                      }
+                    />
+                    <OptionText
+                      label={option.label}
+                      description={option.description}
+                      recommended={record.recommended === at}
+                    />
+                  </label>
+                ),
+              )}
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the tick box inside is the control */}
               <label className={CHOICE_ROW}>
                 <Checkbox
@@ -188,21 +197,23 @@ export function QuestionFields({
                   onChange({ ...draft, picked: [value], typed: undefined });
               }}
             >
-              {record.options.map((option, at) => (
-                // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
-                <label key={option.label} className={CHOICE_ROW}>
-                  <RadioGroupItem
-                    className="mt-0.5"
-                    value={option.label}
-                    aria-label={option.label}
-                  />
-                  <OptionText
-                    label={option.label}
-                    description={option.description}
-                    recommended={record.recommended === at}
-                  />
-                </label>
-              ))}
+              {record.options.map((option, at) =>
+                isOtherLabel(option.label) ? null : (
+                  // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
+                  <label key={option.label} className={CHOICE_ROW}>
+                    <RadioGroupItem
+                      className="mt-0.5"
+                      value={option.label}
+                      aria-label={option.label}
+                    />
+                    <OptionText
+                      label={option.label}
+                      description={option.description}
+                      recommended={record.recommended === at}
+                    />
+                  </label>
+                ),
+              )}
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
               <label className={CHOICE_ROW}>
                 <RadioGroupItem className="mt-0.5" value={OTHER} aria-label="Other…" />
@@ -215,6 +226,7 @@ export function QuestionFields({
             <Textarea
               aria-label={`Your own answer: ${record.question}`}
               rows={2}
+              className="max-h-[40dvh] resize-none"
               placeholder="Write your own answer"
               value={typed ?? ""}
               onChange={(event) => onChange({ ...draft, typed: event.target.value })}
@@ -235,7 +247,7 @@ export function QuestionFields({
             <Textarea
               aria-label="Note on your answer"
               placeholder="A note omp gets with your answer"
-              className="min-h-16"
+              className="max-h-[40dvh] min-h-16 resize-none"
               value={note}
               onChange={(event) => onChange({ ...draft, note: event.target.value })}
             />

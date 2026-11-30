@@ -202,6 +202,27 @@ describe("followVisualViewport", () => {
     viewport.fire("scroll");
     expect(scrolledTo).toEqual([[0, 0]]);
   });
+
+  test("the box typed in is brought into view once the keyboard is up, and again only when its height changes", () => {
+    const viewport = visualViewport(812);
+    (document.documentElement as unknown as { clientHeight: number }).clientHeight = 812;
+    followVisualViewport(viewport as unknown as VisualViewport);
+    // A Workbench question's answer, low in its panel's list, typed in as the keyboard comes up.
+    const shown: unknown[] = [];
+    page.activeElement = Object.assign(new Field(), {
+      scrollIntoView: (how: unknown) => shown.push(how),
+    });
+    viewport.height = 478;
+    viewport.fire("resize");
+    expect(shown).toEqual([{ block: "nearest" }]);
+    // A pan of the page (iOS's, undone) does not move it again; a taller keyboard does.
+    viewport.offsetTop = 120;
+    viewport.fire("scroll");
+    expect(shown).toHaveLength(1);
+    viewport.height = 430;
+    viewport.fire("resize");
+    expect(shown).toHaveLength(2);
+  });
 });
 
 describe("drags while the keyboard is up", () => {

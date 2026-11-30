@@ -46,6 +46,8 @@ describe("quick questions close by themselves", () => {
       text: IDLE_CLOSED_TEXT,
       by: { kind: "app" },
     });
+    // Its row keeps the thread's own last words, not the closing note every closed question would share.
+    expect(closed?.summary.last?.text).toBe("x");
     for (const id of [bug.id, waiting.id, recent.id])
       expect(store.read(id)?.summary.state).toBe("open");
     // Closed ones are left alone after.

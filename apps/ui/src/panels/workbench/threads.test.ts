@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { threadFromMessage } from "./threads";
+import { afterSend, sinceText, threadFromMessage } from "./threads";
 
 describe("a thread from the Workbench's message box", () => {
   test("a short one-line message is the title, with no text of its own", () => {
@@ -29,5 +29,26 @@ describe("a thread from the Workbench's message box", () => {
 
   test("nothing but spaces opens nothing", () => {
     expect(threadFromMessage(" \n  ")).toBeNull();
+  });
+});
+
+describe("a Workbench box after its send comes back", () => {
+  test("what was sent leaves; what was typed after it while it went stays", () => {
+    expect(afterSend("Any news?", "Any news?")).toBe("");
+    expect(afterSend("Any news?\nAnd the tests", "Any news?")).toBe("And the tests");
+  });
+  test("a box changed in the sent words themselves keeps everything", () => {
+    expect(afterSend("Any news at all?", "Any news?")).toBe("Any news at all?");
+  });
+});
+
+describe("how long ago a thread moved", () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0);
+  test("minutes, hours and days, then the day itself", () => {
+    expect(sinceText(now - 20_000, now)).toBe("now");
+    expect(sinceText(now - 5 * 60_000, now)).toBe("5m");
+    expect(sinceText(now - 3 * 3_600_000, now)).toBe("3h");
+    expect(sinceText(now - 2 * 86_400_000, now)).toBe("2d");
+    expect(sinceText(now - 30 * 86_400_000, now)).toBe("Oct 31");
   });
 });

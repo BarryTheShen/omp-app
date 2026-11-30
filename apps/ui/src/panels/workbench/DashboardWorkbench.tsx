@@ -1,6 +1,14 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
 import { FILTERS, type Filter, filtered, tabName, useWorkThreadList } from "./threads";
@@ -31,7 +39,8 @@ export function DashboardWorkbench({
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
-  if (missing) return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
+  if (missing && list === null)
+    return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
 
   const names = new Map((list.chats ?? []).map((one) => [one.threadId as string, one.title]));
@@ -49,14 +58,19 @@ export function DashboardWorkbench({
     ...new Set(list.threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
   ];
   const shownPicked = picked !== null && list.threads.some((thread) => thread.id === picked);
+  // A wide page never leaves its right half empty: without a pick it shows the list's first thread (one that waits on
+  // you, if any). A narrow page shows the list until you pick one.
+  const reading = shownPicked ? picked : (groups[0]?.threads[0]?.id ?? null);
 
+  // A workspace of its own height, as a window's: the list scrolls in its column and the thread in its pane, so a
+  // thread's head (Close) and its reply box are on screen together however long the thread or the list.
   return (
     <div
       data-tour="dashboard-workbench"
-      className="grid min-h-[28rem] gap-3 @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]"
+      className="grid gap-3 @4xl:h-[min(46rem,calc(100dvh-6rem))] @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]"
     >
       <section
-        className={`min-w-0 flex-col gap-2 ${shownPicked ? "hidden @4xl:flex" : "flex"}`}
+        className={`min-h-0 min-w-0 flex-col gap-2 @4xl:overflow-y-auto ${shownPicked ? "hidden @4xl:flex" : "flex"}`}
         aria-label="Every chat's threads"
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -67,20 +81,33 @@ export function DashboardWorkbench({
               </TabButton>
             ))}
           </div>
-          <select
-            aria-label="Chat"
-            // As wide as its column at most: a chat's name can be its whole first message.
-            className="w-48 min-w-0 max-w-full truncate rounded-md border border-l2 bg-l1 px-1.5 py-1 text-xs text-t1"
+          <Select
+            items={[
+              { value: ALL, label: "Every chat" },
+              ...owners.map((owner) => ({ value: owner as string, label: nameOf(owner) })),
+            ]}
             value={chat}
-            onChange={(event) => setChat(event.target.value)}
+            onValueChange={(next) => {
+              if (typeof next === "string") setChat(next);
+            }}
           >
-            <option value={ALL}>Every chat</option>
-            {owners.map((owner) => (
-              <option key={owner} value={owner}>
-                {nameOf(owner)}
-              </option>
-            ))}
-          </select>
+            {/* As wide as its column at most: a chat's name can be its whole first message. */}
+            <SelectTrigger
+              aria-label="Chat"
+              size="sm"
+              className="w-48 max-w-full min-w-0 justify-between dark:bg-transparent"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Every chat</SelectItem>
+              {owners.map((owner) => (
+                <SelectItem key={owner} value={owner}>
+                  {nameOf(owner)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {groups.length === 0 ? (
           <p className="px-1 py-2 text-sm text-t3">
@@ -98,9 +125,10 @@ export function DashboardWorkbench({
                   {group.title}
                 </h4>
                 {group.threadId !== null && onOpenChat !== undefined && (
-                  <button
-                    type="button"
-                    className="text-xs text-accent-ink underline"
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="text-t3 hover:text-t1"
                     onClick={() =>
                       onOpenChat({
                         kind: "existing",
@@ -110,14 +138,20 @@ export function DashboardWorkbench({
                     }
                   >
                     Open chat
-                  </button>
+                  </Button>
                 )}
               </div>
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col gap-0.5">
                 {group.threads.map((thread) => (
+                  // The thread shown on the right is marked as a list marks where you are: a bar at its edge.
                   <li
                     key={thread.id}
-                    className={thread.id === picked ? "rounded-md bg-l1" : undefined}
+                    aria-current={thread.id === reading ? "true" : undefined}
+                    className={
+                      thread.id === reading
+                        ? "rounded-md bg-l2 shadow-[inset_2px_0_0_var(--color-primary)]"
+                        : undefined
+                    }
                   >
                     <ThreadRow thread={thread} onOpen={() => setPicked(thread.id)} />
                   </li>
@@ -128,16 +162,17 @@ export function DashboardWorkbench({
         )}
       </section>
       <div
-        className={`min-h-[28rem] min-w-0 rounded-lg border border-l2 ${shownPicked ? "flex" : "hidden @4xl:flex"} flex-col`}
+        className={`h-[min(46rem,calc(100dvh-6rem))] min-h-0 min-w-0 rounded-lg border border-l2 @4xl:h-full ${shownPicked ? "flex" : "hidden @4xl:flex"} flex-col`}
       >
-        {shownPicked && picked !== null ? (
+        {reading !== null ? (
           <ThreadView
-            key={picked}
+            key={reading}
             client={client}
-            id={picked}
+            id={reading}
             chat={null}
             {...(onOpenChat === undefined ? {} : { openChat: onOpenChat })}
             onBack={() => setPicked(null)}
+            listBeside
           />
         ) : (
           <p className="m-auto px-4 text-sm text-t3">Pick a thread to read it here.</p>

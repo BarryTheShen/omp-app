@@ -3095,6 +3095,28 @@ const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
   ],
 };
 
+/** Workbench's redesign: the chat's own box, rows like issues, a thread's head and steps, the phone's count. */
+const WORKBENCH_REDESIGN_TOUR: Tour = {
+  id: "workbench-redesign-2026-11-30",
+  title: "Workbench, redesigned",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Rows like issues",
+      text: "In <b>Workbench</b> each row shows its kind's mark, its title and how long ago it moved; one that waits on you has an amber edge and says how many questions. <b>New thread</b> sits beside Open and Closed, and its boxes are the chat's own message box in small, with the mic and send inside.",
+      action: next,
+    },
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "A thread at a glance",
+      text: 'A thread opens at the question that waits on you, else at its newest entry. Its head holds <b>Close thread</b> and an Open or Closed badge; its steps fold to one line, "Step 4 of 5", and open into a checklist. Writing in a closed thread reopens it, and closing or reopening tells its chat. Esc goes back to the list.',
+      action: next,
+    },
+  ],
+};
+
 /** Open/closed only, questions answered in the chat, voice in Workbench, files and images in the lite view. */
 const WORKBENCH_TIDY_TOUR: Tour = {
   id: "workbench-tidy-2026-11-29",
@@ -4047,6 +4069,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-redesign",
+    when: "2026-11-30T11:15:00Z",
+    summary:
+      "Workbench, redesigned: its boxes look and grow like the chat's message box, rows show each thread's kind, age and what waits on you, a thread opens at its question with Close thread and its steps folded at the top, and on a phone the Details button counts what waits on you.",
+    tours: [WORKBENCH_REDESIGN_TOUR],
+  },
   {
     id: "2026-11-30-omp-19-3-0",
     when: "2026-11-30T07:33:55Z",

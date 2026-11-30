@@ -90,6 +90,13 @@ export function handedNotice(summary: WorkThreadSummary): string {
   return `${named(summary)} (${summary.kind}, ${summary.state.replace("_", " ")}) is now this chat's.${last}\n\nRead it before you take it up (its id: ${summary.id}).`;
 }
 
+/** What a chat is told when the person closes or reopens one of its threads by hand. */
+export function stateNotice(summary: WorkThreadSummary): string {
+  return summary.state === "closed"
+    ? `${named(summary)}: the person closed it. Stop work on it; it needs nothing more from this chat unless they reopen it.`
+    : `${named(summary)}: the person reopened it. Read it (its id: ${summary.id}) and take it up again.`;
+}
+
 /** An answer's lines: the one choice alone, else each as a list item, then the written answer and the note. */
 function answerLines(answer: WorkThreadAnswer): string[] {
   const lines: string[] = [];
@@ -241,7 +248,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     message: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, text } = args as { id: string; text: string };
-        const { summary } = await store.post(found(id).id, { type: "message", text }, PERSON);
+        const before = found(id);
+        // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
+        if (before.state === "closed")
+          await store.post(before.id, { type: "state", state: "open" }, PERSON);
+        const { summary } = await store.post(before.id, { type: "message", text }, PERSON);
         const chat = chatOf(summary);
         if (chat !== null) await deliverTo(chat, messageNotice(summary, text));
         return summary;
@@ -272,7 +283,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     setState: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, state } = args as { id: string; state: WorkThreadState };
-        return (await store.post(found(id).id, { type: "state", state }, PERSON)).summary;
+        const before = found(id);
+        if (before.state === state) return before;
+        const { summary } = await store.post(before.id, { type: "state", state }, PERSON);
+        // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened.
+        const chat = chatOf(summary);
+        if (chat !== null) await deliverTo(chat, stateNotice(summary));
+        return summary;
       }),
     setOwner: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {

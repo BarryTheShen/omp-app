@@ -49,9 +49,26 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
       if (fingers === 0) toTop();
     }, PAN_SETTLE_MS);
   };
+  /** The page's height the keyboard left it, as last set; null while the keyboard is down. */
+  let fitted: string | null = null;
+  /**
+   * The text box being typed in, brought into view inside its own scroller once the page fits the visible area: iOS's
+   * own pan to it is undone (`toTop`), and a box in a panel's list (a Workbench question's answer) would stay under the
+   * keyboard. A box already in view does not move.
+   */
+  const showFocused = (): void => {
+    const bring = (): void => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement)
+        focused.scrollIntoView?.({ block: "nearest" });
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(bring);
+    else bring();
+  };
   const release = (): void => {
     root.style.removeProperty("--app-height");
     root.style.removeProperty("--app-bottom");
+    fitted = null;
     unguard?.();
     unguard = null;
     clearTimeout(settling);
@@ -64,7 +81,8 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
     // `clientHeight`) the keyboard leaves alone. `innerHeight` does not do: a Home Screen app on iOS 27 reports it as
     // short as the visual viewport (478 of 812) the moment the keyboard opens.
     if (root.clientHeight - viewport.height > 1) {
-      root.style.setProperty("--app-height", `${Math.round(viewport.height)}px`);
+      const height = `${Math.round(viewport.height)}px`;
+      root.style.setProperty("--app-height", height);
       root.style.setProperty("--app-bottom", "0px");
       unguard ??= guardTouches((count) => {
         fingers = count;
@@ -72,6 +90,11 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
       });
       if (fingers > 0 || settling !== undefined) settle();
       else toTop();
+      // The keyboard came up or changed height: the box typed in is shown again (not at every pan, which `toTop` undoes).
+      if (fitted !== height) {
+        fitted = height;
+        showFocused();
+      }
     } else {
       release();
     }

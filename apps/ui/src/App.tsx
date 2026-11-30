@@ -63,7 +63,7 @@ import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { SidePaneContext } from "./panels/SidePane";
-import { useWorkThreadList } from "./panels/workbench/threads";
+import { useWorkbenchWaiting, useWorkThreadList } from "./panels/workbench/threads";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
@@ -564,6 +564,8 @@ function Shell({
   useEffect(() => {
     setFocusedChat(workspace.current?.focused()?.controller ?? null);
   }, [view]);
+  /** What of the focused chat waits on you: on a phone its Details button carries it (the rail is a computer's). */
+  const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads);
   // On a desktop the side panel is a pane of the shown tab. What the rail, the palette, the message box and the key ask
   // of the panel state goes to the workspace; a pane closed with its ×, or a tab with or without one, comes back to it.
   // Each acts only when the two differ, so neither undoes the other; neither acts before the workspace has said what its
@@ -696,6 +698,7 @@ function Shell({
             />
             <PhoneDetailsButton
               chat={focusedChat}
+              waiting={focusedWaiting}
               onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
             />
             <Button

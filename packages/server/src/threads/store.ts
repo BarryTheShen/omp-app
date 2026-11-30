@@ -14,6 +14,7 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { writeFileAtomic } from "../modules/A1/fs";
+import { IDLE_CLOSED_TEXT } from "./idle";
 
 const FOLDER = "threads";
 const SUFFIX = ".jsonl";
@@ -82,13 +83,17 @@ const cut = (markdown: string): string => {
   return text.length <= LAST_TEXT_MAX ? text : `${text.slice(0, LAST_TEXT_MAX - 1).trimEnd()}…`;
 };
 
-/** The words an entry adds to the list's row, if it has any. */
+/**
+ * The words an entry adds to the list's row, if it has any. The note the app leaves when it closes an idle question
+ * adds none: the row keeps the thread's own last words, not the same sentence on every closed question.
+ */
 function wordsOf(entry: WorkThreadEntry): string | null {
   switch (entry.type) {
     case "created":
-    case "update":
     case "message":
       return entry.text === "" ? null : entry.text;
+    case "update":
+      return entry.text === "" || entry.text === IDLE_CLOSED_TEXT ? null : entry.text;
     case "question":
       return entry.questions[0]?.question ?? null;
     default:

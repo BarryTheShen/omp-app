@@ -280,4 +280,26 @@ describe("Workbench's port", () => {
     expect(broken.store.read(kept.id)?.summary.last?.text).toBe("still here");
     expect((await failure(call("read", { id: "nothread9" }))).appError.code).toBe("not_found");
   });
+
+  test("a reply in a closed thread reopens it; closing and reopening by hand tell its chat once", async () => {
+    const { sent, call, store } = await setup();
+    const thread = await store.open(
+      { title: "Relay", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    await call("setState", { id: thread.id, state: "closed" });
+    expect(sent.at(-1)).toMatchObject({
+      target: { kind: "chat", threadId: CHAT },
+      source: "thread",
+    });
+    expect(sent.at(-1)?.text).toContain("the person closed it");
+    // Closing what is closed changes nothing and tells nobody.
+    const told = sent.length;
+    await call("setState", { id: thread.id, state: "closed" });
+    expect(sent).toHaveLength(told);
+
+    await call("message", { id: thread.id, text: "One more thing" });
+    expect(store.read(thread.id)?.summary.state).toBe("open");
+    expect(sent.at(-1)?.text).toContain("the person wrote:\n\nOne more thing");
+  });
 });

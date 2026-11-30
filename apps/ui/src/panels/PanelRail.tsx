@@ -6,10 +6,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ChatController } from "../chat/controller";
 import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
-import { useWaiting } from "../questions/waiting";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { PANELS } from "./registry";
-import { waitsOnYou } from "./workbench/threads";
+import { useWorkbenchWaiting } from "./workbench/threads";
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -32,13 +31,7 @@ export function PanelRail({
 }): ReactNode {
   const { open, panel } = usePanelState();
   // What stops the chat (omp's questions, a plan) and its threads that wait on you: counted on Workbench's button.
-  const stops = useWaiting(chat);
-  const here = chat?.threadId ?? null;
-  const workbenchWaiting =
-    here === null
-      ? 0
-      : stops +
-        (workThreads ?? []).filter((thread) => thread.owner === here && waitsOnYou(thread)).length;
+  const workbenchWaiting = useWorkbenchWaiting(chat, workThreads);
   return (
     <nav
       aria-label="Side panel"

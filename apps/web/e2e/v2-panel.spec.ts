@@ -323,6 +323,7 @@ realTest.describe("new UI side panel", () => {
         "Agents",
         "Progress",
         "Jobs",
+        "Workbench",
         "Questions",
         "Files",
         "Ports",

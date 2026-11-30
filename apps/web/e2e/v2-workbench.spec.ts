@@ -78,7 +78,7 @@ realTest.describe("Workbench", () => {
 
       const card = thread.getByRole("region", { name: "Questions: Order, Anything to change?" });
       await expect(card.getByRole("radio", { name: "After" })).toBeChecked();
-      const sendAnswers = card.getByRole("button", { name: "Send the 1 ready" });
+      const sendAnswers = card.getByRole("button", { name: "Send 1 answer now" });
       await expect(sendAnswers).toBeEnabled();
       await card.getByRole("textbox", { name: "Your answer" }).fill("Keep it small");
       // Half an answer is kept: going back to the list and opening the thread again finds it.

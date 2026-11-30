@@ -3,18 +3,40 @@ import {
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   type WorkThreadAnswer,
+  type WorkThreadAuthor,
   type WorkThreadEntry,
   type WorkThreadId,
   type WorkThreadKind,
   type WorkThreadLink,
+  type WorkThreadProgress,
   type WorkThreadQuestion,
   type WorkThreadState,
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import type { QuestionRecord } from "@omp-app/contracts/chat-host";
-import { ArrowLeft, CircleCheck, Plus } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import {
+  ArrowLeft,
+  Bug,
+  Check,
+  ChevronRight,
+  CircleCheck,
+  CircleDot,
+  ListChecks,
+  type LucideIcon,
+  MessageCircleQuestionMark,
+  Newspaper,
+  Plus,
+  Sparkles,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -29,11 +51,14 @@ import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptText, useKeptValue } from "./kept";
 import {
+  afterSend,
   FILTERS,
   type Filter,
   filtered,
+  sinceText,
   tabName,
   threadFromMessage,
+  useMinute,
   useWorkThread,
   useWorkThreadList,
   waitsOnYou,
@@ -62,6 +87,39 @@ const STATE_LABELS: Record<WorkThreadState, string> = { open: "Open", closed: "C
 const kindLabel = (kind: WorkThreadKind): string =>
   kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
 
+/** Each kind's mark, as a repository's labels: seen at a glance in the list and the thread's head. */
+const KIND_ICONS: Record<WorkThreadKind, LucideIcon> = {
+  bug: Bug,
+  feature: Sparkles,
+  task: ListChecks,
+  question: MessageCircleQuestionMark,
+  briefing: Newspaper,
+};
+
+function KindMark({
+  kind,
+  className = "",
+}: {
+  readonly kind: WorkThreadKind;
+  readonly className?: string;
+}): ReactNode {
+  const Icon = KIND_ICONS[kind];
+  return <Icon aria-hidden className={`size-3.5 shrink-0 ${className}`} />;
+}
+
+/** A thread's state as a repository shows an issue's: open green, closed muted, with its mark. */
+function StateBadge({ state }: { readonly state: WorkThreadState }): ReactNode {
+  const Icon = state === "open" ? CircleDot : CircleCheck;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${state === "open" ? "bg-ok/15 text-ok-ink" : "bg-l2 text-t2"}`}
+    >
+      <Icon aria-hidden className="size-3" />
+      {STATE_LABELS[state]}
+    </span>
+  );
+}
+
 /** Ctrl+Enter (⌘+Enter on a Mac) runs `act`, as the message box sends. */
 const onCtrlEnter =
   (act: () => void) =>
@@ -85,6 +143,26 @@ type View =
   | { readonly kind: "thread"; readonly id: WorkThreadId }
   | { readonly kind: "new" };
 
+/** Each chat's Workbench view, kept while the page is open. */
+const SHOWN = new Map<ThreadId, View>();
+const viewOf = (chat: ThreadId | null): View =>
+  (chat === null ? undefined : SHOWN.get(chat)) ?? { kind: "list" };
+
+/** Esc from a Workbench view goes back, unless it leaves a text box with words in it (or a menu takes it first). */
+const onEscBack =
+  (back: () => void) =>
+  (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const target = event.target;
+    if (
+      (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) &&
+      target.value !== ""
+    )
+      return;
+    event.preventDefault();
+    back();
+  };
+
 /**
  * A chat's Workbench (threads, one per piece of work, like a repository's issues): the threads of the chat you are in,
  * in two tabs as a repository's issues have (Open, what waits on you first; Closed), each with its kind, its label (In
@@ -102,21 +180,28 @@ export function WorkbenchPanel({
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
-  const [view, setView] = useState<View>({ kind: "list" });
+  /** The chat you are in, once omp gave it its id: the Workbench is its. */
+  const here = chat?.threadId ?? null;
+  const [view, setShownView] = useState<View>(() => viewOf(here));
+  // Where you were in each chat's Workbench (a thread, the list, the form) comes back when you return to that chat or
+  // open the panel again, for as long as the page is open.
+  const setView = (next: View): void => {
+    if (here !== null) SHOWN.set(here, next);
+    setShownView(next);
+  };
   const [filter, setFilter] = useState<Filter>("Open");
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
   const stops = omp.length + (plan === null ? 0 : 1);
-  /** The chat you are in, once omp gave it its id: the Workbench is its. */
-  const here = chat?.threadId ?? null;
   // Another chat focused: its own Workbench, from its list (React's way of resetting state for a new prop).
   const [shownFor, setShownFor] = useState(here);
   if (shownFor !== here) {
     setShownFor(here);
-    setView({ kind: "list" });
+    setShownView(viewOf(here));
   }
-  if (missing)
+  // A list once read stays on screen when a later read fails; only a server that never answered has no Workbench.
+  if (missing && list === null)
     return <p className="px-3 py-2 text-sm text-t3">This server has no Workbench yet.</p>;
   if (here === null)
     return (
@@ -149,21 +234,26 @@ export function WorkbenchPanel({
   const stopsShown = filter === "Open" && chat !== null;
   return (
     <div data-tour="workbench-panel" className="flex h-full min-h-0 flex-col">
-      <div
-        role="tablist"
-        aria-label="Threads"
-        className="row-scroll flex shrink-0 gap-1 px-2 pt-1.5"
-      >
-        {FILTERS.map((name) => (
-          <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
-            {tabName(name, threads)}
-          </TabButton>
-        ))}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-2 py-2">
-        <Button size="sm" onClick={() => setView({ kind: "new" })}>
+      {/* Open and Closed, and New thread at the row's end: one row, as a repository's issues head their list. In a narrow
+        panel (a 1024 px window gives it 210 px) the button is its + alone, so the tabs keep their names whole. */}
+      <div className="@container flex shrink-0 items-center gap-1 px-2 py-1.5">
+        <div role="tablist" aria-label="Threads" className="row-scroll flex min-w-0 flex-1 gap-1">
+          {FILTERS.map((name) => (
+            <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
+              {tabName(name, threads)}
+            </TabButton>
+          ))}
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          aria-label="New thread"
+          title="New thread"
+          onClick={() => setView({ kind: "new" })}
+        >
           <Plus />
-          New thread
+          <span className="hidden @[18rem]:inline">New thread</span>
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -208,6 +298,9 @@ function WorkbenchMessage({
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
   const [text, setText] = useKeptText(client, `compose:${here}`);
+  // The box's text as it is now, for when a send comes back: what was typed meanwhile stays.
+  const latest = useRef(text);
+  latest.current = text;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const send = (value: string): void => {
@@ -219,23 +312,24 @@ function WorkbenchMessage({
       .port(WorkThreadsPort)
       .open({ ...message, kind: "question", to: { kind: "chat", threadId: here } })
       .then((thread) => {
-        setText("");
+        setText(afterSend(latest.current, value));
         onOpened(thread.id);
       })
       .catch((failure: unknown) => setProblem(failureText(failure)))
       .finally(() => setBusy(false));
   };
   return (
-    <footer className="flex shrink-0 flex-col gap-1.5 border-t border-l2 px-2 py-2">
+    <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
       <WorkbenchBox
         client={client}
         label="Message the Workbench"
-        placeholder="Ask or tell this chat something: Enter opens a thread for it"
+        placeholder="Ask this chat something…"
         text={text}
         setText={setText}
         onSend={send}
         busy={busy}
         sendLabel="Open a thread for it"
+        hint={busy ? "Opening a thread…" : "Opens a thread"}
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -286,13 +380,17 @@ function ProgressBar({ thread }: { readonly thread: WorkThreadSummary }): ReactN
       className="block h-1 w-full overflow-hidden rounded-full bg-l2"
     >
       <span
-        className="block h-full rounded-full bg-accent"
+        className="block h-full rounded-full bg-primary"
         style={{ width: `${(100 * progress.done) / progress.total}%` }}
       />
     </span>
   );
 }
 
+/**
+ * A thread in the list: its kind's mark, its title and how long ago it moved; under them what waits on you (its
+ * unanswered questions) or how far it is, and its latest words.
+ */
 export function ThreadRow({
   thread,
   onOpen,
@@ -300,50 +398,136 @@ export function ThreadRow({
   readonly thread: WorkThreadSummary;
   readonly onOpen: () => void;
 }): ReactNode {
-  const waits = waitsOnYou(thread)
-    ? `, waiting on you: ${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`
-    : "";
+  const now = useMinute();
+  const waiting = waitsOnYou(thread);
+  const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
+  const waits = waiting ? `, waiting on you: ${questions}` : "";
   return (
     <button
       type="button"
       aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}`}
+      title={thread.title}
       onClick={onOpen}
-      className="flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5"
+      className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""}`}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-t1">{thread.title}</span>
-        {thread.unanswered > 0 && (
-          <span className="rounded-full bg-accent px-1.5 text-xs text-accent-foreground">
-            {thread.unanswered}
-          </span>
-        )}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex shrink-0 text-t3" title={kindLabel(thread.kind)}>
+          <KindMark kind={thread.kind} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium text-t1">
+          {thread.title}
+        </span>
+        <time
+          dateTime={new Date(thread.updatedAt).toISOString()}
+          title={WHEN.format(thread.updatedAt)}
+          className="shrink-0 text-xs text-t3 tabular-nums"
+        >
+          {sinceText(thread.updatedAt, now)}
+        </time>
       </span>
-      <span className="flex items-center gap-2 text-xs text-t3">
-        <span>{kindLabel(thread.kind)}</span>
-        {waitsOnYou(thread) && (
-          <span className="rounded-full border border-warn-ink px-1.5 text-warn-ink">
-            Waiting on you
-          </span>
-        )}
-        {thread.progress !== null && (
-          <span>
-            · {thread.progress.done}/{thread.progress.total}
-          </span>
-        )}
-      </span>
-      <ProgressBar thread={thread} />
+      {(waiting || thread.progress !== null) && (
+        <span className="flex min-w-0 items-center gap-2 pl-5 text-xs">
+          {waiting && (
+            <span className="shrink-0 rounded-full bg-warn/15 px-1.5 font-medium text-warn-ink">
+              {questions} for you
+            </span>
+          )}
+          {thread.progress !== null && (
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-t3">
+              <span className="shrink-0 tabular-nums">
+                {thread.progress.done}/{thread.progress.total}
+              </span>
+              <ProgressBar thread={thread} />
+            </span>
+          )}
+        </span>
+      )}
       {thread.last !== null && (
-        <span className="line-clamp-1 text-xs text-t3">{thread.last.text}</span>
+        <span className="line-clamp-1 pl-5 text-xs text-t3">{thread.last.text}</span>
       )}
     </button>
   );
 }
 
-/** Who wrote an entry, as the person reads it. */
-function whoOf(entry: WorkThreadEntry): string {
-  if (entry.by.kind === "person") return "You";
-  if (entry.by.kind === "app") return "The app";
-  return entry.by.title ?? "A chat";
+/** Who wrote something, as the person reads it. */
+function authorName(author: WorkThreadAuthor, owner: ThreadId | null): string {
+  if (author.kind === "person") return "You";
+  if (author.kind === "app") return "The app";
+  // The thread's own chat is "This chat", not its name (a chat named "hello" read as a person); another chat by name.
+  if (author.threadId === owner) return "This chat";
+  return author.title ?? "A chat";
+}
+
+/**
+ * A thread's steps folded to one line, "Step 3 of 5: Proxy" with its bar; open, the whole plan as a checklist (done
+ * ticked, the next one marked). Without names, the bar and the count.
+ */
+function Steps({ progress }: { readonly progress: WorkThreadProgress }): ReactNode {
+  const { done, total, steps } = progress;
+  const next = steps?.[done];
+  const line = (
+    <span className="flex min-w-0 items-center gap-2 text-xs">
+      <span className="shrink-0 text-t2 tabular-nums">
+        {done === total ? `All ${total} steps done` : `Step ${done + 1} of ${total}`}
+      </span>
+      {next !== undefined && <span className="min-w-0 flex-1 truncate text-t1">{next}</span>}
+    </span>
+  );
+  const bar = (
+    <span
+      role="progressbar"
+      aria-label={`${done} of ${total} steps`}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={done}
+      className="block h-1 w-full overflow-hidden rounded-full bg-l2"
+    >
+      <span
+        className="block h-full rounded-full bg-primary"
+        style={{ width: `${(100 * done) / total}%` }}
+      />
+    </span>
+  );
+  if (steps === undefined)
+    return (
+      <div className="flex flex-col gap-1.5 px-1">
+        {line}
+        {bar}
+      </div>
+    );
+  return (
+    <details className="group flex flex-col gap-1.5 px-1">
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="size-3.5 shrink-0 text-t3 transition-transform group-open:rotate-90"
+        />
+        {line}
+      </summary>
+      <div className="flex flex-col gap-1.5 pt-1.5">
+        {bar}
+        <ol aria-label="Steps" className="flex flex-col gap-1 text-xs">
+          {steps.map((step, at) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one plan, in order; names may repeat
+              key={`${at}-${step}`}
+              className={`flex items-start gap-1.5 ${at < done ? "text-t3" : at === done ? "font-medium text-t1" : "text-t2"}`}
+            >
+              {at < done ? (
+                <Check aria-label="done" className="mt-px size-3.5 shrink-0 text-ok-ink" />
+              ) : (
+                <span
+                  aria-hidden
+                  className={`mt-[3px] size-2.5 shrink-0 rounded-full border ${at === done ? "border-accent-ink bg-accent-ink/30" : "border-l4"}`}
+                />
+              )}
+              <span className="min-w-0 break-words">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </details>
+  );
 }
 
 /** A link as a line: a page opens in a new tab; a commit, a release and a chat are named. */
@@ -417,6 +601,7 @@ export function ThreadView({
   chat,
   openChat,
   onBack,
+  listBeside = false,
 }: {
   readonly client: AppClient;
   readonly id: WorkThreadId;
@@ -424,9 +609,13 @@ export function ThreadView({
   readonly chat: ChatController | null;
   readonly openChat?: (target: ChatTarget) => void;
   readonly onBack: () => void;
+  /** The list stands beside the thread on a wide page (the dashboard): Back shows only when it does not. */
+  readonly listBeside?: boolean;
 }): ReactNode {
   const read = useWorkThread(client, id);
   const [reply, setReply] = useKeptText(client, `reply:${id}`);
+  const latestReply = useRef(reply);
+  latestReply.current = reply;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = (work: () => Promise<unknown>): void => {
@@ -436,8 +625,33 @@ export function ThreadView({
       .catch((failure: unknown) => setProblem(failureText(failure)))
       .finally(() => setBusy(false));
   };
+  // Opened, the thread shows what waits on you (its first unanswered ask), else its newest entry, as a chat opens at its
+  // end; a new entry while you read at the end keeps the end in view, and one while you read above moves nothing.
+  const timeline = useRef<HTMLDivElement>(null);
+  const placed = useRef(false);
+  const atEnd = useRef(true);
+  const count = read?.entries.length ?? 0;
+  useLayoutEffect(() => {
+    const list = timeline.current;
+    if (list === null || count === 0) return;
+    if (!placed.current) {
+      placed.current = true;
+      const waiting = list.querySelector("[data-waiting]");
+      if (waiting !== null)
+        list.scrollTop +=
+          waiting.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+      else list.scrollTop = list.scrollHeight;
+      return;
+    }
+    if (atEnd.current) list.scrollTop = list.scrollHeight;
+  }, [count]);
   const back = (
-    <Button size="sm" variant="ghost" className="self-start" onClick={onBack}>
+    <Button
+      size="sm"
+      variant="ghost"
+      className={`-ml-1 max-sm:min-h-11 ${listBeside ? "@4xl:hidden" : ""}`}
+      onClick={onBack}
+    >
       <ArrowLeft />
       Threads
     </Button>
@@ -456,7 +670,9 @@ export function ThreadView({
     if (text === "") return;
     run(async () => {
       await client.port(WorkThreadsPort).message({ id, text });
-      setReply("");
+      setReply(afterSend(latestReply.current, value));
+      // What you wrote shows: the end comes into view, wherever you were reading.
+      atEnd.current = true;
     });
   };
   return (
@@ -464,31 +680,19 @@ export function ThreadView({
       data-tour="workbench-panel"
       aria-label={`Thread: ${summary.title}`}
       className="flex h-full min-h-0 flex-col"
+      onKeyDown={onEscBack(onBack)}
     >
-      <header className="flex shrink-0 flex-col gap-1.5 border-b border-l2 px-2 py-1.5">
-        {back}
-        <h2 className="px-1 text-sm font-medium text-t1">{summary.title}</h2>
-        <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-t3">
-          <span>{kindLabel(summary.kind)}</span>
-          <span>{STATE_LABELS[summary.state]}</span>
-          <button
-            type="button"
-            className="text-accent-ink underline disabled:opacity-50"
-            disabled={busy}
-            onClick={() =>
-              run(() =>
-                client
-                  .port(WorkThreadsPort)
-                  .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
-              )
-            }
-          >
-            {summary.state === "open" ? "Close thread" : "Reopen"}
-          </button>
-          {summary.owner !== null && openChat !== undefined && (
-            <button
-              type="button"
-              className="text-accent-ink underline"
+      <header className="flex shrink-0 flex-col gap-2 border-b border-l2 px-2 pt-1.5 pb-2.5">
+        {/* Back on the left, the thread's actions on the right: one row, as a repository heads an issue. */}
+        <div className="flex min-w-0 items-center gap-1">
+          {back}
+          <span className="flex-1" />
+          {/* Its chat opens from elsewhere (the dashboard, another chat's link), not from inside that chat. */}
+          {summary.owner !== null && openChat !== undefined && summary.owner !== chat?.threadId && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-t2"
               onClick={() =>
                 openChat({
                   kind: "existing",
@@ -498,29 +702,44 @@ export function ThreadView({
               }
             >
               Open its chat
-            </button>
+            </Button>
           )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              run(() =>
+                client
+                  .port(WorkThreadsPort)
+                  .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
+              )
+            }
+          >
+            {summary.state === "open" ? <Check /> : <CircleDot />}
+            {summary.state === "open" ? "Close thread" : "Reopen"}
+          </Button>
         </div>
-        {summary.progress !== null && (
-          <div className="flex flex-col gap-1 px-1">
-            <ProgressBar thread={summary} />
-            {summary.progress.steps !== undefined && (
-              <ol aria-label="Steps" className="flex flex-col gap-0.5 text-xs">
-                {summary.progress.steps.map((step, at) => (
-                  <li
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one plan, in order; names may repeat
-                    key={`${at}-${step}`}
-                    className={
-                      at < (summary.progress?.done ?? 0) ? "text-t3 line-through" : "text-t2"
-                    }
-                  >
-                    {at + 1}. {step}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        )}
+        <h2 className="px-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1">
+          {summary.title}
+        </h2>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3">
+          <StateBadge state={summary.state} />
+          {waitsOnYou(summary) && (
+            <span className="rounded-full bg-warn/15 px-2 py-0.5 font-medium text-warn-ink">
+              Waiting on you
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 text-t2">
+            <KindMark kind={summary.kind} />
+            {kindLabel(summary.kind)}
+          </span>
+          <span>
+            opened {WHEN.format(summary.createdAt)} by{" "}
+            {authorName(summary.createdBy, summary.owner)}
+          </span>
+        </div>
+        {summary.progress !== null && <Steps progress={summary.progress} />}
         {summary.links.length > 0 && (
           <ul aria-label="Links" className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs">
             {summary.links.map((link) => (
@@ -531,45 +750,53 @@ export function ThreadView({
           </ul>
         )}
       </header>
-      {chat !== null && summary.owner === chat.threadId && (
-        <div className="shrink-0 pt-2">
-          <ChatStops controller={chat} />
-        </div>
-      )}
-      <ol
-        aria-label="Timeline"
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2"
+      {/* What stops the chat scrolls with the timeline, so a big plan or question never pushes the reply box away. */}
+      <div
+        ref={timeline}
+        onScroll={(event) => {
+          const list = event.currentTarget;
+          atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+        }}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        {/* Answers and their sending show in their ask's card, not as rows of their own. */}
-        {entries
-          .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
-          .map((entry) => (
-            <li key={entry.id} className="flex flex-col gap-1">
-              <span className="text-xs text-t3">
-                {whoOf(entry)} · {WHEN.format(entry.at)}
-              </span>
-              <EntryBody
+        {chat !== null && summary.owner === chat.threadId && (
+          <div className="shrink-0 pt-2">
+            <ChatStops controller={chat} />
+          </div>
+        )}
+        <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
+          {/* Answers and their sending show in their ask's card, not as rows of their own. */}
+          {entries
+            .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
+            .map((entry) => (
+              <TimelineEntry
+                key={entry.id}
                 client={client}
                 thread={id}
                 entry={entry}
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                openChat={openChat}
+                owner={summary.owner}
               />
-            </li>
-          ))}
-      </ol>
-      <footer className="flex shrink-0 flex-col gap-1.5 border-t border-l2 px-2 py-2">
+            ))}
+        </ol>
+      </div>
+      <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
         <WorkbenchBox
           client={client}
           label="Write in the thread"
-          placeholder={
-            summary.owner === null
-              ? "Write in the thread (the main chat gets it); Enter sends"
-              : "Write in the thread (its chat gets it); Enter sends"
-          }
+          placeholder="Reply in the thread…"
           text={reply}
           setText={setReply}
           onSend={send}
           busy={busy}
+          hint={
+            busy
+              ? "Sending…"
+              : summary.owner === null
+                ? "The main chat gets it"
+                : "Its chat gets it"
+          }
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
@@ -578,6 +805,99 @@ export function ThreadView({
         )}
       </footer>
     </section>
+  );
+}
+
+type AskState = { answers: Map<string, WorkThreadAnswer>; sent: Set<string> };
+
+/** What an event entry says, after who did it: one muted line, as a repository's issue shows a close or a label. */
+function eventText(
+  entry: WorkThreadEntry,
+  openChat: ((target: ChatTarget) => void) | undefined,
+): { icon: LucideIcon; text: ReactNode } | null {
+  switch (entry.type) {
+    case "created":
+      return entry.text === "" ? { icon: CircleDot, text: "opened it" } : null;
+    case "state":
+      return entry.state === "open"
+        ? { icon: CircleDot, text: "reopened it" }
+        : { icon: CircleCheck, text: "closed it" };
+    case "progress":
+      return {
+        icon: ListChecks,
+        text: `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
+      };
+    case "link":
+      return {
+        icon: ChevronRight,
+        text: (
+          <>
+            linked <LinkLine link={entry.link} openChat={openChat} />
+          </>
+        ),
+      };
+    case "owner":
+      return {
+        icon: ChevronRight,
+        text: entry.owner === null ? "left it to no chat" : "handed it to a chat",
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * One entry of a thread's timeline. Words (the opening, messages, updates, asks) under their author's name and time,
+ * yours on a card of their own; events (closed, reopened, a link, a step) as one muted line.
+ */
+function TimelineEntry({
+  client,
+  thread,
+  entry,
+  ask,
+  openChat,
+  owner,
+}: {
+  readonly client: AppClient;
+  readonly thread: WorkThreadId;
+  readonly entry: WorkThreadEntry;
+  readonly ask: AskState | undefined;
+  readonly openChat: ((target: ChatTarget) => void) | undefined;
+  /** The chat the thread belongs to: its own entries say "This chat". */
+  readonly owner: ThreadId | null;
+}): ReactNode {
+  const who = authorName(entry.by, owner);
+  const event = eventText(entry, openChat);
+  if (event !== null) {
+    const Icon = event.icon;
+    return (
+      <li className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">
+          <span className="font-medium text-t2">{who}</span> {event.text}
+        </span>
+        <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
+          {sinceText(entry.at)}
+        </time>
+      </li>
+    );
+  }
+  const waiting =
+    entry.type === "question" &&
+    entry.questions.some((question) => ask?.sent.has(question.id) !== true);
+  const mine = entry.by.kind === "person";
+  return (
+    <li className="flex flex-col gap-1" {...(waiting ? { "data-waiting": "" } : {})}>
+      <span className="flex items-baseline gap-1.5 text-xs">
+        <span className="font-medium text-t2">{who}</span>
+        <time className="text-t3" title={WHEN.format(entry.at)}>
+          {sinceText(entry.at)}
+        </time>
+      </span>
+      <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
+        <EntryBody client={client} thread={thread} entry={entry} ask={ask} />
+      </div>
+    </li>
   );
 }
 
@@ -590,56 +910,31 @@ function EntryBody({
   readonly client: AppClient;
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry;
-  readonly ask: { answers: Map<string, WorkThreadAnswer>; sent: Set<string> } | undefined;
+  readonly ask: AskState | undefined;
 }): ReactNode {
   switch (entry.type) {
     case "created":
     case "message":
-      // A thread opened with its title only has no first text.
-      if (entry.text === "") return null;
       return (
-        <div className="text-sm text-t1">
+        <div className="text-sm break-words text-t1">
           <Markdown text={entry.text} />
         </div>
       );
     case "update":
       return (
-        <div className="text-sm text-t1">
+        <div className="flex flex-col gap-0.5 text-sm break-words text-t1">
           {entry.progress !== undefined && (
             <span className="text-xs text-t3">
-              Step {entry.progress.done} of {entry.progress.total}
+              {entry.progress.done} of {entry.progress.total} steps done
             </span>
           )}
           <Markdown text={entry.text} />
         </div>
       );
-    case "progress":
-      return (
-        <span className="text-xs text-t2">
-          Step {entry.progress.done} of {entry.progress.total}
-        </span>
-      );
     case "question":
       return <AskCard client={client} thread={thread} entry={entry} ask={ask} />;
-    case "answer":
-    case "sent":
+    default:
       return null;
-    case "link":
-      return (
-        <span className="text-xs text-t2">
-          Linked <LinkLine link={entry.link} />
-        </span>
-      );
-    case "state":
-      return (
-        <span className="text-xs text-t2">{entry.state === "open" ? "Reopened" : "Closed"}</span>
-      );
-    case "owner":
-      return (
-        <span className="text-xs text-t2">
-          {entry.owner === null ? "No chat owns it now" : "Handed to a chat"}
-        </span>
-      );
   }
 }
 
@@ -705,28 +1000,44 @@ export function AskCard({
     const inChat = records.some(
       (record) => ask?.answers.get(record.questionId)?.note === WORK_THREAD_ANSWERED_IN_CHAT,
     );
+    // Done: each question in its own words with what went to the chat, on a quiet card (only its mark green), so a
+    // finished ask never outshouts one that still waits.
     return (
       <section
         aria-label="Answered questions"
-        className="flex flex-col gap-1 rounded-lg border border-ok-ink/40 bg-ok/10 px-3 py-2 text-xs"
+        className="flex flex-col gap-2 rounded-lg border border-l2 bg-l1 px-3 py-2.5"
       >
-        <span className="flex items-center gap-1.5 font-medium text-ok-ink">
-          <CircleCheck className="size-3.5" />
+        <span className="flex items-center gap-1.5 text-xs font-medium text-t2">
+          <CircleCheck className="size-3.5 text-ok-ink" />
           {inChat ? "Answered (in the chat)" : "Answered"}
         </span>
         {records.map((record) => {
           const answer = ask?.answers.get(record.questionId);
+          const said =
+            answer === undefined || answer.skipped
+              ? "Skipped"
+              : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
+                  "; ",
+                );
           return (
-            <p key={record.id} className="text-t2">
-              <span className="text-t1">{record.header ?? record.question}</span>:{" "}
-              {answer === undefined || answer.skipped
-                ? "skipped"
-                : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
-                    "; ",
-                  )}
-            </p>
+            <div key={record.id} className="flex flex-col gap-0.5">
+              <span className="text-xs text-t3">{record.question}</span>
+              {/* The question's label and the answer, as the chat got them: "Order: After". */}
+              <p className="text-sm break-words text-t1">
+                {record.header !== undefined && (
+                  <span className="sr-only">{`${record.header}: `}</span>
+                )}
+                {said}
+              </p>
+            </div>
           );
         })}
+        {/* A delivery that failed after the answers were kept: said here, as the card folded. */}
+        {problem !== null && (
+          <span role="alert" className="text-xs text-bad-ink">
+            {problem}
+          </span>
+        )}
       </section>
     );
   }
@@ -769,9 +1080,14 @@ export function AskCard({
     <section
       id={formId}
       aria-label={`Questions: ${open.map((record) => record.header ?? record.question).join(", ")}`}
-      className="flex flex-col gap-3 rounded-lg border border-l3 bg-card px-3 py-2.5"
+      className="flex flex-col gap-3 rounded-lg border border-warn/40 bg-card px-3 py-2.5"
       onKeyDown={onCtrlEnter(send)}
     >
+      {/* What waits on you, said where you answer it, as the list row and the chat's own stops say it. */}
+      <span className="flex items-center gap-1.5 text-xs font-medium text-warn-ink">
+        <MessageCircleQuestionMark aria-hidden className="size-3.5" />
+        Waiting on you · {open.length} question{open.length === 1 ? "" : "s"}
+      </span>
       {open.map((record) => (
         <QuestionFields
           key={record.id}
@@ -781,10 +1097,22 @@ export function AskCard({
           onEnter={() => undefined}
         />
       ))}
-      <div className="flex items-center gap-2">
-        <Button size="sm" disabled={busy || ready.length === 0} onClick={send}>
-          {all ? "Send answers" : `Send the ${ready.length} ready`}
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {all ? (
+          <Button size="sm" disabled={busy} onClick={send}>
+            Send answers
+          </Button>
+        ) : (
+          // Some answered, some not: those go now and the rest wait here.
+          <Button size="sm" variant="outline" disabled={busy || ready.length === 0} onClick={send}>
+            Send {ready.length} answer{ready.length === 1 ? "" : "s"} now
+          </Button>
+        )}
+        {open.length > 1 && (
+          <span className="text-xs text-t3 tabular-nums">
+            {ready.length} of {open.length} answered
+          </span>
+        )}
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
             {problem}
@@ -862,26 +1190,45 @@ function NewThread({
       data-tour="workbench-panel"
       aria-label="New thread"
       className="flex flex-col gap-3 px-3 py-2"
-      onKeyDown={onCtrlEnter(open)}
+      onKeyDown={(event) => {
+        onCtrlEnter(open)(event);
+        onEscBack(onCancel)(event);
+      }}
     >
-      <h2 className="text-sm font-medium text-t1">New thread</h2>
+      <div className="flex items-center gap-1">
+        <Button size="sm" variant="ghost" className="-ml-1 max-sm:min-h-11" onClick={onCancel}>
+          <ArrowLeft />
+          Threads
+        </Button>
+      </div>
+      <h2 className="text-[0.9375rem] font-semibold text-t1">New thread</h2>
       <Input
         aria-label="Title"
-        placeholder="What you want, in a line: Enter opens it"
+        placeholder="Title"
         value={title}
         onChange={(event) => keepForm({ ...form, title: event.target.value })}
         onKeyDown={onEnter(open)}
       />
+      {/* The kinds as chips with their marks, as the list shows them: a tap picks one. */}
       <RadioGroup
         aria-label="Kind"
         value={kind}
         onValueChange={(value) => keepForm({ ...form, kind: value as NewThreadForm["kind"] })}
-        className="flex flex-wrap gap-3"
+        className="flex flex-wrap gap-1.5"
       >
         {KINDS.map((one) => (
           // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
-          <label key={one.kind} className="flex items-center gap-1.5 text-sm text-t1">
-            <RadioGroupItem value={one.kind} aria-label={one.label} />
+          <label
+            key={one.kind}
+            className={`relative flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs focus-within:ring-2 focus-within:ring-ring max-sm:min-h-11 max-sm:px-3.5 ${kind === one.kind ? "border-accent-ink bg-primary/15 text-t1" : "border-l2 text-t2 hover:bg-l1"}`}
+          >
+            {/* The radio covers the chip, unseen: a click or tap anywhere on it picks the kind. */}
+            <RadioGroupItem
+              value={one.kind}
+              aria-label={one.label}
+              className="absolute inset-0 size-full rounded-full border-0 opacity-0"
+            />
+            <KindMark kind={one.kind} />
             {one.label}
           </label>
         ))}
@@ -889,23 +1236,25 @@ function NewThread({
       <Textarea
         aria-label="Details (optional)"
         rows={3}
-        placeholder="Details, if the title is not enough (optional; Ctrl+Enter opens it)"
+        placeholder="Details (optional)"
+        className="max-h-[min(calc(12lh_+_1rem),40dvh)] min-h-[3lh] resize-none [field-sizing:content]"
         value={text}
         onChange={(event) => keepForm({ ...form, text: event.target.value })}
       />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy || !ok} onClick={open}>
-          Open the thread
+          {busy ? "Opening…" : "Open the thread"}
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        {problem !== null && (
-          <span role="alert" className="text-xs text-bad-ink">
-            {problem}
-          </span>
-        )}
+        <span className="text-xs text-t3">Enter in the title, or Ctrl+Enter, opens it</span>
       </div>
+      {problem !== null && (
+        <span role="alert" className="text-xs text-bad-ink">
+          {problem}
+        </span>
+      )}
     </section>
   );
 }

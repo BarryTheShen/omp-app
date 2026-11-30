@@ -203,7 +203,7 @@ export function TabButton({
       role="tab"
       aria-selected={selected}
       onClick={onClick}
-      className={`flex items-center rounded-md px-2.5 py-1 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-3 ${
+      className={`flex shrink-0 items-center rounded-md px-2.5 py-1 text-[0.8125rem] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-3 ${
         selected ? "bg-l2 text-t1" : "text-t3 hover:bg-l1 hover:text-t1"
       }`}
     >
