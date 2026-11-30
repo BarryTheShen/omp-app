@@ -11,8 +11,13 @@ jobs:
         with:
           node-version: 22
       - name: Capacitor sync (web assets and generated config into the iOS project)
-        working-directory: apps/ios
-        run: npm install --no-audit --no-fund && npx cap sync ios
+        # Installed outside the repo's Bun workspace (npm can't read its workspace: links), then linked in.
+        run: |
+          mkdir -p "$RUNNER_TEMP/cap" && cd "$RUNNER_TEMP/cap"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund @capacitor/cli@8.6.3 @capacitor/core@8.6.3 @capacitor/ios@8.6.3
+          ln -s "$RUNNER_TEMP/cap/node_modules" "$GITHUB_WORKSPACE/apps/ios/node_modules"
+          cd "$GITHUB_WORKSPACE/apps/ios" && npx cap sync ios
       - name: Xcode
         run: xcodebuild -version && swift --version
       - name: Build an unsigned device app
