@@ -173,10 +173,16 @@ function inspectorSocket(): string {
 let proxy: ChildProcess | undefined;
 function startProxy(): void {
   const socket = inspectorSocket();
-  proxy = spawn("ios_webkit_debug_proxy", ["-s", `unix:${socket}`, "-F"], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  proxy.stderr?.on("data", (chunk) => process.stderr.write(`[iwdp] ${chunk}`));
+  // The list of devices on 9221, each device's pages from 9222 on (the proxy's own default, written out).
+  proxy = spawn(
+    "ios_webkit_debug_proxy",
+    ["-s", `unix:${socket}`, "-F", "-c", "null:9221,:9222-9322"],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  for (const stream of [proxy.stdout, proxy.stderr])
+    stream?.on("data", (chunk) => process.stderr.write(`[iwdp] ${chunk}`));
   log("inspector proxy on", socket);
 }
 
@@ -274,7 +280,7 @@ async function attach(ms = 60_000): Promise<Inspector> {
   let last = "";
   while (Date.now() < until) {
     try {
-      const devices = (await (await fetch("http://127.0.0.1:9222/json")).json()) as {
+      const devices = (await (await fetch("http://127.0.0.1:9221/json")).json()) as {
         url: string;
       }[];
       for (const device of devices) {
