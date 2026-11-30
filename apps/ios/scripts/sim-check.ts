@@ -9,7 +9,8 @@
  *   bun apps/ios/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -93,6 +94,7 @@ const server = await createCompositionServer({
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
   ompArgs: ["--model", "fake/fake-model"],
+  ...(process.env.SIM_UI_ROOT ? { uiRoot: process.env.SIM_UI_ROOT } : {}),
   logger: createLogger({ dir: ${JSON.stringify(dirs.logs)} }),
 });
 console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));
@@ -101,10 +103,15 @@ process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)))
 );
 
 let server: { child: ChildProcess; url: string; token: string } | undefined;
-async function startServer(port: number): Promise<void> {
+/** Starts the server at `port` (0: any), serving the UI build under `uiRoot` (default: this checkout's `apps/ui/dist`). */
+async function startServer(port: number, uiRoot?: string): Promise<void> {
   const child = spawn("bun", [serverFile], {
     cwd: ROOT,
-    env: { ...env, SIM_PORT: String(port) },
+    env: {
+      ...env,
+      SIM_PORT: String(port),
+      ...(uiRoot === undefined ? {} : { SIM_UI_ROOT: uiRoot }),
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const line = await waitForLine(child, (value) => value.startsWith("APP_ROOT_READY "), 120_000);
@@ -135,7 +142,8 @@ async function own(path: string, body?: unknown): Promise<unknown> {
 }
 
 await startServer(0);
-const PORT = Number(new URL(server!.url).port);
+if (server === undefined) throw new Error("the server did not start");
+const PORT = Number(new URL(server.url).port);
 
 // ---- The simulator and its inspector -----------------------------------------------------------------------------
 
@@ -157,7 +165,7 @@ function inspectorSocket(): string {
       encoding: "utf8",
     },
   ).stdout;
-  const path = /(\/private\/tmp\/\S+webinspectord_sim\.socket)/.exec(listed)?.[1];
+  const path = /(\/\S+\/com\.apple\.webinspectord_sim\.socket)/.exec(listed)?.[1];
   if (path === undefined) throw new Error(`no simulator inspector socket in: ${listed}`);
   return path;
 }
@@ -331,7 +339,13 @@ if (!window.__simWatching) {
 "ready";
 `;
 
-let page: Inspector;
+// The inspector proxy, then the app, then its page.
+startProxy();
+await sleep(1_000);
+simctl("launch", udid, BUNDLE);
+/** The app's page; attached again after each relaunch (`attachPage`). */
+let page: Inspector = await attach();
+await page.evaluate(PAGE_HELPERS);
 async function attachPage(): Promise<void> {
   page = await attach();
   await page.evaluate(PAGE_HELPERS);
@@ -389,11 +403,12 @@ async function evidence(step: string): Promise<string[]> {
   );
   return errors;
 }
-async function step(name: string, run: () => Promise<string | void>): Promise<void> {
+/** One step: `run` returns a note for the report (or nothing); a throw fails the step and the run goes on. */
+async function step(name: string, run: () => Promise<unknown>): Promise<void> {
   const started = Date.now();
   log("STEP", name);
   try {
-    const note = (await run()) ?? "";
+    const note = String((await run()) ?? "");
     outcomes.push({ step: name, ok: true, ms: Date.now() - started, note });
     log("  ok", note);
   } catch (error) {
@@ -410,11 +425,6 @@ async function step(name: string, run: () => Promise<string | void>): Promise<vo
 
 const READY = `!!document.querySelector('[data-app-root="true"]') && !!document.querySelector('[aria-label="Message"]')`;
 const PAIRING = `!!document.querySelector('main[aria-label="Pair this device"]')`;
-
-startProxy();
-await sleep(1_000);
-simctl("launch", udid, BUNDLE);
-await attachPage();
 
 await step("first screen asks for the server and a code", async () => {
   await waitFor("the pairing screen", PAIRING);
@@ -505,6 +515,121 @@ await step("busy: twenty messages and the panels opened and closed", async () =>
   if (!appRunning()) throw new Error("the app ended during the burst");
   const names = await page.evaluate<string[]>("__sim.buttons()");
   return `buttons now: ${names.slice(0, 40).join(" | ")}`;
+});
+
+// ---- Live update: the app takes the server's pages (#112) ----------------------------------------------------------
+
+const MAIN = join(ROOT, "apps/ui/src/main.tsx");
+/** This checkout's UI built again with one line first in its entry, so the build (its entry script) is another. */
+async function buildVariant(name: string, line: string): Promise<string> {
+  const outDir = join(root, `ui-${name}`);
+  const original = await readFile(MAIN, "utf8");
+  try {
+    await writeFile(MAIN, `${line}\n${original}`);
+    const built = spawnSync("bun", ["x", "vite", "build", "--outDir", outDir, "--emptyOutDir"], {
+      cwd: join(ROOT, "apps/ui"),
+      encoding: "utf8",
+      timeout: 600_000,
+    });
+    if (built.status !== 0)
+      throw new Error(`the ${name} build failed: ${(built.stderr || built.stdout).slice(-1_000)}`);
+  } finally {
+    await writeFile(MAIN, original);
+  }
+  return outDir;
+}
+/** The server again at the same address, serving `uiRoot`; the app reconnects and compares its pages. */
+async function serve(uiRoot?: string): Promise<void> {
+  await stopServer();
+  await sleep(1_000);
+  await startServer(PORT, uiRoot);
+}
+const RUNNING = `(document.querySelector('script[src*="/assets/index-"]') || {}).src || ""`;
+const variants: { newer?: string; tooNew?: string; broken?: string } = {};
+
+await step("live update: newer, too-new and broken pages built for the server", async () => {
+  variants.newer = await buildVariant("newer", `globalThis.__simBuild = "newer";`);
+  variants.tooNew = join(root, "ui-too-new");
+  cpSync(variants.newer, variants.tooNew, { recursive: true });
+  const index = join(variants.tooNew, "index.html");
+  const html = readFileSync(index, "utf8");
+  const raised = html.replace(
+    'name="omp-app-native" content="1"',
+    'name="omp-app-native" content="2"',
+  );
+  if (raised === html) throw new Error("the build's index.html has no omp-app-native mark");
+  writeFileSync(index, raised);
+  variants.broken = await buildVariant(
+    "broken",
+    `throw new Error("sim: these pages fail to start");`,
+  );
+});
+
+await step("a server whose pages need a newer app: the app says so and keeps its own", async () => {
+  if (variants.tooNew === undefined) throw new Error("no build");
+  const before = await page.evaluate<string>(RUNNING);
+  await serve(variants.tooNew);
+  await waitFor("the banner", hasText("could not take them"), 120_000);
+  if (!(await page.evaluate<boolean>(hasText("need a newer iPhone app"))))
+    throw new Error("the banner gives another reason");
+  const after = await page.evaluate<string>(RUNNING);
+  if (after !== before) throw new Error(`the running pages changed: ${before} → ${after}`);
+  return `kept ${after}`;
+});
+
+await step(
+  "a server with newer pages: the app downloads them, opens them on Reload and keeps them after a relaunch",
+  async () => {
+    if (variants.newer === undefined) throw new Error("no build");
+    await serve(variants.newer);
+    const shown = await waitFor("the update banner", hasText("The app was updated"), 120_000);
+    await act(`__sim.click("Reload")`);
+    await sleep(3_000);
+    page.close();
+    await attachPage();
+    await waitFor("the newer pages ready", `${READY} && globalThis.__simBuild === "newer"`, 60_000);
+    // Past the time a build has to confirm its start: it stays.
+    await sleep(35_000);
+    if ((await page.evaluate<string>("String(globalThis.__simBuild)")) !== "newer")
+      throw new Error("the newer pages were dropped");
+    simctl("terminate", udid, BUNDLE);
+    await sleep(2_000);
+    page.close();
+    simctl("launch", udid, BUNDLE);
+    await attachPage();
+    await waitFor(
+      "the newer pages after a relaunch",
+      `${READY} && globalThis.__simBuild === "newer"`,
+      60_000,
+    );
+    return `banner ${shown} ms after the server came back; running ${await page.evaluate<string>(RUNNING)}`;
+  },
+);
+
+await step(
+  "a server with pages that fail to start: the app goes back to its own and does not take them again",
+  async () => {
+    if (variants.broken === undefined) throw new Error("no build");
+    await serve(variants.broken);
+    await waitFor("the update banner", hasText("The app was updated"), 120_000);
+    await act(`__sim.click("Reload")`);
+    await sleep(40_000);
+    page.close();
+    await attachPage();
+    await waitFor(
+      "the app's own pages back",
+      `${READY} && globalThis.__simBuild === undefined`,
+      60_000,
+    );
+    await waitFor("the banner saying why", hasText("did not start in this app"), 120_000);
+    if (!appRunning()) throw new Error("the app ended");
+    return `own pages again: ${await page.evaluate<string>(RUNNING)}`;
+  },
+);
+
+await step("the server's own pages again: the app is current", async () => {
+  await serve();
+  await waitFor("ready", READY, 90_000);
 });
 
 await step("removed on the server: the app asks to pair again and keeps the address", async () => {
