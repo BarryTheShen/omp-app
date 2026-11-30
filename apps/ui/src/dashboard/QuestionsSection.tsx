@@ -12,6 +12,7 @@ import type { ChatTarget } from "../chat/controller";
 import { OmpQuestionCard } from "../chat/HostRequests";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { LinkPlace } from "../links/LinkEngine";
 import { problemWords } from "./problems";
 
 const LATER = "Questions from every chat come with the next server update.";
@@ -118,15 +119,18 @@ export function QuestionsSection({
                 </Button>
               )}
             </div>
-            {chat.requests.filter(isOmpQuestion).map((request) => (
-              <OmpQuestionCard
-                key={request.id}
-                request={request}
-                answerWith={(answer) =>
-                  session.answer({ threadId: chat.threadId, id: request.id, answer })
-                }
-              />
-            ))}
+            {/* Its questions' file links start in its own folder, as in the chat (the app's link engine). */}
+            <LinkPlace folder={chat.folder}>
+              {chat.requests.filter(isOmpQuestion).map((request) => (
+                <OmpQuestionCard
+                  key={request.id}
+                  request={request}
+                  answerWith={(answer) =>
+                    session.answer({ threadId: chat.threadId, id: request.id, answer })
+                  }
+                />
+              ))}
+            </LinkPlace>
           </section>
         );
       })}

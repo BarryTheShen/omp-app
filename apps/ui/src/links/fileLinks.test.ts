@@ -72,4 +72,24 @@ describe("a reply's links to files (#17)", () => {
       path: "/home/user/work",
     });
   });
+
+  test("a Markdown file's links start in its own folder, and still never leave the chat's", () => {
+    expect(resolveFileLink("summary.csv", folder, "reports")).toEqual({
+      kind: "file",
+      path: "reports/summary.csv",
+    });
+    expect(resolveFileLink("../docs/a.md", folder, "reports/q1")).toEqual({
+      kind: "file",
+      path: "reports/docs/a.md",
+    });
+    // An absolute path is the same from anywhere; climbing past the chat's folder is outside.
+    expect(resolveFileLink("/home/user/work/x.md", folder, "reports")).toEqual({
+      kind: "file",
+      path: "x.md",
+    });
+    expect(resolveFileLink("../../x.md", folder, "reports")).toEqual({
+      kind: "outside",
+      path: "/home/user/x.md",
+    });
+  });
 });

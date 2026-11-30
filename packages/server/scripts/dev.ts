@@ -965,6 +965,18 @@ export async function createCompositionServer(
     store: workThreadStore,
     publish,
     titleOf: chatTitle,
+    // Where each chat's threads' file links start: its session's working folder.
+    folderOf: async (threadId) => {
+      const known = a0Runtime.sessionFileOf(threadId);
+      const file =
+        known !== undefined
+          ? await sessionFileStore.readSessionRow(known)
+          : threadId.startsWith("provisional-")
+            ? undefined
+            : await sessionFileStore.findSession(threadId);
+      const folder = FolderPath.safeParse(file?.cwd);
+      return folder.success ? folder.data : null;
+    },
     deliver: async (target, text, images) => {
       const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });
       // A chat that cannot take it now gets the notice later from the queue: its words name where the images are kept.

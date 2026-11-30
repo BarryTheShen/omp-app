@@ -1,15 +1,8 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, ThreadId, WorkspaceRelativePath } from "@omp-app/contracts";
+import type { FolderPath, ThreadId } from "@omp-app/contracts";
 import { cn } from "cn";
 import { Check, ChevronDown, Moon, SquareArrowOutUpRight, SquarePen, Sun } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Command,
@@ -36,13 +29,12 @@ import { ChatPane } from "../chat/ChatPane";
 import { useChatTitle } from "../chat/chatTitle";
 import { ChatController, type ChatTarget } from "../chat/controller";
 import { ChatDraft } from "../chat/drafts";
-import { resolveFileLink } from "../chat/fileLinks";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { LinkReopens } from "../chat/reopens";
 import { useFolder } from "../folders/useFolder";
 import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
-import { FileDialog } from "../panels/files/FileDialog";
+import { LinkEngine, LinkPlace } from "../links/LinkEngine";
 import { titleOf } from "../sidebar/title";
 import { type ChatList, useChatList } from "../sidebar/useChatList";
 import {
@@ -53,7 +45,6 @@ import {
   useShownTheme,
   useSystemThemes,
 } from "../theme/theme";
-import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
 import { chatCache } from "../workspace/chatCache";
@@ -260,24 +251,9 @@ function LiteChat({
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
   const listed = switcherChats(chats, query);
-  // A reply's link to a file of the chat's folder, and a result image, open over the view: a side panel has no room
-  // beside the chat, and its frame usually may not open a window (the full app opens them beside the chat).
-  const [viewing, setViewing] = useState<WorkspaceRelativePath | null>(null);
+  // A result image opens over the view: a side panel has no room beside the chat, and its frame usually may not open a
+  // window (the full app opens it beside the chat). A reply's file links: the app's link engine, over the view too.
   const [image, setImage] = useState<ToolResultImage | null>(null);
-  const openFile = useCallback(
-    (href: string) => {
-      const link = resolveFileLink(href, controller.folder);
-      if (link.kind === "outside") {
-        controller.store.toast(
-          `${link.path} is outside this chat's folder: a reply's links open only its own files.`,
-          "error",
-        );
-        return;
-      }
-      setViewing(link.path);
-    },
-    [controller],
-  );
   // The framing page's tools go to the chat shown here, and to no other (`lite/embed.ts`).
   useEffect(() => (embed === null ? undefined : bindChat(embed, controller)), [controller]);
   // This page's address names the chat shown (`?chat=`), so loading the page again (the update's Reload, a reload of
@@ -292,7 +268,7 @@ function LiteChat({
     window.history.replaceState(window.history.state, "", address);
   }, [named]);
   return (
-    <>
+    <LinkEngine client={controller.client}>
       {/* One line in the framing app's muted colour and text size (#2845): the chat's name, New chat, the full app. */}
       <header className="flex h-11 shrink-0 items-center gap-1 px-1 text-t2">
         <h1 className="flex min-w-0 flex-1">
@@ -360,22 +336,13 @@ function LiteChat({
         <ThemeMenu />
         <FullApp threadId={threadId} />
       </header>
-      <FileLinkContext value={openFile}>
+      <LinkPlace folder={controller.folder} back="Chat">
         <OpenImageContext value={setImage}>
           <ChatPane controller={controller} />
         </OpenImageContext>
-      </FileLinkContext>
-      {viewing !== null && (
-        <FileDialog
-          client={controller.client}
-          folder={controller.folder}
-          path={viewing}
-          back="Chat"
-          onClose={() => setViewing(null)}
-        />
-      )}
+      </LinkPlace>
       <ImageDialog image={image} onClose={() => setImage(null)} />
-    </>
+    </LinkEngine>
   );
 }
 

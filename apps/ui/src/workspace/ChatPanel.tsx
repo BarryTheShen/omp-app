@@ -21,10 +21,9 @@ import { ChatPane } from "../chat/ChatPane";
 import type { ComposerHandle } from "../chat/Composer";
 import { useChatTitle } from "../chat/chatTitle";
 import { ChatController, type ChatTarget } from "../chat/controller";
-import { resolveFileLink } from "../chat/fileLinks";
 import { LinkReopens } from "../chat/reopens";
 import { inbox } from "../inbox/inbox";
-import { FileDialog } from "../panels/files/FileDialog";
+import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import {
   FILE_PANE_COMPONENT,
   type FilePaneParams,
@@ -32,7 +31,6 @@ import {
 } from "../panels/files/filePaneParams";
 import { baseName } from "../panels/files/names";
 import { usePhone } from "../phone";
-import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { chatCache } from "./chatCache";
 import type { OpenGate } from "./openGate";
 import { PaneModeOutline } from "./paneMode";
@@ -246,7 +244,6 @@ export function ChatPanel({
       {controller !== null && (
         <PaneChat
           key={`${params.chat}:${attempt}`}
-          client={client}
           controller={controller}
           params={params}
           api={api}
@@ -262,7 +259,6 @@ export function ChatPanel({
 }
 
 function PaneChat({
-  client,
   controller,
   params,
   api,
@@ -271,7 +267,6 @@ function PaneChat({
   onComposer,
   inView,
 }: {
-  readonly client: AppClient;
   readonly controller: ChatController;
   readonly params: ChatPanelParams;
   readonly api: IDockviewPanelProps<ChatPanelParams>["api"];
@@ -326,27 +321,14 @@ function PaneChat({
   );
 
   const phone = usePhone();
-  const [viewing, setViewing] = useState<WorkspaceRelativePath | null>(null);
   /**
-   * A reply's link to a file (#17): the file opens in the app's own viewer, read over its signed-in connection, beside
-   * this chat (or brought forward where it is open), and over the screen on a phone. Only the chat's own folder: a link
-   * elsewhere is refused, and says where it pointed.
+   * A reply's link to a file (#17), followed by the app's link engine (`links/LinkEngine.tsx`) in this chat's folder:
+   * the file opens in the app's own viewer beside this chat (or comes forward where it is open); on a phone over the
+   * screen, as everywhere. A link outside the folder is refused, and says where it pointed.
    */
-  const openFile = useCallback(
-    (href: string) => {
-      const link = resolveFileLink(href, params.folder);
-      if (link.kind === "outside") {
-        controller.store.toast(
-          `${link.path} is outside this chat's folder: a reply's links open only its own files.`,
-          "error",
-        );
-        return;
-      }
-      if (phone) {
-        setViewing(link.path);
-        return;
-      }
-      const id = filePaneId(params.folder, link.path);
+  const openBeside = useCallback(
+    (folder: FolderPath, path: WorkspaceRelativePath) => {
+      const id = filePaneId(folder, path);
       const open = containerApi.getPanel(id);
       if (open !== undefined) {
         open.api.setActive();
@@ -355,26 +337,19 @@ function PaneChat({
       containerApi.addPanel({
         id,
         component: FILE_PANE_COMPONENT,
-        title: baseName(link.path),
-        params: { kind: "file", folder: params.folder, path: link.path } satisfies FilePaneParams,
+        title: baseName(path),
+        params: { kind: "file", folder, path } satisfies FilePaneParams,
         position: { referencePanel: api.id, direction: "right" },
       });
     },
-    [controller, params.folder, phone, containerApi, api.id],
+    [containerApi, api.id],
   );
 
   return (
-    <FileLinkContext value={openFile}>
-      <ChatPane key={params.chat} controller={controller} onComposer={onComposer} />
-      {viewing !== null && (
-        <FileDialog
-          client={client}
-          folder={params.folder}
-          path={viewing}
-          back="Chat"
-          onClose={() => setViewing(null)}
-        />
-      )}
-    </FileLinkContext>
+    <FileOpenerScope open={phone ? null : openBeside}>
+      <LinkPlace folder={params.folder} back="Chat">
+        <ChatPane key={params.chat} controller={controller} onComposer={onComposer} />
+      </LinkPlace>
+    </FileOpenerScope>
   );
 }

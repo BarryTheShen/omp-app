@@ -47,6 +47,7 @@ import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
 import { watchLink } from "./linkCheck";
 import { watchStuckLink } from "./linkRescue";
+import { LinkEngine } from "./links/LinkEngine";
 import { embed } from "./lite/embed";
 import { LiteShell } from "./lite/LiteShell";
 import { isLiteView } from "./lite/lite";
@@ -661,208 +662,217 @@ function Shell({
       }
       data-app-root="true"
     >
-      <OpenImageContext value={openResultImage}>
-        <ConnectionBanner client={client} onChangeServer={showServers} />
-        <RequestPrompt client={client} />
-        <SecretNotice client={client} />
-        <Sidebar
-          client={client}
-          folderMenu={<FolderMenu client={client} choice={choice} />}
-          folder={folder}
-          home={choice.home}
-          list={list}
-          running={running}
-          view={view}
-          hidden={(phone && showChat) || listHidden}
-          onOpen={openChat}
-          // A chat this page still holds open shows without its file: reading it ahead would be a read for nothing.
-          onPrefetch={(session) => {
-            if (!chatCache.holds(client, session.id))
-              prefetchWindow(client, session.id, session.sessionFile);
-          }}
-          onDeleted={(id) => workspace.current?.forget(id)}
-          onSettings={showSettings}
-          onDashboard={showDashboard}
-          dashboardWaiting={dashboardWaiting}
-          onAddTodo={addChatTodo}
-          onStopRunning={stopRunning}
-          onWhatsNew={showWhatsNew}
-          onShortcuts={showShortcuts}
-          workspace={workspace}
-          phone={phone}
-          connection={
-            // In the desktop window the line also says which server it shows, and switches to another.
-            desktopBridgeNow !== null && !phone ? (
-              <ServerMenu client={client} bridge={desktopBridgeNow} onAddServer={addServer} />
-            ) : (
-              <ConnectionDot client={client} line={!phone} />
-            )
-          }
-          edge={phone ? undefined : <ListEdge width={chatList.width} onResize={chatList.resize} />}
-          onHide={phone ? undefined : toggleList}
-          workspaces={short ? undefined : workspaces}
-        />
-        <main
-          data-tour="workspace"
-          className={cn(
-            "my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-l2 bg-panel max-sm:m-0 max-sm:rounded-none max-sm:border-0",
-            phone && !showChat && !details && "hidden",
-            listHidden && "ml-1.5",
-          )}
-        >
-          {phone && !details && (
-            // The phone's top bar: back to the list (marked while a chat waits on you), the chat's name, its details, a
-            // new chat.
-            <div data-tour="phone-top-bar" className="flex h-11 shrink-0 items-center gap-1 px-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-11 shrink-0 text-t2"
-                aria-label={view.waiting.size > 0 ? "Chats, one waiting on you" : "Chats"}
-                onClick={() => setShowChat(false)}
-              >
-                <ChevronLeft />
-                Chats
-                {view.waiting.size > 0 && (
-                  <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
-                )}
-              </Button>
-              <TitleMenu
-                list={list}
-                focused={view.focused}
-                onDeleted={(id) => workspace.current?.forget(id)}
-              />
-              <PhoneDetailsButton
-                chat={focusedChat}
-                waiting={focusedWaiting}
-                fresh={focusedNew}
-                onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-11 shrink-0 text-t2"
-                aria-label="New chat"
-                onClick={() => openChat({ kind: "new", folder }, "front")}
-              >
-                <SquarePen />
-              </Button>
-            </div>
-          )}
-          {details && (
-            <ChatDetails
-              client={client}
-              folder={folder}
-              chat={focusedChat}
-              openGoal={setGoalFor}
-              openChat={(target) => {
-                hidePanel();
-                setShowChat(true);
-                openChat(target, "front");
-              }}
-              onBack={() => {
-                hidePanel();
-                setShowChat(true);
-              }}
-            />
-          )}
-          {/* Kept while the details show, hidden, so the chat is as it was when they close. */}
-          <div className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}>
-            <SidePaneContext value={sidePane}>
-              <Workspace
-                ref={workspace}
-                client={client}
-                folder={folder}
-                phone={phone}
-                onView={setView}
-                onShown={showChatView}
-                linkedChat={linkedChat}
-                workspaces={workspaces}
-                strip={listHidden || short}
-                stripLeading={
-                  listHidden ? (
-                    <Button
-                      data-tour="chat-list-show"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0 self-center text-t3 hover:text-t1"
-                      aria-label="Show the chat list"
-                      title={`Show the chat list  ${keycap(KEYS.chatList)}`}
-                      onClick={toggleList}
-                    >
-                      <PanelLeftOpen />
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </SidePaneContext>
-          </div>
-        </main>
-        {!phone && (
-          <PanelRail
-            chat={focusedChat}
+      {/* The app's one link engine (`links/LinkEngine.tsx`): every rendered text follows its links the same way. */}
+      <LinkEngine client={client}>
+        <OpenImageContext value={openResultImage}>
+          <ConnectionBanner client={client} onChangeServer={showServers} />
+          <RequestPrompt client={client} />
+          <SecretNotice client={client} />
+          <Sidebar
+            client={client}
+            folderMenu={<FolderMenu client={client} choice={choice} />}
+            folder={folder}
+            home={choice.home}
+            list={list}
+            running={running}
+            view={view}
+            hidden={(phone && showChat) || listHidden}
+            onOpen={openChat}
+            // A chat this page still holds open shows without its file: reading it ahead would be a read for nothing.
+            onPrefetch={(session) => {
+              if (!chatCache.holds(client, session.id))
+                prefetchWindow(client, session.id, session.sessionFile);
+            }}
+            onDeleted={(id) => workspace.current?.forget(id)}
+            onSettings={showSettings}
             onDashboard={showDashboard}
             dashboardWaiting={dashboardWaiting}
-            workThreads={workThreads}
+            onAddTodo={addChatTodo}
+            onStopRunning={stopRunning}
+            onWhatsNew={showWhatsNew}
+            onShortcuts={showShortcuts}
+            workspace={workspace}
+            phone={phone}
+            connection={
+              // In the desktop window the line also says which server it shows, and switches to another.
+              desktopBridgeNow !== null && !phone ? (
+                <ServerMenu client={client} bridge={desktopBridgeNow} onAddServer={addServer} />
+              ) : (
+                <ConnectionDot client={client} line={!phone} />
+              )
+            }
+            edge={
+              phone ? undefined : <ListEdge width={chatList.width} onResize={chatList.resize} />
+            }
+            onHide={phone ? undefined : toggleList}
+            workspaces={short ? undefined : workspaces}
           />
-        )}
-        <Palette
-          open={palette}
-          onOpenChange={setPalette}
-          client={client}
-          list={list}
-          workspace={workspace}
-          folder={folder}
-          onOpenChat={openChat}
-          onShortcuts={showShortcuts}
-          onSetGoal={setGoalFor}
-          onSettings={showSettings}
-          onDashboard={showDashboard}
-          onAddServer={addServer}
-          onNewWindow={newWindow}
-          onInbox={showInbox}
-          onWhatsNew={showWhatsNew}
-        />
-        {desktopBridgeNow !== null && (
-          <AddServer bridge={desktopBridgeNow} open={addingServer} onOpenChange={setAddingServer} />
-        )}
-        <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
-        <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} workspace={workspace} />
-        <SetupHost
-          client={client}
-          onSignIn={showSettings}
-          onOpening={() => setSettings(false)}
-          onFineTune={fineTune}
-        />
-        <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
-        {settingsLoaded && (
-          <Suspense fallback={null}>
-            <SettingsPage
-              client={client}
-              folder={folder}
-              controller={settingsChat}
-              phone={phone}
-              place={settingsPlace}
-              open={settings}
-              onOpenChange={setSettings}
-              onWhatsNew={() => {
-                setSettings(false);
-                showWhatsNew();
-              }}
+          <main
+            data-tour="workspace"
+            className={cn(
+              "my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-l2 bg-panel max-sm:m-0 max-sm:rounded-none max-sm:border-0",
+              phone && !showChat && !details && "hidden",
+              listHidden && "ml-1.5",
+            )}
+          >
+            {phone && !details && (
+              // The phone's top bar: back to the list (marked while a chat waits on you), the chat's name, its details, a
+              // new chat.
+              <div data-tour="phone-top-bar" className="flex h-11 shrink-0 items-center gap-1 px-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-11 shrink-0 text-t2"
+                  aria-label={view.waiting.size > 0 ? "Chats, one waiting on you" : "Chats"}
+                  onClick={() => setShowChat(false)}
+                >
+                  <ChevronLeft />
+                  Chats
+                  {view.waiting.size > 0 && (
+                    <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
+                  )}
+                </Button>
+                <TitleMenu
+                  list={list}
+                  focused={view.focused}
+                  onDeleted={(id) => workspace.current?.forget(id)}
+                />
+                <PhoneDetailsButton
+                  chat={focusedChat}
+                  waiting={focusedWaiting}
+                  fresh={focusedNew}
+                  onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 shrink-0 text-t2"
+                  aria-label="New chat"
+                  onClick={() => openChat({ kind: "new", folder }, "front")}
+                >
+                  <SquarePen />
+                </Button>
+              </div>
+            )}
+            {details && (
+              <ChatDetails
+                client={client}
+                folder={folder}
+                chat={focusedChat}
+                openGoal={setGoalFor}
+                openChat={(target) => {
+                  hidePanel();
+                  setShowChat(true);
+                  openChat(target, "front");
+                }}
+                onBack={() => {
+                  hidePanel();
+                  setShowChat(true);
+                }}
+              />
+            )}
+            {/* Kept while the details show, hidden, so the chat is as it was when they close. */}
+            <div className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}>
+              <SidePaneContext value={sidePane}>
+                <Workspace
+                  ref={workspace}
+                  client={client}
+                  folder={folder}
+                  phone={phone}
+                  onView={setView}
+                  onShown={showChatView}
+                  linkedChat={linkedChat}
+                  workspaces={workspaces}
+                  strip={listHidden || short}
+                  stripLeading={
+                    listHidden ? (
+                      <Button
+                        data-tour="chat-list-show"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0 self-center text-t3 hover:text-t1"
+                        aria-label="Show the chat list"
+                        title={`Show the chat list  ${keycap(KEYS.chatList)}`}
+                        onClick={toggleList}
+                      >
+                        <PanelLeftOpen />
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </SidePaneContext>
+            </div>
+          </main>
+          {!phone && (
+            <PanelRail
+              chat={focusedChat}
+              onDashboard={showDashboard}
+              dashboardWaiting={dashboardWaiting}
+              workThreads={workThreads}
             />
-          </Suspense>
-        )}
-        {dashboardLoaded && (
-          <Suspense fallback={null}>
-            <DashboardPage
-              client={client}
-              open={dashboard}
-              onOpenChange={setDashboard}
-              onOpenChat={(target) => openChat(target, "front")}
+          )}
+          <Palette
+            open={palette}
+            onOpenChange={setPalette}
+            client={client}
+            list={list}
+            workspace={workspace}
+            folder={folder}
+            onOpenChat={openChat}
+            onShortcuts={showShortcuts}
+            onSetGoal={setGoalFor}
+            onSettings={showSettings}
+            onDashboard={showDashboard}
+            onAddServer={addServer}
+            onNewWindow={newWindow}
+            onInbox={showInbox}
+            onWhatsNew={showWhatsNew}
+          />
+          {desktopBridgeNow !== null && (
+            <AddServer
+              bridge={desktopBridgeNow}
+              open={addingServer}
+              onOpenChange={setAddingServer}
             />
-          </Suspense>
-        )}
-      </OpenImageContext>
+          )}
+          <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
+          <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} workspace={workspace} />
+          <SetupHost
+            client={client}
+            onSignIn={showSettings}
+            onOpening={() => setSettings(false)}
+            onFineTune={fineTune}
+          />
+          <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
+          {settingsLoaded && (
+            <Suspense fallback={null}>
+              <SettingsPage
+                client={client}
+                folder={folder}
+                controller={settingsChat}
+                phone={phone}
+                place={settingsPlace}
+                open={settings}
+                onOpenChange={setSettings}
+                onWhatsNew={() => {
+                  setSettings(false);
+                  showWhatsNew();
+                }}
+              />
+            </Suspense>
+          )}
+          {dashboardLoaded && (
+            <Suspense fallback={null}>
+              <DashboardPage
+                client={client}
+                open={dashboard}
+                onOpenChange={setDashboard}
+                onOpenChat={(target) => openChat(target, "front")}
+              />
+            </Suspense>
+          )}
+        </OpenImageContext>
+      </LinkEngine>
     </div>
   );
 }

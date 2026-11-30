@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** One link engine: file links work everywhere text is rendered (#120). */
+const LINKS_EVERYWHERE_TOUR: Tour = {
+  id: "links-everywhere-2026-11-30",
+  title: "Links work everywhere",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "One way to follow a link",
+      text: "A link to a file now opens the same way wherever it is: in a reply, a <b>Workbench</b> thread, a question, the dashboard, a Markdown file you are reading, and the lite view. A link that cannot open says why.",
+      action: next,
+    },
+  ],
+};
+
 /** Images in Workbench's boxes (#119). */
 const WORKBENCH_IMAGES_TOUR: Tour = {
   id: "workbench-images-2026-11-30",
@@ -4181,6 +4197,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-links-everywhere",
+    when: "2026-11-30T23:45:00Z",
+    summary:
+      "File links open the same way everywhere text is shown: replies, Workbench threads (from the folder of the thread's chat), side-panel questions and plans, dashboard cards, Markdown files in the viewer (from their own folder) and the lite view. A link that cannot open says why instead of doing nothing.",
+    tours: [LINKS_EVERYWHERE_TOUR],
+  },
   {
     id: "2026-11-30-workbench-images",
     when: "2026-11-30T23:13:00Z",

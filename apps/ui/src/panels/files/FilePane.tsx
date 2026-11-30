@@ -1,6 +1,10 @@
-import { WorkspaceFilesPort } from "@omp-app/contracts";
+import {
+  type FolderPath,
+  WorkspaceFilesPort,
+  type WorkspaceRelativePath,
+} from "@omp-app/contracts";
 import type { IDockviewPanelProps } from "dockview-react";
-import { type ReactNode, use, useEffect, useMemo, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,15 +14,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FileOpenerScope } from "../../links/LinkEngine";
+import { usePhone } from "../../phone";
 import { SidePaneContext } from "../SidePane";
 import { type DiskChange, FileViewer } from "./FileViewer";
-import type { FilePaneParams } from "./filePaneParams";
+import { FILE_PANE_COMPONENT, type FilePaneParams, filePaneId } from "./filePaneParams";
 import { baseName } from "./names";
 import { PageShare } from "./PageShare";
 import { watchHub } from "./watchHub";
 
 /** The Files panel's viewer as a pane beside the chats, for wide editing; it watches its own file. */
-export function FilePane({ params, api }: IDockviewPanelProps<FilePaneParams>): ReactNode {
+export function FilePane({
+  params,
+  api,
+  containerApi,
+}: IDockviewPanelProps<FilePaneParams>): ReactNode {
   const host = use(SidePaneContext);
   const client = host?.client;
   const files = useMemo(() => client?.port(WorkspaceFilesPort), [client]);
@@ -43,9 +53,30 @@ export function FilePane({ params, api }: IDockviewPanelProps<FilePaneParams>): 
     };
   }, [client, api, params.folder, params.path]);
 
+  // A Markdown file's links open their files beside it, as a chat's do (the app's link engine); on a phone over it.
+  const phone = usePhone();
+  const openBeside = useCallback(
+    (folder: FolderPath, path: WorkspaceRelativePath) => {
+      const id = filePaneId(folder, path);
+      const open = containerApi.getPanel(id);
+      if (open !== undefined) {
+        open.api.setActive();
+        return;
+      }
+      containerApi.addPanel({
+        id,
+        component: FILE_PANE_COMPONENT,
+        title: baseName(path),
+        params: { kind: "file", folder, path } satisfies FilePaneParams,
+        position: { referencePanel: api.id, direction: "right" },
+      });
+    },
+    [containerApi, api.id],
+  );
+
   if (files === undefined) return null;
   return (
-    <>
+    <FileOpenerScope open={phone ? null : openBeside}>
       <FileViewer
         files={files}
         folder={params.folder}
@@ -77,6 +108,6 @@ export function FilePane({ params, api }: IDockviewPanelProps<FilePaneParams>): 
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </FileOpenerScope>
   );
 }

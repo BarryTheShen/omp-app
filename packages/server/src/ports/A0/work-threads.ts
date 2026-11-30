@@ -1,4 +1,4 @@
-import type { WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
+import type { FolderPath, WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
   type StreamKey,
@@ -41,6 +41,8 @@ export interface WorkThreadsContext {
   readonly now?: () => number;
   /** A chat's name as the chat list shows it; null before omp named it. */
   readonly titleOf?: (threadId: ThreadId) => Promise<string | null>;
+  /** A chat's folder (its session's working folder), where its threads' file links start; null when not known. */
+  readonly folderOf?: (threadId: ThreadId) => Promise<FolderPath | null>;
 }
 
 /** A page's change is the person's. */
@@ -247,18 +249,25 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     return after;
   };
 
-  // A chat's name is read from its session file, which for a long chat is large and keeps changing: a name read in the
-  // last minute serves every list asked for meanwhile, and lists asked for while one is being made share it (pages read
-  // the list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30).
-  const titles = new Map<ThreadId, { readonly title: string | null; readonly at: number }>();
-  const titleOfChat = async (threadId: ThreadId): Promise<string | null> => {
-    const titleOf = context.titleOf;
-    if (titleOf === undefined) return null;
-    const known = titles.get(threadId);
-    if (known !== undefined && now() - known.at < CHAT_TITLE_KEPT_MS) return known.title;
-    const title = ((await titleOf(threadId).catch(() => null)) ?? null)?.slice(0, 200) ?? null;
-    titles.set(threadId, { title, at: now() });
-    return title;
+  // A chat's name and folder are read from its session file, which for a long chat is large and keeps changing: what was
+  // read in the last minute serves every list asked for meanwhile, and lists asked for while one is being made share it
+  // (pages read the list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30).
+  const chatsRead = new Map<
+    ThreadId,
+    { readonly title: string | null; readonly folder: FolderPath | null; readonly at: number }
+  >();
+  const chatRead = async (
+    threadId: ThreadId,
+  ): Promise<{ readonly title: string | null; readonly folder: FolderPath | null }> => {
+    const known = chatsRead.get(threadId);
+    if (known !== undefined && now() - known.at < CHAT_TITLE_KEPT_MS) return known;
+    const [title, folder] = await Promise.all([
+      context.titleOf?.(threadId).catch(() => null) ?? null,
+      context.folderOf?.(threadId).catch(() => null) ?? null,
+    ]);
+    const read = { title: title?.slice(0, 200) ?? null, folder, at: now() };
+    chatsRead.set(threadId, read);
+    return read;
   };
   let listing: Promise<WorkThreadList> | null = null;
   const makeList = async (): Promise<WorkThreadList> => {
@@ -267,10 +276,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
     ];
     const chats =
-      context.titleOf === undefined
+      context.titleOf === undefined && context.folderOf === undefined
         ? []
         : await Promise.all(
-            owners.map(async (threadId) => ({ threadId, title: await titleOfChat(threadId) })),
+            owners.map(async (threadId) => {
+              const { title, folder } = await chatRead(threadId);
+              return { threadId, title, folder };
+            }),
           );
     return { threads, mainChat: store.mainChat(), chats, briefing: store.briefing() };
   };

@@ -3,6 +3,7 @@ import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { DockviewApi, IDockviewPanelProps } from "dockview-react";
 import { createContext, type ReactNode, use, useEffect } from "react";
 import type { ChatController, ChatTarget } from "../chat/controller";
+import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import { usePhone } from "../phone";
 import { PaneModeOutline } from "../workspace/paneMode";
 import { FILE_PANE_COMPONENT, type FilePaneParams, filePaneId } from "./files/filePaneParams";
@@ -59,9 +60,9 @@ export function SidePane({
     if (chosen !== undefined) api.setTitle(chosen.title);
   }, [api, chosen]);
   if (host === null || chosen === undefined) return null;
-  /** A file of the folder as a pane left of this one, or the one already showing it brought forward. */
-  const openFileTab = (path: WorkspaceRelativePath): void => {
-    const id = filePaneId(host.folder, path);
+  /** A file of a folder as a pane left of this one, or the one already showing it brought forward. */
+  const openTab = (folder: FolderPath, path: WorkspaceRelativePath): void => {
+    const id = filePaneId(folder, path);
     const existing = containerApi.getPanel(id);
     if (existing !== undefined) {
       existing.api.setActive();
@@ -71,19 +72,26 @@ export function SidePane({
       id,
       component: FILE_PANE_COMPONENT,
       title: baseName(path),
-      params: { kind: "file", folder: host.folder, path } satisfies FilePaneParams,
+      params: { kind: "file", folder, path } satisfies FilePaneParams,
       position: { referencePanel: api.id, direction: "left" },
     });
   };
+  const openFileTab = (path: WorkspaceRelativePath): void => openTab(host.folder, path);
   return (
     <aside
       data-tour="side-panel"
       aria-label="Side panel"
       className="relative flex h-full min-h-0 flex-col bg-panel"
     >
-      <div role="tabpanel" aria-label={chosen.title} className="min-h-0 flex-1 overflow-y-auto">
-        {shown && chosen.render(phone ? host : { ...host, openFileTab })}
-      </div>
+      {/* Links in what a panel shows (Workbench, questions, the plan) are the focused chat's, as in its replies; a file
+          opens as a tab beside the panel on a computer, over the screen on a phone (the app's link engine). */}
+      <FileOpenerScope open={phone ? null : openTab}>
+        <LinkPlace folder={host.chat?.folder ?? host.folder} back={chosen.title}>
+          <div role="tabpanel" aria-label={chosen.title} className="min-h-0 flex-1 overflow-y-auto">
+            {shown && chosen.render(phone ? host : { ...host, openFileTab })}
+          </div>
+        </LinkPlace>
+      </FileOpenerScope>
       <PaneModeOutline api={api} />
     </aside>
   );

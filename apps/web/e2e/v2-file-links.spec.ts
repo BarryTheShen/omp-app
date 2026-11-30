@@ -4,15 +4,20 @@ import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * A reply's links to files (#17), on real omp: a link to a file of the chat's folder opens it in the app's own viewer,
- * read over the app's connection (no address on the network), beside the chat on a computer and over the screen on a
- * phone; a link out of the folder is refused and says where it pointed; a link to a page stays a link that opens a tab.
+ * Links to files, on real omp, by the app's one link engine (`links/LinkEngine.tsx`): a link to a file of the chat's
+ * folder opens it in the app's own viewer, read over the app's connection (no address on the network), beside the chat
+ * on a computer and over the screen on a phone; a link out of the folder is refused and says where it pointed; a link
+ * to a page stays a link that opens a tab. The same in a reply (#17), a Workbench thread, and a Markdown file shown in
+ * the viewer (its links from its own folder).
  */
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 
 function seedFiles(folder: string): void {
   mkdirSync(join(folder, "reports"), { recursive: true });
-  writeFileSync(join(folder, "reports", "report.md"), "# Team matrix\n\nBudget per team.\n");
+  writeFileSync(
+    join(folder, "reports", "report.md"),
+    "# Team matrix\n\nBudget per team, also in [the CSV](summary.csv).\n",
+  );
   writeFileSync(
     join(folder, "reports", "summary.csv"),
     "team,lead,budget\nNorthwind,Avery,119300\n",
@@ -59,6 +64,52 @@ realTest.describe("new UI: a reply's links to files", () => {
       const site = transcript(page).getByRole("link", { name: "Example site" });
       await expect(site).toHaveAttribute("href", "https://example.com/");
       await expect(site).toHaveAttribute("target", "_blank");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a link in a Workbench thread opens the file as in the chat, and a Markdown file's own link opens from its folder",
+    async ({ realApp }) => {
+      seedFiles(realApp.folder);
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message", exact: true });
+      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await box.fill(
+        'call_tool thread_open {"title":"Report links","kind":"task","text":"See [Full report](reports/report.md), or [Elsewhere](../outside.md)."}',
+      );
+      await box.press("Enter");
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+
+      // In the side panel's Workbench: the thread's link opens the file in a tab, as a reply's does.
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = page
+        .getByRole("complementary", { name: "Side panel" })
+        .getByRole("tabpanel", { name: "Workbench" });
+      await panel.getByRole("button", { name: /^Report links, Open/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: Report links" });
+      await thread.getByRole("link", { name: "Full report" }).click();
+      const file = page.getByRole("region", { name: "File report.md" });
+      await expect(file).toContainText("Team matrix", { timeout: 30_000 });
+
+      // A link out of the folder says so, in Workbench as in the chat.
+      await thread.getByRole("link", { name: "Elsewhere" }).click();
+      await expect(page.getByText(/outside\.md is outside this chat's folder/)).toBeVisible({
+        timeout: 30_000,
+      });
+
+      // The Markdown file's own link starts in its folder (reports/): the CSV beside it opens.
+      await file.getByRole("link", { name: "the CSV" }).click();
+      await expect(page.getByRole("region", { name: "File summary.csv" })).toContainText(
+        "Northwind",
+        { timeout: 30_000 },
+      );
       expect(realApp.problems).toEqual([]);
     },
   );

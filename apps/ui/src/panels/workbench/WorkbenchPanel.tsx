@@ -49,6 +49,7 @@ import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import { isImeEnter } from "../../keys/ime";
+import { LinkPlace } from "../../links/LinkEngine";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
@@ -835,22 +836,24 @@ export function ThreadView({
             <ChatStops controller={chat} />
           </div>
         )}
-        <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
-          {/* Answers and their sending show in their ask's card, not as rows of their own. */}
-          {entries
-            .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
-            .map((entry) => (
-              <TimelineEntry
-                key={entry.id}
-                client={client}
-                thread={id}
-                entry={entry}
-                ask={entry.type === "question" ? asks.get(entry.id) : undefined}
-                openChat={openChat}
-                owner={summary.owner}
-              />
-            ))}
-        </ol>
+        <OwnerLinks client={client} owner={summary.owner}>
+          <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
+            {/* Answers and their sending show in their ask's card, not as rows of their own. */}
+            {entries
+              .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
+              .map((entry) => (
+                <TimelineEntry
+                  key={entry.id}
+                  client={client}
+                  thread={id}
+                  entry={entry}
+                  ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                  openChat={openChat}
+                  owner={summary.owner}
+                />
+              ))}
+          </ol>
+        </OwnerLinks>
       </div>
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
         <WorkbenchBox
@@ -879,6 +882,24 @@ export function ThreadView({
       </footer>
     </section>
   );
+}
+
+/**
+ * A thread's file links start in the folder of the chat that owns it (the list names each chat's folder), wherever the
+ * thread is shown: the side panel, the dashboard. Where the folder is not known, the place around it holds.
+ */
+function OwnerLinks({
+  client,
+  owner,
+  children,
+}: {
+  readonly client: AppClient;
+  readonly owner: ThreadId | null;
+  readonly children: ReactNode;
+}): ReactNode {
+  const { list } = useWorkThreadList(client);
+  const folder = list?.chats?.find((chat) => chat.threadId === owner)?.folder ?? null;
+  return folder === null ? children : <LinkPlace folder={folder}>{children}</LinkPlace>;
 }
 
 type AskState = { answers: Map<string, WorkThreadAnswer>; sent: Set<string> };

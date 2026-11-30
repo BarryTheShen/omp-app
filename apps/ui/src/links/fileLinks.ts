@@ -10,8 +10,10 @@ export type FileLink =
  * and a trailing `:line` or `:line:column` dropped; `.` and `..` resolved. A path that leaves the folder, an absolute one
  * elsewhere, or one from a home folder (`~`) is outside: a reply's links open only its chat's own files, as the Files
  * panel does, so no reply can lead a click anywhere else on the computer. Which links name files: `isFileHref`.
+ * `from`: the folder, inside `folder`, that a relative link starts in (a Markdown file's own folder, for its links); the
+ * root itself when empty.
  */
-export function resolveFileLink(href: string, folder: string): FileLink {
+export function resolveFileLink(href: string, folder: string, from = ""): FileLink {
   let raw = href.trim();
   if (/^file:/i.test(raw)) {
     try {
@@ -27,8 +29,10 @@ export function resolveFileLink(href: string, folder: string): FileLink {
   raw = raw.replace(/:\d+(?::\d+)?$/, "");
   if (raw.startsWith("~")) return { kind: "outside", path: raw };
   const root = folder.replace(/\/+$/, "");
+  const start = from.replace(/^\/+|\/+$/g, "");
+  const base = start === "" ? root : `${root}/${start}`;
   const parts: string[] = [];
-  for (const part of (raw.startsWith("/") ? raw : `${root}/${raw}`).split("/")) {
+  for (const part of (raw.startsWith("/") ? raw : `${base}/${raw}`).split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") parts.pop();
     else parts.push(part);

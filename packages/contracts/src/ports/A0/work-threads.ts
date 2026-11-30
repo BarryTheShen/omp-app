@@ -323,12 +323,16 @@ const ById = { id: WorkThreadId };
 export const WorkThreadList = z.strictObject({
   threads: z.array(WorkThreadSummary),
   mainChat: ThreadId.nullable(),
-  /** Each owning chat's name as the chat list shows it (null before omp named it); absent from an older server. */
+  /**
+   * Each owning chat's name as the chat list shows it (null before omp named it), and its folder (where a thread's file
+   * links start; null when not known); absent from an older server.
+   */
   chats: z
     .array(
       z.strictObject({
         threadId: ThreadId,
         title: z.string().max(WORK_THREAD_TITLE_MAX).nullable(),
+        folder: FolderPath.nullable().optional(),
       }),
     )
     .optional(),
