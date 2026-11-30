@@ -35,12 +35,20 @@ export function readToken(): string | null {
 
 /**
  * Connects with the launch link's token, or with none: a paired device signs in with its key's cookie, and a panel in
- * another app's frame with the key its host keeps (`device`).
+ * another app's frame with the key its host keeps (`device`). `server`: the server's address when it is not this page's
+ * origin (the iPhone app, `native/app.ts`).
  */
-export function connect(token: string | null, device: string | null = null): AppClient {
+export function connect(
+  token: string | null,
+  device: string | null = null,
+  server: string | null = null,
+): AppClient {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return createAppClient({
-    url: `${protocol}//${window.location.host}/ws`,
+    url:
+      server === null
+        ? `${protocol}//${window.location.host}/ws`
+        : `${server.replace(/^http/, "ws")}/ws`,
     ...(token === null ? {} : { token }),
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",

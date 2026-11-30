@@ -52,6 +52,7 @@ import { LiteShell } from "./lite/LiteShell";
 import { isLiteView } from "./lite/lite";
 import { loadable } from "./loadable";
 import { startLookSync } from "./look/sync";
+import { nativeApp } from "./native/app";
 import { setPageErrorSink } from "./pageErrors";
 import { reloadPage, traceReloads } from "./pageReload";
 import { PairingScreen } from "./pairing/PairingScreen";
@@ -159,15 +160,19 @@ export function App(): ReactNode {
     const token = readToken();
     let active = true;
     let stop = (): void => undefined;
-    const start = (device: string | null): void => {
-      const client = connect(token, device);
+    const start = (device: string | null, server: string | null = null): void => {
+      const client = connect(token, device, server);
       // The page's errors go to the debug log over this connection, once it opens.
       setPageErrorSink((report) => client.port(AppPort).reportClientError(report));
       // A refusal shows at once, before the app is ready: a device not paired pairs; a refused link says why.
       const stopWatching = client.onConnectionState(({ refusal }) => {
         if (!active || refusal === undefined) return;
-        // The chats kept in this browser belonged to a pairing the server no longer has.
-        if (refusal === "unpaired") forgetAllWindows();
+        // The chats kept in this browser belonged to a pairing the server no longer has; the iPhone app drops the key
+        // of a device the server removed, and keeps the address for pairing again.
+        if (refusal === "unpaired") {
+          forgetAllWindows();
+          void nativeApp?.forgetKey();
+        }
         setConnection((now) => {
           if (now.kind === "ready") return now;
           if (refusal === "unpaired") return { kind: "pairing", linkRefused: false };
@@ -204,6 +209,13 @@ export function App(): ReactNode {
     if (token === null && embed?.keepsCredential === true) {
       void embed.credential().then((device) => {
         if (active) start(device);
+      });
+    } else if (nativeApp !== null) {
+      // The iPhone app opens the server it paired with, by the key it keeps; before pairing, the pairing screen.
+      void nativeApp.server().then((server) => {
+        if (!active) return;
+        if (server === null) setConnection({ kind: "pairing", linkRefused: false });
+        else start(server.key, server.origin);
       });
     } else start(null);
     return () => {

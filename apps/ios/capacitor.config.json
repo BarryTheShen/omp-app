@@ -1,0 +1,9 @@
+{
+  "appId": "app.ompapp.client",
+  "appName": "omp app",
+  "webDir": "../ui/dist",
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

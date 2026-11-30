@@ -8,6 +8,7 @@ omp app is a chat app for omp, the coding agent: a server and desktop window for
 |---|---|
 | [Install](install.md) | What you need, how to download and check the packages, how to install, start, update (from inside the app or by hand) and remove them, the window on macOS and Windows, how the user service works, and where the app keeps its files. |
 | [Other devices](devices.md) | How to open the app from a phone, tablet or another computer at an HTTPS address you serve it at, pair and remove devices, add it to an iPhone or iPad Home Screen, get notifications, open another computer's server in the desktop window, and share a port. |
+| [The iPhone app](ios.md) | The native iPhone app: installing it from Linux or Windows with a free Apple ID (iloader, SideStore), pairing it with your server, updating it, renewing its 7-day signature, recovering after it expired, and removing it. |
 | [Agent access](agent-access.md) | Letting chats run commands on another computer of yours: setting it up, allowing chats, sharing folders, what a chat sees, and what is kept. |
 | [Using the app](using.md) | Every part of the app, one section each: the chat list and workspaces, a chat, the message box, models and plan mode, the side panel, the dashboard, Settings, the palette and its table of keys, tours, the phone layout, and omp in the terminal. |
 | [Configuration](configuration.md) | The options of the `omp-app` and `omp-app-desktop` commands, the environment variables, the folders and files the app keeps, and the omp settings it reads or changes. |

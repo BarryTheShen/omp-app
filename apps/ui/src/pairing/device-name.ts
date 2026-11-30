@@ -1,5 +1,6 @@
 import type { DeviceKind } from "@omp-app/contracts";
 import { desktopBridge } from "../desktop/bridge";
+import { nativeApp } from "../native/app";
 
 /** A device kind in words, as the device lists and the request prompt show it beside a device's name. */
 export const DEVICE_KIND_WORDS: Record<DeviceKind, string> = {
@@ -7,6 +8,7 @@ export const DEVICE_KIND_WORDS: Record<DeviceKind, string> = {
   "desktop-window": "desktop window",
   browser: "browser",
   "browser-relay": "browser relay",
+  "iphone-app": "iPhone app",
 };
 
 /** What the pairing screen guesses this device is: the name it suggests, and its kind. */
@@ -25,6 +27,8 @@ export interface DeviceSigns {
   readonly standalone: boolean;
   /** The app's desktop window (its bridge is present). */
   readonly desktopWindow: boolean;
+  /** The native iPhone app (`native/app.ts`). */
+  readonly nativeApp?: boolean;
   /** The name of the app that frames this page as a panel (the embed host's `hello`: "zen", "vscode"); none when it is no panel. */
   readonly host?: string | null;
 }
@@ -71,6 +75,7 @@ function panelOf(host: string): string {
  */
 export function guessDevice(signs: DeviceSigns, machine: string | null): DeviceGuess {
   const place = machine ?? systemOf(signs.userAgent);
+  if (signs.nativeApp === true) return { name: named("omp app", place), kind: "iphone-app" };
   if (signs.desktopWindow) return { name: named("Desktop app", place), kind: "desktop-window" };
   if (signs.standalone) return { name: named("Home Screen app", place), kind: "home-screen-app" };
   if (signs.host) return { name: named(panelOf(signs.host), place), kind: "browser" };
@@ -86,6 +91,7 @@ export function guessThisDevice(host: string | null, machine: string | null): De
         ("standalone" in navigator && navigator.standalone === true) ||
         matchMedia("(display-mode: standalone)").matches,
       desktopWindow: desktopBridge() !== null,
+      nativeApp: nativeApp !== null,
       host,
     },
     machine,
