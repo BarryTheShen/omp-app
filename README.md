@@ -54,12 +54,15 @@ On macOS (Apple silicon) and Windows (x64), the same release has the window: `om
 
 Each release also carries the extensions that show the app's chat in other apps ([docs/integrations.md](docs/integrations.md)): `omp-app-zen_*` for Firefox and Zen ([apps/zen](apps/zen/README.md)), `omp-app-chrome_*.zip` for Chrome and Edge, and `omp-app-vscode_*.vsix` for VS Code ([apps/vscode](apps/vscode/README.md)).
 
+Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it is signed when you install it with a free Apple ID from Linux or Windows ([docs/ios.md](docs/ios.md)).
+
 ## Documentation
 
 | Page | What it covers |
 |---|---|
 | [docs/install.md](docs/install.md) | Requirements, installing (Linux, and the window on macOS and Windows), the user service, updating, uninstalling, and where the app keeps its files. |
 | [docs/devices.md](docs/devices.md) | Opening the app from a phone or another computer, pairing, the iPhone and iPad Home Screen app, notifications, and shared ports. |
+| [docs/ios.md](docs/ios.md) | The native iPhone app: installing, pairing, updating, and renewing its signature. |
 | [docs/agent-access.md](docs/agent-access.md) | Letting chats run commands on another computer of yours, safely. |
 | [docs/using.md](docs/using.md) | Every part of the app, and its keys. |
 | [docs/configuration.md](docs/configuration.md) | Commands and flags, environment variables, folders and files, and the omp settings the app uses. |

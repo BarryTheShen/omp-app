@@ -47,6 +47,7 @@ const KIND_WORDS: Record<PairedDevice["kind"], string> = {
   "desktop-window": "desktop window",
   browser: "browser",
   "browser-relay": "browser relay",
+  "iphone-app": "iPhone app",
 };
 
 /** The paired devices, one line each: the start of the id, the name, the kind, and when it last connected. */

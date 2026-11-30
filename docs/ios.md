@@ -1,0 +1,79 @@
+# The iPhone app
+
+omp app for the iPhone (#112): the app's own pages inside a native app, connected to your server. It starts from the
+phone without loading the pages from the server, keeps its pairing in the iPhone's Keychain, and is installed and kept
+signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The Home Screen web app
+stays as it is, as a fallback.
+
+You need: an iPhone with iOS 15 or later, a computer (Linux or Windows), a USB cable, and an Apple ID (a separate one
+just for this is best: apps signed by a free Apple ID belong to it, and a free ID signs at most 3 apps on a phone,
+SideStore included).
+
+The app is built by GitHub (`.github/workflows/ios.yml`) as an unsigned `omp-app.ipa`; your computer or your phone signs
+it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it.
+
+## How do I install it the first time?
+
+Once, on the computer and the phone:
+
+1. **Computer (Linux):** install `usbmuxd` (`sudo apt install usbmuxd`), download the iloader AppImage for your computer
+   from [iloader's releases](https://github.com/nab138/iloader/releases/latest), make it runnable (`chmod +x`) and start
+   it. On Windows, iloader's installer from the same page. ([SideStore prerequisites](https://docs.sidestore.io/docs/installation/prerequisites))
+2. **iPhone:** set a passcode if it has none. Settings → Privacy & Security → Developer Mode → on; the phone restarts;
+   confirm. ([Expo: iOS Developer Mode](https://docs.expo.dev/guides/ios-developer-mode))
+3. Connect the iPhone to the computer by USB and tap **Trust** on the phone.
+4. In iloader: sign in with the Apple ID, then **Install SideStore**. ([iloader](https://github.com/nab138/iloader))
+5. **iPhone:** install **LocalDevVPN** from the App Store, open it and connect it (allow its VPN configuration). Then
+   Settings → General → VPN & Device Management → your Apple ID → **Trust**.
+6. Open SideStore, sign in with the same Apple ID, and refresh SideStore once before anything else.
+   ([SideStore FAQ](https://docs.sidestore.io/docs/faq))
+7. Download `omp-app.ipa` (the release's asset, or the newest `omp-app-ios` artifact of the `ios` workflow), and in
+   iloader **Import any IPA** and pick it. The app appears on the phone as **omp app**.
+
+## How do I pair it with my server?
+
+1. On a computer where the app is open: Settings → App → Devices → **Pair a new device**. It shows a one-time code and
+   a link.
+2. Open omp app on the iPhone. Enter your server's address (as you open it in a browser, for example
+   `https://your-computer.your-tailnet.ts.net`) and the code, then **Pair**. Pasting the whole link fills in both. Or
+   **Ask to pair** and allow the request on a paired device.
+
+The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
+refresh or an update. Removing it in Settings → App → Devices signs it out at once; it then asks to pair again, with
+the address filled in.
+
+## How do I update it to a new build?
+
+Install the new `omp-app.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
+file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
+empty data. Update the app when you update the server: the app carries its pages, so an old app may not understand a
+much newer server.
+
+## How do I renew its signature every 7 days?
+
+On the iPhone, on Wi-Fi with LocalDevVPN connected: SideStore → My Apps → **Refresh All**. Do it before the 7 days run
+out (the date shows in SideStore). SideStore can also refresh in the background, but do not rely on it alone
+(unverified).
+
+## What if it expired?
+
+- **The app will not open, SideStore does:** refresh it in SideStore as above.
+- **SideStore will not open either:** connect the phone to the computer, open iloader, sign in with the same Apple ID
+  and install SideStore again over itself, then refresh; the app's data stays when it is renewed with the same Apple ID.
+  ([SideStore issue 1790 guide](https://github.com/SideStore/SideStore/issues/1790))
+- **SideStore reports error 1414:** check Wi-Fi and LocalDevVPN, then replace its pairing file in iloader.
+  ([SideStore error codes](https://docs.sidestore.io/docs/troubleshooting/error-codes))
+- **Apple sign-in fails in iloader or SideStore:** try again later or pick another anisette server in SideStore's
+  settings; this happens on Apple's side now and then (unverified community steps).
+
+## How do I remove it?
+
+Delete omp app from the Home Screen, and remove the device in Settings → App → Devices on the server, which ends its
+key. iloader's revoke frees the Apple ID's slots; App IDs cannot be deleted and run out on their own after 7 days.
+
+## What the free signature cannot do
+
+A free Apple ID gives the app no push notifications and no iCloud
+([Apple's capabilities by membership](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)):
+the app reconnects and catches up whenever it is opened. TestFlight (Apple Developer Program, $99 a year) would remove
+the 7-day refresh; it is not needed.
