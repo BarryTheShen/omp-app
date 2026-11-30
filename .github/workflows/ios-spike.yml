@@ -17,7 +17,7 @@ jobs:
           npm init -y >/dev/null
           npm install --no-audit --no-fund @capacitor/cli@8.6.3 @capacitor/core@8.6.3 @capacitor/ios@8.6.3
           ln -s "$RUNNER_TEMP/cap/node_modules" "$GITHUB_WORKSPACE/apps/ios/node_modules"
-          cd "$GITHUB_WORKSPACE/apps/ios" && npx cap sync ios
+          cd "$GITHUB_WORKSPACE/apps/ios" && "$RUNNER_TEMP/cap/node_modules/.bin/cap" sync ios
       - name: Xcode
         run: xcodebuild -version && swift --version
       - name: Build an unsigned device app
