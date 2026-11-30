@@ -45,6 +45,8 @@ describe("the daily briefing", () => {
       { type: "update", text: "M3 done", progress: { done: 3, total: 4 } },
       CHAT,
     );
+    // A minute later, so the briefing's order (newest activity first) never falls to the threads' random ids.
+    clock.now = at(26, 15, 1);
     const voice = await store.open(
       { title: "Voice mode", kind: "feature", text: "plan", owner: null },
       CHAT,
