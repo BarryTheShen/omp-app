@@ -14,7 +14,7 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { writeFileAtomic } from "../modules/A1/fs";
-import { IDLE_CLOSED_TEXT } from "./idle";
+import { IDLE_CLOSED_TEXTS } from "./idle";
 
 const FOLDER = "threads";
 const SUFFIX = ".jsonl";
@@ -93,7 +93,7 @@ function wordsOf(entry: WorkThreadEntry): string | null {
     case "message":
       return entry.text === "" ? null : entry.text;
     case "update":
-      return entry.text === "" || entry.text === IDLE_CLOSED_TEXT ? null : entry.text;
+      return entry.text === "" || IDLE_CLOSED_TEXTS.has(entry.text) ? null : entry.text;
     case "question":
       return entry.questions[0]?.question ?? null;
     default:

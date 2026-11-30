@@ -42,7 +42,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Workbench (the app's place for the user's work, one thread per bug, feature or task) keeps what you do for the user where they follow it.",
       "Open a thread for each request that is real work, then post your updates, questions and results in it (thread_update, thread_ask, thread_state, thread_link); the chat gets one line with the thread's id.",
       "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work; close it (thread_state closed) once it is done.",
-      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Close a question thread as soon as it is answered; one left open closes by itself a day after its last entry, once nothing in it waits on the user.',
+      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself an hour after its last entry, once nothing in it waits on the user, so they can read the answer and follow up first.',
       "Answers and messages the user writes in a thread reach you as a notice from the thread. Returns the id.",
     ].join(" "),
     parameters: {
@@ -56,7 +56,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           type: "string",
           enum: ["bug", "feature", "task", "question"],
           description:
-            "bug, feature, task: real work, open until done. question: a quick question or short answer; it closes by itself a day after its last entry once nothing waits on the user",
+            "bug, feature, task: real work, open until done. question: a quick question or short answer; leave it open once answered, it closes by itself an hour after its last entry once nothing waits on the user",
         },
         text: {
           type: "string",
@@ -84,7 +84,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_update",
     label: "Post a Workbench update",
     description:
-      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state).",
+      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
     parameters: {
       type: "object",
       properties: { id: ID, text: { type: "string" }, progress: PROGRESS },
@@ -95,6 +95,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_ask",
     label: "Ask in a Workbench thread",
     description: [
+      "Everything you need from the user is asked with this tool, in the thread of that work: an answer, a decision, an approval, or something only they can do (a test on their phone, a sign-in, a file from their computer). Only an ask shows as waiting on them and is counted; a need written in an update or in the chat is missed.",
       "Asks the user questions in a thread without waiting: they answer when they have time, and the answers reach this chat together as one notice from the thread.",
       "Give options for multiple choice (the user can always write their own answer), or none for a written answer; put in context why you ask, what each choice changes and your pick.",
       "Only the chat that owns the thread asks in it.",
@@ -142,7 +143,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     label: "Open or close a Workbench thread",
     description: [
       'A thread is "open" while there is work on it and "closed" once it is done or dropped, as a repository\'s issues.',
-      "Close a thread as soon as its work is finished, dropped, merged into another thread, or answered; reopen it if the work starts again.",
+      "Close a thread as soon as its work is finished, dropped, or merged into another thread; reopen it if the work starts again. A question thread is not closed when answered: it closes by itself an hour after its last entry.",
       "Leave only live work open: the user reads the open list as what is still going on. What waits on the user shows by itself from unanswered questions (thread_ask); there is no state for it.",
     ].join(" "),
     parameters: {

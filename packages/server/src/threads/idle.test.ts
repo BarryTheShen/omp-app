@@ -15,7 +15,7 @@ const CHAT = ThreadId.parse("chat-1");
 const AGENT: WorkThreadAuthor = { kind: "chat", threadId: CHAT, title: "omp-app" };
 
 describe("quick questions close by themselves", () => {
-  test("a Question thread a day quiet with nothing waiting closes; work threads and waiting questions stay open", async () => {
+  test("a Question thread an hour quiet with nothing waiting closes; work threads and waiting questions stay open", async () => {
     await Bun.write(join(DATA, ".keep"), "");
     const root = await mkdtemp(join(DATA, "idle-"));
     roots.push(root);
@@ -34,7 +34,7 @@ describe("quick questions close by themselves", () => {
     clock.now = 1_000 + QUESTION_IDLE_MS / 2;
     const recent = await open("Just asked", "question");
 
-    // Not a day yet: nothing closes.
+    // Not an hour yet: nothing closes.
     expect(await closeIdleQuestions(store, 1_000 + QUESTION_IDLE_MS - 1)).toEqual([]);
 
     clock.now = 1_000 + QUESTION_IDLE_MS;

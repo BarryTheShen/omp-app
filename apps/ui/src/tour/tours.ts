@@ -3095,6 +3095,22 @@ const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
   ],
 };
 
+/** Question threads stay open an hour after their last entry. */
+const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
+  id: "workbench-question-hour-2026-11-30",
+  title: "Questions close in an hour",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Answered questions stay a while",
+      text: "A chat leaves a <b>Workbench</b> Question thread open once it answered, so you can read the answer and follow up; the thread closes by itself an hour after its last entry, once nothing in it waits on you.",
+      action: next,
+    },
+  ],
+};
+
 /** A thread opened from Workbench's message box or New thread takes the keys. */
 const WORKBENCH_FOCUS_TOUR: Tour = {
   id: "workbench-focus-2026-11-30",
@@ -4085,6 +4101,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-11-30-workbench-question-hour",
+    when: "2026-11-30T18:00:00Z",
+    summary:
+      "Question threads in Workbench stay open after the chat answers them, so you can read the answer and follow up, and close by themselves an hour after their last entry (a day before). Anything a chat needs from you now always comes as a question in its thread, so it shows as Waiting on you.",
+    tours: [WORKBENCH_QUESTION_HOUR_TOUR],
+  },
   {
     id: "2026-11-30-workbench-focus",
     when: "2026-11-30T11:45:00Z",

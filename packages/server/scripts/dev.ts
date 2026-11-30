@@ -980,7 +980,7 @@ export async function createCompositionServer(
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });
-  // Quick questions (threads of kind Question) close by themselves a day after the last word, once nothing waits on you.
+  // Quick questions (threads of kind Question) close by themselves an hour after the last word, once nothing waits on you.
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
