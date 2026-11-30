@@ -6,7 +6,7 @@ name: ios
 
 on:
   push:
-    branches: [main, ios-app, ios-stress]
+    branches: [main, ios-app, ios-stress, ios-stress-fix]
     paths:
       - apps/ios/**
       - apps/ui/**
@@ -71,9 +71,12 @@ jobs:
         working-directory: apps/ios/ios/App
         run: |
           set -euo pipefail
+          # Signed to run locally (ad hoc, no Apple account): an unsigned app has no Keychain at all in the simulator
+          # (errSecMissingEntitlement), where the app keeps its key. On a phone the installer signs it.
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild \
-            CODE_SIGNING_ALLOWED=NO build | tail -3
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build | tail -3
+          codesign -dv --entitlements - simbuild/Build/Products/Debug-iphonesimulator/App.app 2>&1 | tail -8 || true
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
@@ -92,7 +95,6 @@ jobs:
         run: |
           set -euo pipefail
           brew install ios-webkit-debug-proxy >/dev/null
-          xcrun simctl privacy "$SIM_UDID" grant microphone app.ompapp.client || true
           bun apps/ios/scripts/sim-check.ts "$SIM_UDID" apps/ios/sim-check
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

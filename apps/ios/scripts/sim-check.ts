@@ -467,6 +467,18 @@ await step("sends a message and the fake model answers", async () => {
   return `message shown in ${ms} ms`;
 });
 
+// The sheet stays open (nothing taps it here); the relaunch that follows closes it.
+await step("a file the page makes opens the share sheet", async () => {
+  await page.evaluate(
+    `(window.__share = "asking", window.Capacitor.Plugins.OmpVault.shareFile({ name: "notes.txt", base64: btoa("from the simulator") }).then((done) => { window.__share = "closed " + JSON.stringify(done); }, (error) => { window.__share = "refused " + (error && error.message || error); }), "asked")`,
+  );
+  await sleep(4_000);
+  if (!appRunning()) throw new Error("the app ended");
+  const state = await page.evaluate<string>("window.__share");
+  if (state.startsWith("refused")) throw new Error(state);
+  return `sheet up (the screenshot shows it); share: ${state}`;
+});
+
 await step("the microphone: asking for it does not end the app", async () => {
   await page.evaluate(
     `(window.__mic = "asking", navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => { window.__mic = "granted " + stream.getAudioTracks().length; stream.getTracks().forEach((t) => t.stop()); }, (error) => { window.__mic = "refused " + error.name + ": " + error.message; }), "asked")`,
