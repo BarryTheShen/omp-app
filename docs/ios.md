@@ -9,7 +9,8 @@ You need: an iPhone with iOS 15 or later, a computer (Linux or Windows), a USB c
 just for this is best: apps signed by a free Apple ID belong to it, and a free ID signs at most 3 apps on a phone,
 SideStore included).
 
-The app is built by GitHub (`.github/workflows/ios.yml`) as an unsigned `omp-app.ipa`; your computer or your phone signs
+The app is built by GitHub (`.github/workflows/ios.yml`) as an unsigned `.ipa`, attached to each release as
+`omp-app_<version>.ipa` with its `.sha256`; your computer or your phone signs
 it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it.
 
 ## How do I install it the first time?
@@ -27,8 +28,8 @@ Once, on the computer and the phone:
    Settings → General → VPN & Device Management → your Apple ID → **Trust**.
 6. Open SideStore, sign in with the same Apple ID, and refresh SideStore once before anything else.
    ([SideStore FAQ](https://docs.sidestore.io/docs/faq))
-7. Download `omp-app.ipa` (the release's asset, or the newest `omp-app-ios` artifact of the `ios` workflow), and in
-   iloader **Import any IPA** and pick it. The app appears on the phone as **omp app**.
+7. Download `omp-app_<version>.ipa` from the newest release (use the same version as your server's, shown in Settings →
+   App), and in iloader **Import any IPA** and pick it. The app appears on the phone as **omp app**.
 
 ## How do I pair it with my server?
 
@@ -63,14 +64,14 @@ and the app keeps opening them after that. Nothing is downloaded when they are t
 
 - **Pages that need a newer app** (they call something the installed app's native part does not have) are not taken:
   the banner says "The server has newer pages than this app, which could not take them" with the reason. Install the
-  newest `omp-app.ipa` then.
+  newest `omp-app_<version>.ipa` then.
 - **Pages that fail to start** are dropped after 30 seconds: the app goes back to the pages it was installed with and
   does not take that build again. The banner says they "did not start in this app".
 - **A server older than this** lists no pages; the app keeps its own.
 
 ## How do I update it to a new build?
 
-Install the new `omp-app.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
+Install the new `omp-app_<version>.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
 file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
 empty data. A new build opens its own pages first, then takes the server's as above. Only a change to the app's native
 part needs a new build; the release notes say when.
