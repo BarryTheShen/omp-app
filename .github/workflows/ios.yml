@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           bun install --frozen-lockfile
           bun run --cwd apps/ui build
-          cd apps/ios && bunx cap sync ios
+          cd apps/ios && bun x cap sync ios
 
       - name: Xcode
         run: xcodebuild -version
