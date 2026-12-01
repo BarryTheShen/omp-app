@@ -702,10 +702,13 @@ export function TranscriptList({
     },
     paddingStart: headRoom + spare.current,
     paddingEnd: 16,
-    // Each write is noted for the scroll trace, which tells a jump the list wrote from one the browser made.
+    // Each write is noted for the scroll trace, which tells a jump the list wrote from one the browser made, and which
+    // writer: a row's correction (`adjustments`) or a move to a place.
     scrollToFn: (offset, options, instance) => {
       const from = instance.scrollElement?.scrollTop ?? offset;
-      noteScrollWrite(offset + (options.adjustments ?? 0) - from);
+      const adjust = options.adjustments ?? 0;
+      if (adjust !== 0) noteScrollWrite(adjust, "adjust");
+      if (offset - from !== 0) noteScrollWrite(offset - from, "move");
       elementScroll(offset, options, instance);
     },
   });
@@ -744,7 +747,7 @@ export function TranscriptList({
     spare.current += change;
     virtualizer.scrollOffset = Math.max(0, (virtualizer.scrollOffset ?? 0) + change);
     flushSync(redraw);
-    noteScrollWrite(change);
+    noteScrollWrite(change, "spare");
     element.scrollTop = before + change;
   };
   useLayoutEffect(() => {

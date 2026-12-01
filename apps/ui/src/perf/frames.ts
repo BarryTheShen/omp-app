@@ -76,6 +76,13 @@ export function scrollMoves(tops: readonly number[]): ScrollMoves {
 }
 
 /**
+ * Which of the transcript's writers moved the position: TanStack Virtual's correction for a row measured at a new height
+ * (`adjust`), a move to a place (`move`: following the chat's end, going to a row), or the spare room set at rest
+ * (`spare`).
+ */
+export type ScrollWriter = "adjust" | "move" | "spare";
+
+/**
  * One frame of a scroll as the page drew it: the element's position and scroll height, how far the content under the
  * middle of the view moved on screen since the frame before (up positive, as the position; null when unknown), what the
  * app itself wrote to the position since the frame before (down positive), and where the finger was on screen (its
@@ -86,6 +93,8 @@ export interface ScrollFrame {
   readonly height: number;
   readonly seen: number | null;
   readonly wrote: number;
+  /** The writer that wrote the most in the frame, when the app wrote. */
+  readonly wroteBy?: ScrollWriter;
   readonly finger: number | null;
 }
 
@@ -102,6 +111,7 @@ export interface ScrollJump {
   readonly seenPx: number | null;
   readonly grewPx: number;
   readonly wrotePx: number;
+  readonly wroteBy?: ScrollWriter;
   readonly fingerPx: number | null;
 }
 
@@ -117,6 +127,7 @@ export function biggestJumps(frames: readonly ScrollFrame[], count: number): rea
       seenPx: frame.seen === null ? null : Math.round(frame.seen),
       grewPx: Math.round(frame.height - before.height),
       wrotePx: Math.round(frame.wrote),
+      ...(frame.wroteBy === undefined ? {} : { wroteBy: frame.wroteBy }),
       fingerPx:
         frame.finger === null || before.finger === null
           ? null

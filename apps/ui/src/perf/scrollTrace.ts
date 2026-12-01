@@ -8,6 +8,7 @@ import {
   rowsCameAndWent,
   runningAnimations,
   type ScrollFrame,
+  type ScrollWriter,
   scrollMoves,
   watchFrames,
 } from "./frames";
@@ -33,13 +34,26 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 
 /** The app's own scroll position writes since the last frame a trace drew, down positive (`noteScrollWrite`). */
 let written = 0;
+/** The same writes by writer, to name the one that wrote the most in the frame. */
+const writtenBy = new Map<ScrollWriter, number>();
 
 /**
- * Notes a write the app made to a scroll position, `px` down positive: TanStack Virtual's corrections and moves in the
- * transcript, and its spare room's. A trace lists them with the jumps they made.
+ * Notes a write the app made to a scroll position, `px` down positive, and which writer made it: TanStack Virtual's
+ * corrections and moves in the transcript, and its spare room's. A trace lists them with the jumps they made.
  */
-export function noteScrollWrite(px: number): void {
+export function noteScrollWrite(px: number, by: ScrollWriter): void {
   written += px;
+  writtenBy.set(by, (writtenBy.get(by) ?? 0) + px);
+}
+
+/** The writer that wrote the most since the frame before, and starts the next frame's count. */
+function takeWriter(): ScrollWriter | undefined {
+  let most: ScrollWriter | undefined;
+  for (const [by, px] of writtenBy)
+    if (px !== 0 && (most === undefined || Math.abs(px) > Math.abs(writtenBy.get(most) ?? 0)))
+      most = by;
+  writtenBy.clear();
+  return most;
 }
 
 /** An input that can scroll the page: a wheel or touchpad step (its size in pixels), a scroll key, a scrollbar press. */
@@ -147,6 +161,8 @@ export function traceScrolling(report: (trace: ClientTraceReport) => void): () =
       if (jump.wrotePx !== 0) {
         jumps[`${name}_wrote_px`] = Math.abs(jump.wrotePx);
         jumps[`${name}_wrote_up`] = jump.wrotePx < 0 ? 1 : 0;
+        // Which writer: `adjust` (a row measured), `move` (following the end, going to a row) or `spare` (at rest).
+        if (jump.wroteBy !== undefined) jumps[`${name}_wrote_by_${jump.wroteBy}`] = 1;
       }
       // The finger's move on screen in that frame (`finger_down`: pulling the view up the chat), or no finger down.
       if ((ended.frames[jump.frame]?.finger ?? null) === null) jumps[`${name}_no_finger`] = 1;
@@ -218,6 +234,7 @@ export function traceScrolling(report: (trace: ClientTraceReport) => void): () =
         { top: target.scrollTop, height: target.scrollHeight, seen: null, wrote: 0, finger },
       ];
       written = 0;
+      writtenBy.clear();
       const sizes: ReadonlyMap<string, RowSize>[] = [inTranscript ? rowSizes(target) : new Map()];
       gesture = {
         target,
@@ -230,11 +247,13 @@ export function traceScrolling(report: (trace: ClientTraceReport) => void): () =
             const row = target.querySelector<HTMLElement>(`[data-key="${CSS.escape(anchor.key)}"]`);
             if (row !== null) seen = anchor.top - row.getBoundingClientRect().top;
           }
+          const wroteBy = takeWriter();
           frames.push({
             top: target.scrollTop,
             height: target.scrollHeight,
             seen,
             wrote: written,
+            ...(wroteBy === undefined ? {} : { wroteBy }),
             finger,
           });
           written = 0;

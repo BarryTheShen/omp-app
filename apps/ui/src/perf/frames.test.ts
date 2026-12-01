@@ -129,6 +129,35 @@ describe("biggestJumps", () => {
       { frame: 1, movedPx: -200, seenPx: -200, grewPx: 0, wrotePx: 0, fingerPx: 200 },
     ]);
   });
+
+  test("a jump the app wrote names the writer, which tells a row's correction from the spare room's change at rest", () => {
+    const scrolled: ScrollFrame[] = [
+      { top: 9000, height: 40000, seen: null, wrote: 0, finger: null },
+      { top: 9600, height: 40000, seen: 600, wrote: 600, wroteBy: "spare", finger: null },
+      { top: 9600, height: 40000, seen: 0, wrote: 0, finger: null },
+      { top: 9900, height: 40300, seen: 0, wrote: 300, wroteBy: "adjust", finger: null },
+    ];
+    expect(biggestJumps(scrolled, 2)).toEqual([
+      {
+        frame: 1,
+        movedPx: 600,
+        seenPx: 600,
+        grewPx: 0,
+        wrotePx: 600,
+        wroteBy: "spare",
+        fingerPx: null,
+      },
+      {
+        frame: 3,
+        movedPx: 300,
+        seenPx: 0,
+        grewPx: 300,
+        wrotePx: 300,
+        wroteBy: "adjust",
+        fingerPx: null,
+      },
+    ]);
+  });
 });
 
 describe("biggestRowChange", () => {
