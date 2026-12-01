@@ -288,6 +288,11 @@ await step("queues a message while omp answers; Stop brings it back into the box
   return undefined;
 });
 
+await step("answers omp's question form; omp goes on with the answer", async () => {
+  flow("ask");
+  return undefined;
+});
+
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
   flow("relaunch");
   return undefined;
@@ -304,6 +309,8 @@ await step("goes back to pairing when the server removes this iPhone", async () 
 
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
+// The server's own log (it writes to its log folder, not to its output), for a step that failed on its side.
+spawnSync("cp", ["-R", dirs.logs, join(OUT, "server-logs")]);
 const report = [
   "# React Native app in the simulator",
   "",

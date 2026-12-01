@@ -16,6 +16,7 @@ import {
 } from "../../ui/src/chat/rows";
 import { Composer } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
+import { QuestionCard } from "./Questions";
 import { RowView } from "./Rows";
 import { colors } from "./theme";
 
@@ -86,6 +87,9 @@ export function ChatScreen({ client, target }: { client: AppClient; target: Chat
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
         />
+      )}
+      {snapshot.requests[0] === undefined ? null : (
+        <QuestionCard key={snapshot.requests[0].id} chat={chat} request={snapshot.requests[0]} />
       )}
       <Composer chat={chat} working={snapshot.working} queue={snapshot.queue} />
     </KeyboardAvoidingView>

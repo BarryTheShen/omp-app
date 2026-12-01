@@ -22,6 +22,7 @@ import {
 import {
   type ChatHostMethod,
   type ChatHostMethodMap,
+  type HostDialogAnswer,
   isHostDialogRequest,
 } from "@omp-app/contracts/chat-host";
 import { ChatStore } from "../../ui/src/chat/store";
@@ -143,6 +144,14 @@ export class NativeChat {
   async stop(): Promise<string[]> {
     const restored = await this.#request("abort_and_restore_queue", {});
     return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
+  }
+
+  /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */
+  async answer(id: string, answer: HostDialogAnswer): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("The chat is not open yet.");
+    await this.#chat().answer({ threadId, id, answer });
+    this.store.removeRequest(id);
   }
 
   /** The window before the oldest entry shown, as the reader nears the top. */
