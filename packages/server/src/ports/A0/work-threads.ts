@@ -182,7 +182,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const changed = streamKey(WorkThreadsPort.name, "changed");
   const { store } = context;
   const stop = store.subscribe((summary) =>
-    context.publish(changed, { id: summary.id, at: now() }),
+    context.publish(changed, { id: summary.id, at: now(), summary }),
   );
 
   const found = (id: unknown): WorkThreadSummary => {

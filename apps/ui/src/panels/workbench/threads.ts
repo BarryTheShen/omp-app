@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  AppPort,
   type WorkThreadEntry,
   type WorkThreadId,
   type WorkThreadList,
@@ -9,6 +10,7 @@ import {
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { follow } from "../../follow";
+import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
@@ -127,11 +129,34 @@ interface ListState {
   readonly missing: boolean;
 }
 
+/** What the server says changed: a thread (with its summary as it is now, from a server that sends it), or the main chat. */
+export interface ThreadChange {
+  readonly id: WorkThreadId | null;
+  readonly summary?: WorkThreadSummary;
+}
+
+/**
+ * The list with a changed thread as the change has it, in the server's order (latest entry first); null when the list
+ * must be read again instead: the main chat changed, the server sent no summary, or the thread's chat is one the list
+ * does not name yet.
+ */
+export function withChange(list: WorkThreadList, change: ThreadChange): WorkThreadList | null {
+  const summary = change.summary;
+  if (change.id === null || summary === undefined) return null;
+  const owner = summary.owner;
+  if (owner !== null && !(list.chats ?? []).some((chat) => chat.threadId === owner)) return null;
+  const threads = [...list.threads.filter((thread) => thread.id !== summary.id), summary].sort(
+    (left, right) => right.updatedAt - left.updatedAt || (right.id < left.id ? -1 : 1),
+  );
+  return { ...list, threads };
+}
+
 /**
  * One connection's list, shared by every part of the page that shows it (the rail's count, the panel, the dashboard's
- * parts, the phone's Details button): read once per change, not once per part. A change while a read runs asks for one
- * more read after it, however many changes came (an answer posts several entries at once); so a page sends at most one
- * list request at a time. Before this each part read the list on every change, and a page sent a dozen at once.
+ * parts, the phone's Details button): read when the page starts following it and after an outage; a change moves it in
+ * place from the thread's summary the server sends with it, and reads it again only when that cannot (`withChange`).
+ * A change while a read runs asks for one more read after it, however many changes came; so a page sends at most one
+ * list request at a time. Before this every change on any device read the whole list on every page.
  */
 class SharedList {
   #state: ListState = { list: null, missing: false };
@@ -151,7 +176,7 @@ class SharedList {
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     if (this.#stop === null) {
-      const stopChanged = follow(this.client.subscribe(WorkThreadsPort, "changed"), this.#read);
+      const stopChanged = follow(this.client.subscribe(WorkThreadsPort, "changed"), this.#heard);
       const stopOutage = this.client.onOutage(this.#read);
       this.#stop = () => {
         stopChanged();
@@ -166,6 +191,13 @@ class SharedList {
       this.#stop?.();
       this.#stop = null;
     };
+  };
+
+  readonly #heard = (change: ThreadChange): void => {
+    const list = this.#state.list;
+    const moved = list === null || this.#reading ? null : withChange(list, change);
+    if (moved === null) this.#read();
+    else this.#set({ list: moved, missing: false });
   };
 
   readonly #read = (): void => {
@@ -215,34 +247,141 @@ export function useWorkThreadList(client: AppClient): ListState {
   return useSyncExternalStore(shared.subscribe, shared.getSnapshot);
 }
 
-/** One thread's timeline, read again whenever that thread changes; null until read, or when it is gone. */
-export function useWorkThread(
+/** A thread as its page shows it: its summary and every entry. */
+export interface ThreadRead {
+  readonly summary: WorkThreadSummary;
+  readonly entries: readonly WorkThreadEntry[];
+}
+
+/**
+ * What a thread's page shows after a change, without reading it again: the new summary over the entries it shows, when
+ * no entry was added (reading it, a `seen`, adds none; everything else adds one). Null: read it.
+ */
+export function afterChange(shown: ThreadRead | null, change: ThreadChange): ThreadRead | null {
+  const summary = change.summary;
+  if (shown === null || summary === undefined || summary.entries !== shown.entries.length)
+    return null;
+  return { summary, entries: shown.entries };
+}
+
+/** How many threads a page keeps once read, the latest read kept longest. */
+const KEPT_THREADS = 30;
+const KEPT = new WeakMap<AppClient, Map<WorkThreadId, ThreadRead>>();
+
+/** The threads this page read on a connection: one opened again shows at once, then is read afresh. */
+function keptReads(client: AppClient): Map<WorkThreadId, ThreadRead> {
+  let kept = KEPT.get(client);
+  if (kept === undefined) {
+    kept = new Map();
+    KEPT.set(client, kept);
+  }
+  return kept;
+}
+
+function keep(client: AppClient, id: WorkThreadId, read: ThreadRead | null): void {
+  const kept = keptReads(client);
+  kept.delete(id);
+  if (read === null) return;
+  kept.set(id, read);
+  const oldest = kept.keys().next();
+  if (kept.size > KEPT_THREADS && oldest.done !== true) kept.delete(oldest.value);
+}
+
+/** A Workbench step this page timed: `done` reports it with its numbers, `cancel` drops it (the step never ended). */
+interface WorkbenchTrace {
+  readonly done: (marks: Readonly<Record<string, number>>) => void;
+  readonly cancel: () => void;
+}
+
+/**
+ * Times a Workbench step on this page into the server's log, as a `trace` line of numbers only (`supported=` the step):
+ * `total_ms` from its start to `done`, with the page's frames meanwhile (a long frame is the page busy: a step that
+ * waited on it was slow without the server being so). `workbench-thread`: a thread opened, until its read is drawn;
+ * `workbench-open`: a thread sent from a box, until the server opened it.
+ */
+export function traceWorkbench(
   client: AppClient,
-  id: WorkThreadId,
-): { readonly summary: WorkThreadSummary; readonly entries: readonly WorkThreadEntry[] } | null {
-  const [read, setRead] = useState<{
-    readonly summary: WorkThreadSummary;
-    readonly entries: readonly WorkThreadEntry[];
-  } | null>(null);
+  step: "workbench-thread" | "workbench-open",
+): WorkbenchTrace {
+  const started = performance.now();
+  const frames = watchFrames();
+  let ended = false;
+  return {
+    done: (marks) => {
+      if (ended) return;
+      ended = true;
+      const stats = frames.stop();
+      void client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            ...marks,
+            total_ms: Math.round(performance.now() - started),
+            ...frameMarks(stats),
+          },
+          gaps: stats.longGaps.slice(0, 200),
+          supported: [step, ...clientTags()],
+        })
+        .catch(() => undefined);
+    },
+    cancel: () => {
+      if (ended) return;
+      ended = true;
+      frames.stop();
+    },
+  };
+}
+
+/**
+ * One thread's timeline: shown at once when this page read it before (then read afresh), else null until read, or when
+ * it is gone. A change reads it again only when entries were added (`afterChange`). The first read of each opening is
+ * timed (`workbench-thread`: `read_ms` until the server answered, `total_ms` until it was drawn, `cached` when it
+ * showed at once).
+ */
+export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead | null {
+  const [read, setRead] = useState<ThreadRead | null>(() => keptReads(client).get(id) ?? null);
   useEffect(() => {
     let active = true;
-    setRead(null);
+    let shown = keptReads(client).get(id) ?? null;
+    setRead(shown);
+    const show = (next: ThreadRead | null): void => {
+      if (!active) return;
+      shown = next;
+      keep(client, id, next);
+      setRead(next);
+    };
+    const trace = traceWorkbench(client, "workbench-thread");
+    const cached = shown === null ? 0 : 1;
+    let timed = false;
+    const started = performance.now();
     const load = (): void => {
       client
         .port(WorkThreadsPort)
         .read({ id })
         .then(
-          (thread) => active && setRead(thread),
-          () => active && setRead(null),
+          (thread) => {
+            show(thread);
+            if (timed) return;
+            timed = true;
+            const readMs = Math.round(performance.now() - started);
+            requestAnimationFrame(() =>
+              trace.done({ read_ms: readMs, cached, entries: thread.entries.length }),
+            );
+          },
+          () => show(null),
         );
     };
     load();
     const stopChanged = follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
-      if (change.id === id) load();
+      if (change.id !== id) return;
+      const moved = afterChange(shown, change);
+      if (moved === null) load();
+      else show(moved);
     });
     const stopOutage = client.onOutage(load);
     return () => {
       active = false;
+      trace.cancel();
       stopChanged();
       stopOutage();
     };

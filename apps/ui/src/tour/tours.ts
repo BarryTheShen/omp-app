@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Workbench speed (#121). */
+const WORKBENCH_SPEED_TOUR: Tour = {
+  id: "workbench-speed-2026-12-01",
+  title: "Faster Workbench",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Threads open at once",
+      text: "A thread you read before now opens at once in <b>Workbench</b> and catches up behind; the list moves as threads change instead of being read again each time.",
+      action: next,
+    },
+  ],
+};
+
 /** One link engine: file links work everywhere text is rendered (#120). */
 const LINKS_EVERYWHERE_TOUR: Tour = {
   id: "links-everywhere-2026-11-30",
@@ -4197,6 +4213,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-speed",
+    when: "2026-12-01T00:22:00Z",
+    summary:
+      "Workbench is quicker: a thread you read before opens at once and catches up behind, a thread is read again only when something was added, and the list moves as threads change instead of being read again on every change. Pages also report Workbench's timings to the server's log, so what is still slow can be measured.",
+    tours: [WORKBENCH_SPEED_TOUR],
+  },
   {
     id: "2026-11-30-links-everywhere",
     when: "2026-11-30T23:45:00Z",

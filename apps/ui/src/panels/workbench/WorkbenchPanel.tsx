@@ -66,6 +66,7 @@ import {
   sinceText,
   tabName,
   threadFromMessage,
+  traceWorkbench,
   useMinute,
   useWorkThread,
   useWorkThreadList,
@@ -339,6 +340,7 @@ function WorkbenchMessage({
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
+    const trace = traceWorkbench(client, "workbench-open");
     client
       .port(WorkThreadsPort)
       .open({
@@ -348,11 +350,15 @@ function WorkbenchMessage({
         ...uploadsOf(images),
       })
       .then((thread) => {
+        trace.done({ images: images.length });
         setText(afterSend(latest.current, value));
         setImages([]);
         onOpened(thread.id);
       })
-      .catch((failure: unknown) => setProblem(failureText(failure)))
+      .catch((failure: unknown) => {
+        trace.cancel();
+        setProblem(failureText(failure));
+      })
       .finally(() => setBusy(false));
   };
   return (
@@ -1343,6 +1349,7 @@ function NewThread({
     if (!ok || busy) return;
     setBusy(true);
     setProblem(null);
+    const trace = traceWorkbench(client, "workbench-open");
     client
       .port(WorkThreadsPort)
       .open({
@@ -1352,10 +1359,14 @@ function NewThread({
         to: { kind: "chat", threadId: here },
       })
       .then((thread) => {
+        trace.done({ images: 0 });
         forgetForm();
         onOpened(thread.id);
       })
-      .catch((failure: unknown) => setProblem(failureText(failure)))
+      .catch((failure: unknown) => {
+        trace.cancel();
+        setProblem(failureText(failure));
+      })
       .finally(() => setBusy(false));
   };
   return (

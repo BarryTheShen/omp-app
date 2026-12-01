@@ -1,6 +1,34 @@
 import type { AppClient } from "@omp-app/client";
+import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { afterSend, sharedListOf, sinceText, threadFromMessage } from "./threads";
+import {
+  afterChange,
+  afterSend,
+  sharedListOf,
+  sinceText,
+  threadFromMessage,
+  withChange,
+} from "./threads";
+
+/** A thread's summary as the server sends it, with what a test sets. */
+const summary = (
+  fields: Omit<Partial<WorkThreadSummary>, "id"> & { id: string },
+): WorkThreadSummary =>
+  ({
+    title: "A thread",
+    kind: "task",
+    state: "open",
+    owner: "chat-a",
+    createdAt: 1,
+    createdBy: { kind: "person" },
+    updatedAt: 1,
+    progress: null,
+    unanswered: 0,
+    links: [],
+    last: null,
+    entries: 1,
+    ...fields,
+  }) as WorkThreadSummary;
 
 describe("a page's Workbench list", () => {
   /** A connection whose list answers when told to, and whose `changed` the test fires. */
@@ -40,6 +68,89 @@ describe("a page's Workbench list", () => {
     expect(answers).toHaveLength(2);
     expect(shared.getSnapshot().list).toEqual({ threads: [] });
     for (const stop of stops) stop();
+  });
+
+  test("a change that brings the thread moves the list in place, with no read; one it cannot place reads it", async () => {
+    const answers: ((list: unknown) => void)[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({ list: () => new Promise((resolve) => answers.push(resolve)) }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    answers[0]?.({
+      threads: [summary({ id: "old", updatedAt: 5 })],
+      mainChat: null,
+      chats: [{ threadId: "chat-a", title: "A" }],
+    });
+    await settle();
+    changed({ id: "new", at: 9, summary: summary({ id: "new", updatedAt: 9 }) });
+    expect(answers).toHaveLength(1);
+    expect(shared.getSnapshot().list?.threads.map((thread) => thread.id)).toEqual(["new", "old"]);
+    // A thread of a chat the list does not name yet: the list (with that chat's name) is read.
+    changed({ id: "other", at: 10, summary: summary({ id: "other", owner: "chat-b" as never }) });
+    expect(answers).toHaveLength(2);
+    stop();
+  });
+});
+
+describe("a change heard by Workbench", () => {
+  const list = {
+    threads: [summary({ id: "b", updatedAt: 7 }), summary({ id: "a", updatedAt: 3 })],
+    mainChat: null,
+    chats: [{ threadId: "chat-a", title: "A" }],
+  } as WorkThreadList;
+
+  test("a thread's new summary takes its place, in the server's order: latest entry first", () => {
+    const moved = withChange(list, {
+      id: "a" as never,
+      summary: summary({ id: "a", updatedAt: 8, unanswered: 1 }),
+    });
+    expect(moved?.threads.map((thread) => [thread.id, thread.unanswered])).toEqual([
+      ["a", 1],
+      ["b", 0],
+    ]);
+    expect(moved?.chats).toBe(list.chats);
+  });
+
+  test("the list is read again for the main chat, an older server's bare change, or a chat it does not name", () => {
+    const c = "c" as never;
+    expect(withChange(list, { id: null })).toBeNull();
+    expect(withChange(list, { id: "a" as never })).toBeNull();
+    expect(
+      withChange(list, { id: c, summary: summary({ id: "c", owner: "chat-z" as never }) }),
+    ).toBeNull();
+    expect(
+      withChange(list, { id: c, summary: summary({ id: "c", owner: null }) })?.threads,
+    ).toHaveLength(3);
+  });
+
+  test("a thread being read takes a change that added no entry (read on a device) without reading it again", () => {
+    const a = "a" as never;
+    const shown = {
+      summary: summary({ id: "a", entries: 2, heardAt: 5 }),
+      entries: [{ id: "e1" }, { id: "e2" }] as never,
+    };
+    const seen = summary({ id: "a", entries: 2, heardAt: 5, seenAt: 6 });
+    expect(afterChange(shown, { id: a, summary: seen })).toEqual({
+      summary: seen,
+      entries: shown.entries,
+    });
+    // An entry added, an older server, or nothing shown yet: read it.
+    expect(afterChange(shown, { id: a, summary: summary({ id: "a", entries: 3 }) })).toBeNull();
+    expect(afterChange(shown, { id: a })).toBeNull();
+    expect(afterChange(null, { id: a, summary: seen })).toBeNull();
   });
 });
 

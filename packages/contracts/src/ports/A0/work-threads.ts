@@ -411,8 +411,18 @@ export const WorkThreadsPort = definePort({
     setMainChat: { args: z.strictObject({ threadId: ThreadId.nullable() }), result: z.null() },
   },
   events: {
-    /** A thread changed (null: the main chat did), from any device or chat. */
-    changed: { payload: z.strictObject({ id: WorkThreadId.nullable(), at: z.number() }) },
+    /**
+     * A thread changed (null: the main chat did), from any device or chat. `summary` is the thread as it is now, so a
+     * page updates its list without reading it again, and reads the thread only when entries were added (its count
+     * moved: a `seen` adds none); absent for the main chat and from an older server.
+     */
+    changed: {
+      payload: z.strictObject({
+        id: WorkThreadId.nullable(),
+        at: z.number(),
+        summary: WorkThreadSummary.optional(),
+      }),
+    },
   },
 });
 export type WorkThreadsPort = typeof WorkThreadsPort;

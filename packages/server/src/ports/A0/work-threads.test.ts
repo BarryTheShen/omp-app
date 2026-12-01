@@ -157,7 +157,8 @@ describe("Workbench's port", () => {
     expect(sent[0]?.source).toBe("thread");
     expect(sent[0]?.text).toContain(`Thread ${thread.id} "Slow new chat" (bug)`);
     expect(sent[0]?.text).toContain("It takes 30 s to show");
-    expect(events).toEqual([{ id: thread.id, at: expect.any(Number) }]);
+    // Every page hears it with the thread as it is now: its list moves without reading the list again.
+    expect(events).toEqual([{ id: thread.id, at: expect.any(Number), summary: thread }]);
   });
 
   test("opens a thread with its title only: the notice says the title is the message, and the row shows no text", async () => {
