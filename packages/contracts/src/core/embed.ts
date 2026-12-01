@@ -82,6 +82,27 @@ export const EmbedFiles = z.strictObject({
 });
 export type EmbedFiles = z.infer<typeof EmbedFiles>;
 
+/**
+ * One block (a paragraph, a heading, a list item; in an editor a range of lines) a reply changed in the host, as the
+ * host found it: `before` and `after` as plain text (left out for added and removed), and the place `reveal` shows.
+ */
+export const EmbedEditBlock = z.strictObject({
+  id: z.string().min(1).max(100),
+  status: z.enum(["added", "removed", "changed", "moved"]),
+  before: z.string().max(2_000).optional(),
+  after: z.string().max(2_000).optional(),
+  uri: z.string().min(1).max(4_000),
+});
+export type EmbedEditBlock = z.infer<typeof EmbedEditBlock>;
+
+/** A page (a note, a file) a reply changed, with its changed blocks. */
+export const EmbedEditPage = z.strictObject({
+  title: z.string().min(1).max(200),
+  uri: z.string().min(1).max(4_000),
+  blocks: z.array(EmbedEditBlock).max(50),
+});
+export type EmbedEditPage = z.infer<typeof EmbedEditPage>;
+
 const envelope = { omp: z.literal(EMBED_PROTOCOL), v: z.literal(EMBED_VERSION) };
 
 /** What a host sends the lite view. */
@@ -129,6 +150,16 @@ export const EmbedHostMessage = z.discriminatedUnion("type", [
     type: z.literal("revealed"),
     id: z.string().min(1).max(100),
     ok: z.boolean(),
+  }),
+  /**
+   * What the last reply in `chat` changed in the host's documents, found by the host once the reply ended (after the
+   * panel's `turn` with `working: false`); replaces the previous one. Empty `pages`: it changed nothing.
+   */
+  z.strictObject({
+    ...envelope,
+    type: z.literal("edits"),
+    chat: z.string().min(1).max(200),
+    pages: z.array(EmbedEditPage).max(20),
   }),
 ]);
 export type EmbedHostMessage = z.infer<typeof EmbedHostMessage>;

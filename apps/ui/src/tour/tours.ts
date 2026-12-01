@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** What the last reply changed, in the lite view inside SiYuan (#143). */
+const LITE_EDITS_TOUR: Tour = {
+  id: "lite-edits-2026-12-01",
+  title: "See what a reply changed",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Show edits",
+      text: "In the panel inside SiYuan, after a reply that changed your notes, a line above the message box says how many blocks it changed. <b>Show edits</b> lists each one before and after; <b>Reveal</b> takes you to it.",
+      action: next,
+    },
+  ],
+};
+
 /** Workspaces open their chats when first in front (#140). */
 const WORKSPACES_LATE_OPEN_TOUR: Tour = {
   id: "workspaces-late-open-2026-12-01",
@@ -4517,6 +4533,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-lite-edits",
+    when: "2026-12-01T07:45:00Z",
+    summary:
+      "In the panel inside SiYuan, a reply that changed your notes says so above the message box: Show edits lists each changed block before and after, and Reveal takes you to it.",
+    tours: [LITE_EDITS_TOUR],
+  },
   {
     id: "2026-12-01-workspaces-late-open",
     when: "2026-12-01T07:20:00Z",

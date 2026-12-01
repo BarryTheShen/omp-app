@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AgentHub } from "../agents/AgentHub";
 import { KEYS } from "../keys/table";
+import { LiteEdits } from "../lite/LiteEdits";
 import { LiteQuestions } from "../lite/LiteQuestions";
 import { ModelHub } from "../models/ModelHub";
 import { PageShare } from "../panels/files/PageShare";
@@ -283,6 +284,8 @@ export function ChatPane({
       <HostRequests controller={controller} requests={snapshot.requests} />
       {/* The lite view has no Questions panel: the questions asked without waiting show here, as omp's requests do. */}
       <LiteQuestions controller={controller} />
+      {/* A lite view's host may say what the last reply changed in its documents (SiYuan's panel): shown here too. */}
+      <LiteEdits controller={controller} />
       {/* omp proposed a plan: it waits for a decision while plan mode is on (a replayed, decided one never shows), above
           the message box as omp's other requests do, so the chat and the Questions panel (which lists it too) stay usable. */}
       {snapshot.proposal !== null && snapshot.planMode?.enabled === true && (

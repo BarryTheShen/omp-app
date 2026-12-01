@@ -35,6 +35,7 @@ window.reveals = [];
 window.log = [];
 const send = (message) => frame.contentWindow.postMessage({ omp: "embed", v: 1, ...message }, app);
 window.setContext = (context) => send({ type: "context", context });
+window.sendEdits = (chat, pages) => send({ type: "edits", chat, pages });
 window.addEventListener("message", (event) => {
   if (event.origin !== app || event.source !== frame.contentWindow) return;
   const message = event.data;
@@ -199,6 +200,85 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
           .toEqual(["siyuan://blocks/20261105162647-ghq0f0w"]);
         // The host showed it: nothing opened in a new window as well.
         expect(context.pages()).toHaveLength(1);
+      } finally {
+        await context.close();
+        await stop(server);
+      }
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "what the host says the last reply changed shows above the message box: Show edits lists it, Reveal asks the host to show it",
+    async ({ realApp, browser }) => {
+      const app = new URL((await realApp.open({ path: "/lite" })).url()).origin;
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(hostPage(app, realApp.token));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(HOST_PORT, "127.0.0.1", resolve);
+      });
+      const context = await browser.newContext();
+      try {
+        const host = await context.newPage();
+        await host.goto(`${HOST_APP}/doc`);
+        const panel = host.frameLocator('iframe[title="omp"]');
+        const box = panel.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await box.fill("hello");
+        await panel.getByRole("button", { name: "Send", exact: true }).click();
+        await expect(panel.getByText("pong")).toBeVisible({ timeout: 60_000 });
+        const chat = await host.evaluate(
+          () => (window as unknown as { ready: { chat: string }[] }).ready.at(-1)?.chat,
+        );
+        expect(chat).toBeTruthy();
+        type Send = (chat: string, pages: unknown[]) => void;
+        // Another chat's edits never show here.
+        await host.evaluate(
+          (pages) => (window as unknown as { sendEdits: Send }).sendEdits("another-chat", pages),
+          [{ title: "Elsewhere", uri: "siyuan://blocks/20261105162647-aaaaaaa", blocks: [] }],
+        );
+        const card = panel.getByRole("region", { name: "What the last reply changed" });
+        await host.evaluate(
+          ({ chat, pages }) => (window as unknown as { sendEdits: Send }).sendEdits(chat, pages),
+          {
+            chat: chat as string,
+            pages: [
+              {
+                title: "Plan",
+                uri: "siyuan://blocks/20261105162647-ghq0f0w",
+                blocks: [
+                  {
+                    id: "20261201010101-aaaaaaa",
+                    status: "changed",
+                    before: "The old goal",
+                    after: "The new goal",
+                    uri: "siyuan://blocks/20261201010101-aaaaaaa",
+                  },
+                  {
+                    id: "20261201010101-bbbbbbb",
+                    status: "added",
+                    after: "A new step",
+                    uri: "siyuan://blocks/20261201010101-bbbbbbb",
+                  },
+                ],
+              },
+            ],
+          },
+        );
+        await expect(card).toContainText("The last reply changed 2 blocks in 1 page");
+        await card.getByRole("button", { name: "Show edits" }).click();
+        await expect(card).toContainText("Before: The old goal");
+        await expect(card).toContainText("After: The new goal");
+        await expect(card).toContainText("After: A new step");
+        await card.getByRole("button", { name: "Reveal" }).first().click();
+        await expect
+          .poll(() => host.evaluate(() => (window as unknown as { reveals: string[] }).reveals))
+          .toEqual(["siyuan://blocks/20261201010101-aaaaaaa"]);
+        await card.getByRole("button", { name: "Close" }).click();
+        await expect(card).toHaveCount(0);
       } finally {
         await context.close();
         await stop(server);

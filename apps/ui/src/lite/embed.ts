@@ -1,6 +1,7 @@
 import {
   EMBED_COPY_MAX,
   type EmbedAppBody,
+  type EmbedEditPage,
   type EmbedFiles,
   EmbedHostMessage,
   type EmbedSettings,
@@ -37,6 +38,8 @@ export interface EmbedState {
   readonly tools: readonly EmbedTool[];
   /** The project whose files are on the host's computer, from the first `hello`; null when they are on the server's. */
   readonly files: EmbedFiles | null;
+  /** What the last reply in `chat` changed in the host's documents, as the host said after it ended; null before. */
+  readonly edits: { readonly chat: string; readonly pages: readonly EmbedEditPage[] } | null;
 }
 
 const EMPTY: EmbedState = {
@@ -47,6 +50,7 @@ const EMPTY: EmbedState = {
   contextLeftOut: false,
   tools: [],
   files: null,
+  edits: null,
 };
 
 /**
@@ -222,6 +226,9 @@ export class EmbedEndpoint {
         return;
       case "revealed":
         this.#revealing.get(message.id)?.(message.ok);
+        return;
+      case "edits":
+        this.#set({ edits: { chat: message.chat, pages: message.pages } });
         return;
     }
   }
