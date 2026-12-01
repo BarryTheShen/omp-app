@@ -216,6 +216,9 @@ export function WorkbenchBox({
     event.preventDefault();
     send(text);
   };
+  // On a phone the text and the buttons share one row (#147), the buttons at the foot of the text as it grows, and the
+  // hint line goes: the placeholder says what the box does. Images being added need the box's full width.
+  const oneRow = phone && picked.length === 0;
   return (
     <div className="flex flex-col gap-1.5">
       {voice.recordingHere ? (
@@ -232,7 +235,7 @@ export function WorkbenchBox({
         // in it without a frame of its own, and the buttons in a row along its foot, Send at the end; it grows with the
         // text up to twelve lines. Send and Enter send; the form's own submit does nothing more.
         <form
-          className="composer-box relative rounded-[var(--box-r)] border border-l2 bg-card [--box-r:var(--r-card)] focus-within:border-l4"
+          className={`composer-box relative rounded-[var(--box-r)] border border-l2 bg-card [--box-r:var(--r-card)] focus-within:border-l4 ${oneRow ? "flex items-end" : ""}`}
           onSubmit={(event) => event.preventDefault()}
           onDragOver={(event) => {
             if (images !== undefined && event.dataTransfer.types.includes("Files"))
@@ -242,7 +245,7 @@ export function WorkbenchBox({
         >
           {/* The markers as chips behind the text, as in the chat's message box: the same text, font, padding and
             wrapping, its letters clear; it scrolls with the box. */}
-          <div className="relative">
+          <div className={oneRow ? "relative min-w-0 flex-1 self-center" : "relative"}>
             {marks.length > 0 && (
               <div
                 ref={marksRef}
@@ -319,8 +322,12 @@ export function WorkbenchBox({
               ))}
             </ul>
           )}
-          <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
-            <span className="min-w-0 flex-1 truncate px-1 text-xs text-t3">{hint}</span>
+          <div
+            className={`flex min-w-0 items-center gap-1 ${oneRow ? "shrink-0 px-1 pb-1" : "px-2 pb-2"}`}
+          >
+            {!oneRow && (
+              <span className="min-w-0 flex-1 truncate px-1 text-xs text-t3">{hint}</span>
+            )}
             {images !== undefined && (
               <>
                 <input

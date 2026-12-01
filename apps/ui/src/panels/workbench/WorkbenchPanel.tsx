@@ -18,6 +18,7 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import type { QuestionRecord } from "@omp-app/contracts/chat-host";
+import { cn } from "cn";
 import {
   ArrowLeft,
   Bug,
@@ -27,6 +28,7 @@ import {
   CircleCheck,
   CircleDashed,
   CircleDot,
+  Ellipsis,
   ListChecks,
   type LucideIcon,
   MessageCircleQuestionMark,
@@ -45,11 +47,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -63,6 +66,7 @@ import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
+import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
@@ -812,15 +816,19 @@ export function ThreadView({
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
   }, [client, id, heardAt, seenAt]);
+  // On a phone the thread's head folds to one line once you scroll into the thread, and unfolds at its top (#147).
+  const phone = usePhone();
+  const [folded, setFolded] = useState(false);
   const back = (
     <Button
       size="sm"
       variant="ghost"
-      className={`-ml-1 max-sm:min-h-11 ${listBeside ? "@4xl:hidden" : ""}`}
+      aria-label="Threads"
+      className={`-ml-1 max-sm:min-h-11 max-sm:min-w-11 ${listBeside ? "@4xl:hidden" : ""}`}
       onClick={onBack}
     >
       <ArrowLeft />
-      Threads
+      <span className="max-sm:hidden">Threads</span>
     </Button>
   );
   if (read === null)
@@ -848,21 +856,30 @@ export function ThreadView({
   return (
     <section
       data-tour="workbench-panel"
+      data-wb-thread=""
       aria-label={`Thread: ${summary.title}`}
       className="flex h-full min-h-0 flex-col"
       onKeyDown={onEscBack(onBack)}
     >
-      <header className="flex shrink-0 flex-col gap-2 border-b border-l2 px-2 pt-1.5 pb-2.5">
-        {/* Back on the left, the thread's actions on the right: one row, as a repository heads an issue. */}
+      <header
+        className={`flex shrink-0 flex-col gap-2 border-b border-l2 px-2 pt-1.5 pb-2.5 max-sm:gap-1.5 max-sm:pt-0.5 ${folded ? "max-sm:pb-0.5" : "max-sm:pb-2"}`}
+      >
+        {/* Back on the left, the thread's actions on the right: one row, as a repository heads an issue. On a phone the
+          title joins the row and the actions sit in ⋯. */}
         <div className="flex min-w-0 items-center gap-1">
           {back}
-          <span className="flex-1" />
+          <h2
+            className={`min-w-0 flex-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1 sm:hidden ${folded ? "truncate" : "line-clamp-2"}`}
+          >
+            {summary.title}
+          </h2>
+          <span className="flex-1 max-sm:hidden" />
           {/* Its chat opens from elsewhere (the dashboard, another chat's link), not from inside that chat. */}
           {summary.owner !== null && openChat !== undefined && summary.owner !== chat?.threadId && (
             <Button
               size="sm"
               variant="ghost"
-              className="text-t2"
+              className="text-t2 max-sm:hidden"
               onClick={() =>
                 openChat({
                   kind: "existing",
@@ -877,6 +894,7 @@ export function ThreadView({
           <Button
             size="sm"
             variant="outline"
+            className="max-sm:hidden"
             disabled={busy}
             onClick={() =>
               run(() =>
@@ -889,11 +907,54 @@ export function ThreadView({
             {summary.state === "open" ? <Check /> : <CircleDot />}
             {summary.state === "open" ? "Close thread" : "Reopen"}
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Thread actions"
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "icon" }),
+                "shrink-0 text-t2 sm:hidden",
+              )}
+            >
+              <Ellipsis />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-44">
+              <DropdownMenuItem
+                disabled={busy}
+                onClick={() =>
+                  run(() =>
+                    client
+                      .port(WorkThreadsPort)
+                      .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
+                  )
+                }
+              >
+                {summary.state === "open" ? <Check /> : <CircleDot />}
+                {summary.state === "open" ? "Close thread" : "Reopen"}
+              </DropdownMenuItem>
+              {summary.owner !== null &&
+                openChat !== undefined &&
+                summary.owner !== chat?.threadId && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      openChat({
+                        kind: "existing",
+                        threadId: summary.owner as ThreadId,
+                        sessionFile: null,
+                      })
+                    }
+                  >
+                    Open its chat
+                  </DropdownMenuItem>
+                )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        <h2 className="px-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1">
+        <h2 className="px-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1 max-sm:hidden">
           {summary.title}
         </h2>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3">
+        <div
+          className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "max-sm:hidden" : ""}`}
+        >
           <StateBadge state={summary.state} />
           {waitsOnYou(summary) && (
             <span className="rounded-full bg-warn/15 px-2 py-0.5 font-medium text-warn-ink">
@@ -944,13 +1005,12 @@ export function ThreadView({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <span>
+          <span className="max-sm:hidden">
             opened {WHEN.format(summary.createdAt)} by{" "}
             {authorName(summary.createdBy, summary.owner)}
           </span>
-        </div>
-        {summary.kind !== "briefing" && (
-          <div className="px-1 text-xs">
+          {/* Tags sit in the same line: on a phone a row of their own was one more line above the thread. */}
+          {summary.kind !== "briefing" && (
             <ThreadTags
               client={client}
               id={id}
@@ -959,11 +1019,19 @@ export function ThreadView({
               busy={busy}
               run={run}
             />
+          )}
+        </div>
+        {summary.progress !== null && (
+          <div className={folded ? "max-sm:hidden" : ""}>
+            <Steps progress={summary.progress} />
           </div>
         )}
-        {summary.progress !== null && <Steps progress={summary.progress} />}
+        {/* The links are entries of the timeline too: on a phone the head leaves them out. */}
         {summary.links.length > 0 && (
-          <ul aria-label="Links" className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs">
+          <ul
+            aria-label="Links"
+            className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs max-sm:hidden"
+          >
             {summary.links.map((link) => (
               <li key={JSON.stringify(link)}>
                 <LinkLine link={link} openChat={openChat} />
@@ -974,7 +1042,7 @@ export function ThreadView({
         {(summary.parent ?? null) !== null && onOpenThread !== undefined && (
           <button
             type="button"
-            className="self-start px-1 text-left text-xs text-t2 underline-offset-2 hover:text-t1 hover:underline"
+            className={`self-start px-1 text-left text-xs text-t2 underline-offset-2 hover:text-t1 hover:underline ${folded ? "max-sm:hidden" : ""}`}
             onClick={() => onOpenThread(summary.parent as WorkThreadId)}
           >
             Part of {titleOf(all, summary.parent) ?? "another thread"}
@@ -987,6 +1055,12 @@ export function ThreadView({
         onScroll={(event) => {
           const list = event.currentTarget;
           atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+          // Folded once well into the thread, unfolded at its top; only a thread with room to spare folds, so the head
+          // giving its height back cannot pull the timeline to its top and unfold it again.
+          if (!phone) return;
+          if (!folded && list.scrollTop > 48 && list.scrollHeight - list.clientHeight > 200)
+            setFolded(true);
+          else if (folded && list.scrollTop < 8) setFolded(false);
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >

@@ -39,7 +39,7 @@ export function ChatDetails({
     <section
       aria-label="Chat details"
       data-tour="side-panel"
-      className="flex min-h-0 flex-1 flex-col bg-panel"
+      className="group/details flex min-h-0 flex-1 flex-col bg-panel"
     >
       <header className="flex h-11 shrink-0 items-center gap-1 px-1">
         <Button variant="ghost" size="sm" className="h-11 shrink-0 text-t2" onClick={onBack}>
@@ -56,7 +56,9 @@ export function ChatDetails({
         ref={tabRow}
         role="tablist"
         aria-label="Details"
-        className="row-scroll flex shrink-0 gap-1 border-b border-l2 px-2 pb-2"
+        // While a Workbench thread is open, its tabs step aside, so the thread has the room (#147); ← Threads brings
+        // them back.
+        className="row-scroll flex shrink-0 gap-1 border-b border-l2 px-2 pb-2 group-has-[[data-wb-thread]]/details:hidden"
       >
         {PANELS.map((item) => (
           <button

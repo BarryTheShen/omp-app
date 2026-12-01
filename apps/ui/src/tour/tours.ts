@@ -3175,6 +3175,22 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
   ],
 };
 
+/** Workbench threads get the screen on a phone (#147). */
+const WORKBENCH_PHONE_ROOM_TOUR: Tour = {
+  id: "workbench-phone-room-2026-12-01",
+  title: "More room for threads on a phone",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Threads get the screen",
+      text: "On a phone, a Workbench thread now has one header row (← its title ⋯), folds its details away as you scroll into it, and its reply box is a single row: most of the screen is the thread.",
+      action: next,
+    },
+  ],
+};
+
 /** Workspaces open their chats when first in front (#140). */
 const WORKSPACES_LATE_OPEN_TOUR: Tour = {
   id: "workspaces-late-open-2026-12-01",
@@ -4597,6 +4613,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-phone-room",
+    when: "2026-12-01T10:15:00Z",
+    summary:
+      "On a phone, a Workbench thread gets most of the screen: one header row with ⋯ for its actions, details that fold away as you read, and a one-row reply box.",
+    tours: [WORKBENCH_PHONE_ROOM_TOUR],
+  },
   {
     id: "2026-11-30-iphone-glance",
     when: "2026-12-01T09:45:00Z",

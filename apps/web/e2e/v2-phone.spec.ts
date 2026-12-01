@@ -1432,4 +1432,82 @@ realTest.describe("new UI on a phone", () => {
       await context.close();
     },
   );
+
+  realTest(
+    "a Workbench thread on a phone has the room: no Details tabs, its head in one row once read into, ⋯ for its actions, the reply box on one row (#147)",
+    async ({ realApp, browser }) => {
+      const { page, context } = await phone(realApp, browser);
+      const said = (pattern: RegExp) =>
+        expect(
+          page.getByRole("region", { name: "Transcript" }).getByText(pattern).last(),
+        ).toBeVisible({
+          timeout: 90_000,
+        });
+      const run = async (text: string, pattern: RegExp) => {
+        await box(page).fill(text);
+        await page.getByRole("button", { name: "Send" }).tap();
+        await said(pattern);
+      };
+      await run(
+        'call_tool thread_open {"title":"Long thread","kind":"task","text":"Start","tags":["phone"]}',
+        /tool said: Opened thread/,
+      );
+      const opened = await page
+        .getByText(/tool said: Opened thread [a-z0-9]+/)
+        .last()
+        .textContent();
+      const id = /Opened thread ([a-z0-9]+)/.exec(opened ?? "")?.[1] ?? "";
+      for (let n = 1; n <= 6; n++)
+        await run(
+          `call_tool thread_update ${JSON.stringify({ id, text: `Update ${n}: ${"a sentence long enough to wrap on a phone. ".repeat(4)}`, progress: { done: n % 5, total: 5 } })}`,
+          /tool said: Posted/,
+        );
+
+      await page.getByRole("button", { name: "Details" }).tap();
+      const details = page.getByRole("region", { name: "Chat details" });
+      await details.getByRole("tab", { name: /^Workbench/ }).tap();
+      await details.getByRole("button", { name: /^Long thread/ }).tap();
+      const thread = details.getByRole("region", { name: "Thread: Long thread" });
+      await expect(thread).toBeVisible();
+      // The Details tabs step aside while the thread is open.
+      await expect(details.getByRole("tablist", { name: "Details" })).toBeHidden();
+      const head = thread.locator("header");
+      const tags = thread.getByRole("list", { name: "Tags" });
+      const timeline = thread.getByRole("list", { name: "Timeline" }).locator("..");
+      // At the thread's top its head shows its state, kind and tags; read into the thread, it folds to one row.
+      await timeline.evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await expect(tags).toBeVisible();
+      const open = (await head.boundingBox())?.height ?? 0;
+      await timeline.evaluate((list) => {
+        list.scrollTop = list.scrollHeight;
+      });
+      await expect(tags).toBeHidden();
+      const folded = (await head.boundingBox())?.height ?? 0;
+      expect(folded).toBeLessThan(60);
+      expect(folded).toBeLessThan(open);
+      await timeline.evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await expect(tags).toBeVisible();
+
+      // The reply box is one row: its text beside Send.
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      const send = thread.getByRole("button", { name: "Send", exact: true });
+      const [r, s] = [await reply.boundingBox(), await send.boundingBox()];
+      expect(
+        Math.abs((r?.y ?? 0) + (r?.height ?? 0) / 2 - ((s?.y ?? 0) + (s?.height ?? 0) / 2)),
+      ).toBeLessThan(16);
+
+      // ⋯ holds Close thread; Threads brings the list and the Details tabs back.
+      await thread.getByRole("button", { name: "Thread actions" }).tap();
+      await page.getByRole("menuitem", { name: "Close thread" }).tap();
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("closed it");
+      await thread.getByRole("button", { name: "Threads" }).tap();
+      await expect(details.getByRole("tablist", { name: "Details" })).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
 });
