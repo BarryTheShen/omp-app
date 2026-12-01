@@ -680,14 +680,23 @@
 	outline-offset: 2px;
 }
 
-/* Shown all the time, the button gets a strip of its own above the code, so it never covers the first line. */
+/* Shown all the time, the button gets a strip of its own above the code, so it never covers the first line. A finger
+   gets the strip's whole height, 50 px, to tap (the button draws 23 in its middle): an invisible area above and below
+   it, inside the block, as what is outside the block is cut off. */
 @media (hover: none) {
 	.tr-md .tr-code-copy {
+		top: 13px;
 		opacity: 1;
 	}
 
+	.tr-md .tr-code-copy::after {
+		content: "";
+		position: absolute;
+		inset: -13px -6px;
+	}
+
 	.tr-md .tr-code > pre {
-		padding-top: 36px;
+		padding-top: 50px;
 	}
 }
 

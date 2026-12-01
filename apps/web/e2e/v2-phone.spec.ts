@@ -1510,4 +1510,26 @@ realTest.describe("new UI on a phone", () => {
       await context.close();
     },
   );
+
+  realTest(
+    "a code block's Copy is a full-size target on a phone: a tap just above or below the drawn button still copies",
+    async ({ realApp, browser }) => {
+      const { page, context } = await phone(realApp, browser);
+      await box(page).fill("stream_long_code");
+      await page.getByRole("button", { name: "Send" }).tap();
+      const copy = page.getByRole("button", { name: "Copy code" }).first();
+      await expect(copy).toBeVisible({ timeout: 90_000 });
+      // What a finger reaches: the button's own height and 10 px above and below it, at its middle.
+      const reach = await copy.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const hits = (y: number) => document.elementFromPoint(x, y)?.closest("button") === button;
+        return { drawn: Math.round(r.height), above: hits(r.top - 10), below: hits(r.bottom + 10) };
+      });
+      expect(reach.drawn).toBeLessThan(44);
+      expect(reach).toMatchObject({ above: true, below: true });
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
 });

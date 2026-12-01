@@ -3239,6 +3239,22 @@ const VSCODE_REFERENCES_TOUR: Tour = {
   ],
 };
 
+/** On a phone, a code block's Copy is a full-size target (#154). */
+const CODE_COPY_TARGET_TOUR: Tour = {
+  id: "code-copy-target-2026-12-01",
+  title: "Copy code with a tap",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: TRANSCRIPT,
+      title: "An easier Copy",
+      text: "On a phone, a code block's Copy now takes a tap anywhere in the strip above the code, not just on the small button.",
+      action: next,
+    },
+  ],
+};
+
 /** On a phone, an answer box stays above the keyboard (#153). */
 const ANSWER_ABOVE_KEYBOARD_TOUR: Tour = {
   id: "answer-above-keyboard-2026-12-01",
@@ -4693,6 +4709,12 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-code-copy-target",
+    when: "2026-12-01T13:00:00Z",
+    summary: "On a phone, a code block's Copy takes a tap anywhere in the strip above the code.",
+    tours: [CODE_COPY_TARGET_TOUR],
+  },
   {
     id: "2026-12-01-answer-above-keyboard",
     when: "2026-12-01T12:30:00Z",
