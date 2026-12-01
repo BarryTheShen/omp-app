@@ -1,9 +1,9 @@
 import { Info, ListChecks } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { agentsSaid } from "../agents/AgentsPill";
+import { agentsSaid } from "../agents/agentsSaid";
 import { litColor, litOf } from "../panels/workbench/threads";
-import { currentTask, finished } from "../todos/TodoList";
+import { currentTask, finished } from "../todos/progress";
 import type { ChatController } from "./controller";
 
 type Snapshot = ReturnType<ChatController["store"]["getSnapshot"]>;

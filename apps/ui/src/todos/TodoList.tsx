@@ -1,10 +1,7 @@
-import type { ChatHostState } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
 import { Circle, CircleCheck, CircleDot, CircleMinus } from "lucide-react";
 import type { ReactNode } from "react";
-
-export type TodoPhases = ChatHostState["todoPhases"];
-type TodoTask = TodoPhases[number]["tasks"][number];
+import type { TodoPhases, TodoTask } from "./progress";
 
 /** Each of omp's todo statuses: its word for a screen reader, its icon, and how its text is drawn. */
 const STATUS = {
@@ -13,19 +10,6 @@ const STATUS = {
   completed: { said: "Done", Icon: CircleCheck, icon: "text-ok-ink", text: "text-t3 line-through" },
   abandoned: { said: "Dropped", Icon: CircleMinus, icon: "text-t3", text: "text-t3 line-through" },
 } as const satisfies Record<TodoTask["status"], unknown>;
-
-export const finished = (task: TodoTask): boolean =>
-  task.status === "completed" || task.status === "abandoned";
-
-/** The task omp works on: the first in progress, else the first not finished; null once every task is. */
-export function currentTask(phases: TodoPhases): TodoTask | null {
-  const tasks = phases.flatMap((phase) => phase.tasks);
-  return (
-    tasks.find((task) => task.status === "in_progress") ??
-    tasks.find((task) => !finished(task)) ??
-    null
-  );
-}
 
 /** omp's todo list, phase by phase, each task with its state: the todo pill's popover and the side panel show it. */
 export function TodoList({ phases }: { readonly phases: TodoPhases }): ReactNode {

@@ -22,6 +22,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import {
   buildRows,
   groupToolRuns,
@@ -29,10 +30,12 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
+import { finished } from "../../ui/src/todos/progress";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton } from "./chrome";
+import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { QuestionCard } from "./Questions";
 import { EditContext, RowView, SelectTextContext } from "./Rows";
@@ -183,6 +186,20 @@ export function ChatScreen({
       layoutMeasurement.height * FOLLOW_WITHIN;
   };
   const [selecting, setSelecting] = useState<string | null>(null);
+  // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
+  const [details, setDetails] = useState<DetailsTab | null>(null);
+  // While omp keeps a todo list or the chat has agents, a pill under the top bar says how far and how many (as the omp
+  // app's phone details button), and opens the details there.
+  const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
+  const runningAgents = snapshot.agents.filter(
+    (agent) => agent.status === "running" || agent.status === "pending",
+  ).length;
+  const progressSaid = [
+    tasks.length === 0 ? null : `${tasks.filter(finished).length}/${tasks.length} done`,
+    snapshot.agents.length === 0 ? null : agentsSaid(runningAgents, snapshot.agents.length),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
   const topHeight = insets.top + 58;
@@ -190,11 +207,14 @@ export function ChatScreen({
   function openChatMenu(): void {
     const id = chat.threadId;
     const options =
-      id === null ? ["Forget server…", "Cancel"] : ["Workbench", "Forget server…", "Cancel"];
+      id === null
+        ? ["Details", "Forget server…", "Cancel"]
+        : ["Details", "Workbench", "Forget server…", "Cancel"];
     ActionSheetIOS.showActionSheetWithOptions(
       { title, options, cancelButtonIndex: options.length - 1 },
       (index) => {
-        if (options[index] === "Workbench" && id !== null) onWorkbench(id);
+        if (options[index] === "Details") setDetails("progress");
+        else if (options[index] === "Workbench" && id !== null) onWorkbench(id);
         else if (options[index] === "Forget server…") onServer();
       },
     );
@@ -315,6 +335,18 @@ export function ChatScreen({
                 </Pressable>
                 <RoundButton icon="square.and.pencil" label="New chat" onPress={onNew} />
               </View>
+              {progressSaid === "" ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${progressSaid}. Details`}
+                  onPress={() => setDetails(tasks.length > 0 ? "progress" : "agents")}
+                  style={[styles.progress, { top: insets.top + 50 }]}
+                >
+                  <Glass style={styles.progressGlass}>
+                    <Text style={styles.progressText}>{progressSaid}</Text>
+                  </Glass>
+                </Pressable>
+              )}
               <View
                 style={styles.bottom}
                 pointerEvents="box-none"
@@ -355,6 +387,7 @@ export function ChatScreen({
           </KeyboardAvoidingView>
         </FailureContext.Provider>
       </EditContext.Provider>
+      <DetailsSheet chat={chat} tab={details} onTab={setDetails} onClose={() => setDetails(null)} />
       {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
       <Modal
         visible={selecting !== null}
@@ -422,6 +455,9 @@ const styles = StyleSheet.create({
   chipText: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
   chipStatus: { color: colors.muted, fontWeight: "400" },
   pressed: { opacity: 0.6 },
+  progress: { position: "absolute", alignSelf: "center" },
+  progressGlass: { height: 28, justifyContent: "center", paddingHorizontal: 12, borderRadius: 14 },
+  progressText: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   jump: { position: "absolute", alignSelf: "center" },
   jumpGlass: {

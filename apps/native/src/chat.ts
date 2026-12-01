@@ -19,7 +19,9 @@ import {
   type FileSearchCandidate,
   FileSearchPort,
   type FolderPath,
+  SessionFilePath,
   SessionFileStore,
+  type SubagentReadResult,
   TasksPort,
   type TaskWhen,
   type ThreadId,
@@ -324,6 +326,26 @@ export class NativeChat {
     const result = await this.#request("remove_queued_message", { message, queue });
     if (!result.removed) return null;
     return { text: result.text, images: result.images ?? [] };
+  }
+
+  /**
+   * One page of a subagent's transcript, its whole lines from `fromByte` on, running or ended (the Agent Hub's): the
+   * server reads it beside the chat's file.
+   */
+  agentTranscript(sessionFile: string, fromByte: number): Promise<SubagentReadResult> {
+    return this.client
+      .port(SessionFileStore)
+      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), fromByte });
+  }
+
+  /** omp's hard kill of a running subagent; false when it was no longer running. */
+  async cancelSubagent(subagentId: string): Promise<boolean> {
+    return (await this.#request("cancel_subagent", { subagentId })).cancelled;
+  }
+
+  /** Sends a message to a running subagent; resolves once omp has taken it. */
+  async steerSubagent(subagentId: string, message: string): Promise<void> {
+    await this.#request("steer_subagent", { subagentId, message });
   }
 
   /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
