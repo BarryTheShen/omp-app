@@ -100,6 +100,12 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
     settling = undefined;
     fingers = 0;
   };
+  /**
+   * The visible height last seen. In the iPhone app the keyboard shrinks the whole web view (Capacitor's
+   * `resize: "native"`): the root gets as short as the visual viewport, so there is no overlay to fit, but the box typed
+   * in still has to come into view inside its own scroller (#155).
+   */
+  let lastHeight = viewport.height;
   const update = (): void => {
     if (Math.abs(viewport.scale - 1) > 0.01) return;
     // The keyboard is up while the visual viewport is shorter than the layout viewport, whose height (the root's
@@ -122,7 +128,10 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
       }
     } else {
       release();
+      // The page itself got shorter (a keyboard that resizes the web view): the box typed in is shown.
+      if (viewport.height < lastHeight - 1) showFocused();
     }
+    lastHeight = viewport.height;
   };
   viewport.addEventListener("resize", update);
   viewport.addEventListener("scroll", update);

@@ -3239,6 +3239,22 @@ const VSCODE_REFERENCES_TOUR: Tour = {
   ],
 };
 
+/** In the iPhone app too, an answer box stays above the keyboard (#155). */
+const ANSWER_ABOVE_KEYBOARD_APP_TOUR: Tour = {
+  id: "answer-above-keyboard-app-2026-12-01",
+  title: "Answers above the keyboard, in the iPhone app",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "You see what you type",
+      text: "In the iPhone app as well, the box you type an answer in, such as a question's Other…, now stays above the keyboard.",
+      action: next,
+    },
+  ],
+};
+
 /** On a phone, a code block's Copy is a full-size target (#154). */
 const CODE_COPY_TARGET_TOUR: Tour = {
   id: "code-copy-target-2026-12-01",
@@ -4709,6 +4725,12 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-answer-above-keyboard-app",
+    when: "2026-12-01T14:00:00Z",
+    summary: "In the iPhone app, the box you type an answer in stays above the keyboard too.",
+    tours: [ANSWER_ABOVE_KEYBOARD_APP_TOUR],
+  },
   {
     id: "2026-12-01-code-copy-target",
     when: "2026-12-01T13:00:00Z",

@@ -230,4 +230,43 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       await context.close();
     },
   );
+
+  realTest(
+    "in the iPhone app, whose keyboard shrinks the whole page, a question's own answer is shown above it (#155)",
+    async ({ realApp, browser }) => {
+      const context = await phoneWithKeyboard(browser);
+      const page = await realApp.open({ path: "/", context });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        timeout: 120_000,
+      });
+      await box.fill("checkbox_ask_two");
+      await page.getByRole("button", { name: "Send" }).tap();
+      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      await expect(questions).toBeVisible({ timeout: 60_000 });
+      await questions.getByRole("checkbox", { name: "Other…" }).last().tap();
+      const own = questions.getByRole("textbox", { name: /^Your own answer: Which tools/ });
+      await own.tap();
+      // Capacitor's `resize: "native"`: the web view itself gets shorter, so the page and the visible area are one height.
+      await page.setViewportSize({ width: 390, height: 553 });
+      await keyboard(page, 553);
+      await expect
+        .poll(() => own.evaluate((field) => Math.round(field.getBoundingClientRect().bottom)), {
+          timeout: 3_000,
+        })
+        .toBeLessThanOrEqual(553);
+      const inArea = await own.evaluate((field) => {
+        let area = field.parentElement;
+        while (area !== null && !/(auto|scroll)/.test(getComputedStyle(area).overflowY))
+          area = area.parentElement;
+        const box = field.getBoundingClientRect();
+        const view = area?.getBoundingClientRect();
+        return view === undefined || (box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+      });
+      expect(inArea).toBe(true);
+      await expect(own).toBeFocused();
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
 });

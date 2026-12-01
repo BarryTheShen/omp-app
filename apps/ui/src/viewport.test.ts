@@ -223,6 +223,28 @@ describe("followVisualViewport", () => {
     viewport.fire("resize");
     expect(shown).toHaveLength(2);
   });
+
+  test("in the iPhone app, whose keyboard shrinks the whole page, the box typed in is still brought into view (#155)", () => {
+    // Capacitor's `resize: "native"`: the web view itself gets 553 high, the root with it, so there is no overlay to fit.
+    const viewport = visualViewport(844);
+    const root = document.documentElement as unknown as { clientHeight: number };
+    root.clientHeight = 844;
+    followVisualViewport(viewport as unknown as VisualViewport);
+    const shown: unknown[] = [];
+    page.activeElement = Object.assign(new Field(), {
+      scrollIntoView: (how: unknown) => shown.push(how),
+    });
+    root.clientHeight = 553;
+    viewport.height = 553;
+    viewport.fire("resize");
+    expect(style.has("--app-height")).toBe(false);
+    expect(shown).toEqual([{ block: "nearest" }]);
+    // Taller again (the keyboard going down) moves nothing.
+    root.clientHeight = 844;
+    viewport.height = 844;
+    viewport.fire("resize");
+    expect(shown).toHaveLength(1);
+  });
 });
 
 describe("drags while the keyboard is up", () => {
