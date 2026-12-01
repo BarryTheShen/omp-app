@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Running chats take up an update's Workbench tools without a restart (#145). */
+const THREAD_TOOLS_LIVE_TOUR: Tour = {
+  id: "thread-tools-live-2026-12-01",
+  title: "Chats keep up with updates",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "No restart needed",
+      text: "After an update, a chat that keeps working gets the update's <b>Workbench</b> options (a thread's kind, new wording) at its next step, without waiting for a restart.",
+      action: next,
+    },
+  ],
+};
+
 /** The lite view's theme can match the omp app's look (#144). */
 const LITE_MATCH_APP_TOUR: Tour = {
   id: "lite-match-app-2026-12-01",
@@ -4549,6 +4565,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-thread-tools-live",
+    when: "2026-12-01T08:45:00Z",
+    summary:
+      "Chats that keep working through an update get its Workbench options (such as a thread's kind) at their next step, without a restart.",
+    tours: [THREAD_TOOLS_LIVE_TOUR],
+  },
   {
     id: "2026-12-01-lite-match-app",
     when: "2026-12-01T08:10:00Z",

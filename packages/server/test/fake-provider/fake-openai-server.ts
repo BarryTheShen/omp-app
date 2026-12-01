@@ -4,7 +4,7 @@ type Message = { role: string; content?: unknown };
 type Request = {
   messages?: Message[];
   stream?: boolean;
-  /** The tools the request offers (chat completions: `{ type, function: { name } }`). */
+  /** The tools the request offers (chat completions: `{ type, function: { name, description, parameters } }`). */
   tools?: readonly { function?: { name?: string }; name?: string }[];
 };
 /** One tool call an assistant message makes. */
@@ -616,6 +616,16 @@ function reply(request: Request): Reply {
       .filter((name) => name !== "")
       .sort();
     return { text: `tools: ${names.join(", ")}` };
+  }
+  // `tool_has <name> <word>`: whether this request's definition of that tool (its description or parameters) holds the
+  // word, as `<name> has|lacks|missing <word>` (#145: a running chat takes up a newer server's thread tools).
+  const toolHas = /tool_has\s+(\S+)\s+(\S+)/.exec(prompt);
+  if (toolHas?.[1] !== undefined && toolHas[2] !== undefined) {
+    const [, name, word] = toolHas;
+    const tool = (request.tools ?? []).find((one) => (one.function?.name ?? one.name) === name);
+    const state =
+      tool === undefined ? "missing" : JSON.stringify(tool).includes(word) ? "has" : "lacks";
+    return { text: `${name} ${state} ${word}` };
   }
   // `system_has <words>`: whether omp's system prompt holds these words.
   const systemProbe = /system_has\s+(.+)/.exec(prompt);

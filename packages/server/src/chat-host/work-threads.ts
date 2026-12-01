@@ -7,7 +7,10 @@
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { TSchema } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import type { WorkThreadTool } from "@omp-app/contracts/chat-host";
+import type {
+  ThreadToolSpec as ThreadToolSpecWire,
+  WorkThreadTool,
+} from "@omp-app/contracts/chat-host";
 import { appToolDefinition } from "./tool-definition";
 import type { HostRequests } from "./ui-context";
 
@@ -253,6 +256,14 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
   },
 ];
 
+/** A tool's spec as `set_thread_tools` carries it (#145): what the agent sees of the tool. */
+export const threadToolWire = (spec: ThreadToolSpec): ThreadToolSpecWire => ({
+  name: spec.name,
+  label: spec.label,
+  description: spec.description,
+  parameters: spec.parameters as Record<string, unknown>,
+});
+
 /**
  * The tools, made before the session that holds them (omp's `customTools`); the chat's loop gives them the host's
  * requests to the server once there.
@@ -262,6 +273,31 @@ export class WorkThreadTools {
 
   attach(requests: HostRequests): void {
     this.#requests = requests;
+  }
+
+  /**
+   * Gives each tool the server's label, description and parameters for its name (#145), so a chat that runs on through
+   * a server update takes up the update's thread options without a restart: omp reads a marked tool's fields at each
+   * model call. `parameters` becomes a new object, never this one changed, as omp keeps a tool's wire schema by its
+   * object. A tool this host does not have waits for its restart. Answers the names that changed.
+   */
+  apply(specs: readonly ThreadToolSpecWire[]): string[] {
+    const changed: string[] = [];
+    for (const spec of specs) {
+      const tool = this.definitions.find((one) => one.name === spec.name);
+      if (tool === undefined) continue;
+      const same = JSON.stringify(spec.parameters) === JSON.stringify(tool.parameters);
+      if (same && tool.label === spec.label && tool.description === spec.description) continue;
+      Object.assign(tool, {
+        label: spec.label,
+        description: spec.description,
+        parameters: same
+          ? tool.parameters
+          : (structuredClone(spec.parameters) as unknown as TSchema),
+      });
+      changed.push(spec.name);
+    }
+    return changed;
   }
 
   /** Typed as omp's `customTools` takes them, marked so omp calls them with the calling agent (`tool-definition.ts`). */

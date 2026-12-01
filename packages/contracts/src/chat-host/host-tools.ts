@@ -25,6 +25,22 @@ export type HostToolDefinition = z.infer<typeof HostToolDefinition>;
 export const SetHostToolsParams = z.object({ tools: z.array(HostToolDefinition) });
 export type SetHostToolsParams = z.infer<typeof SetHostToolsParams>;
 
+/**
+ * The app's own Workbench tools (`thread_*`) as the server's build has them (#145): the host gives each tool of the same
+ * name this label, description and parameters, so a chat that runs on through a server update follows it without a
+ * restart (omp reads a marked tool's fields at each model call). A tool the host does not have waits for its restart.
+ */
+export const ThreadToolSpec = z.object({
+  name: z.string().min(1).max(64),
+  label: z.string().max(200),
+  description: z.string().max(20_000),
+  parameters: z.record(z.string(), z.unknown()),
+});
+export type ThreadToolSpec = z.infer<typeof ThreadToolSpec>;
+
+export const SetThreadToolsParams = z.object({ tools: z.array(ThreadToolSpec).max(32) });
+export type SetThreadToolsParams = z.infer<typeof SetThreadToolsParams>;
+
 /** A URL scheme the app answers, as omp's `RpcHostUriSchemeDefinition`; omp's own schemes cannot be taken. */
 export const HostUriSchemeDefinition = z.object({
   /** Without `://` (`db`, `notion`). */

@@ -87,6 +87,7 @@ import {
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { ChatHostClient, ChatHostRequestError } from "../../chat-host/client";
+import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-threads";
 import {
   type CommandPromptFuture,
   type CommandPromptOutcome,
@@ -1926,6 +1927,17 @@ export class ChatSessionPortRuntime {
     entry.methods = hello.methods;
     entry.ompVersion = hello.ompVersion;
     if (options.replayLive === true) await entry.client.request("replay_live", {});
+    // The Workbench tools as this server's build has them (#145): a host that started on an older build takes up the
+    // newer thread options at its next model call, without a restart. A host from before #145 lacks the method.
+    if (hello.methods.includes("set_thread_tools"))
+      await entry.client
+        .request("set_thread_tools", { tools: WORK_THREAD_TOOL_SPECS.map(threadToolWire) })
+        .catch((error: unknown) =>
+          this.#context.logger?.warn("chat_session.thread_tools_failed", {
+            threadId: entry.bootstrap.threadId,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
     this.#receive(entry, { kind: "process", status: "ready", startedAt: entry.startedAt });
   }
 

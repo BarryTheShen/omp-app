@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { HostRequest } from "@omp-app/contracts/chat-host";
+import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../src/chat-host/work-threads";
 import {
   type Chat,
   chatHostChats,
@@ -157,6 +158,44 @@ describe("the chat host's host tools and URI schemes", () => {
         });
       },
       60_000,
+    );
+
+    programTest(
+      `${program.name}: a running chat takes up the server's newer Workbench tools at its next model call (#145)`,
+      async () => {
+        const { chat } = await chatAnswering(command, () => ({ content: [] }));
+        await chat.client.request("prompt", { text: "tool_has thread_update zebraword" });
+        await chat.next(resultOf("1"));
+        expect(lastReply(chat)).toBe("thread_update lacks zebraword");
+        // A newer server's thread_update: a sentence and an option this host's build does not have.
+        const tools = WORK_THREAD_TOOL_SPECS.map(threadToolWire).map((tool) =>
+          tool.name === "thread_update"
+            ? {
+                ...tool,
+                description: `${tool.description} zebraword`,
+                parameters: {
+                  ...tool.parameters,
+                  properties: {
+                    ...(tool.parameters.properties as Record<string, unknown>),
+                    zebrafield: { type: "string" },
+                  },
+                },
+              }
+            : tool,
+        );
+        expect(await chat.client.request("set_thread_tools", { tools })).toEqual({
+          toolNames: ["thread_update"],
+        });
+        await chat.client.request("prompt", { text: "tool_has thread_update zebraword" });
+        await chat.next(resultOf("3"));
+        expect(lastReply(chat)).toBe("thread_update has zebraword");
+        await chat.client.request("prompt", { text: "tool_has thread_update zebrafield" });
+        await chat.next(resultOf("4"));
+        expect(lastReply(chat)).toBe("thread_update has zebrafield");
+        // The same tools again change nothing.
+        expect(await chat.client.request("set_thread_tools", { tools })).toEqual({ toolNames: [] });
+      },
+      90_000,
     );
   }
 });

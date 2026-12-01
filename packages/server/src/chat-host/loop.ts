@@ -882,6 +882,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       await session.refreshRpcHostTools(hostTools.tools(definitions));
       return { toolNames: definitions.map((tool) => tool.name) };
     },
+    set_thread_tools: async ({ tools }) => ({ toolNames: chat.workThreads.apply(tools) }),
     set_host_uri_schemes: async ({ schemes }) => ({ schemes: hostUris.set(schemes) }),
     host_tool_update: async ({ callId, partialResult }) => ({
       delivered: hostTools.update(callId, partialResult),

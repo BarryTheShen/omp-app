@@ -30,6 +30,7 @@ import {
   HostToolUpdateParams,
   SetHostToolsParams,
   SetHostUriSchemesParams,
+  SetThreadToolsParams,
   type ToolCancelEvent,
   type UriCancelEvent,
 } from "./host-tools";
@@ -1235,6 +1236,11 @@ export interface ChatHostMethodMap {
     readonly params: SetHostToolsParams;
     readonly result: { readonly toolNames: readonly string[] };
   };
+  /** Gives the app's Workbench tools the server's labels, descriptions and parameters; answers the names it updated. */
+  readonly set_thread_tools: {
+    readonly params: SetThreadToolsParams;
+    readonly result: { readonly toolNames: readonly string[] };
+  };
   /** Replaces the app's URI schemes in omp's router; answers the schemes, normalized. */
   readonly set_host_uri_schemes: {
     readonly params: SetHostUriSchemesParams;
@@ -1459,6 +1465,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   get_provider_accounts: LoginParams,
   logout_account: LogoutAccountParams,
   set_host_tools: SetHostToolsParams,
+  set_thread_tools: SetThreadToolsParams,
   set_host_uri_schemes: SetHostUriSchemesParams,
   host_tool_update: HostToolUpdateParams,
   set_subagent_subscription: SubagentSubscriptionParams,
