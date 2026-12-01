@@ -3223,6 +3223,22 @@ const VSCODE_REFERENCES_TOUR: Tour = {
   ],
 };
 
+/** On a phone, an answer box stays above the keyboard (#153). */
+const ANSWER_ABOVE_KEYBOARD_TOUR: Tour = {
+  id: "answer-above-keyboard-2026-12-01",
+  title: "Answers above the keyboard",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "You see what you type",
+      text: "On a phone, the box you type an answer in (a question's Other…, or a Workbench question) now stays above the keyboard.",
+      action: next,
+    },
+  ],
+};
+
 /** Workbench threads get the screen on a phone (#147). */
 const WORKBENCH_PHONE_ROOM_TOUR: Tour = {
   id: "workbench-phone-room-2026-12-01",
@@ -4661,6 +4677,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-answer-above-keyboard",
+    when: "2026-12-01T12:30:00Z",
+    summary:
+      "On a phone, the box you type an answer in, in a question card or in Workbench, stays above the keyboard.",
+    tours: [ANSWER_ABOVE_KEYBOARD_TOUR],
+  },
   {
     id: "2026-12-01-restart-keeps-chat",
     when: "2026-12-01T11:30:00Z",

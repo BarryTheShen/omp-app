@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 
 /**
@@ -47,41 +47,47 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       { selector, dx, dy },
     );
 
+  /** A phone's page whose keyboard is played by a stand-in visual viewport (`keyboard`), set before the app loads. */
+  const phoneWithKeyboard = async (browser: Browser): Promise<BrowserContext> => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await context.addInitScript(() => {
+      const listeners = new Map<string, Set<EventListener>>();
+      const real = window.visualViewport;
+      const stand = {
+        height: window.innerHeight,
+        width: window.innerWidth,
+        scale: 1,
+        offsetTop: 0,
+        offsetLeft: 0,
+        pageTop: 0,
+        pageLeft: 0,
+        addEventListener: (type: string, listener: EventListener) => {
+          const set = listeners.get(type) ?? new Set();
+          set.add(listener);
+          listeners.set(type, set);
+        },
+        removeEventListener: (type: string, listener: EventListener) =>
+          listeners.get(type)?.delete(listener),
+      };
+      Object.defineProperty(window, "visualViewport", { value: stand, configurable: true });
+      Object.assign(window, {
+        keyboard: (height: number | null) => {
+          stand.height = height ?? real?.height ?? window.innerHeight;
+          for (const listener of listeners.get("resize") ?? []) listener(new Event("resize"));
+        },
+      });
+    });
+    return context;
+  };
+
   realTest(
     "with the keyboard up a drag no box can take is stopped; the chat and the box's own drags go on",
     async ({ realApp, browser }) => {
-      const context = await browser.newContext({
-        viewport: { width: 390, height: 844 },
-        hasTouch: true,
-        isMobile: true,
-      });
-      await context.addInitScript(() => {
-        const listeners = new Map<string, Set<EventListener>>();
-        const real = window.visualViewport;
-        const stand = {
-          height: window.innerHeight,
-          width: window.innerWidth,
-          scale: 1,
-          offsetTop: 0,
-          offsetLeft: 0,
-          pageTop: 0,
-          pageLeft: 0,
-          addEventListener: (type: string, listener: EventListener) => {
-            const set = listeners.get(type) ?? new Set();
-            set.add(listener);
-            listeners.set(type, set);
-          },
-          removeEventListener: (type: string, listener: EventListener) =>
-            listeners.get(type)?.delete(listener),
-        };
-        Object.defineProperty(window, "visualViewport", { value: stand, configurable: true });
-        Object.assign(window, {
-          keyboard: (height: number | null) => {
-            stand.height = height ?? real?.height ?? window.innerHeight;
-            for (const listener of listeners.get("resize") ?? []) listener(new Event("resize"));
-          },
-        });
-      });
+      const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
       await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
@@ -122,6 +128,104 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       // The keyboard down: nothing is stopped.
       await keyboard(page, null);
       expect(await drag(page, topBar, 0, -50)).toBe(false);
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
+
+  realTest(
+    "a question's own answer, typed in as the keyboard comes up, is shown above the keyboard though its card shrinks after (#153)",
+    async ({ realApp, browser }) => {
+      const context = await phoneWithKeyboard(browser);
+      const page = await realApp.open({ path: "/", context });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        timeout: 120_000,
+      });
+      await box.fill("checkbox_ask_two");
+      await page.getByRole("button", { name: "Send" }).tap();
+      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      await expect(questions).toBeVisible({ timeout: 60_000 });
+      // The second question's Other…, low in the card: its box is near the bottom of the screen.
+      await questions.getByRole("checkbox", { name: "Other…" }).last().tap();
+      const own = questions.getByRole("textbox", { name: /^Your own answer: Which tools/ });
+      await own.tap();
+      await keyboard(page, 553);
+      // The whole box above the keyboard (the visible height), and within its card's scroll area.
+      await expect
+        .poll(() => own.evaluate((field) => Math.round(field.getBoundingClientRect().bottom)), {
+          timeout: 3_000,
+        })
+        .toBeLessThanOrEqual(553);
+      const inArea = await own.evaluate((field) => {
+        let area = field.parentElement;
+        while (area !== null && !/(auto|scroll)/.test(getComputedStyle(area).overflowY))
+          area = area.parentElement;
+        const box = field.getBoundingClientRect();
+        const view = area?.getBoundingClientRect();
+        return view === undefined || (box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+      });
+      expect(inArea).toBe(true);
+      await expect(own).toBeFocused();
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
+
+  realTest(
+    "a Workbench question's answer, typed in as the keyboard comes up, is shown above the keyboard and the reply box (#153)",
+    async ({ realApp, browser }) => {
+      const context = await phoneWithKeyboard(browser);
+      const page = await realApp.open({ path: "/", context });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        timeout: 120_000,
+      });
+      const said = page.getByRole("region", { name: "Transcript" });
+      const run = async (text: string, answer: RegExp): Promise<string> => {
+        const before = await said.getByText(answer).count();
+        await box.fill(text);
+        await page.getByRole("button", { name: "Send" }).tap();
+        await expect(said.getByText(answer)).toHaveCount(before + 1, { timeout: 90_000 });
+        return (await said.getByText(answer).last().textContent()) ?? "";
+      };
+      const opened = await run(
+        'call_tool thread_open {"title":"Keyboard check","kind":"question","text":"Which limit?"}',
+        /tool said: Opened thread [a-z0-9]+/,
+      );
+      const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+      for (let n = 1; n <= 3; n++)
+        await run(
+          `call_tool thread_update ${JSON.stringify({ id, text: `Update ${n}: ${"a sentence long enough to wrap on a phone. ".repeat(4)}` })}`,
+          /tool said: Posted/,
+        );
+      await run(
+        `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", header: "Limit", question: "30 s or 10 s?" }] })}`,
+        /tool said: Asked in thread/,
+      );
+      await page.getByRole("button", { name: "Details" }).tap();
+      const details = page.getByRole("region", { name: "Chat details" });
+      await details.getByRole("tab", { name: /^Workbench/ }).tap();
+      await details.getByRole("button", { name: /^Keyboard check/ }).tap();
+      // A question with no choices is answered in its own words.
+      const own = details.getByRole("textbox", { name: "Your answer" });
+      await own.tap();
+      await keyboard(page, 553);
+      await expect
+        .poll(() => own.evaluate((field) => Math.round(field.getBoundingClientRect().bottom)), {
+          timeout: 3_000,
+        })
+        .toBeLessThanOrEqual(553);
+      const inArea = await own.evaluate((field) => {
+        let area = field.parentElement;
+        while (area !== null && !/(auto|scroll)/.test(getComputedStyle(area).overflowY))
+          area = area.parentElement;
+        const box = field.getBoundingClientRect();
+        const view = area?.getBoundingClientRect();
+        return view === undefined || (box.top >= view.top - 1 && box.bottom <= view.bottom + 1);
+      });
+      expect(inArea).toBe(true);
+      await expect(own).toBeFocused();
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

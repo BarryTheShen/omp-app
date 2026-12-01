@@ -51,24 +51,49 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
   };
   /** The page's height the keyboard left it, as last set; null while the keyboard is down. */
   let fitted: string | null = null;
+  /** Stops watching the typed-in box's scroller (`showFocused`). */
+  let unwatch: (() => void) | null = null;
   /**
    * The text box being typed in, brought into view inside its own scroller once the page fits the visible area: iOS's
    * own pan to it is undone (`toTop`), and a box in a panel's list (a Workbench question's answer) would stay under the
-   * keyboard. A box already in view does not move.
+   * keyboard. A box already in view does not move. The scroller may take its new height a few frames later (a
+   * question card sized on its next render: still its old height when the box was shown, which left the box under the
+   * keyboard, #153), so for a second the box is shown again each time its scroller changes size.
    */
   const showFocused = (): void => {
+    unwatch?.();
+    unwatch = null;
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement)) return;
     const bring = (): void => {
-      const focused = document.activeElement;
-      if (focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement)
-        focused.scrollIntoView?.({ block: "nearest" });
+      if (document.activeElement === focused) focused.scrollIntoView?.({ block: "nearest" });
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(bring);
     else bring();
+    if (typeof ResizeObserver !== "function") return;
+    let scroller = focused.parentElement;
+    while (scroller !== null && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    if (scroller === null) return;
+    let first = true;
+    const watch = new ResizeObserver(() => {
+      // Its first report is the size it has now, which `bring` above already served.
+      if (first) first = false;
+      else bring();
+    });
+    watch.observe(scroller);
+    const stop = setTimeout(() => unwatch?.(), 1_000);
+    unwatch = () => {
+      clearTimeout(stop);
+      watch.disconnect();
+      unwatch = null;
+    };
   };
   const release = (): void => {
     root.style.removeProperty("--app-height");
     root.style.removeProperty("--app-bottom");
     fitted = null;
+    unwatch?.();
     unguard?.();
     unguard = null;
     clearTimeout(settling);
