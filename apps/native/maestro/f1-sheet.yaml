@@ -1,0 +1,33 @@
+# The ＋ sheet ("This chat"): the model, the thinking level and plan mode; the model menu finds a model.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "This chat's settings"
+- extendedWaitUntil:
+    visible: "This chat"
+    timeout: 10000
+- assertVisible: "Model, .*"
+- takeScreenshot: f1-sheet
+- tapOn: "Model, .*"
+- extendedWaitUntil:
+    visible: "Find a model"
+    timeout: 20000
+- takeScreenshot: f1-models
+- tapOn: "Find a model"
+- inputText: "fake"
+- takeScreenshot: f1-models-search
+- tapOn: "‹ This chat"
+- tapOn:
+    text: "Plan mode"
+    optional: true
+- takeScreenshot: f1-plan
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 10000
+- takeScreenshot: f1-after

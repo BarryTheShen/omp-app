@@ -26,7 +26,10 @@ import {
   type HostDialogAnswer,
   isHostDialogRequest,
 } from "@omp-app/contracts/chat-host";
-import { ChatStore } from "../../ui/src/chat/store";
+import { type ChatModel, ChatStore, toChatModel } from "../../ui/src/chat/store";
+
+/** A thinking level omp takes: `off`, then the model's own. */
+export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
 
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
@@ -143,6 +146,7 @@ export class NativeChat {
       this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
       this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
       this.#readState(),
+      this.#readPlanMode().catch(() => undefined),
     ]);
     setup.catch(() => undefined);
     this.#subscription = await subscribing;
@@ -258,6 +262,69 @@ export class NativeChat {
     }
   }
 
+  /**
+   * What the model menu lists, as the web app's: omp's models, each provider's newest first, and the ones omp used most
+   * recently (`provider/id`, newest first).
+   */
+  async modelMenu(): Promise<{
+    readonly models: readonly ChatModel[];
+    readonly recent: readonly string[];
+  }> {
+    await this.#whenOpen();
+    const menu = await this.#request("get_model_menu", {});
+    return {
+      models: menu.models.map((model) => ({
+        provider: model.provider,
+        id: model.modelId,
+        name: model.name,
+      })),
+      recent: menu.recent,
+    };
+  }
+
+  async setModel(model: ChatModel): Promise<void> {
+    await this.#whenOpen();
+    const chosen = await this.#request("set_model", {
+      provider: model.provider,
+      modelId: model.id,
+    });
+    this.store.setModel(toChatModel(chosen));
+  }
+
+  /** The thinking levels omp offers for the chat's model: `off`, then the model's own, in their order. */
+  async thinkingLevels(): Promise<readonly ThinkingLevelName[]> {
+    await this.#whenOpen();
+    const { levels } = await this.#request("get_available_thinking_levels", {});
+    return levels.map((level): ThinkingLevelName => `${level}`);
+  }
+
+  async setThinking(level: ThinkingLevelName): Promise<void> {
+    await this.#whenOpen();
+    await this.#request("set_thinking_level", { level });
+    this.store.setThinkingLevel(level);
+  }
+
+  /**
+   * Turns omp's plan mode on or off, shown at once; omp's answer decides (it refuses while work runs or a goal is
+   * active, and the state shown goes back to omp's).
+   */
+  async setPlanMode(enabled: boolean): Promise<void> {
+    await this.#whenOpen();
+    const shown = this.store.getSnapshot().planMode;
+    if (shown !== null) this.store.setPlanMode({ ...shown, enabled });
+    try {
+      this.store.setPlanMode(await this.#request("set_plan_mode", { enabled }));
+    } catch (failure) {
+      this.#readPlanMode().catch(() => undefined);
+      throw failure;
+    }
+  }
+
+  async #readPlanMode(): Promise<void> {
+    const status = await this.#request("get_plan_mode", {});
+    if (!this.#disposed) this.store.setPlanMode(status);
+  }
+
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopLinkWatch();
@@ -352,6 +419,7 @@ export class NativeChat {
     }
     if (payload.event.type === "agent_end") this.#refreshWindow();
     if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
+    if (payload.event.type === "session_settled") this.#readPlanMode().catch(() => undefined);
   }
 
   /**

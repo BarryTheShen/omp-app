@@ -270,6 +270,9 @@ export function ChatScreen({
               queue={snapshot.queue}
               draft={draft}
               onDraft={onDraft}
+              model={snapshot.model}
+              thinking={snapshot.thinkingLevel}
+              planMode={snapshot.planMode}
             />
           </View>
         </View>

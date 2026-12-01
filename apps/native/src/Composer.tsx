@@ -4,11 +4,14 @@
  * typed, ■ stops (the queued messages come back into the box). A message that fails to send, or that Stop took back
  * before omp started it, comes back too. What is typed is kept per chat (`draft`), across switching chats.
  */
+
+import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ChatQueue } from "../../ui/src/chat/store";
+import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { useKeyboardUp } from "./keyboard";
@@ -24,6 +27,9 @@ export function Composer({
   queue,
   draft,
   onDraft,
+  model,
+  thinking,
+  planMode,
 }: {
   chat: NativeChat;
   working: boolean;
@@ -31,7 +37,12 @@ export function Composer({
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
+  /** The chat's model, thinking level and plan mode: the empty box names the first two, ＋ changes all three. */
+  model: ChatModel | null;
+  thinking: string | null;
+  planMode: PlanModeStatus | null;
 }) {
+  const [sheet, setSheet] = useState(false);
   const [text, setText] = useState(draft);
   const [problem, setProblem] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
@@ -99,13 +110,36 @@ export function Composer({
             setText(next);
             setProblem(null);
           }}
-          placeholder="Ask omp"
+          placeholder={
+            model === null ? "Ask omp" : `${model.name}${thinking === null ? "" : ` · ${thinking}`}`
+          }
           placeholderTextColor={colors.muted}
           multiline
           accessibilityLabel="Message"
           testID="message-box"
         />
         <View style={styles.bar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="This chat's settings"
+            onPress={() => setSheet(true)}
+            hitSlop={8}
+            style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
+          >
+            <Icon name="plus" size={16} color={colors.text} />
+          </Pressable>
+          {planMode?.enabled === true ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Plan mode on; turn it off"
+              onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+            >
+              <Text style={styles.chipText}>Plan</Text>
+            </Pressable>
+          ) : null}
+          <View style={styles.grow} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={action.label}
@@ -126,6 +160,14 @@ export function Composer({
           </Pressable>
         </View>
       </View>
+      <ChatSheet
+        chat={chat}
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        model={model}
+        thinking={thinking}
+        planMode={planMode}
+      />
     </View>
   );
 }
@@ -157,7 +199,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   input: { maxHeight: 160, minHeight: 24, color: colors.text, fontSize: 17, paddingTop: 0 },
-  bar: { flexDirection: "row", justifyContent: "flex-end", paddingTop: 6 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
+  grow: { flex: 1 },
+  plus: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  chip: {
+    height: 30,
+    borderRadius: 15,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    backgroundColor: colors.border,
+  },
+  chipText: { color: colors.text, fontSize: 14, fontWeight: "600" },
   button: {
     width: 34,
     height: 34,

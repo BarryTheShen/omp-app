@@ -421,6 +421,13 @@ await step(
   },
 );
 
+// ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
+
+await step(
+  "F1: the ＋ sheet shows the model, thinking and plan mode; the model menu searches",
+  async () => flow("f1-sheet"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
