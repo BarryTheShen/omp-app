@@ -205,5 +205,39 @@ describe("the chat session port on the chat host", () => {
       },
       90_000,
     );
+
+    programTest(
+      `${program.name}: a new chat whose process dies in the middle of its first reply opens again from its file, with the message sent`,
+      async () => {
+        const setup = await ports.start(command);
+        const { runtime, registry, folder, files } = setup;
+        const opened = await runtime.open({ folderPath: folder, start: "new" }, call());
+        files.set(opened.threadId, opened.sessionFile);
+        await runtime.request(
+          { threadId: opened.threadId, method: "prompt", params: { text: "stream_held" } },
+          call(),
+        );
+        await until(() =>
+          streamOf(setup, opened.threadId).find(
+            (payload) => payload.kind === "event" && payload.event.type === "message_update",
+          ),
+        );
+        // As a server restart (an update) does: the chat's process goes with the reply unfinished.
+        const pid = registry.get(opened.threadId)?.pid;
+        process.kill(pid ?? 0, "SIGKILL");
+        await until(() => (registry.get(opened.threadId)?.status === "exited" ? true : undefined));
+        const state = await runtime.request(
+          { threadId: opened.threadId, method: "get_state", params: {} },
+          call(),
+        );
+        expect(state).toMatchObject({
+          sessionId: opened.threadId,
+          sessionFile: opened.sessionFile,
+        });
+        // The person's message is kept; the reply that was cut off is not.
+        expect(state).toMatchObject({ messageCount: 1 });
+      },
+      90_000,
+    );
   }
 });

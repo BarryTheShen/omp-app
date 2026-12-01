@@ -3175,6 +3175,22 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
   ],
 };
 
+/** A restart in the middle of a new chat's first reply keeps the chat (#151). */
+const RESTART_KEEPS_CHAT_TOUR: Tour = {
+  id: "restart-keeps-chat-2026-12-01",
+  title: "Chats survive a restart",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: TRANSCRIPT,
+      title: "Nothing you sent is lost",
+      text: "When the app's server restarts (an update) while a chat answers, the chat and your message stay, also in a new chat on its first reply. Only the reply that was cut off is gone; send again to have it answered.",
+      action: next,
+    },
+  ],
+};
+
 /** Browser panel: references to passages of a web page (#149). */
 const BROWSER_REFERENCES_TOUR: Tour = {
   id: "browser-references-2026-12-01",
@@ -4645,6 +4661,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-restart-keeps-chat",
+    when: "2026-12-01T11:30:00Z",
+    summary:
+      "A restart of the server in the middle of a new chat's first reply no longer loses the chat: it opens again with your message.",
+    tours: [RESTART_KEEPS_CHAT_TOUR],
+  },
   {
     id: "2026-12-01-browser-references",
     when: "2026-12-01T11:00:00Z",

@@ -397,6 +397,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     results.observe(event);
     settle.observe(event);
     plan.observe(event);
+    // omp writes a new chat's file only once its first reply ends: the person's message makes it a chat, so it goes to
+    // disk now and the chat, with that message, survives a restart in the middle of the reply. A failed write is
+    // omp's to report (its persistence notices), as for any other entry.
+    if (event.type === "message_end" && event.message.role === "user")
+      void session.sessionManager.ensureOnDisk().catch(() => undefined);
   });
   // A pause, whoever engaged it, reaches every viewer. The gate is the process's, and this process serves one chat.
   const stopPauseEvents = agentPauseGate.onChange(() =>
