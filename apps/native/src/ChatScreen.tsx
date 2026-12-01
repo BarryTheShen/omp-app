@@ -177,7 +177,9 @@ export function ChatScreen({
               </Glass>
             </Pressable>
           ) : null}
-          {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). */}
+          {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted strip under the status bar keeps the clock readable over the transcript. */}
+          <Glass style={[styles.statusBar, { height: insets.top }]}>{null}</Glass>
           <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
             <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
             <Pressable
@@ -247,6 +249,7 @@ const styles = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
   hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
   older: { paddingVertical: 12 },
+  statusBar: { position: "absolute", top: 0, left: 0, right: 0, borderWidth: 0 },
   top: {
     position: "absolute",
     top: 0,

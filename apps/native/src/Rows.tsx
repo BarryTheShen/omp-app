@@ -114,7 +114,9 @@ function Reply({
     .flatMap((block) => (block.type === "text" && block.text.trim() !== "" ? [block.text] : []))
     .join("\n\n");
   return (
+    // Not one accessibility element: VoiceOver (and the checks) read the reply's text inside it.
     <Pressable
+      accessible={false}
       style={styles.reply}
       disabled={words === ""}
       onLongPress={() => openMessageMenu(words, selectText)}
@@ -213,6 +215,7 @@ function UserMessage({ content }: { content: string }) {
         </Text>
       )}
       <Pressable
+        accessible={false}
         style={styles.user}
         onLongPress={() => openMessageMenu(text, selectText)}
         delayLongPress={350}

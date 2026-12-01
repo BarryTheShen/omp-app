@@ -25,7 +25,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Stop"
     timeout: 60000
-  optional: true
+    optional: true
 - extendedWaitUntil:
     visible: "Send"
     timeout: 90000
