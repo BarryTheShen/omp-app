@@ -199,7 +199,7 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
-    "the Workbench's message box opens a thread from what you type, and keeps what you typed until it is sent",
+    "the Workbench's message box opens a thread with no kind yet, which its chat sorts, and keeps what you typed until it is sent",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -219,10 +219,18 @@ realTest.describe("Workbench", () => {
       await message.press("Enter");
       const thread = panel.getByRole("region", { name: "Thread: When is the job app done?" });
       await expect(thread).toBeVisible();
+      // Not necessarily a question: it opens unsorted, and the chat is asked to give it its kind.
       await expect(transcript(page)).toContainText(
-        '"When is the job app done?" (question), opened by the person for this chat; the title is the whole message',
+        '"When is the job app done?" (no kind yet), opened by the person for this chat; the title is the whole message',
         { timeout: 60_000 },
       );
+      await expect(transcript(page)).toContainText("It has no kind yet: give it the one that fits");
+      const id = /Thread (\w+) "When is the job app done\?"/.exec(
+        await transcript(page).innerText(),
+      )?.[1];
+      expect(id).toBeDefined();
+      await send(page, `call_tool thread_update {"id":"${id}","kind":"feature"}`);
+      await expect(thread).toContainText("made it a Feature", { timeout: 60_000 });
       await thread.getByRole("button", { name: "Threads" }).click();
       await expect(message).toHaveValue("");
       await expect(

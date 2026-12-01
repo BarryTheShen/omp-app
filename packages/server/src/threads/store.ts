@@ -191,6 +191,9 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     case "owner":
       summary.owner = entry.owner;
       break;
+    case "kind":
+      summary.kind = entry.kind;
+      break;
   }
   const words = wordsOf(entry);
   if (words !== null) summary.last = { type: entry.type, text: cut(words), at: entry.at };
@@ -630,6 +633,10 @@ function check(kept: Kept, post: WorkThreadPost): void {
       }
       return;
     }
+    case "kind":
+      if (kept.summary.kind === "briefing")
+        throw new WorkThreadRefused("the daily briefing keeps its own kind");
+      return;
     default:
       return;
   }

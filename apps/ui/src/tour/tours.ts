@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Questions close after 15 minutes; new threads start unsorted (#130). */
+const WORKBENCH_KINDS_TOUR: Tour = {
+  id: "workbench-kinds-2026-12-01",
+  title: "Threads start unsorted",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "The chat sorts what you send",
+      text: "What you type in <b>Workbench</b>'s box opens a thread with no kind yet (a dashed circle): the chat that takes it makes it a bug, feature, task or question. Question threads now close by themselves 15 minutes after their last entry.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone app has omp app's own icon (#128). */
 const IPHONE_ICON_TOUR: Tour = {
   id: "iphone-icon-2026-12-01",
@@ -4293,6 +4309,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-kinds",
+    when: "2026-12-01T01:20:00Z",
+    summary:
+      "What you type in Workbench's box opens a thread with no kind yet, and the chat that takes it sorts it (bug, feature, task or question); New thread offers New first too. Question threads close by themselves 15 minutes after their last entry instead of an hour.",
+    tours: [WORKBENCH_KINDS_TOUR],
+  },
   {
     id: "2026-12-01-iphone-icon",
     when: "2026-12-01T01:13:00Z",

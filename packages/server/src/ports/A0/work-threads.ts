@@ -92,10 +92,16 @@ export function openedNotice(
   // Opened with its title only (the message box, or the form without details): the title is what the person asks.
   const asked = text === "" ? [] : ["", text];
   return [
-    `${named(summary)} (${kind}), opened by the person for this chat${text === "" ? "; the title is the whole message" : ":"}`,
+    `${named(summary)} (${kind === "new" ? "no kind yet" : kind}), opened by the person for this chat${text === "" ? "; the title is the whole message" : ":"}`,
     ...asked,
     ...imagesLine(images),
     "",
+    ...(kind === "new"
+      ? [
+          "It has no kind yet: give it the one that fits (thread_update with kind: bug, feature, task or question) as you take it up.",
+          "",
+        ]
+      : []),
     `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }

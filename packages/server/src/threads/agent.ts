@@ -38,7 +38,7 @@ function issues(error: z.ZodError): string {
 
 const OpenParams = z.object({
   title: z.string(),
-  kind: WorkThreadKind.exclude(["briefing"]),
+  kind: WorkThreadKind.exclude(["new", "briefing"]),
   // The person may open a thread with its title only; a chat says what it is about.
   text: z.string().trim().min(1),
 });
@@ -47,6 +47,10 @@ const ReadParams = z.object({
   state: WorkThreadStateWritten.optional(),
 });
 const IdParams = z.object({ id: WorkThreadId });
+const UpdateParams = z.object({
+  id: WorkThreadId,
+  kind: WorkThreadKind.exclude(["new", "briefing"]).optional(),
+});
 const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
 const ResolveParams = z.object({
   id: WorkThreadId,
@@ -131,6 +135,8 @@ function entryLines(
       return `${head} set it ${entry.state}`;
     case "owner":
       return `${head} handed it to ${entry.owner === null ? "no chat" : entry.owner === chat ? "this chat" : `chat ${entry.owner}`}`;
+    case "kind":
+      return `${head} made it a ${entry.kind}`;
   }
 }
 
@@ -231,15 +237,20 @@ export async function answerThreadCall(
         );
       }
       case "thread_update": {
-        const parsed = IdParams.safeParse(params);
+        const parsed = UpdateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
+        const { id, kind } = parsed.data;
         const { text, progress } = params as { text?: unknown; progress?: unknown };
-        const entry = await post(parsed.data.id, {
+        // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
+        if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
+        if (kind !== undefined && text === undefined && progress === undefined)
+          return said(`Thread ${id} is a ${kind} now.`);
+        const entry = await post(id, {
           type: "update",
           text,
           ...(progress === undefined ? {} : { progress }),
         });
-        return said(`Posted ${entry.id} to thread ${parsed.data.id}.`);
+        return said(`Posted ${entry.id} to thread ${id}.`);
       }
       case "thread_ask": {
         const parsed = IdParams.safeParse(params);

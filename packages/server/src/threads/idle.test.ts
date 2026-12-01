@@ -15,16 +15,18 @@ const CHAT = ThreadId.parse("chat-1");
 const AGENT: WorkThreadAuthor = { kind: "chat", threadId: CHAT, title: "omp-app" };
 
 describe("quick questions close by themselves", () => {
-  test("a Question thread an hour quiet with nothing waiting closes; work threads and waiting questions stay open", async () => {
+  test("a Question thread 15 minutes quiet with nothing waiting closes; work threads, unsorted ones and waiting questions stay open", async () => {
     await Bun.write(join(DATA, ".keep"), "");
     const root = await mkdtemp(join(DATA, "idle-"));
     roots.push(root);
     const clock = { now: 1_000 };
     const store = await WorkThreadStore.open(root, { now: () => clock.now });
-    const open = (title: string, kind: "question" | "bug") =>
+    const open = (title: string, kind: "question" | "bug" | "new") =>
       store.open({ title, kind, text: "x", owner: CHAT }, AGENT);
     const quiet = await open("When is it done?", "question");
     const bug = await open("Slow list", "bug");
+    // Not sorted yet (opened from Workbench's box): it may be real work, so no timer closes it.
+    const unsorted = await open("Make the list faster", "new");
     const waiting = await open("Which limit?", "question");
     await store.post(
       waiting.id,
@@ -34,7 +36,7 @@ describe("quick questions close by themselves", () => {
     clock.now = 1_000 + QUESTION_IDLE_MS / 2;
     const recent = await open("Just asked", "question");
 
-    // Not an hour yet: nothing closes.
+    // Not 15 minutes yet: nothing closes.
     expect(await closeIdleQuestions(store, 1_000 + QUESTION_IDLE_MS - 1)).toEqual([]);
 
     clock.now = 1_000 + QUESTION_IDLE_MS;
@@ -48,7 +50,7 @@ describe("quick questions close by themselves", () => {
     });
     // Its row keeps the thread's own last words, not the closing note every closed question would share.
     expect(closed?.summary.last?.text).toBe("x");
-    for (const id of [bug.id, waiting.id, recent.id])
+    for (const id of [bug.id, unsorted.id, waiting.id, recent.id])
       expect(store.read(id)?.summary.state).toBe("open");
     // Closed ones are left alone after.
     expect(await closeIdleQuestions(store, clock.now + QUESTION_IDLE_MS * 3)).not.toContain(

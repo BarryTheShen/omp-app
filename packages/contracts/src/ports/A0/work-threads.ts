@@ -25,8 +25,11 @@ export const WorkThreadId = z
   .brand<"WorkThreadId">();
 export type WorkThreadId = z.infer<typeof WorkThreadId>;
 
-/** What the thread is about. The daily briefing keeps its own thread. */
-export const WorkThreadKind = z.enum(["bug", "feature", "task", "question", "briefing"]);
+/**
+ * What the thread is about. The daily briefing keeps its own thread. `new`: not sorted yet, as a thread the person opens
+ * from Workbench's message box starts; the chat that takes it gives it its kind (a `kind` entry).
+ */
+export const WorkThreadKind = z.enum(["new", "bug", "feature", "task", "question", "briefing"]);
 export type WorkThreadKind = z.infer<typeof WorkThreadKind>;
 
 /**
@@ -224,6 +227,11 @@ const LinkPost = z.strictObject({ type: z.literal("link"), link: WorkThreadLink 
 const StatePost = z.strictObject({ type: z.literal("state"), state: WorkThreadStateWritten });
 /** The chat that owns the thread changes (null: none, the main chat takes it). */
 const OwnerPost = z.strictObject({ type: z.literal("owner"), owner: ThreadId.nullable() });
+/** What the thread is about, as its chat sorted it (a thread opened as `new` gets its kind this way). */
+const KindPost = z.strictObject({
+  type: z.literal("kind"),
+  kind: WorkThreadKind.exclude(["new", "briefing"]),
+});
 
 export const WorkThreadPost = z.discriminatedUnion("type", [
   UpdatePost,
@@ -235,6 +243,7 @@ export const WorkThreadPost = z.discriminatedUnion("type", [
   LinkPost,
   StatePost,
   OwnerPost,
+  KindPost,
 ]);
 export type WorkThreadPost = z.infer<typeof WorkThreadPost>;
 
@@ -267,6 +276,7 @@ export const WorkThreadEntry = z.discriminatedUnion("type", [
   LinkPost.extend(EntryHead),
   StatePost.extend(EntryHead),
   OwnerPost.extend(EntryHead),
+  KindPost.extend(EntryHead),
 ]);
 export type WorkThreadEntry = z.infer<typeof WorkThreadEntry>;
 

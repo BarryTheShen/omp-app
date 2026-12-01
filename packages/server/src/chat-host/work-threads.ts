@@ -42,7 +42,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Workbench (the app's place for the user's work, one thread per bug, feature or task) keeps what you do for the user where they follow it.",
       "Open a thread for each request that is real work, then post your updates, questions and results in it (thread_update, thread_ask, thread_state, thread_link); the chat gets one line with the thread's id.",
       "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work, so a message asking for several things gets a thread for each; close it (thread_state closed) once it is done.",
-      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself an hour after its last entry, once nothing in it waits on the user, so they can read the answer and follow up first.',
+      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself 15 minutes after its last entry, once nothing in it waits on the user, so they can read the answer and follow up first. A thread the user opens from Workbench\'s box has no kind yet ("new"): give it the fitting one (thread_update with kind) when you take it up.',
       "Answers and messages the user writes in a thread reach you as a notice from the thread. Returns the id.",
     ].join(" "),
     parameters: {
@@ -56,7 +56,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           type: "string",
           enum: ["bug", "feature", "task", "question"],
           description:
-            "bug, feature, task: real work, open until done. question: a quick question or short answer; leave it open once answered, it closes by itself an hour after its last entry once nothing waits on the user",
+            "bug, feature, task: real work, open until done. question: a quick question or short answer; leave it open once answered, it closes by itself 15 minutes after its last entry once nothing waits on the user",
         },
         text: {
           type: "string",
@@ -84,11 +84,21 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_update",
     label: "Post a Workbench update",
     description:
-      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). A long job (a build, tests, a release) can do this itself when it ends: on the app's computer, add `omp-app thread <id> --step <step name or number> [--text <words>] [--close]` to its command (`build.sh && omp-app thread <id> --step Build`), and the step is ticked or the thread closed as the job finishes, without you coming back. Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
+      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). With kind, the thread becomes that kind: a thread the user opened has none yet (\"new\") until you give it one, alone (kind without text) or with your first update. A long job (a build, tests, a release) can do this itself when it ends: on the app's computer, add `omp-app thread <id> --step <step name or number> [--text <words>] [--close]` to its command (`build.sh && omp-app thread <id> --step Build`), and the step is ticked or the thread closed as the job finishes, without you coming back. Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
     parameters: {
       type: "object",
-      properties: { id: ID, text: { type: "string" }, progress: PROGRESS },
-      required: ["id", "text"],
+      properties: {
+        id: ID,
+        text: { type: "string" },
+        progress: PROGRESS,
+        kind: {
+          type: "string",
+          enum: ["bug", "feature", "task", "question"],
+          description:
+            "What the thread is about, when it has no kind yet or the one it has does not fit",
+        },
+      },
+      required: ["id"],
     },
   },
   {
@@ -143,7 +153,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     label: "Open or close a Workbench thread",
     description: [
       'A thread is "open" while there is work on it and "closed" once it is done or dropped, as a repository\'s issues.',
-      "Close a thread as soon as its work is finished, dropped, or merged into another thread; reopen it if the work starts again. When the work ends with a job (a build, a release), let the job close it: `omp-app thread <id> --close` at the end of its command. A question thread is not closed when answered: it closes by itself an hour after its last entry.",
+      "Close a thread as soon as its work is finished, dropped, or merged into another thread; reopen it if the work starts again. When the work ends with a job (a build, a release), let the job close it: `omp-app thread <id> --close` at the end of its command. A question thread is not closed when answered: it closes by itself 15 minutes after its last entry.",
       "Leave only live work open: the user reads the open list as what is still going on. What waits on the user shows by itself from unanswered questions (thread_ask); there is no state for it.",
     ].join(" "),
     parameters: {

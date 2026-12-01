@@ -23,6 +23,7 @@ import {
   Check,
   ChevronRight,
   CircleCheck,
+  CircleDashed,
   CircleDot,
   ListChecks,
   type LucideIcon,
@@ -30,6 +31,7 @@ import {
   Newspaper,
   Plus,
   Sparkles,
+  Tag,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -97,7 +99,9 @@ const WHEN = new Intl.DateTimeFormat("en", {
   minute: "2-digit",
 });
 
+/** The kinds a person picks from; New (not sorted yet) first: the chat that takes the thread gives it its kind. */
 const KINDS: readonly { readonly kind: WorkThreadKind; readonly label: string }[] = [
+  { kind: "new", label: "New" },
   { kind: "bug", label: "Bug" },
   { kind: "feature", label: "Feature" },
   { kind: "task", label: "Task" },
@@ -111,6 +115,7 @@ const kindLabel = (kind: WorkThreadKind): string =>
 
 /** Each kind's mark, as a repository's labels: seen at a glance in the list and the thread's head. */
 const KIND_ICONS: Record<WorkThreadKind, LucideIcon> = {
+  new: CircleDashed,
   bug: Bug,
   feature: Sparkles,
   task: ListChecks,
@@ -345,7 +350,8 @@ function WorkbenchMessage({
       .port(WorkThreadsPort)
       .open({
         ...message,
-        kind: "question",
+        // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
+        kind: "new",
         to: { kind: "chat", threadId: here },
         ...uploadsOf(images),
       })
@@ -366,7 +372,7 @@ function WorkbenchMessage({
       <WorkbenchBox
         client={client}
         label="Message the Workbench"
-        placeholder="Ask this chat something…"
+        placeholder="Tell this chat what you want…"
         text={text}
         setText={setText}
         onSend={send}
@@ -944,6 +950,8 @@ function eventText(
         icon: ChevronRight,
         text: entry.owner === null ? "left it to no chat" : "handed it to a chat",
       };
+    case "kind":
+      return { icon: Tag, text: `made it a ${kindLabel(entry.kind)}` };
     default:
       return null;
   }
@@ -1305,11 +1313,11 @@ export function AskCard({
 /** The New thread form, as it is kept until the thread opens. */
 interface NewThreadForm {
   readonly title: string;
-  readonly kind: "bug" | "feature" | "task" | "question";
+  readonly kind: "new" | "bug" | "feature" | "task" | "question";
   readonly text: string;
 }
-const EMPTY_FORM: NewThreadForm = { title: "", kind: "question", text: "" };
-const FORM_KINDS: readonly string[] = ["bug", "feature", "task", "question"];
+const EMPTY_FORM: NewThreadForm = { title: "", kind: "new", text: "" };
+const FORM_KINDS: readonly string[] = ["new", "bug", "feature", "task", "question"];
 
 /** A kept form read back; null when it is not one. */
 function keptForm(value: unknown): NewThreadForm | null {

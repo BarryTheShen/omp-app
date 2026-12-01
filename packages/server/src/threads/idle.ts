@@ -3,21 +3,22 @@ import type { WorkThreadStore } from "./store";
 
 /**
  * How long a quick question (a thread of kind Question) stays open with nothing new and nothing waiting on the person:
- * an hour (a day until 2026-11-30). Chats leave their answered question threads open for it, so the answer can be read
- * and followed up first.
+ * 15 minutes (an hour until 2026-12-01, a day until 2026-11-30). Chats leave their answered question threads open for
+ * it, so the answer can be read and followed up first.
  */
-export const QUESTION_IDLE_MS = 60 * 60 * 1000;
-/** How often the server looks for them: a question closes within five minutes of its hour. */
-const SWEEP_MS = 5 * 60 * 1000;
+export const QUESTION_IDLE_MS = 15 * 60 * 1000;
+/** How often the server looks for them: a question closes within a minute of its 15. */
+const SWEEP_MS = 60 * 1000;
 const APP = { kind: "app" } as const;
 
 /** What the app writes in a quick question it closes. */
 export const IDLE_CLOSED_TEXT =
-  "Closed after an hour without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.";
+  "Closed after 15 minutes without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.";
 
 /** Every note the app has left closing a question, this one and the ones before: none is a row's preview. */
 export const IDLE_CLOSED_TEXTS: ReadonlySet<string> = new Set([
   IDLE_CLOSED_TEXT,
+  "Closed after an hour without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.",
   "Closed after a day without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.",
 ]);
 
