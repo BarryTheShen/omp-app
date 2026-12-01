@@ -1,4 +1,5 @@
-# The list: the newer chat first; a tap opens it under its title; the edge swipe goes back.
+# The list: newest first; a tap opens the chat at its end (its Markdown answer, its two tool calls folded into one
+# group); the edge swipe goes back.
 appId: app.ompapp.native
 ---
 - extendedWaitUntil:
@@ -8,11 +9,16 @@ appId: app.ompapp.native
     text: "Plan the trip"
     below:
       text: "Fix the build"
+- assertVisible:
+    text: "Long chat"
+    below:
+      text: "Plan the trip"
 - takeScreenshot: list
 - tapOn: "Fix the build"
 - extendedWaitUntil:
-    visible: "The chat's messages come in M3."
-    timeout: 10000
+    visible: ".*missing import.*"
+    timeout: 20000
+- assertVisible: "2 steps"
 - takeScreenshot: chat-open
 - swipe:
     start: 2%, 50%

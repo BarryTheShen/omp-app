@@ -8,6 +8,7 @@ import { DarkTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChatListScreen } from "./ChatListScreen";
+import { ChatScreen } from "./ChatScreen";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
 
@@ -80,11 +81,7 @@ export function Navigator({
             name="Chat"
             options={({ route }) => ({ title: route.params.title, headerBackTitle: "Chats" })}
           >
-            {() => (
-              <View style={styles.placeholder}>
-                <Text style={styles.placeholderText}>The chat's messages come in M3.</Text>
-              </View>
-            )}
+            {({ route }) => <ChatScreen client={client} threadId={route.params.id} />}
           </Stack.Screen>
         </Stack.Navigator>
       </NavigationContainer>
@@ -102,6 +99,4 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   headerAction: { color: colors.accent, fontSize: 17 },
-  placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
-  placeholderText: { color: colors.muted, fontSize: 15 },
 });

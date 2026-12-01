@@ -13,7 +13,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { follow } from "./follow";
+import { follow } from "../../ui/src/follow";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;

@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { silentAbort } from "../vendor/collab-web/components/transcript/Transcript";
+import { silentAbort } from "../vendor/collab-web/lib/abort";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import type { ChatNotice, ChatSnapshot } from "./store";
 

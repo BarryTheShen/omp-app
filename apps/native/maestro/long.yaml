@@ -1,0 +1,25 @@
+# A long chat opens at its last answer; scrolling up loads the older windows of its file until its first question.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Long chat"
+    timeout: 30000
+- tapOn: "Long chat"
+- extendedWaitUntil:
+    visible: "Answer 160\\..*"
+    timeout: 20000
+- takeScreenshot: long-end
+- scrollUntilVisible:
+    element:
+      text: "Question 1:.*"
+    direction: UP
+    timeout: 120000
+    speed: 90
+- takeScreenshot: long-start
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 300
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 10000

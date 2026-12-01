@@ -59,45 +59,104 @@ const dirs = {
   logs: join(root, "logs"),
 };
 await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
-// Two chats in the server's folder, as omp writes them: "Plan the trip" an hour older than "Fix the build". The list
-// shows the newer first.
+// Three chats in the server's folder, written as omp writes them (each entry chained to the one before by `parentId`,
+// which the window reader follows from the end): "Fix the build" (Markdown, tool calls and their results), an hour
+// older "Plan the trip", and two hours older "Long chat", whose 160 exchanges are past one window of the file, so its
+// first messages load only as the reader scrolls up.
 const { sessionBucketPath } = (await import(SESSION_PATHS)) as {
   sessionBucketPath: (cwd: string, sessionsRoot: string) => string;
 };
 const bucket = sessionBucketPath(dirs.workspace, join(dirs.agent, "sessions"));
 await mkdir(bucket, { recursive: true });
-const SEEDED = [
-  { title: "Plan the trip", hoursAgo: 2, ask: "Plan a weekend trip", answer: "Here is a plan." },
-  {
-    title: "Fix the build",
-    hoursAgo: 1,
-    ask: "Why does the build fail?",
-    answer: "A missing import.",
-  },
-];
-for (const chat of SEEDED) {
+
+type Message = Record<string, unknown> & { role: string };
+const text = (value: string) => [{ type: "text", text: value }];
+const reply = (content: unknown[]): Message => ({
+  role: "assistant",
+  content,
+  stopReason: content.some((block) => (block as { type: string }).type === "toolCall")
+    ? "toolUse"
+    : "stop",
+});
+const result = (toolCallId: string, toolName: string, output: string): Message => ({
+  role: "toolResult",
+  toolCallId,
+  toolName,
+  content: text(output),
+  isError: false,
+});
+
+async function seed(title: string, hoursAgo: number, messages: readonly Message[]): Promise<void> {
   const id = crypto.randomUUID();
-  const at = new Date(Date.now() - chat.hoursAgo * 3_600_000);
-  const file = join(bucket, `${at.toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
-  const lines = [
+  const start = Date.now() - hoursAgo * 3_600_000;
+  const at = new Date(start + messages.length * 1000);
+  const file = join(bucket, `${new Date(start).toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
+  const lines: unknown[] = [
     {
       type: "session",
       version: 3,
       id,
-      timestamp: at.toISOString(),
+      timestamp: new Date(start).toISOString(),
       cwd: dirs.workspace,
-      title: chat.title,
-    },
-    { type: "message", id: `${id}-u`, message: { role: "user", content: chat.ask } },
-    {
-      type: "message",
-      id: `${id}-a`,
-      message: { role: "assistant", stopReason: "stop", content: chat.answer },
+      title,
     },
   ];
+  let parentId: string | null = null;
+  messages.forEach((message, index) => {
+    const entryId = `${id.slice(0, 8)}${String(index).padStart(4, "0")}`;
+    const time = start + (index + 1) * 1000;
+    lines.push({
+      type: "message",
+      id: entryId,
+      parentId,
+      timestamp: new Date(time).toISOString(),
+      message: { ...message, timestamp: time },
+    });
+    parentId = entryId;
+  });
   await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
   await utimes(file, at, at);
 }
+
+await seed("Fix the build", 1, [
+  { role: "user", content: "Why does the build fail?" },
+  reply([
+    { type: "text", text: "Checking the build:" },
+    {
+      type: "toolCall",
+      id: "call-read",
+      name: "read",
+      intent: "Reading the build log",
+      arguments: { path: "build.log" },
+    },
+    {
+      type: "toolCall",
+      id: "call-grep",
+      name: "grep",
+      intent: "Finding the import",
+      arguments: { pattern: "import" },
+    },
+  ]),
+  result("call-read", "read", "error: cannot find module './util'"),
+  result("call-grep", "grep", "src/main.ts:1: import { x } from './util'"),
+  reply(
+    text(
+      '## The cause\n\nA missing import: `src/main.ts` imports `./util`, which was renamed.\n\n- Rename it back, or\n- update the import.\n\n```ts\nimport { x } from "./utils";\n```',
+    ),
+  ),
+]);
+await seed("Plan the trip", 2, [
+  { role: "user", content: "Plan a weekend trip" },
+  reply(text("Here is a plan: **Saturday** the lake, **Sunday** the old town.")),
+]);
+await seed(
+  "Long chat",
+  3,
+  Array.from({ length: 160 }, (_, index) => [
+    { role: "user", content: `Question ${index + 1}: ${"what about this? ".repeat(20)}` },
+    reply(text(`Answer ${index + 1}. ${"Here is the reasoning in some detail. ".repeat(24)}`)),
+  ]).flat(),
+);
 
 const serverFile = join(root, "server.ts");
 await writeFile(
@@ -196,6 +255,11 @@ await step("pairs with a one-time code and connects with its key", async () => {
 
 await step("lists the chats newest first, opens one and swipes back", async () => {
   flow("list");
+  return undefined;
+});
+
+await step("opens a long chat at its end and loads its start while scrolling up", async () => {
+  flow("long");
   return undefined;
 });
 

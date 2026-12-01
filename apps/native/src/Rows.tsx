@@ -1,0 +1,379 @@
+/**
+ * The transcript's rows, drawn natively: the same rows the web app draws (`apps/ui/src/chat/rows.ts`), with a reply's
+ * text as native Markdown, each tool call one line (its name and what it is for, a mark when it failed), a run of calls
+ * one folded group, thinking folded.
+ */
+import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
+import { memo, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
+import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
+import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { colors } from "./theme";
+
+const markdownStyle: MarkdownStyle = {
+  paragraph: { color: colors.text, fontSize: 16, lineHeight: 23, marginBottom: 8 },
+  h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
+  h2: { color: colors.text, fontSize: 19, fontWeight: "700", marginTop: 6, marginBottom: 6 },
+  h3: { color: colors.text, fontSize: 17, fontWeight: "600", marginTop: 4, marginBottom: 4 },
+  list: { bulletColor: colors.muted, markerColor: colors.muted, gapWidth: 8, itemSpacing: 4 },
+  code: { color: colors.text, backgroundColor: colors.surface, fontSize: 14 },
+  codeBlock: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    color: colors.text,
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  link: { color: colors.accent, underline: false },
+  blockquote: { borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
+} as MarkdownStyle;
+
+function Md({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  return (
+    <EnrichedMarkdownText
+      markdown={text}
+      flavor="github"
+      markdownStyle={markdownStyle}
+      streamingAnimation={streaming}
+      selectable
+      onLinkPress={({ url }) => void Linking.openURL(url)}
+    />
+  );
+}
+
+/** One line for a tool call: its name and what it is for; a cross when its result failed, a spinner while it runs. */
+function CallLine({
+  name,
+  intent,
+  running,
+  failed,
+}: {
+  name: string;
+  intent?: string;
+  running: boolean;
+  failed: boolean;
+}) {
+  return (
+    <View style={styles.callLine}>
+      {running ? (
+        <ActivityIndicator size="small" color={colors.muted} />
+      ) : (
+        <Text style={[styles.callMark, failed && styles.failed]}>{failed ? "✕" : "›"}</Text>
+      )}
+      <Text style={styles.callText} numberOfLines={1}>
+        <Text style={styles.callName}>{name}</Text>
+        {intent === undefined ? "" : `  ${intent}`}
+      </Text>
+    </View>
+  );
+}
+
+function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (redacted) return <Text style={styles.muted}>Thinking (hidden)</Text>;
+  return (
+    <Pressable onPress={() => setOpen(!open)} accessibilityRole="button">
+      <Text style={styles.muted}>{open ? "▾ Thinking" : "▸ Thinking"}</Text>
+      {open ? <Text style={styles.thinking}>{text}</Text> : null}
+    </Pressable>
+  );
+}
+
+function Reply({
+  message,
+  results,
+  streaming,
+}: {
+  message: AssistantMessage;
+  results: ReadonlyMap<string, ToolResultMessage>;
+  streaming: boolean;
+}) {
+  const last = message.content.length - 1;
+  return (
+    <View style={styles.reply}>
+      {message.content.map((block, index) => {
+        const key = `${index}`;
+        switch (block.type) {
+          case "text":
+            return block.text.trim() === "" ? null : (
+              <Md key={key} text={block.text} streaming={streaming && index === last} />
+            );
+          case "thinking":
+            return <Thinking key={key} text={block.thinking} redacted={false} />;
+          case "redactedThinking":
+            return <Thinking key={key} text="" redacted />;
+          case "toolCall": {
+            const result = results.get(block.id);
+            return (
+              <CallLine
+                key={key}
+                name={block.name}
+                {...(block.intent === undefined ? {} : { intent: block.intent })}
+                running={result === undefined && streaming}
+                failed={result?.isError === true}
+              />
+            );
+          }
+          default:
+            return null;
+        }
+      })}
+      {message.stopReason === "error" || message.stopReason === "aborted" ? (
+        <Text style={[styles.muted, styles.failed]}>
+          {message.stopReason === "aborted" ? "Stopped" : (message.errorMessage ?? "Failed")}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function UserMessage({ content }: { content: string }) {
+  const notice = splitAppNotice(content);
+  if (notice !== null)
+    return (
+      <View style={styles.notice}>
+        <Text style={styles.noticeHead}>From {notice.source}</Text>
+        <Md text={notice.text} />
+      </View>
+    );
+  const { text: withoutContext, context } = splitHostContext(content);
+  const { text, files } = splitAttached(withoutContext);
+  return (
+    <View style={styles.userWrap}>
+      {context === null ? null : (
+        <Text style={styles.tag} numberOfLines={1}>
+          {context.title ?? context.host}
+        </Text>
+      )}
+      <View style={styles.user}>
+        {text.trim() === "" ? null : (
+          <Text style={styles.userText} selectable>
+            {text}
+          </Text>
+        )}
+        {files.map((file) => (
+          <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
+            📎 {file.name}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Entry({
+  entry,
+  results,
+}: {
+  entry: SessionEntry;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  switch (entry.type) {
+    case "message": {
+      const role: string = entry.message.role;
+      if (role === "user") return <UserMessage content={contentText(entry.message.content)} />;
+      if (role === "assistant")
+        return (
+          <Reply message={entry.message as AssistantMessage} results={results} streaming={false} />
+        );
+      if (role === "custom") {
+        const custom = entry.message as unknown as { customType: string; content: unknown };
+        return (
+          <View style={styles.notice}>
+            <Text style={styles.noticeHead}>{custom.customType}</Text>
+            <Md text={contentText(custom.content)} />
+          </View>
+        );
+      }
+      return null;
+    }
+    case "custom_message":
+      return (
+        <View style={styles.notice}>
+          <Text style={styles.noticeHead}>{entry.customType}</Text>
+          <Md text={contentText(entry.content)} />
+        </View>
+      );
+    case "compaction":
+      return <Text style={styles.divider}>Context compacted</Text>;
+    case "branch_summary":
+      return <Text style={styles.divider}>Branch summary</Text>;
+    case "model_change":
+      return <Text style={styles.divider}>Model → {entry.model}</Text>;
+    case "thinking_level_change":
+      return <Text style={styles.divider}>Thinking → {entry.thinkingLevel ?? "off"}</Text>;
+    default:
+      return null;
+  }
+}
+
+/** A run of tool calls, folded to one line: how many, and what the last lead-in or call was for. */
+function Group({
+  items,
+  busy,
+  results,
+}: {
+  items: readonly GroupItem[];
+  busy: boolean;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  const [open, setOpen] = useState(false);
+  const calls = items.filter((item) => item.kind === "call");
+  const running = calls.some((call) => call.pending && !results.has(call.id)) || busy;
+  const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
+  const lastLead = [...items].reverse().find((item) => item.kind === "lead");
+  const lastCall = calls[calls.length - 1];
+  const title =
+    lastLead?.kind === "lead"
+      ? lastLead.text
+      : lastCall === undefined
+        ? ""
+        : (lastCall.intent ?? lastCall.name);
+  return (
+    <Pressable
+      onPress={() => setOpen(!open)}
+      accessibilityRole="button"
+      accessibilityLabel={`${calls.length} steps`}
+      style={styles.group}
+    >
+      <View style={styles.callLine}>
+        {running ? (
+          <ActivityIndicator size="small" color={colors.muted} />
+        ) : (
+          <Text style={styles.callMark}>{open ? "▾" : "▸"}</Text>
+        )}
+        <Text style={styles.callText} numberOfLines={1}>
+          <Text style={styles.callName}>{calls.length} steps</Text>
+          {failed > 0 ? <Text style={styles.failed}>{`  ${failed} failed`}</Text> : null}
+          {title === "" ? "" : `  ${title}`}
+        </Text>
+      </View>
+      {open
+        ? items.map((item) =>
+            item.kind === "call" ? (
+              <CallLine
+                key={item.id}
+                name={item.name}
+                {...(item.intent === undefined ? {} : { intent: item.intent })}
+                running={item.pending && !results.has(item.id)}
+                failed={results.get(item.id)?.isError === true}
+              />
+            ) : item.kind === "thinking" ? (
+              <Thinking key={item.key} text={item.text} redacted={item.redacted} />
+            ) : (
+              <Text key={item.key} style={styles.lead}>
+                {item.text}
+              </Text>
+            ),
+          )
+        : null}
+    </Pressable>
+  );
+}
+
+export const RowView = memo(function RowView({
+  row,
+  results,
+}: {
+  row: TranscriptRow;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  let body: React.ReactNode;
+  switch (row.kind) {
+    case "entry":
+      body = <Entry entry={row.entry} results={results} />;
+      break;
+    case "stream":
+      body = <Reply message={row.message} results={results} streaming />;
+      break;
+    case "tools":
+      body = (
+        <View>
+          {row.tools.map((tool) => (
+            <CallLine
+              key={tool.toolCallId}
+              name={tool.toolName}
+              {...(tool.intent === undefined ? {} : { intent: tool.intent })}
+              running
+              failed={false}
+            />
+          ))}
+        </View>
+      );
+      break;
+    case "toolgroup":
+      body = <Group items={row.items} busy={row.busy === true} results={results} />;
+      break;
+    case "working":
+      body = (
+        <View style={styles.callLine}>
+          <ActivityIndicator size="small" color={colors.muted} />
+          <Text style={styles.muted}>Working…</Text>
+        </View>
+      );
+      break;
+    case "failure":
+      body = <Text style={[styles.muted, styles.failed]}>{row.error}</Text>;
+      break;
+    case "notice":
+      body = <Text style={styles.muted}>{row.notice.text}</Text>;
+      break;
+    case "shell":
+      body = (
+        <View style={styles.shell}>
+          <Text style={styles.mono}>
+            {row.run.method === "python" ? "$ " : "! "}
+            {row.run.input}
+          </Text>
+          {row.run.output === "" ? null : (
+            <Text style={styles.mono} numberOfLines={12}>
+              {row.run.output}
+            </Text>
+          )}
+        </View>
+      );
+      break;
+  }
+  return <View style={styles.row}>{body}</View>;
+});
+
+const styles = StyleSheet.create({
+  row: { paddingHorizontal: 16, paddingVertical: 6 },
+  reply: { gap: 4 },
+  userWrap: { alignItems: "flex-end", gap: 4 },
+  user: {
+    maxWidth: "86%",
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  userText: { color: colors.text, fontSize: 16, lineHeight: 22 },
+  tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
+  file: { color: colors.muted, fontSize: 14 },
+  notice: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.border,
+    paddingLeft: 10,
+    gap: 2,
+  },
+  noticeHead: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
+  callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
+  callText: { flex: 1, color: colors.muted, fontSize: 14 },
+  callName: { color: colors.text, fontWeight: "600" },
+  group: { gap: 2 },
+  lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
+  muted: { color: colors.muted, fontSize: 14 },
+  thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  failed: { color: colors.danger },
+  divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
+  shell: { backgroundColor: colors.surface, borderRadius: 8, padding: 10, gap: 6 },
+  mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
+});
