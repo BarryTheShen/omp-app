@@ -80,7 +80,12 @@ realTest.describe("Workbench", () => {
       await expect(card.getByRole("radio", { name: "After" })).toBeChecked();
       const sendAnswers = card.getByRole("button", { name: "Send 1 answer now" });
       await expect(sendAnswers).toBeEnabled();
-      await card.getByRole("textbox", { name: "Your answer" }).fill("Keep it small");
+      const ownAnswer = card.getByRole("textbox", { name: "Your answer", exact: true });
+      await ownAnswer.fill("Keep it small");
+      await card.getByRole("button", { name: "Add a note" }).first().click();
+      await card
+        .getByRole("textbox", { name: "Note on your answer" })
+        .fill("Only if it stays quick");
       // Half an answer is kept: going back to the list and opening the thread again finds it.
       await thread.getByRole("button", { name: "Threads" }).click();
       // In the list, a thread that waits on you has its mark lit amber, and so does Workbench's button.
@@ -90,7 +95,10 @@ realTest.describe("Workbench", () => {
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-waits-dark.png") });
       await panel.getByRole("button", { name: /^Slow new chat, Open/ }).click();
-      await expect(card.getByRole("textbox", { name: "Your answer" })).toHaveValue("Keep it small");
+      await expect(ownAnswer).toHaveValue("Keep it small");
+      await expect(card.getByRole("textbox", { name: "Note on your answer" })).toHaveValue(
+        "Only if it stays quick",
+      );
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-ask-dark.png") });
       await card.getByRole("button", { name: "Send answers" }).click();
@@ -104,6 +112,8 @@ realTest.describe("Workbench", () => {
       const answered = thread.getByRole("region", { name: "Answered questions" });
       await expect(answered).toContainText("Answered");
       await expect(answered).toContainText("Order: After");
+      // The note sent with an answer is on the receipt too.
+      await expect(answered).toContainText("Note: Only if it stays quick");
       // Answered: the thread waits on nobody, so it has no "Waiting on you" label.
       await thread.getByRole("button", { name: "Threads" }).click();
       await expect(panel.getByRole("button", { name: "Slow new chat, Open" })).toBeVisible();

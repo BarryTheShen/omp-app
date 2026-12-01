@@ -1324,6 +1324,11 @@ export function AskCard({
               : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
                   "; ",
                 );
+          // The note that went with the answer, as the chat got it; not the mark of an answer given in the chat.
+          const note =
+            answer === undefined || answer.skipped || answer.note === WORK_THREAD_ANSWERED_IN_CHAT
+              ? undefined
+              : answer.note;
           return (
             <div key={record.id} className="flex flex-col gap-0.5">
               <span className="text-xs text-t3">{record.question}</span>
@@ -1334,6 +1339,12 @@ export function AskCard({
                 )}
                 {said}
               </p>
+              {note !== undefined && (
+                <p className="text-sm break-words whitespace-pre-wrap text-t2">
+                  <span className="text-t3">Note: </span>
+                  {note}
+                </p>
+              )}
             </div>
           );
         })}

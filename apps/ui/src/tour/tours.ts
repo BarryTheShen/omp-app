@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** The Answered card shows each answer's note (#141). */
+const WORKBENCH_RECEIPT_NOTE_TOUR: Tour = {
+  id: "workbench-receipt-note-2026-12-01",
+  title: "Notes on answered questions",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Your note stays with your answer",
+      text: "In <b>Workbench</b>, once a thread's questions are sent, the <b>Answered</b> card shows each answer with the note you added to it.",
+      action: next,
+    },
+  ],
+};
+
 /** The person picks a thread's kind (#139). */
 const WORKBENCH_KIND_PICK_TOUR: Tour = {
   id: "workbench-kind-pick-2026-12-01",
@@ -4469,6 +4485,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-receipt-note",
+    when: "2026-12-01T06:04:00Z",
+    summary:
+      "Workbench's Answered card shows the note you added to an answer, under that answer, as the chat got it.",
+    tours: [WORKBENCH_RECEIPT_NOTE_TOUR],
+  },
   {
     id: "2026-12-01-workbench-kind-pick",
     when: "2026-12-01T04:25:00Z",
