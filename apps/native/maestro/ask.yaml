@@ -1,5 +1,5 @@
 # omp asks (its question form, from the fake model's ask tool): the card shows the question and its answers; picking
-# one and Submit sends it to omp, the card goes, and omp's reply names the answer.
+# one and Submit sends it to omp, the card goes, and omp ends its turn (sim-check.ts reads the answer on the server).
 appId: app.ompapp.native
 ---
 # Each flow starts from the chat list, whatever the one before left open.
@@ -9,7 +9,8 @@ appId: app.ompapp.native
     visible: "New chat"
     timeout: 30000
 - tapOn: "New chat"
-- tapOn: "Message"
+- tapOn:
+    id: "message-box"
 - inputText: "ask_user please"
 - tapOn: "Send"
 - extendedWaitUntil:
@@ -22,7 +23,11 @@ appId: app.ompapp.native
     notVisible: "Submit"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "(?s).*tool said.*"
+    visible: "Stop"
+    timeout: 60000
+  optional: true
+- extendedWaitUntil:
+    visible: "Send"
     timeout: 90000
 - takeScreenshot: answered
 - swipe:

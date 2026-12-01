@@ -68,6 +68,7 @@ export function Composer({
           placeholderTextColor={colors.muted}
           multiline
           accessibilityLabel="Message"
+          testID="message-box"
         />
         <Pressable
           accessibilityRole="button"

@@ -334,6 +334,7 @@ function ReplyBox({ client, id }: { client: AppClient; id: WorkThreadSummary["id
           placeholderTextColor={colors.muted}
           multiline
           accessibilityLabel="Reply in this thread"
+          testID="thread-reply"
         />
         <Pressable
           accessibilityRole="button"

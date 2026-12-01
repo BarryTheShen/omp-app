@@ -18,8 +18,10 @@ appId: app.ompapp.native
       text: "Plan the trip"
 - takeScreenshot: list
 - tapOn: "Fix the build"
+# The question (plain text) and the folded steps; the Markdown answer is in the screenshot (its text is not exposed as
+# text the flow can read).
 - extendedWaitUntil:
-    visible: "(?s).*missing import.*"
+    visible: "Why does the build fail?"
     timeout: 20000
 - assertVisible: "2 steps"
 - takeScreenshot: chat-open

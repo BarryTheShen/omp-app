@@ -230,6 +230,54 @@ async function own(path: string, body?: unknown): Promise<unknown> {
   return answer.json();
 }
 
+// The server as `omp-app` on its own computer reaches it (the launch token): to read what the flows did there.
+type Port = Record<string, (args: unknown) => Promise<unknown>>;
+const { createAppClient } = (await import(join(ROOT, "packages/client/src/index.ts"))) as {
+  createAppClient: (options: Record<string, unknown>) => {
+    port: (port: unknown) => Port;
+    dispose: () => void;
+  };
+};
+const contracts = (await import(join(ROOT, "packages/contracts/src/index.ts"))) as Record<
+  string,
+  unknown
+>;
+const serverClient = createAppClient({
+  url: `${ready.url.replace(/^http/, "ws")}/ws`,
+  token: ready.token,
+  webSocketFactory: (url: string, protocols?: string[]) =>
+    new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
+});
+const port = (name: string): Port => serverClient.port(contracts[name]);
+
+/** A chat's entries as its file holds them, found by its first message; "" until omp wrote it. */
+async function chatText(firstPrompt: string): Promise<string> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const listed = (await port("SessionFileStore").listSessions?.({
+    folder: info.launchFolder,
+    limit: 50,
+  })) as { sessions: { firstPrompt: string | null; sessionFile: string }[] };
+  const session = listed.sessions.find(
+    (each) => each.firstPrompt?.startsWith(firstPrompt) === true,
+  );
+  if (session === undefined) return "";
+  const window = (await port("SessionFileStore").readEntryWindow?.({
+    sessionFile: session.sessionFile,
+    byteBudget: 1_048_576,
+  })) as { entries: unknown[] };
+  return JSON.stringify(window.entries);
+}
+
+/** Waits until the chat's file holds `words` (omp writes it when a turn ends). */
+async function chatHolds(firstPrompt: string, words: string): Promise<void> {
+  const until = Date.now() + 60_000;
+  while (Date.now() < until) {
+    if ((await chatText(firstPrompt).catch(() => "")).includes(words)) return;
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+  throw new Error(`the chat "${firstPrompt}" does not hold "${words}"`);
+}
+
 // ---- Steps -------------------------------------------------------------------------------------------------------
 
 /** Runs one Maestro flow on the simulator, its screenshots going to the output folder. */
@@ -284,7 +332,8 @@ await step("opens a long chat at its end and loads its start while scrolling up"
 
 await step("starts a new chat, sends a message and shows the answer", async () => {
   flow("send");
-  return undefined;
+  await chatHolds("hello from the native app", "pong");
+  return "omp answered pong";
 });
 
 await step("queues a message while omp answers; Stop brings it back into the box", async () => {
@@ -294,50 +343,29 @@ await step("queues a message while omp answers; Stop brings it back into the box
 
 await step("answers omp's question form; omp goes on with the answer", async () => {
   flow("ask");
-  return undefined;
+  await chatHolds("ask_user please", "SQLite");
+  return "omp got SQLite";
 });
 
 await step(
   "Workbench: a chat's thread, its question answered and a reply sent from the phone",
   async () => {
     flow("wb-open");
-    const { createAppClient } = (await import(join(ROOT, "packages/client/src/index.ts"))) as {
-      createAppClient: (options: Record<string, unknown>) => {
-        port: (port: unknown) => Record<string, (args: unknown) => Promise<unknown>>;
-        dispose: () => void;
-      };
+    const list = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string }[];
     };
-    const { WorkThreadsPort } = (await import(join(ROOT, "packages/contracts/src/index.ts"))) as {
-      WorkThreadsPort: unknown;
+    const thread = list.threads.find((each) => each.title === "Native check");
+    if (thread === undefined) throw new Error("the chat's thread was not opened");
+    flow("wb-answer", { THREAD_ID: thread.id });
+    const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
+      entries: { type: string; text?: string; answer?: { picked: string[] } }[];
     };
-    const client = createAppClient({
-      url: `${ready.url.replace(/^http/, "ws")}/ws`,
-      token: ready.token,
-      webSocketFactory: (url: string, protocols?: string[]) =>
-        new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
-    });
-    try {
-      const list = (await client.port(WorkThreadsPort).list?.({})) as {
-        threads: { id: string; title: string }[];
-      };
-      const thread = list.threads.find((each) => each.title === "Native check");
-      if (thread === undefined) throw new Error("the chat's thread was not opened");
-      flow("wb-answer", { THREAD_ID: thread.id });
-      const read = (await client.port(WorkThreadsPort).read?.({ id: thread.id })) as {
-        entries: { type: string; text?: string; answer?: { picked: string[] } }[];
-      };
-      const answered = read.entries.some(
-        (entry) => entry.answer?.picked.includes("Right") === true,
-      );
-      const replied = read.entries.some(
-        (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
-      );
-      if (!answered || !replied)
-        throw new Error(`thread holds answer ${answered}, reply ${replied}`);
-      return `thread ${thread.id}`;
-    } finally {
-      client.dispose();
-    }
+    const answered = read.entries.some((entry) => entry.answer?.picked.includes("Right") === true);
+    const replied = read.entries.some(
+      (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
+    );
+    if (!answered || !replied) throw new Error(`thread holds answer ${answered}, reply ${replied}`);
+    return `thread ${thread.id}`;
   },
 );
 
@@ -355,6 +383,7 @@ await step("goes back to pairing when the server removes this iPhone", async () 
   return undefined;
 });
 
+serverClient.dispose();
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log (it writes to its log folder, not to its output), for a step that failed on its side.

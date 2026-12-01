@@ -8,11 +8,16 @@ appId: app.ompapp.native
     visible: "New chat"
     timeout: 30000
 - tapOn: "New chat"
-- tapOn: "Message"
+- tapOn:
+    id: "message-box"
 - inputText: 'call_tool thread_open {"title":"Native check","kind":"task","text":"Check the **native** Workbench"}'
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "(?s).*tool said.*"
+    visible: "Stop"
+    timeout: 60000
+  optional: true
+- extendedWaitUntil:
+    visible: "Send"
     timeout: 90000
 - swipe:
     start: 2%, 50%

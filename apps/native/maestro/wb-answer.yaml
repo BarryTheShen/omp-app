@@ -6,11 +6,16 @@ appId: app.ompapp.native
 - launchApp:
     stopApp: true
 - tapOn: "call_tool thread_open.*"
-- tapOn: "Message"
+- tapOn:
+    id: "message-box"
 - inputText: 'call_tool thread_ask {"id":"${THREAD_ID}","questions":[{"id":"way","question":"Which way?","options":[{"label":"Left"},{"label":"Right"}],"multi":false}]}'
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "(?s).*tool said.*"
+    visible: "Stop"
+    timeout: 60000
+  optional: true
+- extendedWaitUntil:
+    visible: "Send"
     timeout: 90000
 - tapOn: "Workbench"
 - extendedWaitUntil:
@@ -26,7 +31,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answers sent to the chat"
     timeout: 20000
-- tapOn: "Reply in this thread"
+- tapOn:
+    id: "thread-reply"
 - inputText: "Looks good from the phone"
 - takeScreenshot: thread-typing
 - tapOn: "Send reply"

@@ -9,14 +9,16 @@ appId: app.ompapp.native
     visible: "New chat"
     timeout: 30000
 - tapOn: "New chat"
-- tapOn: "Message"
+- tapOn:
+    id: "message-box"
 - inputText: "stream_steady please"
 - tapOn: "Send"
 # With nothing typed while omp works, the box's button is Stop.
 - extendedWaitUntil:
     visible: "Stop"
     timeout: 90000
-- tapOn: "Message"
+- tapOn:
+    id: "message-box"
 - inputText: "queued while it works"
 - tapOn: "Queue"
 - extendedWaitUntil:
