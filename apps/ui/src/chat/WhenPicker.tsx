@@ -3,46 +3,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { HourFace } from "../settings/HourDial";
-import { localInput } from "./taskTime";
+import { localInput, quickTimes, timeWords } from "./taskTime";
 
 /** The minutes a time can be set to. */
 export const MINUTES = [0, 15, 30, 45] as const;
-const QUARTER_MS = 15 * 60_000;
 
 const two = (value: number): string => String(value).padStart(2, "0");
-
-/** An hour from `now`, to the next quarter: the time a message for later starts at, and the first quick time. */
-export const inAnHour = (now: number): number =>
-  Math.ceil((now + 60 * 60_000) / QUARTER_MS) * QUARTER_MS;
-
-/** The quick choices above the picker, from `now`: in an hour (to the next quarter), tonight at 11 p.m., tomorrow at 9. */
-export function quickTimes(now: number): { readonly label: string; readonly at: number }[] {
-  const at = (days: number, hour: number): number => {
-    const day = new Date(now);
-    day.setDate(day.getDate() + days);
-    day.setHours(hour, 0, 0, 0);
-    return day.getTime();
-  };
-  const tonight = at(0, 23);
-  return [
-    { label: "In an hour", at: inAnHour(now) },
-    tonight > now
-      ? { label: "Tonight, 11 p.m.", at: tonight }
-      : { label: "Tomorrow night, 11 p.m.", at: at(1, 23) },
-    { label: "Tomorrow, 9 a.m.", at: at(1, 9) },
-  ];
-}
-
-/** When a time set in the picker goes, in words: "Mon, Nov 16, 9:15 PM". */
-export function timeWords(ms: number): string {
-  return new Date(ms).toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 /**
  * A day and a time that every browser lets you pick (a `datetime-local` field pops up only a calendar in Firefox and

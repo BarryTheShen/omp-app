@@ -333,6 +333,8 @@ export function ChatScreen({
                   planMode={snapshot.planMode}
                   refill={refill}
                   sheetAsked={sheetAsked}
+                  pausedAt={snapshot.pausedAt}
+                  held={snapshot.held}
                 />
               </View>
             </View>

@@ -20,6 +20,8 @@ import {
   FileSearchPort,
   type FolderPath,
   SessionFileStore,
+  TasksPort,
+  type TaskWhen,
   type ThreadId,
 } from "@omp-app/contracts";
 import {
@@ -296,6 +298,39 @@ export class NativeChat {
     await this.#whenOpen();
     const restored = await this.#request("abort_and_restore_queue", {});
     return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
+  }
+
+  /**
+   * Holds every agent of the chat (main, subagents, advisor) at its next step, as omp's `/pause` does: a reply or tool
+   * already under way finishes, nothing new starts. Every viewer hears it (`pause_changed`).
+   */
+  async pause(): Promise<void> {
+    await this.#whenOpen();
+    if (this.#threadId === null) return;
+    await this.#request("pause", {});
+  }
+
+  /** Releases the pause: held agents go on, and queued messages send. */
+  async resume(): Promise<void> {
+    if (this.#threadId === null) return;
+    await this.#request("resume", {});
+  }
+
+  /** Takes a queued message back out of its queue, with its pictures; null when omp already delivered it. */
+  async takeQueued(
+    message: string,
+    queue: "steering" | "followUp",
+  ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
+    const result = await this.#request("remove_queued_message", { message, queue });
+    if (!result.removed) return null;
+    return { text: result.text, images: result.images ?? [] };
+  }
+
+  /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
+  async queueTask(text: string, when: TaskWhen): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("Send a first message, then queue more for later.");
+    await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
   }
 
   /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */

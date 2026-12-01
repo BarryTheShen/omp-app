@@ -1,13 +1,17 @@
 /**
  * The message box, a floating card as in the ChatGPT and Claude apps: the text on top, one round button under it on
  * the right. ↑ sends to an idle chat; while omp works ↑ queues (the message waits for the reply's end) and, with nothing
- * typed, ■ stops (the queued messages come back into the box). A message that fails to send, or that Stop took back
- * before omp started it, comes back too. What is typed is kept per chat (`draft`), across switching chats. Photos and
- * files (＋) show above the text; a file uploads into the chat's folder at once, and Send waits for it.
+ * typed, ■ stops (the queued messages come back into the box). A touch and hold on ↑ queues the message for later
+ * (when the chat is free, after its usage window resets, or at a time). While omp works, ⏸ pauses every agent at its
+ * next step (as `/pause`), ▶ resumes. The queued messages show above the box, each with Edit. A message that fails to
+ * send, or that Stop took back before omp started it, comes back too. What is typed is kept per chat (`draft`), across
+ * switching chats. Photos and files (＋) show above the text; a file uploads into the chat's folder at once, and Send
+ * waits for it.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
+  type TaskWhen,
   WorkspaceFilesPort,
   WorkspaceRelativePath,
   withAttached,
@@ -15,9 +19,19 @@ import {
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import { quickTimes } from "../../ui/src/chat/taskTime";
 import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { chooseRow, type MenuRow } from "./boxMenu";
@@ -25,8 +39,12 @@ import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { useKeyboardUp } from "./keyboard";
+import { PausedRow, QueueRows } from "./QueueRows";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
+
+/** omp's `/pause`: the box pauses the chat itself rather than sending it. */
+const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 
 /** `next` before `current` in the box, a blank line between. */
 const joined = (next: string, current: string): string =>
@@ -68,6 +86,8 @@ export function Composer({
   planMode,
   refill,
   sheetAsked,
+  pausedAt,
+  held,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -83,6 +103,9 @@ export function Composer({
   refill: Refill | null;
   /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
   sheetAsked: number;
+  /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
+  pausedAt: number | null;
+  held: readonly string[];
 }) {
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -127,7 +150,80 @@ export function Composer({
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
   const typed = text.trim() !== "" || attached.length > 0;
-  const queued = queue.steering.length + queue.followUp.length;
+
+  /** Queue for later (#14), from a touch and hold on Send: the typed words become a task for this chat. */
+  function queueLater() {
+    const value = text.trim();
+    if (value === "" || attached.length > 0) {
+      setProblem("Queue for later takes typed words alone.");
+      return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const choices: { label: string; when: TaskWhen }[] = [
+      { label: "When this chat is free", when: { kind: "free" } },
+      { label: "After its usage window resets", when: { kind: "reset" } },
+      ...quickTimes(Date.now()).map((quick) => ({
+        label: quick.label,
+        when: { kind: "at", at: quick.at } as const,
+      })),
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: "Queue this message for later",
+        options: [...choices.map((choice) => choice.label), "Cancel"],
+        cancelButtonIndex: choices.length,
+      },
+      (index) => {
+        const choice = choices[index];
+        if (choice === undefined) return;
+        setProblem(null);
+        chat.queueTask(value, choice.when).then(
+          () => {
+            // Only what was queued leaves the box; anything typed since stays.
+            setText((now) => (now.trim() === value ? "" : now));
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          },
+          (error: unknown) =>
+            setProblem(`Not queued: ${error instanceof Error ? error.message : String(error)}`),
+        );
+      },
+    );
+  }
+
+  /** Edit on a queued message: out of omp's queue and back into the box, with its pictures. */
+  function takeBack(message: string, queueName: "steering" | "followUp") {
+    setProblem(null);
+    chat.takeQueued(message, queueName).then(
+      (taken) => {
+        if (taken === null) return;
+        setText((current) => joined(taken.text, current));
+        setAttached((current) => [
+          ...taken.images.map(
+            (image): Attached => ({
+              kind: "image",
+              key: nextKey(),
+              picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+            }),
+          ),
+          ...current,
+        ]);
+      },
+      (error: unknown) =>
+        setProblem(
+          `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
+  }
+
+  function pauseOrResume() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setProblem(null);
+    (pausedAt === null ? chat.pause() : chat.resume()).catch((error: unknown) =>
+      setProblem(
+        `${pausedAt === null ? "Not paused" : "Not resumed"}: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
+  }
 
   const keep = useRef(onDraft);
   keep.current = onDraft;
@@ -212,8 +308,16 @@ export function Composer({
     setText("");
     setAttached([]);
     setProblem(null);
+    // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
+    if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
+      pauseOrResume();
+      return;
+    }
+    const message = withAttached(value, files);
     try {
-      await chat.send(withAttached(value, files), mode, images);
+      await chat.send(message, mode, images);
+      // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
+      if (pausedAt !== null) chat.store.holdMessage(message);
     } catch (error) {
       setText((current) => joined(value, current));
       setAttached((current) => [...items, ...current]);
@@ -245,11 +349,10 @@ export function Composer({
       style={[styles.wrap, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 8) }]}
       pointerEvents="box-none"
     >
-      {queued > 0 ? (
-        <Text style={styles.note}>
-          {queued} {queued === 1 ? "message waits" : "messages wait"} for the reply's end
-        </Text>
-      ) : null}
+      {pausedAt === null ? null : (
+        <PausedRow pausedAt={pausedAt} held={held} onResume={pauseOrResume} />
+      )}
+      <QueueRows queue={queue} onEdit={takeBack} />
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       {menu.trigger === null ? null : (
         <BoxMenuPanel
@@ -347,11 +450,28 @@ export function Composer({
             </Pressable>
           ) : null}
           <View style={styles.grow} />
+          {working || pausedAt !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
+              onPress={pauseOrResume}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+            >
+              <Icon
+                name={pausedAt === null ? "pause.fill" : "play.fill"}
+                size={13}
+                color={colors.text}
+              />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={action.label}
             disabled={!action.enabled}
             onPress={action.run}
+            onLongPress={stopping ? undefined : queueLater}
+            accessibilityHint={stopping ? undefined : "Touch and hold to queue it for later"}
             hitSlop={8}
             style={({ pressed }) => [
               styles.button,
@@ -386,16 +506,6 @@ export function Composer({
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 10, paddingTop: 6, gap: 4 },
-  note: {
-    alignSelf: "center",
-    color: colors.muted,
-    fontSize: 13,
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    overflow: "hidden",
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
   card: {
     backgroundColor: colors.surface,

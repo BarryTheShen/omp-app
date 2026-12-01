@@ -458,6 +458,11 @@ await step(
   async () => flow("f6-menus"),
 );
 
+await step(
+  "F7: a queued message shows as a row and Edit takes it back; Pause and Resume; touch and hold ↑ queues for later",
+  async () => flow("f7-queue"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

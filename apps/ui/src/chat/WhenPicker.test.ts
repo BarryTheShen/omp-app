@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { quickTimes } from "./WhenPicker";
+import { quickTimes } from "./taskTime";
 
 /** A local time on 2026-11-16, as `new Date(y, m, d, h, min)` reads it in this browser's zone. */
 const local = (day: number, hour: number, minute: number): number =>
