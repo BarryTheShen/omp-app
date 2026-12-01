@@ -60,6 +60,9 @@ remove the iPhone in the first server's Devices too.
   type in (on the chat, say) to put the keyboard away, as in Messages.
 - **The whole screen** is the app's, edge to edge: the chat list starts right under the status bar (the Home Screen
   web app had to leave room there for a blur iOS draws over it).
+- **Scrolling and motion** follow the screen's own rate: 120 frames a second on a ProMotion iPhone, where Safari and
+  the Home Screen web app stay at 60. (iOS holds a web page at 60; the app lifts that with a setting of WebKit's own
+  that only an app outside the App Store may use.)
 
 ## The widget
 

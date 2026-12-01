@@ -3239,6 +3239,22 @@ const VSCODE_REFERENCES_TOUR: Tour = {
   ],
 };
 
+/** The iPhone app draws at the screen's own rate, 120 Hz on ProMotion (#156). */
+const IPHONE_120HZ_TOUR: Tour = {
+  id: "iphone-120hz-2026-12-01",
+  title: "Smoother scrolling in the iPhone app",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: TRANSCRIPT,
+      title: "120 frames a second",
+      text: "On a ProMotion iPhone the app now scrolls and moves at 120 frames a second, twice the rate a web page gets in Safari.",
+      action: next,
+    },
+  ],
+};
+
 /** In the iPhone app too, an answer box stays above the keyboard (#155). */
 const ANSWER_ABOVE_KEYBOARD_APP_TOUR: Tour = {
   id: "answer-above-keyboard-app-2026-12-01",
@@ -4725,6 +4741,12 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-iphone-120hz",
+    when: "2026-12-01T15:15:00Z",
+    summary: "The iPhone app scrolls at 120 frames a second on a ProMotion iPhone.",
+    tours: [IPHONE_120HZ_TOUR],
+  },
   {
     id: "2026-12-01-answer-above-keyboard-app",
     when: "2026-12-01T14:00:00Z",
