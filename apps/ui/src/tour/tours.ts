@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Pasting pictures into Workbench in the desktop app (#123); a file pane named once (#124). */
+const PASTE_AND_PANE_TOUR: Tour = {
+  id: "paste-and-pane-2026-12-01",
+  title: "Paste pictures in Workbench; tidier file panes",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Ctrl+V a picture",
+      text: "In the desktop app, <b>Workbench</b>'s boxes now take a pasted picture, as the chat's box does. A file opened beside the chat shows its name once, on its tab, which says <b>· edited</b> while changes are not saved and asks before closing them away.",
+      action: next,
+    },
+  ],
+};
+
 /** A link to a missing file says which path and folder (#122). */
 const MISSING_FILE_LINK_TOUR: Tour = {
   id: "missing-file-link-2026-12-01",
@@ -4229,6 +4245,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-paste-and-pane",
+    when: "2026-12-01T00:35:00Z",
+    summary:
+      "Ctrl+V of a picture works in Workbench's boxes in the desktop app. A file opened beside the chat shows its name once, on its tab; the tab says \"· edited\" while changes are not saved, and closing it asks first.",
+    tours: [PASTE_AND_PANE_TOUR],
+  },
   {
     id: "2026-12-01-missing-file-link",
     when: "2026-12-01T00:30:00Z",

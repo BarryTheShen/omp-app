@@ -4,7 +4,7 @@ import {
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
 import type { IDockviewPanelProps } from "dockview-react";
-import { type ReactNode, use, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { FileOpenerScope } from "../../links/LinkEngine";
 import { usePhone } from "../../phone";
+import { guardPaneClose } from "../../workspace/paneGuard";
 import { SidePaneContext } from "../SidePane";
 import { type DiskChange, FileViewer } from "./FileViewer";
 import { FILE_PANE_COMPONENT, type FilePaneParams, filePaneId } from "./filePaneParams";
@@ -36,9 +37,22 @@ export function FilePane({
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
 
+  // The tab names the file (and says when it has edits not saved): the viewer inside shows only its actions.
   useEffect(() => {
-    api.setTitle(baseName(params.path));
-  }, [api, params.path]);
+    api.setTitle(`${baseName(params.path)}${dirty ? " · edited" : ""}`);
+  }, [api, params.path, dirty]);
+  // Its tab's ×, the close-pane key and the palette ask before edits not saved are lost.
+  const dirtyNow = useRef(dirty);
+  dirtyNow.current = dirty;
+  useEffect(
+    () =>
+      guardPaneClose(api, () => {
+        if (!dirtyNow.current) return true;
+        setAsking(true);
+        return false;
+      }),
+    [api],
+  );
 
   useEffect(() => {
     if (client === undefined) return;
@@ -83,6 +97,7 @@ export function FilePane({
         path={params.path}
         change={change}
         onDirtyChange={setDirty}
+        tabbed
         onClose={() => (dirty ? setAsking(true) : api.close())}
         pageShare={
           client !== undefined && (

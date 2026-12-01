@@ -11,7 +11,13 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { pastesCopiedFiles } from "../../chat/attachedFiles";
 import { type Attachment, IMAGE_TYPES, MAX_IMAGE_BYTES, readImages } from "../../chat/attachments";
+import {
+  desktopBridge,
+  readDesktopClipboardFiles,
+  readDesktopClipboardPicture,
+} from "../../desktop/bridge";
 import { isImeEnter } from "../../keys/ime";
 import { KEYS } from "../../keys/table";
 import { isPhone } from "../../phone";
@@ -88,11 +94,53 @@ export function WorkbenchBox({
         : `Not added: ${others.map((file) => file.name || "a file").join(", ")} (PNG, JPEG, GIF or WebP, up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB a message).`,
     );
   };
+  /** Pictures read from the desktop window's clipboard so far, which names the next one. */
+  const windowPastes = useRef(0);
+  /**
+   * Pictures pasted come in; text copied from a page or a program goes in as text, also when a picture of it comes
+   * along (a spreadsheet's). The desktop window's engine gives a copied picture as nothing at all, and the files a file
+   * manager copied as nothing or as their paths: there the window reads its clipboard (the copied files, else the
+   * picture), as the chat's own box does (#2833). Before, Ctrl+V of a picture did nothing in the desktop app.
+   */
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
-    const files = [...event.clipboardData.files];
-    if (images === undefined || files.length === 0) return;
+    if (images === undefined) return;
+    const data = event.clipboardData;
+    const files = [...data.files];
+    const text = data.getData("text/plain");
+    const copied = pastesCopiedFiles(data.getData("text/uri-list"), text);
+    if (files.length > 0 && (text === "" || copied)) {
+      event.preventDefault();
+      void take(files);
+      return;
+    }
+    if (desktopBridge() === null || (text !== "" && !copied)) return;
     event.preventDefault();
-    void take(files);
+    const area = event.currentTarget;
+    void (async () => {
+      try {
+        const read = await readDesktopClipboardFiles(MAX_IMAGE_BYTES);
+        if (read !== null && (read.files.length > 0 || read.tooLarge.length > 0)) {
+          await take(read.files);
+          if (read.tooLarge.length > 0)
+            setRefused(
+              `Not added: ${read.tooLarge.map((file) => file.name).join(", ")} (up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB a message).`,
+            );
+          return;
+        }
+        if (text !== "") {
+          // Paths a file manager copied that the window could not read: they go in as the paste would have put them.
+          area.focus();
+          document.execCommand("insertText", false, text);
+          return;
+        }
+        const picture = await readDesktopClipboardPicture(++windowPastes.current);
+        if (picture !== null) await take([picture]);
+      } catch (failure) {
+        setRefused(
+          `Could not paste it: ${failure instanceof Error ? failure.message : String(failure)}`,
+        );
+      }
+    })();
   };
   const onDrop = (event: DragEvent<HTMLFormElement>): void => {
     if (images === undefined || event.dataTransfer.files.length === 0) return;

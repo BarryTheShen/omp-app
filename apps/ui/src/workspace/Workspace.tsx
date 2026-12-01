@@ -839,8 +839,7 @@ export function Workspace({
         api.panels.every((each) => each === panel || each.id === SIDE_PANE) &&
         api.groups.every((group) => group === panel.group || besideSide(group));
       const before = onlyWindow ? keptLayout(api.toJSON(), false) : undefined;
-      closePaneAsked(panel);
-      if (before === undefined) return;
+      if (!closePaneAsked(panel) || before === undefined) return;
       const tabId = [...apis.current].find(([, each]) => each === api)?.[0];
       if (tabId !== undefined) closeTabAsked(tabId, before);
     },

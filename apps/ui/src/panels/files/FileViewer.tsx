@@ -101,6 +101,11 @@ export interface FileViewerProps {
   readonly onCopySaved?: (copy: WorkspaceRelativePath) => void;
   /** For an HTML file: sharing it as a page, and opening it in the browser (#2788). */
   readonly pageShare?: ReactNode;
+  /**
+   * Shown in a pane whose tab names the file and closes it: the header keeps only its actions, so the name and the
+   * close button do not show twice (the pane's tab says "· edited" too).
+   */
+  readonly tabbed?: boolean;
 }
 
 /**
@@ -118,6 +123,7 @@ export function FileViewer({
   onDirtyChange,
   onCopySaved,
   pageShare,
+  tabbed = false,
 }: FileViewerProps): ReactNode {
   const name = baseName(path);
   const unsavedKey = `${folder}\0${path}`;
@@ -396,10 +402,12 @@ export function FileViewer({
     <section aria-label={`File ${name}`} className="flex h-full min-h-0 flex-col bg-panel">
       <header className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-l2 px-2 py-1">
         {/* At least 8rem for the name: in a narrow panel the actions go to a row of their own instead. */}
-        <span className="min-w-0 flex-[1_1_8rem] truncate text-sm text-t1" title={path}>
-          {name}
-          {dirty && <span className="text-t3"> · edited</span>}
-        </span>
+        {!tabbed && (
+          <span className="min-w-0 flex-[1_1_8rem] truncate text-sm text-t1" title={path}>
+            {name}
+            {dirty && <span className="text-t3"> · edited</span>}
+          </span>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {kind === "html" && pageShare}
           {(kind === "markdown" || kind === "html") && (
@@ -456,9 +464,11 @@ export function FileViewer({
               <PanelTop />
             </Button>
           )}
-          <Button variant="ghost" size="icon-sm" aria-label="Close the file" onClick={onClose}>
-            <X />
-          </Button>
+          {!tabbed && (
+            <Button variant="ghost" size="icon-sm" aria-label="Close the file" onClick={onClose}>
+              <X />
+            </Button>
+          )}
         </div>
       </header>
       {banner === "changed" && (

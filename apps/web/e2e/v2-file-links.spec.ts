@@ -46,6 +46,19 @@ realTest.describe("new UI: a reply's links to files", () => {
       // The same link again brings the open file forward instead of a second pane.
       await report.click();
       await expect(page.getByRole("region", { name: "File report.md" })).toHaveCount(1);
+      // The pane's tab names the file and closes it: the viewer inside shows only its actions, so the name is not twice.
+      await expect(file.getByRole("button", { name: "Close the file" })).toHaveCount(0);
+      await expect(file.getByText("report.md", { exact: true })).toHaveCount(0);
+      // Edits not saved: the tab says so, and its × asks before they are lost.
+      await file.getByRole("button", { name: "Edit" }).click();
+      await file.getByRole("textbox").click();
+      await page.keyboard.type("More. ");
+      const tabClose = page.getByRole("button", { name: /^Close.*report\.md · edited/ });
+      await expect(tabClose).toBeVisible({ timeout: 10_000 });
+      await tabClose.click();
+      await expect(page.getByRole("dialog", { name: "Close without saving?" })).toBeVisible();
+      await page.getByRole("button", { name: "Keep editing" }).click();
+      await expect(file).toBeVisible();
 
       await transcript(page).getByRole("link", { name: "Compact CSV" }).click();
       await expect(page.getByRole("region", { name: "File summary.csv" })).toContainText(

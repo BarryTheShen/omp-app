@@ -3,19 +3,23 @@ import { GripVertical, Pause } from "lucide-react";
 import { type ReactNode, use, useSyncExternalStore } from "react";
 import { forgetNewChatDraft } from "../chat/drafts";
 import { type ChatPanelParams, mouseClickTakesCaret, PaneHostContext } from "./ChatPanel";
+import { mayClosePane } from "./paneGuard";
 
 /** The chat a pane was given, which names the key its new chat's text is kept under. */
 export const chatOfPane = (params: unknown): string | undefined =>
   (params as ChatPanelParams | undefined)?.chat;
 
 /**
- * Closes a pane the person asked to close. Only then does its new chat's text, kept under the pane's key for a reload
+ * Closes a pane the person asked to close, unless the pane keeps itself open to ask first (a file with edits not saved,
+ * `guardPaneClose`); says whether it closed. Only then does its new chat's text, kept under the pane's key for a reload
  * that reopens the pane, go: layout rebuilds, moves and reloads close panes too, and keep that text.
  */
-export function closePaneAsked(panel: IDockviewPanel): void {
+export function closePaneAsked(panel: IDockviewPanel): boolean {
+  if (!mayClosePane(panel.api)) return false;
   const chat = chatOfPane(panel.params);
   if (chat !== undefined) void forgetNewChatDraft(chat);
   panel.api.close();
+  return true;
 }
 
 /**

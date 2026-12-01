@@ -117,6 +117,48 @@ realTest.describe("new UI in the desktop window", () => {
   );
 
   realTest(
+    "a picture pasted in a Workbench box in the window is read from the window's clipboard; pasted text stays text",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
+      const box = await newChat(page);
+      // A chat with its id (it opened a thread), whose Workbench takes a message.
+      await box.fill(
+        'call_tool thread_open {"title":"Paste here","kind":"task","text":"A thread so the chat has its Workbench."}',
+      );
+      await box.press("Enter");
+      await expect(page.getByText(/tool said: Opened thread/)).toBeVisible({ timeout: 90_000 });
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const message = page.getByRole("textbox", { name: "Message the Workbench" });
+      const calls = async () =>
+        (await windowCalls(page))
+          .map(([command]) => command)
+          .filter((command) => command.includes("clipboard"));
+      // WebKitGTK's paste event: text when text was copied, nothing at all for a copied picture.
+      const paste = (text: string) =>
+        message.evaluate((element, value) => {
+          const data = new DataTransfer();
+          if (value !== "") data.setData("text/plain", value);
+          element.dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+          );
+        }, text);
+
+      await paste("plain words");
+      expect(await calls()).toEqual([]);
+      // Nothing at all: the window is asked for copied files first, then for a picture, as in the chat's box.
+      await paste("");
+      await expect(page.getByRole("list", { name: "Images to send" }).getByRole("img")).toHaveCount(
+        1,
+      );
+      expect(await calls()).toEqual(["list_clipboard_files", "read_clipboard_png"]);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a file a file manager copied, pasted in the window, is read from the window's clipboard and uploaded; a copied path alone goes in as text (#2833)",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
