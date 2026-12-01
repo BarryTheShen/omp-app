@@ -71,3 +71,19 @@ appId: app.ompapp.native
     visible: "Send"
     timeout: 120000
 - takeScreenshot: hard-provider_failure_long
+# The checks after this one reopen the newest chat. Maestro reads no more than part of the screen in a chat holding one
+# giant block of text (this 10 KB error; a 300-character token), though the app draws it whole: an ordinary chat goes
+# last.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "after the hard replies"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000

@@ -140,6 +140,26 @@ export function ChatScreen({
   const list = useRef<FlashListRef<TranscriptRow>>(null);
   // More than a screen above the end: the "jump to latest" button shows (as in the ChatGPT and Claude apps).
   const [away, setAway] = useState(false);
+  /**
+   * Whether the reader is at the end: then whatever the chat grows by (a reply streaming, one that ended while the app
+   * was in the background, a window read again) keeps the end in view. Only the reader's own scrolling and "jump to
+   * latest" change it, never the content growing (a reply that grew by many screens at once left the view at its top).
+   */
+  const following = useRef(true);
+  const dragging = useRef(false);
+  const settledAt = (event: {
+    nativeEvent: {
+      contentSize: { height: number };
+      contentOffset: { y: number };
+      layoutMeasurement: { height: number };
+    };
+  }) => {
+    const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
+    dragging.current = false;
+    following.current =
+      contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+      layoutMeasurement.height * FOLLOW_WITHIN;
+  };
   const [selecting, setSelecting] = useState<string | null>(null);
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
@@ -202,6 +222,15 @@ export function ChatScreen({
                   setAway(below > nativeEvent.layoutMeasurement.height);
                 }}
                 scrollEventThrottle={100}
+                onScrollBeginDrag={() => {
+                  dragging.current = true;
+                }}
+                onScrollEndDrag={settledAt}
+                onMomentumScrollEnd={settledAt}
+                onContentSizeChange={() => {
+                  if (following.current && !dragging.current)
+                    list.current?.scrollToEnd({ animated: false });
+                }}
                 ListHeaderComponent={
                   <View style={{ paddingTop: topHeight }}>
                     {snapshot.olderLoad === "loading" ? (
@@ -230,6 +259,7 @@ export function ChatScreen({
                 accessibilityLabel="Jump to latest"
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  following.current = true;
                   list.current?.scrollToEnd({ animated: true });
                 }}
                 style={[styles.jump, { bottom: boxHeight + 10 }]}

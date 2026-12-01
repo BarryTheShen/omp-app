@@ -470,9 +470,10 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
 await step("ten messages queued fast while omp answers all reach omp", () =>
   recorded("burst", async () => {
     const hung = flow("break-burst");
-    // The queued messages go to omp after the minute-long reply ends.
+    // The queued messages go to omp after the held reply ends: released now, it streams its rest.
+    await writeFile(join(dirs.agent, "release-held-reply"), "");
     for (let n = 1; n <= 10; n++)
-      await chatHolds("stream_steady burst test", `burst ${n}`, n === 1 ? 150_000 : 60_000);
+      await chatHolds("stream_held burst test", `burst ${n}`, n === 1 ? 150_000 : 60_000);
     return `${hung}burst 1 to 10 in the chat`;
   }),
 );

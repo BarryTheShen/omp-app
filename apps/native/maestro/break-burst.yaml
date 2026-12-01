@@ -1,4 +1,5 @@
 # Break it: ten messages typed and queued fast while omp answers; all ten wait, then reach omp in order (checked on the server).
+# The reply is held until sim-check releases it after this flow, so a slow machine's typing cannot outlast it.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -9,7 +10,7 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
-- inputText: "stream_steady burst test"
+- inputText: "stream_held burst test"
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Stop"
