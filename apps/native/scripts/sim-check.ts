@@ -448,6 +448,11 @@ await step(
   async () => flow("g-swipes"),
 );
 
+await step(
+  "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens the model row)",
+  async () => flow("f5-failure"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

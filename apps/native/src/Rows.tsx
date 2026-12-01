@@ -23,6 +23,7 @@ import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Icon } from "./chrome";
+import { FailureStrip } from "./FailureStrip";
 import { openMessageMenu } from "./messageMenu";
 import { colors } from "./theme";
 
@@ -448,7 +449,7 @@ export const RowView = memo(function RowView({
       );
       break;
     case "failure":
-      body = <Text style={[styles.muted, styles.failed]}>{row.error}</Text>;
+      body = <FailureStrip error={row.error} latest={row.latest} />;
       break;
     case "notice":
       body = <Text style={styles.muted}>{row.notice.text}</Text>;

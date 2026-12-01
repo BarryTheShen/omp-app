@@ -28,6 +28,7 @@ import {
   isHostDialogRequest,
 } from "@omp-app/contracts/chat-host";
 import { type ChatModel, ChatStore, toChatModel } from "../../ui/src/chat/store";
+import { follow } from "../../ui/src/follow";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
@@ -35,9 +36,9 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
 
-/** A chat on the server's list, or a new one in a folder. */
+/** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
-  | { readonly kind: "existing"; readonly threadId: ThreadId }
+  | { readonly kind: "existing"; readonly threadId: ThreadId; readonly folder: FolderPath | null }
   | { readonly kind: "new"; readonly folder: FolderPath };
 
 export class NativeChat {
@@ -56,6 +57,8 @@ export class NativeChat {
   #leaf: string | null | undefined = undefined;
   #stopLinkWatch: () => void;
   #stopResync: () => void;
+  /** Stops following when the app continues this chat by itself after a usage limit. */
+  #stopContinue: () => void = () => {};
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
   readonly #gone = new Set<(unsent: string | null) => void>();
@@ -171,6 +174,7 @@ export class NativeChat {
     this.store.setPhase("live");
     this.#mark("live_ms");
     this.#reportTimes();
+    this.#followContinue();
     chat
       .openRequests({ threadId: opened.threadId })
       .then((open) => {
@@ -387,10 +391,51 @@ export class NativeChat {
     if (!this.#disposed) this.store.setPlanMode(status);
   }
 
+  /** Retry on a failed request: omp's own `/retry`, the last failed turn again (as the web app's). */
+  retry(): Promise<void> {
+    return this.send("/retry");
+  }
+
+  /** "Don't continue": the app leaves this chat stopped after its usage limit (#2781). */
+  async cancelContinue(): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) return;
+    await this.client.port(ChatSessionPort).cancelContinue({ threadId });
+  }
+
+  /**
+   * When the app continues this chat by itself after a usage limit (#2781): read once, then followed, as the web app's.
+   * A change heard before the read answers is newer than it. A chat whose folder is not known has no such line.
+   */
+  #followContinue(): void {
+    const folder = this.target.folder;
+    this.#stopContinue();
+    if (folder === null) return;
+    let heard = false;
+    this.#stopContinue = follow(
+      this.client.subscribe(SessionFileStore, "continueChanged"),
+      (change) => {
+        if (change.id !== this.#threadId) return;
+        heard = true;
+        this.store.setContinuesAt(change.continuesAt);
+      },
+    );
+    this.client
+      .port(SessionFileStore)
+      .listContinuing({ folder })
+      .then((listed) => {
+        if (this.#disposed || heard) return;
+        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+        this.store.setContinuesAt(mine?.continuesAt ?? null);
+      })
+      .catch(() => undefined);
+  }
+
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopLinkWatch();
     this.#stopResync();
+    this.#stopContinue();
     const subscription = this.#subscription;
     this.#subscription = null;
     await subscription?.unsubscribe().catch(() => undefined);

@@ -35,9 +35,12 @@ function fakeLink(options: {
   /** What `navigate_tree` (Edit) answers. */
   navigate?: unknown;
   windowFailures?: number;
+  /** The chats the server continues by itself after a usage limit (`listContinuing`). */
+  continuing?: { id: string; continuesAt: number }[];
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
+  const continueListeners = new Set<(change: unknown) => void>();
   const states = new Set<(event: ConnectionStateEvent) => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
   let opened = 0;
@@ -82,17 +85,28 @@ function fakeLink(options: {
             }
             return { entries: [], hasOlder: false };
           },
+          listContinuing: async () => ({ chats: options.continuing ?? [] }),
         };
       if (port === AppPort) return { reportClientTrace: async () => ({}) };
       throw new Error("unexpected port");
     },
     subscribe: async (
-      _port: unknown,
+      port: unknown,
       _event: unknown,
-      subscribing: { onEvent?: (payload: unknown, seq: number) => void },
+      subscribing?: { onEvent?: (payload: unknown, seq: number) => void },
     ) => {
+      // The chat's own stream; any other (the continue changes) is followed through `onEvent`.
+      if (port !== ChatSessionPort)
+        return {
+          historyLost: false,
+          onEvent: (listener: (change: unknown) => void) => {
+            continueListeners.add(listener);
+            return () => continueListeners.delete(listener);
+          },
+          unsubscribe: async () => {},
+        };
       calls.push({ what: "subscribe", args: {} });
-      deliver = subscribing.onEvent ?? (() => {});
+      deliver = subscribing?.onEvent ?? (() => {});
       return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
     },
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
@@ -127,6 +141,10 @@ function fakeLink(options: {
     /** The leaf each file read asked for (none: the file's end). */
     windowLeaves: () =>
       calls.filter((call) => call.what === "readEntryWindow").map((call) => call.args.leafId),
+    /** The server's word that a chat continues by itself at `continuesAt` (or no longer: null). */
+    continueChanged: (id: string, continuesAt: number | null) => {
+      for (const listener of [...continueListeners]) listener({ id, continuesAt });
+    },
   };
 }
 
@@ -184,7 +202,11 @@ describe("NativeChat", () => {
 
   test("an open that fails after the server gave the chat's view lets the view go, and opening again works", async () => {
     const link = fakeLink({ opens: [opened("t-1"), opened("t-1")], windowFailures: 1 });
-    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
     await expect(chat.open()).rejects.toThrow("closed");
     // The server counts each open: one left held would keep the chat open there after the phone left it.
     expect(link.count("close")).toBe(1);
@@ -230,7 +252,11 @@ describe("NativeChat", () => {
 
   test("a resync of this chat's stream reads its file and state again; another chat's resync does not", async () => {
     const link = fakeLink({ opens: [opened("t-1")] });
-    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
     await chat.open();
     const windows = link.count("readEntryWindow");
     const states = link.count("get_state");
@@ -250,7 +276,11 @@ describe("NativeChat", () => {
       opens: [opened("t-1")],
       navigate: { cancelled: false, leafId: "e-2", editorText: "my message", editorImages: [] },
     });
-    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
     await chat.open();
     expect(await chat.rewind("e-3")).toEqual({ text: "my message", images: [] });
     expect(link.windowLeaves().at(-1)).toBe("e-2");
@@ -263,7 +293,11 @@ describe("NativeChat", () => {
 
   test("an Edit made in another window moves this chat to where omp continues", async () => {
     const link = fakeLink({ opens: [opened("t-1")] });
-    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
     await chat.open();
     link.event({ type: "leaf_changed", leafId: "e-7", atEnd: false });
     await settle();
@@ -273,10 +307,38 @@ describe("NativeChat", () => {
 
   test("omp cancelling the Edit leaves the chat where it was", async () => {
     const link = fakeLink({ opens: [opened("t-1")], navigate: { cancelled: true } });
-    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
     await chat.open();
     const reads = link.count("readEntryWindow");
     expect(await chat.rewind("e-3")).toBeNull();
     expect(link.count("readEntryWindow")).toBe(reads);
+  });
+
+  test("a chat stopped by a usage limit says when it continues by itself, and follows the server's changes", async () => {
+    const at = Date.parse("2026-12-02T09:30:00Z");
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      continuing: [
+        { id: "t-other", continuesAt: at + 5 },
+        { id: "t-1", continuesAt: at },
+      ],
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: "/work" as never,
+    });
+    await chat.open();
+    await settle();
+    expect(chat.store.getSnapshot().continuesAt).toBe(at);
+    link.continueChanged("t-other", null);
+    expect(chat.store.getSnapshot().continuesAt).toBe(at);
+    // "Don't continue" (here or on another device): the strip offers Retry again.
+    link.continueChanged("t-1", null);
+    expect(chat.store.getSnapshot().continuesAt).toBeNull();
   });
 });

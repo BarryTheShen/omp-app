@@ -64,6 +64,7 @@ export function Composer({
   thinking,
   planMode,
   refill,
+  sheetAsked,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -77,8 +78,13 @@ export function Composer({
   thinking: string | null;
   planMode: PlanModeStatus | null;
   refill: Refill | null;
+  /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
+  sheetAsked: number;
 }) {
   const [sheet, setSheet] = useState(false);
+  useEffect(() => {
+    if (sheetAsked > 0) setSheet(true);
+  }, [sheetAsked]);
   const [text, setText] = useState(draft);
   const [problem, setProblem] = useState<string | null>(null);
   const [attached, setAttached] = useState<readonly Attached[]>([]);

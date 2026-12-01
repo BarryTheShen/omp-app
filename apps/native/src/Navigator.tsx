@@ -6,7 +6,7 @@
  * (react-native-enriched-markdown's scroll view).
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
-import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
+import type { FolderPath, ThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import { createDrawerNavigator } from "@react-navigation/drawer";
 import {
   DarkTheme,
@@ -59,6 +59,19 @@ type Current = {
   readonly threadId: ThreadId | null;
 };
 
+/** A listed chat as the screen opens it, with its folder: its file's, another folder it runs in, or the list's. */
+function existing(row: ChatRow, listFolder: FolderPath | null): Current {
+  return {
+    key: row.id,
+    target: {
+      kind: "existing",
+      threadId: row.id,
+      folder: row.file?.folder ?? row.elsewhere ?? listFolder,
+    },
+    threadId: row.id,
+  };
+}
+
 /** The chat that changed last (one working now counts as now). */
 function newest(rows: readonly ChatRow[]): ChatRow | undefined {
   return rows.reduce<ChatRow | undefined>((best, row) => {
@@ -88,11 +101,7 @@ export function Navigator({
     state === "open" ? null : `${STATE_WORDS[state]}${problem === null ? "" : ` ${problem}`}`;
 
   function openRow(row: ChatRow): void {
-    setCurrent((was) =>
-      was?.threadId === row.id
-        ? was
-        : { key: row.id, target: { kind: "existing", threadId: row.id }, threadId: row.id },
-    );
+    setCurrent((was) => (was?.threadId === row.id ? was : existing(row, list.folder)));
   }
   /** A new chat in the list's folder, its box holding `text`. */
   function startNew(text = ""): void {
@@ -109,8 +118,7 @@ export function Navigator({
   useEffect(() => {
     if (current !== null || !loaded) return;
     const row = newest(rows);
-    if (row !== undefined)
-      setCurrent({ key: row.id, target: { kind: "existing", threadId: row.id }, threadId: row.id });
+    if (row !== undefined) setCurrent(existing(row, folder));
     else if (folder !== null)
       setCurrent({ key: "new-0", target: { kind: "new", folder }, threadId: null });
   }, [current, loaded, rows, folder]);
@@ -124,12 +132,7 @@ export function Navigator({
     if (!loaded || id == null || !seen.has(id) || rows.length >= 50) return;
     if (rows.some((row) => row.id === id)) return;
     const next = newest(rows);
-    if (next !== undefined)
-      setCurrent({
-        key: next.id,
-        target: { kind: "existing", threadId: next.id },
-        threadId: next.id,
-      });
+    if (next !== undefined) setCurrent(existing(next, folder));
     else if (folder !== null) {
       made.current += 1;
       setCurrent({ key: `new-${made.current}`, target: { kind: "new", folder }, threadId: null });
