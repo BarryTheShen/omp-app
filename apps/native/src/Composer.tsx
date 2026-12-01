@@ -12,7 +12,7 @@ import {
   WorkspaceRelativePath,
   withAttached,
 } from "@omp-app/contracts";
-import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
+import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -44,6 +44,13 @@ type Attached =
   | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
   | AttachedFile;
 
+/** What an Edit puts back into the box: the message's text and pictures; `n` counts the Edits, each applied once. */
+export interface Refill {
+  readonly text: string;
+  readonly images: readonly ChatHostImage[];
+  readonly n: number;
+}
+
 let attachments = 0;
 const nextKey = () => `attached-${++attachments}`;
 export function Composer({
@@ -56,6 +63,7 @@ export function Composer({
   model,
   thinking,
   planMode,
+  refill,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -68,6 +76,7 @@ export function Composer({
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
+  refill: Refill | null;
 }) {
   const [sheet, setSheet] = useState(false);
   const [text, setText] = useState(draft);
@@ -75,6 +84,22 @@ export function Composer({
   const [attached, setAttached] = useState<readonly Attached[]>([]);
   const attachedNow = useRef(attached);
   attachedNow.current = attached;
+  // An Edit: the box holds the message again, its pictures as chips, ready to change and send.
+  const applied = useRef(0);
+  useEffect(() => {
+    if (refill === null || refill.n === applied.current) return;
+    applied.current = refill.n;
+    setText(refill.text);
+    setAttached(
+      refill.images.map(
+        (image): Attached => ({
+          kind: "image",
+          key: nextKey(),
+          picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+        }),
+      ),
+    );
+  }, [refill]);
   const insets = useSafeAreaInsets();
   const keyboardUp = useKeyboardUp();
   const uploading = attached.some(

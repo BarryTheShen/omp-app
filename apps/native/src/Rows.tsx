@@ -29,6 +29,12 @@ import { colors } from "./theme";
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
 
+/**
+ * Edit on your own message (the chat goes back to just before it): the chat screen's, while omp is idle and the chat
+ * live; null otherwise, and the menu has no Edit.
+ */
+export const EditContext = createContext<((entryId: string) => void) | null>(null);
+
 const markdownStyle: MarkdownStyle = {
   paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
   h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
@@ -218,11 +224,19 @@ function picturesOf(content: unknown): string[] {
 function UserMessage({
   content,
   pictures = [],
+  entryId,
 }: {
   content: string;
   pictures?: readonly string[];
+  /** omp's id for the message once saved; a message shown before omp saved it ("live-…") has none to edit from. */
+  entryId?: string;
 }) {
   const selectText = useContext(SelectTextContext);
+  const edit = useContext(EditContext);
+  const onEdit =
+    edit === null || entryId === undefined || entryId.startsWith("live-")
+      ? null
+      : () => edit(entryId);
   const notice = splitAppNotice(content);
   if (notice !== null)
     return (
@@ -243,7 +257,7 @@ function UserMessage({
       <Pressable
         accessible={false}
         style={styles.user}
-        onLongPress={() => openMessageMenu(text, selectText)}
+        onLongPress={() => openMessageMenu(text, selectText, onEdit)}
         delayLongPress={350}
       >
         {text.trim() === "" ? null : <Text style={styles.userText}>{text}</Text>}
@@ -287,6 +301,7 @@ function Entry({
           <UserMessage
             content={contentText(entry.message.content)}
             pictures={picturesOf(entry.message.content)}
+            entryId={entry.id}
           />
         );
       if (role === "assistant")

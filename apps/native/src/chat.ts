@@ -49,6 +49,11 @@ export class NativeChat {
   #disposed = false;
   #viewHeld = false;
   #replayEndedTurn = false;
+  /**
+   * Where omp continues when it is not the file's last entry: the entry an Edit moved back to (in this app or another
+   * window), or null for before the first one. The window is read from there, as the web app's (`#followLeaf`).
+   */
+  #leaf: string | null | undefined = undefined;
   #stopLinkWatch: () => void;
   #stopResync: () => void;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
@@ -233,6 +238,25 @@ export class NativeChat {
     return answer.folder as FolderPath;
   }
 
+  /**
+   * Edit: rewinds the chat to just before one of your messages, as omp's tree does, and returns the message's text and
+   * pictures for the box; the transcript shows the chat up to that point. Sending starts a new branch there; the old one
+   * stays in the session. Null when omp cancelled it.
+   */
+  async rewind(
+    entryId: string,
+  ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
+    await this.#whenOpen();
+    const result = await this.#request("navigate_tree", { entryId });
+    if (result.cancelled) return null;
+    // omp's `leaf_changed` may have come first and read the window from there already.
+    if (this.#leaf !== result.leafId) {
+      this.#leaf = result.leafId;
+      await this.#readWindow();
+    }
+    return { text: result.editorText ?? "", images: result.editorImages ?? [] };
+  }
+
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
   async stop(): Promise<string[]> {
     await this.#whenOpen();
@@ -389,15 +413,33 @@ export class NativeChat {
   async #readState(): Promise<void> {
     const asked = this.store.activityMark;
     const state = await this.#request("get_state", {});
-    if (!this.#disposed) this.store.setState(state, asked);
+    if (this.#disposed) return;
+    this.store.setState(state, asked);
+    // An Edit made before this chat opened (or in another window) still decides where the chat continues.
+    if (state.leafId !== undefined && state.leafAtEnd !== undefined)
+      this.#followLeaf(state.leafId, state.leafAtEnd);
+  }
+
+  /** Shows the chat from where omp continues: the file's last entry, or the entry an Edit moved back to. */
+  #followLeaf(leafId: string | null, atEnd: boolean): void {
+    const next = atEnd ? undefined : leafId;
+    if (next === this.#leaf) return;
+    this.#leaf = next;
+    this.#refreshWindow();
   }
 
   async #readWindow(): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
+    // Moved back to before the first entry: nothing to show from there.
+    if (this.#leaf === null) {
+      if (!this.#disposed) this.store.setWindow([], false);
+      return;
+    }
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
+        ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: WINDOW_BYTES,
         prepareOlder: true,
       });
@@ -426,12 +468,17 @@ export class NativeChat {
       return;
     }
     if (payload.kind !== "event") return;
+    // A new turn is written on from the branch's end, which makes it the file's last entry again.
+    if (payload.event.type === "agent_start") this.#leaf = undefined;
     if (!this.#live) {
       if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
       return;
     }
     if (payload.event.type === "agent_end") this.#refreshWindow();
     if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
+    // An Edit in any window moved where omp continues.
+    if (payload.event.type === "leaf_changed")
+      this.#followLeaf(payload.event.leafId, payload.event.atEnd);
     if (payload.event.type === "session_settled") this.#readPlanMode().catch(() => undefined);
   }
 

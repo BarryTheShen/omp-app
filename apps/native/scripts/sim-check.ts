@@ -438,6 +438,11 @@ await step(
   async () => flow("f3-menu"),
 );
 
+await step(
+  "F4: Edit on your own message goes back to just before it, its text in the box",
+  async () => flow("f4-edit"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

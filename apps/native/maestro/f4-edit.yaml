@@ -1,0 +1,29 @@
+# Edit (touch and hold your own message): the chat goes back to just before it, and its text is in the box again.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "edit me later"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 90000
+- longPressOn: "edit me later"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 10000
+- takeScreenshot: f4-menu
+- tapOn: "Edit"
+- extendedWaitUntil:
+    notVisible: "Copy reply"
+    timeout: 20000
+- assertVisible:
+    id: "message-box"
+    text: "edit me later"
+- takeScreenshot: f4-edited

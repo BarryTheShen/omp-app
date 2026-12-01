@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -28,11 +29,11 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
-import { Composer } from "./Composer";
+import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton } from "./chrome";
 import { QuestionCard } from "./Questions";
-import { RowView, SelectTextContext } from "./Rows";
+import { EditContext, RowView, SelectTextContext } from "./Rows";
 import { colors } from "./theme";
 
 /** Within a tenth of the screen of the end, new output keeps the end in view. */
@@ -112,6 +113,19 @@ export function ChatScreen({
   const retry = () => setAttempt((count) => count + 1);
 
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  // Edit: the chat goes back to just before the message, and its text and pictures go into the box (`refill`).
+  const [refill, setRefill] = useState<Refill | null>(null);
+  const canEdit = !snapshot.working && snapshot.phase === "live";
+  const edit = (entryId: string) => {
+    chat.rewind(entryId).then(
+      (back) => {
+        if (back !== null)
+          setRefill((was) => ({ text: back.text, images: back.images, n: (was?.n ?? 0) + 1 }));
+      },
+      (error: unknown) =>
+        Alert.alert("Could not edit it", error instanceof Error ? error.message : String(error)),
+    );
+  };
   // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`).
   const groupKeys = useRef(new Map<string, string>()).current;
   const rows = useMemo(
@@ -146,138 +160,143 @@ export function ChatScreen({
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
-      {/* The list and the box move up with the keyboard; the box stays right above it. */}
-      <KeyboardAvoidingView style={styles.screen} behavior="padding">
-        <View style={styles.listArea}>
-          {problem !== null && rows.length === 0 ? (
-            <View style={[styles.center, { paddingTop: topHeight }]}>
-              <Text style={styles.problem}>{problem}</Text>
-              <Pressable accessibilityRole="button" onPress={retry} hitSlop={10}>
-                <Text style={styles.retry}>Retry</Text>
-              </Pressable>
-            </View>
-          ) : snapshot.phase === "connecting" && rows.length === 0 && target.kind === "existing" ? (
-            <View style={[styles.center, { paddingTop: topHeight }]}>
-              <ActivityIndicator color={colors.muted} />
-            </View>
-          ) : rows.length === 0 && target.kind === "new" ? (
-            <View style={[styles.center, { paddingTop: topHeight }]}>
-              <Text style={styles.hello}>What should omp do?</Text>
-            </View>
-          ) : (
-            <FlashList<TranscriptRow>
-              ref={list}
-              data={rows}
-              keyExtractor={(row) => row.key}
-              getItemType={(row) => row.kind}
-              renderItem={({ item }) => <RowView row={item} results={results} />}
-              initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
-              maintainVisibleContentPosition={{
-                autoscrollToBottomThreshold: FOLLOW_WITHIN,
-                animateAutoScrollToBottom: false,
-                startRenderingFromBottom: true,
-              }}
-              onStartReached={() => void chat.loadOlder()}
-              onScroll={({ nativeEvent }) => {
-                const below =
-                  nativeEvent.contentSize.height -
-                  (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height);
-                setAway(below > nativeEvent.layoutMeasurement.height);
-              }}
-              scrollEventThrottle={100}
-              ListHeaderComponent={
-                <View style={{ paddingTop: topHeight }}>
-                  {snapshot.olderLoad === "loading" ? (
-                    <ActivityIndicator style={styles.older} color={colors.muted} />
-                  ) : snapshot.olderLoad === "failed" ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => void chat.loadOlder()}
-                      style={styles.older}
-                    >
-                      <Text style={styles.problem}>
-                        Older messages did not load. Tap to try again.
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              }
-              ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-            />
-          )}
-          {away ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Jump to latest"
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                list.current?.scrollToEnd({ animated: true });
-              }}
-              style={[styles.jump, { bottom: boxHeight + 10 }]}
-            >
-              <Glass style={styles.jumpGlass}>
-                <Icon name="arrow.down" size={16} />
-              </Glass>
-            </Pressable>
-          ) : null}
-          {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
-              frosted strip under the status bar keeps the clock readable over the transcript. */}
-          <Glass style={[styles.statusBar, { height: insets.top }]}>{null}</Glass>
-          <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-            <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${status ?? title}, chat menu`}
-              onPress={openChatMenu}
-              style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
-            >
-              <Glass style={styles.chip}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.chipText, status !== null && styles.chipStatus]}
-                >
-                  {status ?? title}
-                </Text>
-                <Icon name="chevron.down" size={10} color={colors.muted} />
-              </Glass>
-            </Pressable>
-            <RoundButton icon="square.and.pencil" label="New chat" onPress={onNew} />
-          </View>
-          <View
-            style={styles.bottom}
-            pointerEvents="box-none"
-            onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
-          >
-            {snapshot.requests[0] === undefined ? null : (
-              <QuestionCard
-                key={snapshot.requests[0].id}
-                chat={chat}
-                request={snapshot.requests[0]}
+      <EditContext.Provider value={canEdit ? edit : null}>
+        {/* The list and the box move up with the keyboard; the box stays right above it. */}
+        <KeyboardAvoidingView style={styles.screen} behavior="padding">
+          <View style={styles.listArea}>
+            {problem !== null && rows.length === 0 ? (
+              <View style={[styles.center, { paddingTop: topHeight }]}>
+                <Text style={styles.problem}>{problem}</Text>
+                <Pressable accessibilityRole="button" onPress={retry} hitSlop={10}>
+                  <Text style={styles.retry}>Retry</Text>
+                </Pressable>
+              </View>
+            ) : snapshot.phase === "connecting" &&
+              rows.length === 0 &&
+              target.kind === "existing" ? (
+              <View style={[styles.center, { paddingTop: topHeight }]}>
+                <ActivityIndicator color={colors.muted} />
+              </View>
+            ) : rows.length === 0 && target.kind === "new" ? (
+              <View style={[styles.center, { paddingTop: topHeight }]}>
+                <Text style={styles.hello}>What should omp do?</Text>
+              </View>
+            ) : (
+              <FlashList<TranscriptRow>
+                ref={list}
+                data={rows}
+                keyExtractor={(row) => row.key}
+                getItemType={(row) => row.kind}
+                renderItem={({ item }) => <RowView row={item} results={results} />}
+                initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
+                maintainVisibleContentPosition={{
+                  autoscrollToBottomThreshold: FOLLOW_WITHIN,
+                  animateAutoScrollToBottom: false,
+                  startRenderingFromBottom: true,
+                }}
+                onStartReached={() => void chat.loadOlder()}
+                onScroll={({ nativeEvent }) => {
+                  const below =
+                    nativeEvent.contentSize.height -
+                    (nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height);
+                  setAway(below > nativeEvent.layoutMeasurement.height);
+                }}
+                scrollEventThrottle={100}
+                ListHeaderComponent={
+                  <View style={{ paddingTop: topHeight }}>
+                    {snapshot.olderLoad === "loading" ? (
+                      <ActivityIndicator style={styles.older} color={colors.muted} />
+                    ) : snapshot.olderLoad === "failed" ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void chat.loadOlder()}
+                        style={styles.older}
+                      >
+                        <Text style={styles.problem}>
+                          Older messages did not load. Tap to try again.
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                }
+                ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
               />
             )}
-            {problem !== null && rows.length > 0 ? (
-              <Pressable accessibilityRole="button" onPress={retry} style={styles.banner}>
-                <Text style={styles.bannerText} numberOfLines={2}>
-                  {problem} Tap to retry.
-                </Text>
+            {away ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Jump to latest"
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  list.current?.scrollToEnd({ animated: true });
+                }}
+                style={[styles.jump, { bottom: boxHeight + 10 }]}
+              >
+                <Glass style={styles.jumpGlass}>
+                  <Icon name="arrow.down" size={16} />
+                </Glass>
               </Pressable>
             ) : null}
-            <Composer
-              client={client}
-              chat={chat}
-              working={snapshot.working}
-              queue={snapshot.queue}
-              draft={draft}
-              onDraft={onDraft}
-              model={snapshot.model}
-              thinking={snapshot.thinkingLevel}
-              planMode={snapshot.planMode}
-            />
+            {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted strip under the status bar keeps the clock readable over the transcript. */}
+            <Glass style={[styles.statusBar, { height: insets.top }]}>{null}</Glass>
+            <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+              <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${status ?? title}, chat menu`}
+                onPress={openChatMenu}
+                style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
+              >
+                <Glass style={styles.chip}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.chipText, status !== null && styles.chipStatus]}
+                  >
+                    {status ?? title}
+                  </Text>
+                  <Icon name="chevron.down" size={10} color={colors.muted} />
+                </Glass>
+              </Pressable>
+              <RoundButton icon="square.and.pencil" label="New chat" onPress={onNew} />
+            </View>
+            <View
+              style={styles.bottom}
+              pointerEvents="box-none"
+              onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+            >
+              {snapshot.requests[0] === undefined ? null : (
+                <QuestionCard
+                  key={snapshot.requests[0].id}
+                  chat={chat}
+                  request={snapshot.requests[0]}
+                />
+              )}
+              {problem !== null && rows.length > 0 ? (
+                <Pressable accessibilityRole="button" onPress={retry} style={styles.banner}>
+                  <Text style={styles.bannerText} numberOfLines={2}>
+                    {problem} Tap to retry.
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Composer
+                client={client}
+                chat={chat}
+                working={snapshot.working}
+                queue={snapshot.queue}
+                draft={draft}
+                onDraft={onDraft}
+                model={snapshot.model}
+                thinking={snapshot.thinkingLevel}
+                planMode={snapshot.planMode}
+                refill={refill}
+              />
+            </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </EditContext.Provider>
       {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
       <Modal
         visible={selecting !== null}

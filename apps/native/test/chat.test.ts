@@ -21,6 +21,10 @@ interface Call {
   readonly args: Record<string, unknown>;
 }
 
+/** The chat's event stream of the newest fake link: what the chat subscribed with, and the last event's number. */
+let deliver: (payload: unknown, seq: number) => void = () => {};
+let seq = 0;
+
 /**
  * A link whose `open` answers `opens` in turn; the first `windowFailures` file reads fail (the link dropping in the middle
  * of an open). Every call is recorded.
@@ -28,6 +32,8 @@ interface Call {
 function fakeLink(options: {
   opens: (() => Promise<{ threadId: string; sessionFile: string }>)[];
   prompt?: (threadId: string) => Promise<unknown>;
+  /** What `navigate_tree` (Edit) answers. */
+  navigate?: unknown;
   windowFailures?: number;
 }) {
   let windowFailures = options.windowFailures ?? 0;
@@ -55,6 +61,7 @@ function fakeLink(options: {
     request: async (args: { threadId: string; method: string; params: unknown }) => {
       calls.push({ what: args.method, args: { threadId: args.threadId } });
       if (args.method === "get_state") return IDLE;
+      if (args.method === "navigate_tree") return options.navigate;
       if (args.method === "prompt")
         return options.prompt === undefined
           ? { resultFollows: true }
@@ -79,8 +86,13 @@ function fakeLink(options: {
       if (port === AppPort) return { reportClientTrace: async () => ({}) };
       throw new Error("unexpected port");
     },
-    subscribe: async () => {
+    subscribe: async (
+      _port: unknown,
+      _event: unknown,
+      subscribing: { onEvent?: (payload: unknown, seq: number) => void },
+    ) => {
       calls.push({ what: "subscribe", args: {} });
+      deliver = subscribing.onEvent ?? (() => {});
       return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
     },
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
@@ -107,6 +119,14 @@ function fakeLink(options: {
     resync: (event: ResyncEvent) => {
       for (const listener of [...resyncs]) listener(event);
     },
+    /** One of omp's events on the chat's stream, as the server sends it. */
+    event: (event: Record<string, unknown>) => {
+      seq += 1;
+      deliver({ kind: "event", event }, seq);
+    },
+    /** The leaf each file read asked for (none: the file's end). */
+    windowLeaves: () =>
+      calls.filter((call) => call.what === "readEntryWindow").map((call) => call.args.leafId),
   };
 }
 
@@ -194,5 +214,40 @@ describe("NativeChat", () => {
       windows + 1,
       states + 1,
     ]);
+  });
+
+  test("Edit reads the chat from the message it went back to, returns its text, and a new turn reads from the end again", async () => {
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      navigate: { cancelled: false, leafId: "e-2", editorText: "my message", editorImages: [] },
+    });
+    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    await chat.open();
+    expect(await chat.rewind("e-3")).toEqual({ text: "my message", images: [] });
+    expect(link.windowLeaves().at(-1)).toBe("e-2");
+    // The message sent from there starts a turn written on from the branch's end: its end reads the file's end.
+    link.event({ type: "agent_start" });
+    link.event({ type: "agent_end", messages: [] });
+    await settle();
+    expect(link.windowLeaves().at(-1)).toBeUndefined();
+  });
+
+  test("an Edit made in another window moves this chat to where omp continues", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    await chat.open();
+    link.event({ type: "leaf_changed", leafId: "e-7", atEnd: false });
+    await settle();
+    expect(link.windowLeaves().at(-1)).toBe("e-7");
+    expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("omp cancelling the Edit leaves the chat where it was", async () => {
+    const link = fakeLink({ opens: [opened("t-1")], navigate: { cancelled: true } });
+    const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
+    await chat.open();
+    const reads = link.count("readEntryWindow");
+    expect(await chat.rewind("e-3")).toBeNull();
+    expect(link.count("readEntryWindow")).toBe(reads);
   });
 });
