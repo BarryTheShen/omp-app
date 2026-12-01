@@ -1,0 +1,25 @@
+# Break it: turning the phone: the chat, the box and the drawer lay out in landscape and back.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- setOrientation: LANDSCAPE_LEFT
+- assertVisible:
+    id: "message-box"
+- takeScreenshot: rotate-chat
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 10000
+- takeScreenshot: rotate-drawer
+- tapOn: "Long chat, .*"
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 10000
+- assertVisible:
+    id: "message-box"
+- takeScreenshot: rotate-back

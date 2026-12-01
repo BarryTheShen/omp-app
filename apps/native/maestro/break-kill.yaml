@@ -1,0 +1,36 @@
+# Break it: the app is killed while omp answers; reopened, it shows the same chat still answering, and Stop works.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady kill test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- takeScreenshot: kill-before
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+# It opens into the newest chat: the one still answering.
+- extendedWaitUntil:
+    visible: "stream_steady kill test"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 20000
+- takeScreenshot: kill-reopened
+- tapOn: "Stop"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 30000
+- takeScreenshot: kill-stopped

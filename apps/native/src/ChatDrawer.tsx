@@ -58,6 +58,7 @@ export function ChatDrawer({
           value={query}
           onChangeText={setQuery}
           placeholder="Search chats"
+          accessibilityLabel="Search chats"
           placeholderTextColor={colors.muted}
           clearButtonMode="while-editing"
           returnKeyType="search"

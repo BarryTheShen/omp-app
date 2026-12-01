@@ -187,7 +187,8 @@ await writeFile(
   `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
 const server = await createCompositionServer({
-  port: 0,
+  // The same port after a restart (the break-it checks restart the server): the app is paired with its address.
+  port: Number(process.env.SIM_PORT ?? 0),
   cwd: ${JSON.stringify(dirs.workspace)},
   env: process.env,
   homeDir: ${JSON.stringify(dirs.home)},
@@ -201,19 +202,22 @@ process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)))
 `,
 );
 
-const child = spawn("bun", [serverFile], {
-  cwd: ROOT,
-  env,
-  stdio: ["ignore", "pipe", "pipe"],
-});
-// Everything the server says goes into the run's output (`server.log`), for a step that fails on the server's side.
-for (const stream of [child.stdout, child.stderr])
-  stream?.on("data", (chunk) => void appendFile(join(OUT, "server.log"), chunk));
-const ready = JSON.parse(
-  (await waitForLine(child, (line) => line.startsWith("APP_ROOT_READY "), 120_000)).slice(
-    "APP_ROOT_READY ".length,
-  ),
-) as { url: string; token: string };
+/** Starts the server (on `port`, or a free one); its output goes into the run's output (`server.log`). */
+async function startServer(port = 0): Promise<{ child: ChildProcess; url: string; token: string }> {
+  const started = spawn("bun", [serverFile], {
+    cwd: ROOT,
+    env: { ...env, SIM_PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [started.stdout, started.stderr])
+    stream?.on("data", (chunk) => void appendFile(join(OUT, "server.log"), chunk));
+  const line = await waitForLine(started, (each) => each.startsWith("APP_ROOT_READY "), 120_000);
+  return {
+    child: started,
+    ...(JSON.parse(line.slice("APP_ROOT_READY ".length)) as { url: string; token: string }),
+  };
+}
+let { child, ...ready } = await startServer();
 log("server at", ready.url);
 
 /** The server's own routes, as `omp-app pair` and `omp-app devices` call them: the launch token, from this computer. */
@@ -242,13 +246,27 @@ const contracts = (await import(join(ROOT, "packages/contracts/src/index.ts"))) 
   string,
   unknown
 >;
-const serverClient = createAppClient({
-  url: `${ready.url.replace(/^http/, "ws")}/ws`,
-  token: ready.token,
-  webSocketFactory: (url: string, protocols?: string[]) =>
-    new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
-});
+function connectServerClient() {
+  return createAppClient({
+    url: `${ready.url.replace(/^http/, "ws")}/ws`,
+    token: ready.token,
+    webSocketFactory: (url: string, protocols?: string[]) =>
+      new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
+  });
+}
+let serverClient = connectServerClient();
 const port = (name: string): Port => serverClient.port(contracts[name]);
+
+/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
+async function restartServer(): Promise<void> {
+  serverClient.dispose();
+  const stopped = new Promise((done) => child.once("exit", done));
+  child.kill("SIGTERM");
+  await stopped;
+  ({ child, ...ready } = await startServer(Number(new URL(ready.url).port)));
+  serverClient = connectServerClient();
+  log("server restarted at", ready.url);
+}
 
 /** A chat's entries as its file holds them, found by its first message; "" until omp wrote it. */
 async function chatText(firstPrompt: string): Promise<string> {
@@ -268,9 +286,9 @@ async function chatText(firstPrompt: string): Promise<string> {
   return JSON.stringify(window.entries);
 }
 
-/** Waits until the chat's file holds `words` (omp writes it when a turn ends). */
-async function chatHolds(firstPrompt: string, words: string): Promise<void> {
-  const until = Date.now() + 60_000;
+/** Waits until the chat's file holds `words` (omp writes it when a turn ends), for up to `ms`. */
+async function chatHolds(firstPrompt: string, words: string, ms = 60_000): Promise<void> {
+  const until = Date.now() + ms;
   while (Date.now() < until) {
     if ((await chatText(firstPrompt).catch(() => "")).includes(words)) return;
     await new Promise((done) => setTimeout(done, 2_000));
@@ -321,6 +339,32 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     ]);
   }
 }
+
+/** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
+async function recorded(name: string, run: () => Promise<string>): Promise<string> {
+  const video = spawn(
+    "xcrun",
+    [
+      "simctl",
+      "io",
+      udid as string,
+      "recordVideo",
+      "--codec=h264",
+      "--force",
+      join(OUT, `video-${name}.mp4`),
+    ],
+    { stdio: "ignore" },
+  );
+  await new Promise((done) => setTimeout(done, 1_500));
+  try {
+    return await run();
+  } finally {
+    const ended = new Promise((done) => video.once("exit", done));
+    video.kill("SIGINT");
+    await ended;
+  }
+}
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 await step("pairs with a one-time code and connects with its key", async () => {
   const made = (await own("/pair/new-code", {})) as { code: string };
@@ -377,6 +421,77 @@ await step(
   },
 );
 
+// ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
+
+await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
+  recorded("kill", async () => flow("break-kill")),
+);
+
+await step("a reply that ends while the app is in the background is there in full on return", () =>
+  recorded("background", async () => {
+    const hung = flow("break-bg-1");
+    await sleep(70_000);
+    return `${hung}${flow("break-bg-2")}`;
+  }),
+);
+
+await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
+  recorded("restart", async () => {
+    const hung = flow("break-restart-1");
+    await restartServer();
+    const after = flow("break-restart-2");
+    await chatHolds("stream_steady restart test", "hello after restart");
+    return `${hung}${after}the message after the restart reached omp`;
+  }),
+);
+
+await step("ten messages queued fast while omp answers all reach omp", () =>
+  recorded("burst", async () => {
+    const hung = flow("break-burst");
+    // The queued messages go to omp after the minute-long reply ends.
+    for (let n = 1; n <= 10; n++)
+      await chatHolds("stream_steady burst test", `burst ${n}`, n === 1 ? 150_000 : 60_000);
+    return `${hung}burst 1 to 10 in the chat`;
+  }),
+);
+
+await step("a 1,700-character message sends whole", () =>
+  recorded("huge", async () => {
+    const hung = flow("break-huge");
+    await chatHolds("huge message test", "word259");
+    return `${hung}the whole message reached omp`;
+  }),
+);
+
+await step("replies that are hard to draw each end (screenshots hard-*)", () =>
+  recorded("hard", async () => flow("break-hard")),
+);
+
+await step("landscape and back: the chat, the box and the drawer", () =>
+  recorded("rotate", async () => flow("break-rotate")),
+);
+
+await step("the largest text size: the chat, the drawer and the box (screenshots bigtext-*)", () =>
+  recorded("bigtext", async () => {
+    const size = (value: string) =>
+      spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
+    size("accessibility-extra-extra-extra-large");
+    try {
+      return flow("break-bigtext");
+    } finally {
+      size("large");
+    }
+  }),
+);
+
+await step("the keyboard over the message box and the drawer's search", () =>
+  recorded("keyboard", async () => flow("break-keyboard")),
+);
+
+await step("eight fast edge swipes and picks: no crash, the last chat shows", () =>
+  recorded("swipes", async () => flow("break-swipes")),
+);
+
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
   return flow("relaunch");
 });
@@ -396,6 +511,11 @@ provider.kill("SIGTERM");
 spawnSync("cp", ["-R", dirs.logs, join(OUT, "server-logs")]);
 // Maestro's own debug output (its view hierarchy and driver log for each flow), for a flow that hung or failed.
 spawnSync("cp", ["-R", join(homedir(), ".maestro/tests"), join(OUT, "maestro-debug")]);
+// The simulator's crash reports for the app (a crash during a check), if any.
+spawnSync("bash", [
+  "-c",
+  `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
+]);
 const report = [
   "# React Native app in the simulator",
   "",

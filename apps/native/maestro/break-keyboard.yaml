@@ -1,0 +1,27 @@
+# Break it: the keyboard over each box: the message box and the last message stay above it; the drawer's search field works.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- assertVisible: "(?s)Answer 100\\..*"
+- takeScreenshot: keyboard-chat
+- inputText: "a long line that wraps over several lines in the box to grow it while the keyboard is up, and more, and more"
+- takeScreenshot: keyboard-grown
+- tapOn: "Chats"
+- tapOn: "Search chats"
+- inputText: "plan"
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 10000
+- assertNotVisible: "Fix the build, .*"
+- takeScreenshot: keyboard-search

@@ -1,0 +1,52 @@
+# Break it: the drawer opened by the edge swipe and a chat picked, eight times fast: no crash, the last chat shows.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Fix the build, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Long chat, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Plan the trip, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Fix the build, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Long chat, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Plan the trip, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Fix the build, .*"
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 200
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 20000
+- takeScreenshot: swipes-end

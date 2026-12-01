@@ -1,0 +1,73 @@
+# Break it: replies that are hard to draw (long code, math, a huge reply, a word longer than the screen, a provider failure): screenshots for review; each ends.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_long_code please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-stream_long_code
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_math please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-stream_math
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "make_it_big please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-make_it_big
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "long_word_probe please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-long_word_probe
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "provider_failure_long please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-provider_failure_long
