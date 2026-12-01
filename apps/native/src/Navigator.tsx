@@ -1,7 +1,9 @@
 /**
  * The paired app, laid out as the ChatGPT, Claude and Notion apps are: it opens into a chat (the newest), the chats are
- * in a drawer from the left (☰ or the edge swipe), and Workbench and its threads are pushed over the chat (iOS's own
- * navigation: the edge swipe goes back there).
+ * in a drawer from the left (☰, or a swipe right anywhere on the chat; a swipe left anywhere closes it), and Workbench
+ * and its threads are pushed over the chat (iOS's own navigation: a swipe right anywhere goes back). Code blocks and
+ * tables scroll sideways under a finger that starts inside them, and give way to these swipes at their left edge
+ * (react-native-enriched-markdown's scroll view).
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
@@ -14,7 +16,7 @@ import {
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
@@ -77,6 +79,7 @@ export function Navigator({
   onForget: () => void;
 }) {
   const list = useChatList(client);
+  const { width } = useWindowDimensions();
   const [current, setCurrent] = useState<Current | null>(null);
   const made = useRef(0);
   // What is typed in each chat's box, by the screen's key: kept while the person looks at other chats.
@@ -174,12 +177,13 @@ export function Navigator({
           drawerType: "slide",
           drawerStyle: { width: "84%", backgroundColor: colors.background },
           overlayColor: "rgba(0,0,0,0.45)",
-          swipeEdgeWidth: 32,
+          // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
+          swipeEdgeWidth: width,
         }}
       >
         <Drawer.Screen
           name="Main"
-          // The edge swipe opens the drawer from the chat; over Workbench it goes back instead.
+          // A swipe right opens the drawer from the chat; over Workbench it goes back instead.
           options={({ route }) => ({
             swipeEnabled: (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
           })}
@@ -222,7 +226,11 @@ export function Navigator({
               </Stack.Screen>
               <Stack.Screen
                 name="Workbench"
-                options={{ title: "Workbench", headerBackTitle: "Chat" }}
+                options={{
+                  title: "Workbench",
+                  headerBackTitle: "Chat",
+                  fullScreenGestureEnabled: true,
+                }}
               >
                 {({ route, navigation }) =>
                   strip(
@@ -236,7 +244,13 @@ export function Navigator({
                   )
                 }
               </Stack.Screen>
-              <Stack.Screen name="Thread" options={({ route }) => ({ title: route.params.title })}>
+              <Stack.Screen
+                name="Thread"
+                options={({ route }) => ({
+                  title: route.params.title,
+                  fullScreenGestureEnabled: true,
+                })}
+              >
                 {({ route }) => strip(<ThreadScreen client={client} id={route.params.id} />)}
               </Stack.Screen>
             </Stack.Navigator>

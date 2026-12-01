@@ -443,6 +443,11 @@ await step(
   async () => flow("f4-edit"),
 );
 
+await step(
+  "gestures: a swipe right anywhere opens the chat list, a swipe left closes it; in Workbench it goes back",
+  async () => flow("g-swipes"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

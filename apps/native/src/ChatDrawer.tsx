@@ -4,9 +4,11 @@
  * "Running in other folders" and "Chats", each row marked by what its chat does now; a touch-and-hold opens a chat's
  * menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The server is at the bottom.
  */
+
+import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -55,6 +57,14 @@ export function ChatDrawer({
   onServer: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
+  const status = useDrawerStatus();
+  const was = useRef(status);
+  useEffect(() => {
+    if (was.current === status) return;
+    was.current = status;
+    void Haptics.selectionAsync();
+  }, [status]);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
