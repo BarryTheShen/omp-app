@@ -8,7 +8,7 @@
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -280,14 +280,25 @@ async function chatHolds(firstPrompt: string, words: string): Promise<void> {
 
 // ---- Steps -------------------------------------------------------------------------------------------------------
 
-/** Runs one Maestro flow on the simulator, its screenshots going to the output folder. */
-function flow(name: string, env: Record<string, string> = {}): void {
+/** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
+ * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more; the
+ * hang stays in the report. */
+function flow(name: string, env: Record<string, string> = {}): string {
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
-  const run = spawnSync("maestro", args, { cwd: OUT, encoding: "utf8", timeout: 300_000 });
-  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  void appendFile(join(OUT, "maestro.log"), `---- ${name}\n${output}\n`);
-  if (run.status !== 0) throw new Error(`flow ${name} failed:\n${output.slice(-2000)}`);
+  let hung = "";
+  for (let attempt = 1; ; attempt++) {
+    const run = spawnSync("maestro", args, { cwd: OUT, encoding: "utf8", timeout: 300_000 });
+    const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+    void appendFile(join(OUT, "maestro.log"), `---- ${name} (attempt ${attempt})\n${output}\n`);
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    if (timedOut && attempt === 1) {
+      hung = `flow ${name} hung for 300 s at: ${output.trim().split("\n").at(-1) ?? ""}; retried. `;
+      continue;
+    }
+    if (run.status !== 0) throw new Error(`${hung}flow ${name} failed:\n${output.slice(-2000)}`);
+    return hung;
+  }
 }
 
 const results: { name: string; ok: boolean; note: string }[] = [];
@@ -313,50 +324,47 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
 
 await step("pairs with a one-time code and connects with its key", async () => {
   const made = (await own("/pair/new-code", {})) as { code: string };
-  flow("pair", { SERVER: ready.url, CODE: made.code });
+  const hung = flow("pair", { SERVER: ready.url, CODE: made.code });
   const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
   const paired = list.devices.filter((device) => device.kind === "iphone-app");
-  if (paired.length !== 1) throw new Error(`${paired.length} iPhone devices listed`);
-  return `device ${paired[0]?.id}`;
+  if (paired.length !== 1) throw new Error(`${hung}${paired.length} iPhone devices listed`);
+  return `${hung}device ${paired[0]?.id}`;
 });
 
 await step("lists the chats newest first, opens one and swipes back", async () => {
-  flow("list");
-  return undefined;
+  return flow("list");
 });
 
 await step("opens a long chat at its end and loads its start while scrolling up", async () => {
-  flow("long");
-  return undefined;
+  return flow("long");
 });
 
 await step("starts a new chat, sends a message and shows the answer", async () => {
-  flow("send");
+  const hung = flow("send");
   await chatHolds("hello from the native app", "pong");
-  return "omp answered pong";
+  return `${hung}omp answered pong`;
 });
 
 await step("queues a message while omp answers; Stop brings it back into the box", async () => {
-  flow("queue");
-  return undefined;
+  return flow("queue");
 });
 
 await step("answers omp's question form; omp goes on with the answer", async () => {
-  flow("ask");
+  const hung = flow("ask");
   await chatHolds("ask_user please", "SQLite");
-  return "omp got SQLite";
+  return `${hung}omp got SQLite`;
 });
 
 await step(
   "Workbench: a chat's thread, its question answered and a reply sent from the phone",
   async () => {
-    flow("wb-open");
+    const hungOpen = flow("wb-open");
     const list = (await port("WorkThreadsPort").list?.({})) as {
       threads: { id: string; title: string }[];
     };
     const thread = list.threads.find((each) => each.title === "Native check");
     if (thread === undefined) throw new Error("the chat's thread was not opened");
-    flow("wb-answer", { THREAD_ID: thread.id });
+    const hungAnswer = flow("wb-answer", { THREAD_ID: thread.id });
     const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
       entries: { type: string; text?: string; answer?: { picked: string[] } }[];
     };
@@ -365,13 +373,12 @@ await step(
       (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
     );
     if (!answered || !replied) throw new Error(`thread holds answer ${answered}, reply ${replied}`);
-    return `thread ${thread.id}`;
+    return `${hungOpen}${hungAnswer}thread ${thread.id}`;
   },
 );
 
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
-  flow("relaunch");
-  return undefined;
+  return flow("relaunch");
 });
 
 await step("goes back to pairing when the server removes this iPhone", async () => {
@@ -379,8 +386,7 @@ await step("goes back to pairing when the server removes this iPhone", async () 
   const device = list.devices.find((each) => each.kind === "iphone-app");
   if (device === undefined) throw new Error("no iPhone device to remove");
   await own("/pair/remove", { deviceId: device.id });
-  flow("removed");
-  return undefined;
+  return flow("removed");
 });
 
 serverClient.dispose();
@@ -388,6 +394,8 @@ child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log (it writes to its log folder, not to its output), for a step that failed on its side.
 spawnSync("cp", ["-R", dirs.logs, join(OUT, "server-logs")]);
+// Maestro's own debug output (its view hierarchy and driver log for each flow), for a flow that hung or failed.
+spawnSync("cp", ["-R", join(homedir(), ".maestro/tests"), join(OUT, "maestro-debug")]);
 const report = [
   "# React Native app in the simulator",
   "",
