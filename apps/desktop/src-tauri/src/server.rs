@@ -86,7 +86,7 @@ const REMOTE_ERROR_PAGE: &str = "remote-error.html";
 /// turning on, off, extending, sudo, the review, what sessions show, and Remove. Each of the switch's commands acts
 /// only for a window whose server is the one this computer is linked to, and each that grants anything asks the
 /// person's password in the system's dialog, worded by the agent's guard from what it grants.
-const PAGE_PERMISSIONS: [&str; 35] = [
+const PAGE_PERMISSIONS: [&str; 37] = [
     "allow-read-clipboard-png",
     "allow-list-clipboard-files",
     "allow-read-clipboard-file",
@@ -116,6 +116,10 @@ const PAGE_PERMISSIONS: [&str; 35] = [
     "allow-access-allow-chat",
     "allow-access-deny-chat",
     "allow-access-remove-chat",
+    // Give a chat access, or share a folder, without being asked (#20): declared in build.rs since Nov 22 but missing
+    // here until Dec 1, so the panel said "Command access_add_chat not allowed by ACL".
+    "allow-access-add-chat",
+    "allow-access-share-folder",
     "core:webview:allow-set-webview-zoom",
     // The desktop app's version, for Settings → App → omp-app (read only).
     "core:app:allow-version",
@@ -1449,5 +1453,41 @@ mod tests {
         launch(&mut recorder);
         let expected = ["remote", "running", "spawn", "window starting.html"];
         assert_eq!(recorder.steps, expected);
+    }
+
+    /// Every command build.rs declares for the window, as its permission name (`access_add_chat` → `allow-access-add-chat`).
+    fn declared_commands() -> Vec<String> {
+        let build = include_str!("../build.rs");
+        let list = build
+            .split(".commands(&[")
+            .nth(1)
+            .and_then(|rest| rest.split("])").next())
+            .expect("build.rs lists the window's commands");
+        list.lines()
+            .map(str::trim)
+            .filter_map(|line| {
+                line.strip_prefix('"')
+                    .and_then(|line| line.strip_suffix("\","))
+            })
+            .map(|command| format!("allow-{}", command.replace('_', "-")))
+            .collect()
+    }
+
+    #[test]
+    fn every_command_the_window_declares_is_granted_to_the_servers_pages() {
+        let declared = declared_commands();
+        assert!(
+            declared.len() >= 30,
+            "build.rs's list was read: {declared:?}"
+        );
+        let missing: Vec<&String> = declared
+            .iter()
+            .filter(|permission| !PAGE_PERMISSIONS.contains(&permission.as_str()))
+            .collect();
+        // A command declared but not granted is refused in the window ("Command … not allowed by ACL").
+        assert!(
+            missing.is_empty(),
+            "declared in build.rs but not in PAGE_PERMISSIONS: {missing:?}"
+        );
     }
 }

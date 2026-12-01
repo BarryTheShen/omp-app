@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** The desktop app gives a chat access and shares a folder again (#127). */
+const DESKTOP_ACCESS_ACL_TOUR: Tour = {
+  id: "desktop-access-acl-2026-12-01",
+  title: "Give a chat access in the desktop app",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "No more \"not allowed by ACL\"",
+      text: "In the desktop app's Agent access panel, giving a chat access and sharing a folder work again: the window had not let the page use those two commands. Update the desktop app to get it.",
+      action: next,
+    },
+  ],
+};
+
 /** Chats link files with their absolute path (#125). */
 const ABSOLUTE_FILE_LINKS_TOUR: Tour = {
   id: "absolute-file-links-2026-12-01",
@@ -4261,6 +4277,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-desktop-access-acl",
+    when: "2026-12-01T00:56:00Z",
+    summary:
+      'The desktop app\'s Agent access panel gives a chat access and shares a folder again; both had failed with "Command access_add_chat not allowed by ACL". Update the desktop app (Settings → App → omp-app → Update this app) to get it.',
+    tours: [DESKTOP_ACCESS_ACL_TOUR],
+  },
   {
     id: "2026-12-01-absolute-file-links",
     when: "2026-12-01T00:47:00Z",
