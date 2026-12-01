@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Workbench's boxes name pictures by marker, as the chat's message box (#137). */
+const WORKBENCH_MARKERS_TOUR: Tour = {
+  id: "workbench-markers-2026-12-01",
+  title: "Image markers in Workbench",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "[Image #1] where you put it",
+      text: "A picture pasted, dropped or added in a <b>Workbench</b> box is named in the text where the caret is, [Image #1], as in the chat's message box: a chip kept whole, renumbered when one goes, and the chat reads which picture you mean.",
+      action: next,
+    },
+  ],
+};
+
 /** A closed thread's steps read complete (#136). */
 const WORKBENCH_COMPLETE_TOUR: Tour = {
   id: "workbench-complete-2026-12-01",
@@ -4389,6 +4405,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-markers",
+    when: "2026-12-01T03:35:00Z",
+    summary:
+      "Workbench's boxes take pictures as the chat's message box does, with the same engine: each is named in the text where the caret is ([Image #1, 800x600]), drawn as a chip and kept whole, the others renumbered when one goes; a picture whose marker you deleted is not sent, and the chat reads which picture you mean.",
+    tours: [WORKBENCH_MARKERS_TOUR],
+  },
   {
     id: "2026-12-01-workbench-complete",
     when: "2026-12-01T03:29:00Z",

@@ -213,6 +213,18 @@ describe("a thread from the Workbench's message box", () => {
   test("nothing but spaces opens nothing", () => {
     expect(threadFromMessage(" \n  ")).toBeNull();
   });
+
+  test("a picture's marker stays out of the title and in the text; markers alone leave the naming to the pictures", () => {
+    expect(threadFromMessage("[Image #1, 1x1] count_images here")).toEqual({
+      title: "count_images here",
+      text: "[Image #1, 1x1] count_images here",
+    });
+    expect(threadFromMessage("[Image #1, 1x1]\nSlow list")).toEqual({
+      title: "Slow list",
+      text: "[Image #1, 1x1]\nSlow list",
+    });
+    expect(threadFromMessage("[Image #1, 1x1] [Image #2] ")).toBeNull();
+  });
 });
 
 describe("a Workbench box after its send comes back", () => {

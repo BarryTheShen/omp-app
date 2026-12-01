@@ -349,13 +349,13 @@ function WorkbenchMessage({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [images, setImages] = useState<readonly Attachment[]>([]);
-  const send = (value: string): void => {
+  const send = (value: string, going: readonly Attachment[], typed: string): void => {
     // Images alone: the thread is named after them.
     const message =
       threadFromMessage(value) ??
-      (images.length === 0
+      (going.length === 0
         ? null
-        : { title: images.length === 1 ? "An image" : `${images.length} images`, text: "" });
+        : { title: going.length === 1 ? "An image" : `${going.length} images`, text: "" });
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
@@ -367,11 +367,13 @@ function WorkbenchMessage({
         // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
         kind: "new",
         to: { kind: "chat", threadId: here },
-        ...uploadsOf(images),
+        ...uploadsOf(going),
       })
       .then((thread) => {
-        trace.done({ images: images.length });
-        setText(afterSend(latest.current, value));
+        trace.done({ images: going.length });
+        setText(afterSend(latest.current, typed));
+        // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's
+        // message box drops them.
         setImages([]);
         onOpened(thread.id);
       })
@@ -783,14 +785,15 @@ export function ThreadView({
     );
   const { summary, entries } = read;
   const asks = asksIn(entries);
-  const send = (value: string): void => {
+  const send = (value: string, going: readonly Attachment[], typed: string): void => {
     const text = value.trim();
-    if (text === "" && replyImages.length === 0) return;
-    const sending = replyImages;
+    if (text === "" && going.length === 0) return;
+    // What the box held when sent: those whose markers were deleted are dropped with it, as the chat's message box does.
+    const held = replyImages;
     run(async () => {
-      await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(sending) });
-      setReply(afterSend(latestReply.current, value));
-      setReplyImages((now) => now.filter((each) => !sending.includes(each)));
+      await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) });
+      setReply(afterSend(latestReply.current, typed));
+      setReplyImages((now) => now.filter((each) => !held.includes(each)));
       // What you wrote shows: the end comes into view, wherever you were reading.
       atEnd.current = true;
     });

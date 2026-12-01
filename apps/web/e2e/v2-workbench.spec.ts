@@ -405,8 +405,15 @@ realTest.describe("Workbench", () => {
       await expect(
         panel.getByRole("list", { name: "Images to send" }).getByRole("img"),
       ).toHaveCount(1);
-      await panel.getByRole("textbox", { name: "Message the Workbench" }).fill("count_images here");
+      // Named in the text at the caret, as the chat's message box names it, and drawn as a chip behind the text.
+      const listBox = panel.getByRole("textbox", { name: "Message the Workbench" });
+      await expect(listBox).toHaveValue("[Image #1, 1x1] ");
+      await expect(panel.locator("[data-box-marks] mark")).toHaveText("[Image #1, 1x1]");
+      await listBox.focus();
+      await listBox.press("End");
+      await listBox.pressSequentially("count_images here");
       await panel.getByRole("button", { name: "Open a thread for it" }).click();
+      // The title leaves the marker out; the chat gets it in the text.
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
@@ -418,8 +425,15 @@ realTest.describe("Workbench", () => {
       // Drawn from the server's copy: the one-pixel PNG decodes.
       await expect(shown.locator("img")).toHaveJSProperty("naturalWidth", 1);
 
-      // A reply of an image alone: sent, shown, and the box is empty again.
+      // A reply of an image alone, after a second one was taken out again: its marker goes, the other's is #1, and the
+      // one left is sent; the box is empty again.
+      const replyBox = thread.getByRole("textbox", { name: "Write in the thread" });
       await thread.locator('input[type="file"]').setInputFiles(pixel);
+      await thread.locator('input[type="file"]').setInputFiles({ ...pixel, name: "second.png" });
+      await expect(replyBox).toHaveValue("[Image #1, 1x1] [Image #2, 1x1] ");
+      await thread.getByRole("button", { name: "Remove pixel.png" }).click();
+      // The second is #1 now (the space that stood between them stays, as in the chat's message box).
+      await expect(replyBox).toHaveValue(/^ ?\[Image #1, 1x1\] $/);
       const reply = thread.getByRole("button", { name: "Send" });
       await expect(reply).toBeEnabled();
       await reply.click();

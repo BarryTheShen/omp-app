@@ -52,7 +52,8 @@ import { RecordingBar } from "../voice/RecordingBar";
 import { useVoiceInput, withSpoken } from "../voice/useVoice";
 import { type AttachedFile, MAX_FILE_BYTES, pastesCopiedFiles } from "./attachedFiles";
 import { type Attachment, readImages } from "./attachments";
-import { type BoxToken, keepWhole, snapSelection, tokensIn } from "./boxTokens";
+import { marked } from "./boxMarks";
+import { keepWhole, snapSelection, tokensIn } from "./boxTokens";
 import type { ComposerRestore } from "./ChatPane";
 import { ComposerMenu } from "./ComposerMenu";
 import { caretOnEdgeRow } from "./caretRow";
@@ -102,30 +103,6 @@ function insertText(box: HTMLTextAreaElement, text: string): boolean {
 
 /** A typed `/pause` (omp's takes no arguments and ignores any). */
 const PAUSE_TEXT = /^\/pause(?:\s|$)/;
-
-/**
- * The box's text with each reference (`boxTokens.ts`) marked: drawn behind the box's own text, letters clear, so each
- * reference shows as a chip where it stands. A last empty line still takes its line, as in the box.
- */
-function marked(text: string, marks: readonly BoxToken[]): ReactNode[] {
-  const out: ReactNode[] = [];
-  let at = 0;
-  for (const mark of marks) {
-    if (mark.start > at) out.push(text.slice(at, mark.start));
-    out.push(
-      <mark
-        key={mark.start}
-        className="rounded-[4px] bg-[color-mix(in_oklch,var(--accent)_22%,transparent)] text-transparent shadow-[0_0_0_2px_color-mix(in_oklch,var(--accent)_22%,transparent)] [box-decoration-break:clone]"
-      >
-        {text.slice(mark.start, mark.end)}
-      </mark>,
-    );
-    at = mark.end;
-  }
-  out.push(text.slice(at));
-  if (text.endsWith("\n")) out.push(" ");
-  return out;
-}
 
 /** What the palette, and the lite view's suggestions, can do with a pane's message box. */
 export interface ComposerHandle {
