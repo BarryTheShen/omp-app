@@ -11,6 +11,7 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import {
   AppFailure,
+  AppPort,
   type ChatSessionClient,
   type ChatSessionEvent,
   ChatSessionPort,
@@ -45,6 +46,9 @@ export class NativeChat {
   #viewHeld = false;
   #replayEndedTurn = false;
   #stopLinkWatch: () => void;
+  /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
+  #openedAt = 0;
+  readonly #marks: Record<string, number> = {};
 
   constructor(
     private readonly client: AppClient,
@@ -55,6 +59,7 @@ export class NativeChat {
   }
 
   async open(): Promise<void> {
+    this.#openedAt = performance.now();
     const chat = this.#chat();
     const opened = await chat.open(
       this.target.kind === "existing"
@@ -63,9 +68,11 @@ export class NativeChat {
     );
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
+    this.#mark("open_ms");
     if (this.#disposed) return this.#release();
     this.#sessionFile = opened.sessionFile;
     await this.#readWindow();
+    this.#mark("file_window_ms");
     if (this.#disposed) return this.#release();
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
       scope: opened.threadId,
@@ -85,6 +92,7 @@ export class NativeChat {
       return;
     }
     this.#live = true;
+    this.#mark("subscribed_ms");
     // What came neither in the window nor in the replay (a turn that ended between them, or a history the server no
     // longer holds) is read from the file once more.
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
@@ -92,6 +100,8 @@ export class NativeChat {
     await setup;
     if (this.#disposed) return;
     this.store.setPhase("live");
+    this.#mark("live_ms");
+    this.#reportTimes();
     chat
       .openRequests({ threadId: opened.threadId })
       .then((open) => {
@@ -188,6 +198,29 @@ export class NativeChat {
     await subscription?.unsubscribe().catch(() => undefined);
     await this.#release();
     this.store.dispose();
+  }
+
+  #mark(step: string): void {
+    this.#marks[step] = Math.round(performance.now() - this.#openedAt);
+  }
+
+  /**
+   * The open's steps into the server's log as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the
+   * two apps' opens compare from the same log.
+   */
+  #reportTimes(): void {
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: {
+          ...this.#marks,
+          new_chat: this.target.kind === "new" ? 1 : 0,
+          entries: this.store.getSnapshot().entries.length,
+        },
+        gaps: [],
+        supported: ["chat-open", "native", "react-native"],
+      })
+      .catch(() => undefined);
   }
 
   #chat(): ChatSessionClient {
