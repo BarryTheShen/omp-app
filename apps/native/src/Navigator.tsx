@@ -1,27 +1,35 @@
 /**
- * The paired app: the chat list, and a chat pushed over it (iOS's own navigation: the edge swipe goes back). A strip
- * under the bar says when the link is not open.
+ * The paired app, laid out as the ChatGPT, Claude and Notion apps are: it opens into a chat (the newest), the chats are
+ * in a drawer from the left (☰ or the edge swipe), and Workbench and its threads are pushed over the chat (iOS's own
+ * navigation: the edge swipe goes back there).
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { createDrawerNavigator } from "@react-navigation/drawer";
+import {
+  DarkTheme,
+  DrawerActions,
+  getFocusedRouteNameFromRoute,
+  NavigationContainer,
+} from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ChatListScreen } from "./ChatListScreen";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
-import { useChatList } from "./useChatList";
+import { type ChatRow, useChatList } from "./useChatList";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 type Screens = {
-  Chats: undefined;
-  Chat: { readonly target: ChatTarget; readonly title: string };
+  Chat: undefined;
   Workbench: { readonly chatId: ThreadId };
   Thread: { readonly id: WorkThreadSummary["id"]; readonly title: string };
 };
 
+const Drawer = createDrawerNavigator();
 const Stack = createNativeStackNavigator<Screens>();
 
 const theme = {
@@ -42,6 +50,21 @@ const STATE_WORDS: Record<Exclude<ConnectionState, "open">, string> = {
   closed: "Not connected",
 };
 
+/** The chat on screen: `key` stays while a new chat gets its id, so the screen is not opened again. */
+type Current = {
+  readonly key: string;
+  readonly target: ChatTarget;
+  readonly threadId: ThreadId | null;
+};
+
+/** The chat that changed last (one working now counts as now). */
+function newest(rows: readonly ChatRow[]): ChatRow | undefined {
+  return rows.reduce<ChatRow | undefined>((best, row) => {
+    if (best === undefined) return row;
+    return (row.updatedAt ?? "9") > (best.updatedAt ?? "9") ? row : best;
+  }, undefined);
+}
+
 export function Navigator({
   client,
   state,
@@ -54,101 +77,148 @@ export function Navigator({
   onForget: () => void;
 }) {
   const list = useChatList(client);
-  return (
+  const [current, setCurrent] = useState<Current | null>(null);
+  const made = useRef(0);
+  const status =
+    state === "open" ? null : `${STATE_WORDS[state]}${problem === null ? "" : ` ${problem}`}`;
+
+  function openRow(row: ChatRow): void {
+    setCurrent((was) =>
+      was?.threadId === row.id
+        ? was
+        : { key: row.id, target: { kind: "existing", threadId: row.id }, threadId: row.id },
+    );
+  }
+  function startNew(): void {
+    const folder = list.folder;
+    if (folder === null) return;
+    made.current += 1;
+    setCurrent({ key: `new-${made.current}`, target: { kind: "new", folder }, threadId: null });
+  }
+
+  // The app opens into the newest chat, or a new one in a folder with none.
+  const { loaded, rows, folder } = list;
+  useEffect(() => {
+    if (current !== null || !loaded) return;
+    const row = newest(rows);
+    if (row !== undefined)
+      setCurrent({ key: row.id, target: { kind: "existing", threadId: row.id }, threadId: row.id });
+    else if (folder !== null)
+      setCurrent({ key: "new-0", target: { kind: "new", folder }, threadId: null });
+  }, [current, loaded, rows, folder]);
+
+  const title =
+    current?.threadId === null || current === null
+      ? "New chat"
+      : (list.rows.find((row) => row.id === current.threadId)?.title ?? "Chat");
+
+  const strip = (children: ReactNode) => (
     <View style={styles.app}>
-      {state === "open" ? null : (
+      {status === null ? null : (
         <Text style={styles.strip} accessibilityLiveRegion="polite">
-          {STATE_WORDS[state]}
-          {problem === null ? "" : ` ${problem}`}
+          {status}
         </Text>
       )}
-      <NavigationContainer theme={theme}>
-        <Stack.Navigator>
-          <Stack.Screen
-            name="Chats"
-            options={({ navigation }) => ({
-              headerLargeTitle: true,
-              headerLeft: () => (
-                <Pressable accessibilityRole="button" onPress={onForget} hitSlop={10}>
-                  <Text style={styles.headerAction}>Server</Text>
-                </Pressable>
-              ),
-              headerRight: () => {
-                const folder = list.folder;
-                return folder === null ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="New chat"
-                    hitSlop={10}
-                    onPress={() =>
-                      navigation.push("Chat", {
-                        target: { kind: "new", folder },
-                        title: "New chat",
-                      })
-                    }
-                  >
-                    <Text style={styles.headerAction}>New</Text>
-                  </Pressable>
-                );
-              },
-            })}
-          >
-            {({ navigation }) => (
-              <ChatListScreen
-                list={list}
-                onOpen={(row) =>
-                  navigation.push("Chat", {
-                    target: { kind: "existing", threadId: row.id },
-                    title: row.title,
-                  })
-                }
-              />
-            )}
-          </Stack.Screen>
-          <Stack.Screen
-            name="Chat"
-            options={({ route, navigation }) => ({
-              title: route.params.title,
-              headerBackTitle: "Chats",
-              headerRight: () => {
-                const target = route.params.target;
-                return target.kind !== "existing" ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Workbench"
-                    hitSlop={10}
-                    onPress={() => navigation.push("Workbench", { chatId: target.threadId })}
-                  >
-                    <Text style={styles.headerAction}>Workbench</Text>
-                  </Pressable>
-                );
-              },
-            })}
-          >
-            {({ route }) => <ChatScreen client={client} target={route.params.target} />}
-          </Stack.Screen>
-          <Stack.Screen name="Workbench" options={{ title: "Workbench" }}>
-            {({ route, navigation }) => (
-              <WorkbenchScreen
-                client={client}
-                chatId={route.params.chatId}
-                onOpen={(thread) =>
-                  navigation.push("Thread", { id: thread.id, title: thread.title })
-                }
-              />
-            )}
-          </Stack.Screen>
-          <Stack.Screen name="Thread" options={({ route }) => ({ title: route.params.title })}>
-            {({ route }) => <ThreadScreen client={client} id={route.params.id} />}
-          </Stack.Screen>
-        </Stack.Navigator>
-      </NavigationContainer>
+      {children}
     </View>
+  );
+
+  return (
+    <NavigationContainer theme={theme}>
+      <Drawer.Navigator
+        drawerContent={({ navigation }) => (
+          <ChatDrawer
+            list={list}
+            currentId={current?.threadId ?? null}
+            onOpen={(row) => {
+              openRow(row);
+              navigation.navigate("Main", { screen: "Chat" });
+              navigation.closeDrawer();
+            }}
+            onNew={() => {
+              startNew();
+              navigation.navigate("Main", { screen: "Chat" });
+              navigation.closeDrawer();
+            }}
+            onServer={onForget}
+          />
+        )}
+        screenOptions={{
+          headerShown: false,
+          drawerType: "slide",
+          drawerStyle: { width: "84%", backgroundColor: colors.background },
+          overlayColor: "rgba(0,0,0,0.45)",
+          swipeEdgeWidth: 32,
+        }}
+      >
+        <Drawer.Screen
+          name="Main"
+          // The edge swipe opens the drawer from the chat; over Workbench it goes back instead.
+          options={({ route }) => ({
+            swipeEnabled: (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
+          })}
+        >
+          {() => (
+            <Stack.Navigator>
+              <Stack.Screen name="Chat" options={{ headerShown: false }}>
+                {({ navigation }) =>
+                  current === null ? (
+                    <View style={[styles.app, styles.center]}>
+                      {list.problem === null ? (
+                        <ActivityIndicator color={colors.muted} />
+                      ) : (
+                        <Text style={styles.problem}>{list.problem}</Text>
+                      )}
+                    </View>
+                  ) : (
+                    <ChatScreen
+                      key={current.key}
+                      client={client}
+                      target={current.target}
+                      title={title}
+                      status={status}
+                      onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+                      onNew={startNew}
+                      onThread={(threadId) =>
+                        setCurrent((was) => (was?.key === current.key ? { ...was, threadId } : was))
+                      }
+                      onWorkbench={(chatId) => navigation.push("Workbench", { chatId })}
+                      onServer={onForget}
+                    />
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="Workbench"
+                options={{ title: "Workbench", headerBackTitle: "Chat" }}
+              >
+                {({ route, navigation }) =>
+                  strip(
+                    <WorkbenchScreen
+                      client={client}
+                      chatId={route.params.chatId}
+                      onOpen={(thread) =>
+                        navigation.push("Thread", { id: thread.id, title: thread.title })
+                      }
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen name="Thread" options={({ route }) => ({ title: route.params.title })}>
+                {({ route }) => strip(<ThreadScreen client={client} id={route.params.id} />)}
+              </Stack.Screen>
+            </Stack.Navigator>
+          )}
+        </Drawer.Screen>
+      </Drawer.Navigator>
+    </NavigationContainer>
   );
 }
 
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
+  center: { alignItems: "center", justifyContent: "center", padding: 24 },
+  problem: { color: colors.danger, fontSize: 15 },
   strip: {
     color: colors.text,
     backgroundColor: colors.surface,
@@ -156,5 +226,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 6,
   },
-  headerAction: { color: colors.accent, fontSize: 17 },
 });

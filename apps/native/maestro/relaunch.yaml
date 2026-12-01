@@ -4,7 +4,8 @@ appId: app.ompapp.native
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Fix the build"
+    visible: "Chats"
     timeout: 30000
-- assertVisible: "Chats"
+- assertVisible:
+    id: "message-box"
 - takeScreenshot: relaunched

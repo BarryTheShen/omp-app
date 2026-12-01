@@ -1,7 +1,7 @@
 # A new chat: the message box sends, the message shows at once, and omp's fake model answers (checked on the server).
 appId: app.ompapp.native
 ---
-# Each flow starts from the chat list, whatever the one before left open.
+# Each flow starts from a fresh launch: the app opens into its newest chat.
 - launchApp:
     stopApp: true
 - extendedWaitUntil:

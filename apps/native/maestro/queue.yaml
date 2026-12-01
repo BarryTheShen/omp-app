@@ -2,7 +2,7 @@
 # brings the queued message back into the box.
 appId: app.ompapp.native
 ---
-# Each flow starts from the chat list, whatever the one before left open.
+# Each flow starts from a fresh launch: the app opens into its newest chat.
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -31,10 +31,3 @@ appId: app.ompapp.native
     timeout: 20000
 - assertVisible: "Send"
 - takeScreenshot: stopped
-- swipe:
-    start: 2%, 50%
-    end: 80%, 50%
-    duration: 300
-- extendedWaitUntil:
-    visible: "Chats"
-    timeout: 10000

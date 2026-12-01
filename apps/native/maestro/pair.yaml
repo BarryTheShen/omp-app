@@ -13,8 +13,12 @@ appId: app.ompapp.native
 - tapOn: "One-time code"
 - inputText: ${CODE}
 - tapOn: "Pair"
+# Paired: the app opens into its newest chat; ☰ ("Chats") shows the server's chats in the drawer.
 - extendedWaitUntil:
-    visible: "Fix the build"
+    visible: "Chats"
     timeout: 30000
-- assertVisible: "Chats"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 30000
 - takeScreenshot: paired

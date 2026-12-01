@@ -2,6 +2,7 @@ import type { AppClient, ConnectionState } from "@omp-app/client";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { connect } from "./src/connection";
 import { Navigator } from "./src/Navigator";
@@ -33,20 +34,23 @@ export default function App() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      {server === undefined || server === null ? (
-        <SafeAreaView style={styles.app}>
-          {server === undefined ? (
-            <ActivityIndicator style={styles.app} color={colors.muted} />
-          ) : (
-            <PairScreen onPaired={paired} notice={notice} />
-          )}
-        </SafeAreaView>
-      ) : (
-        <Connected server={server} onForget={forget} />
-      )}
-      <StatusBar style="light" />
-    </SafeAreaProvider>
+    // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.
+    <GestureHandlerRootView style={styles.app}>
+      <SafeAreaProvider>
+        {server === undefined || server === null ? (
+          <SafeAreaView style={styles.app}>
+            {server === undefined ? (
+              <ActivityIndicator style={styles.app} color={colors.muted} />
+            ) : (
+              <PairScreen onPaired={paired} notice={notice} />
+            )}
+          </SafeAreaView>
+        ) : (
+          <Connected server={server} onForget={forget} />
+        )}
+        <StatusBar style="light" />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

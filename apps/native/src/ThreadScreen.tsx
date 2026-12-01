@@ -16,7 +16,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
-import { ago } from "./ChatListScreen";
+import { ago } from "./ChatDrawer";
 import { colors } from "./theme";
 import { useThread } from "./workbench";
 

@@ -58,6 +58,11 @@ export class NativeChat {
     this.#stopLinkWatch = this.#holdAcrossLinks();
   }
 
+  /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
+  get threadId(): ThreadId | null {
+    return this.#threadId;
+  }
+
   async open(): Promise<void> {
     this.#openedAt = performance.now();
     const chat = this.#chat();

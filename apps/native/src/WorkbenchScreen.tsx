@@ -3,7 +3,7 @@ import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { ago } from "./ChatListScreen";
+import { ago } from "./ChatDrawer";
 import { colors } from "./theme";
 import { useThreadList } from "./workbench";
 

@@ -1,23 +1,27 @@
-# The list: newest first; a tap opens the chat at its end (its Markdown answer, its two tool calls folded into one
-# group); the edge swipe goes back.
+# The drawer: newest first; a tap opens the chat at its end (its Markdown answer, its two tool calls folded into one
+# group); the edge swipe opens the drawer again.
 appId: app.ompapp.native
 ---
-# Each flow starts from the chat list, whatever the one before left open.
+# Each flow starts from a fresh launch: the app opens into its newest chat.
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Fix the build"
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
     timeout: 30000
 - assertVisible:
-    text: "Plan the trip"
+    text: "Plan the trip, .*"
     below:
-      text: "Fix the build"
+      text: "Fix the build, .*"
 - assertVisible:
-    text: "Long chat"
+    text: "Long chat, .*"
     below:
-      text: "Plan the trip"
+      text: "Plan the trip, .*"
 - takeScreenshot: list
-- tapOn: "Fix the build"
+- tapOn: "Fix the build, .*"
 # The question (plain text) and the folded steps; the Markdown answer is in the screenshot (its text is not exposed as
 # text the flow can read).
 - extendedWaitUntil:
@@ -25,11 +29,12 @@ appId: app.ompapp.native
     timeout: 20000
 - assertVisible: "2 steps"
 - takeScreenshot: chat-open
+# The edge swipe opens the drawer again.
 - swipe:
     start: 2%, 50%
     end: 80%, 50%
     duration: 300
 - extendedWaitUntil:
-    visible: "Plan the trip"
+    visible: "Start a new chat"
     timeout: 10000
-- assertVisible: "Chats"
+- takeScreenshot: drawer-swipe

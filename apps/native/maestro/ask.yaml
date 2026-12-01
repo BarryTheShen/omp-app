@@ -2,7 +2,7 @@
 # one and Submit sends it to omp, the card goes, and omp ends its turn (sim-check.ts reads the answer on the server).
 appId: app.ompapp.native
 ---
-# Each flow starts from the chat list, whatever the one before left open.
+# Each flow starts from a fresh launch: the app opens into its newest chat.
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -30,10 +30,3 @@ appId: app.ompapp.native
     visible: "Send"
     timeout: 90000
 - takeScreenshot: answered
-- swipe:
-    start: 2%, 50%
-    end: 80%, 50%
-    duration: 300
-- extendedWaitUntil:
-    visible: "Chats"
-    timeout: 10000

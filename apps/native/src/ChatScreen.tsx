@@ -1,13 +1,16 @@
 /**
  * One chat: its transcript in a native list that opens at its end, keeps the reader's place when older messages load
  * above, and follows new output only while the reader is at the end (FlashList's `maintainVisibleContentPosition`).
+ * No title bar, as in the ChatGPT, Claude and Notion apps: ☰ (the chats), the chat's name (its menu) and ✎ (new chat)
+ * float over the transcript, and the message box floats over its end; the transcript scrolls under both.
  */
 import type { AppClient } from "@omp-app/client";
-import { useHeaderHeight } from "@react-navigation/elements";
+import type { ThreadId } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +20,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   buildRows,
   groupToolRuns,
@@ -26,6 +30,7 @@ import {
 } from "../../ui/src/chat/rows";
 import { Composer } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
+import { Glass, Icon, RoundButton } from "./chrome";
 import { QuestionCard } from "./Questions";
 import { RowView, SelectTextContext } from "./Rows";
 import { colors } from "./theme";
@@ -33,14 +38,41 @@ import { colors } from "./theme";
 /** Within a tenth of the screen of the end, new output keeps the end in view. */
 const FOLLOW_WITHIN = 0.1;
 
-export function ChatScreen({ client, target }: { client: AppClient; target: ChatTarget }) {
+export function ChatScreen({
+  client,
+  target,
+  title,
+  status,
+  onMenu,
+  onNew,
+  onThread,
+  onWorkbench,
+  onServer,
+}: {
+  client: AppClient;
+  target: ChatTarget;
+  title: string;
+  /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
+  status: string | null;
+  onMenu: () => void;
+  onNew: () => void;
+  /** The chat's id once the server gave it (a new chat gets one when it opens). */
+  onThread: (threadId: ThreadId) => void;
+  onWorkbench: (threadId: ThreadId) => void;
+  onServer: () => void;
+}) {
   const chat = useMemo(() => new NativeChat(client, target), [client, target]);
-  const headerHeight = useHeaderHeight();
+  const insets = useSafeAreaInsets();
   const [problem, setProblem] = useState<string | null>(null);
+  const reportThread = useRef(onThread);
+  reportThread.current = onThread;
   useEffect(() => {
-    chat.open().catch((error: unknown) => {
-      setProblem(error instanceof Error ? error.message : String(error));
-    });
+    chat.open().then(
+      () => {
+        if (chat.threadId !== null) reportThread.current(chat.threadId);
+      },
+      (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
+    );
     return () => {
       void chat.dispose();
     };
@@ -62,25 +94,40 @@ export function ChatScreen({ client, target }: { client: AppClient; target: Chat
   // More than a screen above the end: the "jump to latest" button shows (as in the ChatGPT and Claude apps).
   const [away, setAway] = useState(false);
   const [selecting, setSelecting] = useState<string | null>(null);
+  // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
+  const [boxHeight, setBoxHeight] = useState(96);
+  const topHeight = insets.top + 58;
+
+  function openChatMenu(): void {
+    const id = chat.threadId;
+    const options = id === null ? ["Server", "Cancel"] : ["Workbench", "Server", "Cancel"];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title, options, cancelButtonIndex: options.length - 1 },
+      (index) => {
+        if (options[index] === "Workbench" && id !== null) onWorkbench(id);
+        else if (options[index] === "Server") onServer();
+      },
+    );
+  }
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
       {/* The list and the box move up with the keyboard; the box stays right above it. */}
-      <KeyboardAvoidingView
-        style={styles.screen}
-        behavior="padding"
-        keyboardVerticalOffset={headerHeight}
-      >
-        {problem !== null && rows.length === 0 ? (
-          <View style={styles.center}>
-            <Text style={styles.problem}>{problem}</Text>
-          </View>
-        ) : snapshot.phase === "connecting" && rows.length === 0 && target.kind === "existing" ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.muted} />
-          </View>
-        ) : (
-          <View style={styles.listArea}>
+      <KeyboardAvoidingView style={styles.screen} behavior="padding">
+        <View style={styles.listArea}>
+          {problem !== null && rows.length === 0 ? (
+            <View style={[styles.center, { paddingTop: topHeight }]}>
+              <Text style={styles.problem}>{problem}</Text>
+            </View>
+          ) : snapshot.phase === "connecting" && rows.length === 0 && target.kind === "existing" ? (
+            <View style={[styles.center, { paddingTop: topHeight }]}>
+              <ActivityIndicator color={colors.muted} />
+            </View>
+          ) : rows.length === 0 && target.kind === "new" ? (
+            <View style={[styles.center, { paddingTop: topHeight }]}>
+              <Text style={styles.hello}>What should omp do?</Text>
+            </View>
+          ) : (
             <FlashList<TranscriptRow>
               ref={list}
               data={rows}
@@ -102,35 +149,70 @@ export function ChatScreen({ client, target }: { client: AppClient; target: Chat
               }}
               scrollEventThrottle={100}
               ListHeaderComponent={
-                snapshot.olderLoad === "loading" ? (
-                  <ActivityIndicator style={styles.older} color={colors.muted} />
-                ) : snapshot.olderLoad === "failed" ? (
-                  <Text style={[styles.problem, styles.older]}>Older messages did not load.</Text>
-                ) : null
+                <View style={{ paddingTop: topHeight }}>
+                  {snapshot.olderLoad === "loading" ? (
+                    <ActivityIndicator style={styles.older} color={colors.muted} />
+                  ) : snapshot.olderLoad === "failed" ? (
+                    <Text style={[styles.problem, styles.older]}>Older messages did not load.</Text>
+                  ) : null}
+                </View>
               }
-              ListFooterComponent={<View style={styles.footer} />}
+              ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
             />
-            {away ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Jump to latest"
-                onPress={() => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  list.current?.scrollToEnd({ animated: true });
-                }}
-                style={styles.jump}
-              >
-                <Text style={styles.jumpLabel}>↓</Text>
-              </Pressable>
-            ) : null}
+          )}
+          {away ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Jump to latest"
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                list.current?.scrollToEnd({ animated: true });
+              }}
+              style={[styles.jump, { bottom: boxHeight + 10 }]}
+            >
+              <Glass style={styles.jumpGlass}>
+                <Icon name="arrow.down" size={16} />
+              </Glass>
+            </Pressable>
+          ) : null}
+          {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). */}
+          <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+            <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Chat menu"
+              onPress={openChatMenu}
+              style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
+            >
+              <Glass style={styles.chip}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.chipText, status !== null && styles.chipStatus]}
+                >
+                  {status ?? title}
+                </Text>
+                <Icon name="chevron.down" size={10} color={colors.muted} />
+              </Glass>
+            </Pressable>
+            <RoundButton icon="square.and.pencil" label="New chat" onPress={onNew} />
           </View>
-        )}
-        {snapshot.requests[0] === undefined ? null : (
-          <QuestionCard key={snapshot.requests[0].id} chat={chat} request={snapshot.requests[0]} />
-        )}
-        <Composer chat={chat} working={snapshot.working} queue={snapshot.queue} />
+          <View
+            style={styles.bottom}
+            pointerEvents="box-none"
+            onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+          >
+            {snapshot.requests[0] === undefined ? null : (
+              <QuestionCard
+                key={snapshot.requests[0].id}
+                chat={chat}
+                request={snapshot.requests[0]}
+              />
+            )}
+            <Composer chat={chat} working={snapshot.working} queue={snapshot.queue} />
+          </View>
+        </View>
       </KeyboardAvoidingView>
       {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
       <Modal
@@ -163,22 +245,40 @@ const styles = StyleSheet.create({
   listArea: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
+  hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
   older: { paddingVertical: 12 },
-  footer: { height: 12 },
-  jump: {
+  top: {
     position: "absolute",
-    right: 16,
-    bottom: 12,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    gap: 12,
+  },
+  chipPress: { flexShrink: 1 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 36,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+  },
+  chipText: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
+  chipStatus: { color: colors.muted, fontWeight: "400" },
+  pressed: { opacity: 0.6 },
+  bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  jump: { position: "absolute", alignSelf: "center" },
+  jumpGlass: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  jumpLabel: { color: colors.text, fontSize: 20 },
   sheet: { flex: 1, backgroundColor: colors.background },
   sheetDone: { alignSelf: "flex-end", padding: 16 },
   sheetDoneLabel: { color: colors.accent, fontSize: 17, fontWeight: "600" },

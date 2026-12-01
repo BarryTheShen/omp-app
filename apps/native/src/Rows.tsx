@@ -5,11 +5,14 @@
  */
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
-import { createContext, memo, useContext, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
+import { createContext, memo, useContext, useEffect, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { Icon } from "./chrome";
 import { openMessageMenu } from "./messageMenu";
 import { colors } from "./theme";
 
@@ -17,7 +20,7 @@ import { colors } from "./theme";
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
 
 const markdownStyle: MarkdownStyle = {
-  paragraph: { color: colors.text, fontSize: 16, lineHeight: 23, marginBottom: 8 },
+  paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
   h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
   h2: { color: colors.text, fontSize: 19, fontWeight: "700", marginTop: 6, marginBottom: 6 },
   h3: { color: colors.text, fontSize: 17, fontWeight: "600", marginTop: 4, marginBottom: 4 },
@@ -149,7 +152,44 @@ function Reply({
           {message.stopReason === "aborted" ? "Stopped" : (message.errorMessage ?? "Failed")}
         </Text>
       ) : null}
+      {/* Under a reply that ended its turn, as in the ChatGPT app: Copy and Share. */}
+      {!streaming && message.stopReason === "stop" && words !== "" ? (
+        <ReplyActions text={words} />
+      ) : null}
     </Pressable>
+  );
+}
+
+function ReplyActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const back = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(back);
+  }, [copied]);
+  return (
+    <View style={styles.actions}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={copied ? "Copied" : "Copy reply"}
+        hitSlop={10}
+        onPress={() => {
+          void Clipboard.setStringAsync(text);
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setCopied(true);
+        }}
+      >
+        <Icon name={copied ? "checkmark" : "doc.on.doc"} size={15} color={colors.muted} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Share reply"
+        hitSlop={10}
+        onPress={() => void Share.share({ message: text })}
+      >
+        <Icon name="square.and.arrow.up" size={15} color={colors.muted} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -369,14 +409,15 @@ const styles = StyleSheet.create({
   reply: { gap: 4 },
   userWrap: { alignItems: "flex-end", gap: 4 },
   user: {
-    maxWidth: "86%",
+    maxWidth: "80%",
     backgroundColor: colors.surface,
-    borderRadius: 18,
+    borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 9,
     gap: 4,
   },
-  userText: { color: colors.text, fontSize: 16, lineHeight: 22 },
+  userText: { color: colors.text, fontSize: 17, lineHeight: 24 },
+  actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
   tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
   file: { color: colors.muted, fontSize: 14 },
   notice: {

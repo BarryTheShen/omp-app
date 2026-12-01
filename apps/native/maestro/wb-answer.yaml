@@ -2,9 +2,13 @@
 # question; the answer goes, and a reply typed over the keyboard shows in the thread.
 appId: app.ompapp.native
 ---
-# Each flow starts from the chat list, whatever the one before left open.
+# Each flow starts from a fresh launch: the app opens into its newest chat.
 - launchApp:
     stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
 - tapOn: "call_tool thread_open.*"
 - tapOn:
     id: "message-box"
@@ -17,6 +21,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Send"
     timeout: 90000
+# Workbench is in the menu of the chat's name, at the top.
+- tapOn: "Chat menu"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Native check"
