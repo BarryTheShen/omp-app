@@ -1169,6 +1169,9 @@ function reply(request: Request): Reply {
     const word = /count_reply\s+(\S+)/.exec(prompt)?.[1] ?? "";
     return { text: `count-${countedReplies} ${word}`, thinking: "I will count this turn." };
   }
+  // A reply citing a line of a file of the project, for a panel whose host holds the project (#148).
+  if (prompt.includes("file_ref_probe"))
+    return { text: "The rule is in [the check](src/check.ts:12)." };
   // A reply with a markdown link and a bare URL, for the link-address spec (issue #825).
   if (prompt.includes("link_probe"))
     return {

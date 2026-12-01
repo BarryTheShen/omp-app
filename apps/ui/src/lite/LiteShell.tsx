@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
 import { cn } from "cn";
 import { Check, ChevronDown, Moon, SquareArrowOutUpRight, SquarePen, Sun } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, use, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Command,
@@ -47,6 +47,7 @@ import {
   useShownTheme,
   useSystemThemes,
 } from "../theme/theme";
+import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
 import { chatCache } from "../workspace/chatCache";
@@ -341,13 +342,34 @@ function LiteChat({
         <FullApp threadId={threadId} />
       </header>
       <LinkPlace folder={controller.folder} back="Chat">
-        <OpenImageContext value={setImage}>
-          <ChatPane controller={controller} />
-        </OpenImageContext>
+        <HostFileLinks>
+          <OpenImageContext value={setImage}>
+            <ChatPane controller={controller} />
+          </OpenImageContext>
+        </HostFileLinks>
       </LinkPlace>
       <ImageDialog image={image} onClose={() => setImage(null)} />
     </LinkEngine>
   );
+}
+
+/**
+ * In a panel whose host holds the project (VS Code: `files` of its hello), a reply's link to a file goes to the host
+ * first, which opens it in its editor at the line named (`reveal` of `file:<path>`, #148); a file the host's project
+ * does not have opens in the app's own viewer, as everywhere else.
+ */
+function HostFileLinks({ children }: { readonly children: ReactNode }): ReactNode {
+  const viewer = use(FileLinkContext);
+  const { files } = useEmbed();
+  const host = embed;
+  if (files === null || host === null || viewer === null) return children;
+  const open = (href: string): void => {
+    const named = href.trim();
+    void host.reveal(named.startsWith("file:") ? named : `file:${named}`).then((shown) => {
+      if (!shown) viewer(href);
+    });
+  };
+  return <FileLinkContext value={open}>{children}</FileLinkContext>;
 }
 
 /** The framing app's name as the theme menu says it; the system's when no app frames the view. */

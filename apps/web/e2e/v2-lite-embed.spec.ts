@@ -24,7 +24,13 @@ const ready = /^(Fake Model|Message omp)/;
  * it to open (`open`), keeps the address, and says so (`opened`). `chat`: the panel opens that chat (`?chat=`), as a
  * panel loaded again opens the chat it had.
  */
-function hostPage(app: string, token: string, vscode = false, chat?: string): string {
+function hostPage(
+  app: string,
+  token: string,
+  vscode = false,
+  chat?: string,
+  files = false,
+): string {
   const script = `
 const frame = document.querySelector("iframe");
 const app = ${JSON.stringify(app)};
@@ -47,6 +53,7 @@ window.addEventListener("message", (event) => {
       settings: { greeting: "Hello from the host" },
       context: { kind: "page", title: "Host page title", uri: "https://example.com/doc", selection: "the selected words" },
       tools: [{ name: "page_title", description: "Says the title of the page the host shows", parameters: { type: "object", properties: {} } }],
+      ${files ? 'files: { project: "demo", id: "0123456789abcdef" },' : ""}
     });
   }
   if (message.type === "ready") window.ready.push(message);
@@ -200,6 +207,45 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
           .toEqual(["siyuan://blocks/20261105162647-ghq0f0w"]);
         // The host showed it: nothing opened in a new window as well.
         expect(context.pages()).toHaveLength(1);
+      } finally {
+        await context.close();
+        await stop(server);
+      }
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "in a panel whose host holds the project, a reply's link to a file goes to the host, at its line (#148)",
+    async ({ realApp, browser }) => {
+      const app = new URL((await realApp.open({ path: "/lite" })).url()).origin;
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(hostPage(app, realApp.token, false, undefined, true));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(HOST_PORT, "127.0.0.1", resolve);
+      });
+      const context = await browser.newContext();
+      try {
+        const host = await context.newPage();
+        await host.goto(`${HOST_APP}/doc`);
+        const panel = host.frameLocator('iframe[title="omp"]');
+        const box = panel.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await box.fill("file_ref_probe");
+        await panel.getByRole("button", { name: "Send", exact: true }).click();
+        const link = panel
+          .getByRole("region", { name: "Transcript" })
+          .getByRole("link", { name: "the check" });
+        await expect(link).toBeVisible({ timeout: 60_000 });
+        await link.click();
+        await expect
+          .poll(() => host.evaluate(() => (window as unknown as { reveals: string[] }).reveals))
+          .toEqual(["file:src/check.ts:12"]);
+        // The host showed it: the app's own file viewer stays closed.
+        await expect(panel.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0);
       } finally {
         await context.close();
         await stop(server);

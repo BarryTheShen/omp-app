@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as vscode from "vscode";
+import type { ReplyChanges } from "./places";
 import type { Reviews } from "./review";
 import {
   editedText,
@@ -44,11 +45,18 @@ export class WorkspaceTools {
   readonly #folder: vscode.WorkspaceFolder;
   readonly #reviews: Reviews;
   readonly #output: vscode.OutputChannel;
+  readonly #changes: ReplyChanges | null;
 
-  constructor(folder: vscode.WorkspaceFolder, reviews: Reviews, output: vscode.OutputChannel) {
+  constructor(
+    folder: vscode.WorkspaceFolder,
+    reviews: Reviews,
+    output: vscode.OutputChannel,
+    changes: ReplyChanges | null = null,
+  ) {
     this.#folder = folder;
     this.#reviews = reviews;
     this.#output = output;
+    this.#changes = changes;
   }
 
   /** One call: its answer's text; an error's message is the call's error. */
@@ -184,6 +192,7 @@ export class WorkspaceTools {
     if (before === null) {
       await vscode.workspace.fs.createDirectory(vscode.Uri.file(dirname(path.absolute)));
       await vscode.workspace.fs.writeFile(path.uri, new TextEncoder().encode(after));
+      this.#changes?.record(path.relative, null, after);
       return;
     }
     // The text the change was made from must still be the file's: the person may have typed meanwhile.
@@ -201,6 +210,8 @@ export class WorkspaceTools {
     if (!(await vscode.workspace.applyEdit(edit)))
       throw new Error(`VS Code did not change ${path.relative}.`);
     await document.save();
+    // What the reply changed, for the panel's Show edits (#148).
+    this.#changes?.record(path.relative, before, after);
   }
 
   async #edit(args: Record<string, unknown>, signal: AbortSignal): Promise<string> {

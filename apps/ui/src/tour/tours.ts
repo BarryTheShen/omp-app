@@ -3175,6 +3175,22 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
   ],
 };
 
+/** VS Code: file references open in the editor; Show edits for the reply's edits (#148). */
+const VSCODE_REFERENCES_TOUR: Tour = {
+  id: "vscode-references-2026-12-01",
+  title: "Files and edits in VS Code",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "References and edits in VS Code",
+      text: "In the VS Code panel, a reply's link to a file of your folder opens in the editor at that line. After a reply that changed files, <b>Show edits</b> above the box lists the changed lines, before and after, with <b>Reveal</b>.",
+      action: next,
+    },
+  ],
+};
+
 /** Workbench threads get the screen on a phone (#147). */
 const WORKBENCH_PHONE_ROOM_TOUR: Tour = {
   id: "workbench-phone-room-2026-12-01",
@@ -4613,6 +4629,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-vscode-references",
+    when: "2026-12-01T10:40:00Z",
+    summary:
+      "In the VS Code panel, a reply's link to a file of your folder opens in the editor at its line, and Show edits lists the lines a reply changed, from the changes you accepted.",
+    tours: [VSCODE_REFERENCES_TOUR],
+  },
   {
     id: "2026-12-01-workbench-phone-room",
     when: "2026-12-01T10:15:00Z",

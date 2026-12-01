@@ -3,7 +3,7 @@
  * that needs VS Code to the extension (`panel.ts`) as messages: the key, the chat to reopen, and the tools' calls.
  * The extension sends back answers and the person's open file.
  */
-import { type HostContext, type HostTool, openPanel } from "@omp-app/embed";
+import { type EmbedEditPage, type HostContext, type HostTool, openPanel } from "@omp-app/embed";
 import { TOOLS } from "./tools";
 import type { FromExtension, PanelConfig, Question, ToExtension } from "./webview-messages";
 
@@ -20,6 +20,8 @@ if (into === null || note === null)
 
 /** The app's page has said it listens (`onReady`): a note that comes after that is about a page that opened. */
 let answered = false;
+/** The chat the panel shows, as its last `onReady` named it: a reply's edits are that chat's. */
+let shownChat: string | null = null;
 
 /**
  * Says why the app's page has not opened yet, with Try again and Set the address, over the frame: the frame keeps
@@ -96,8 +98,17 @@ const panel = openPanel({
   },
   onReady: ({ chat }) => {
     answered = true;
+    shownChat = chat;
     hideNote();
     void ask({ what: "chat", chat });
+  },
+  // A reply ended: what its edits changed in the project shows in the panel, with Show edits (#148).
+  onTurn: (working) => {
+    const chat = shownChat;
+    if (working || chat === null) return;
+    void ask({ what: "edits" })
+      .then((pages) => panel.setEdits(chat, pages as EmbedEditPage[]))
+      .catch(() => undefined);
   },
   onNoAnswer: () => vscode.postMessage({ type: "no-answer" }),
   // VS Code's frames open no window or other app's link: the extension has VS Code open it.
@@ -105,6 +116,8 @@ const panel = openPanel({
   // VS Code lets only its own webview pages write the clipboard, not the app's page framed in this one: the extension
   // has VS Code write it.
   onCopy: async (text) => (await ask({ what: "copy", text })) === true,
+  // A reply's reference to a file of the project opens in the editor, at its line (#148).
+  onReveal: async (uri) => (await ask({ what: "reveal", uri })) === true,
 });
 
 window.addEventListener("message", (event: MessageEvent) => {

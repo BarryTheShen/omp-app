@@ -4,6 +4,7 @@ import { appAddressOf, opensOutside } from "@omp-app/embed";
 import * as vscode from "vscode";
 import { whyNotShown } from "./check";
 import { contextFor, type EditorView, type Selected } from "./context";
+import { filePlace, ReplyChanges } from "./places";
 import { proxyFor } from "./proxy";
 import type { Reviews } from "./review";
 import type { FromExtension, PanelConfig, ToExtension } from "./webview-messages";
@@ -228,6 +229,10 @@ export class ChatPanel implements vscode.Disposable {
   readonly #running = new Map<number, AbortController>();
   #app: string | null = null;
   #contextTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the chat's edits changed in the project since the last reply ended: the panel's Show edits (#148). */
+  readonly #changes = new ReplyChanges();
+  /** How a revealed place is marked for a moment; made at the first reveal. */
+  #flash: vscode.TextEditorDecorationType | null = null;
 
   constructor(
     webview: vscode.Webview,
@@ -459,7 +464,7 @@ export class ChatPanel implements vscode.Disposable {
       case "tool": {
         const folder = vscode.workspace.workspaceFolders?.[0];
         if (folder === undefined) throw new Error("No folder is open in VS Code.");
-        return new WorkspaceTools(folder, this.#reviews, this.#output).run(
+        return new WorkspaceTools(folder, this.#reviews, this.#output, this.#changes).run(
           question.name,
           question.args,
           signal,
@@ -472,7 +477,45 @@ export class ChatPanel implements vscode.Disposable {
       case "copy":
         await vscode.env.clipboard.writeText(question.text);
         return true;
+      case "reveal":
+        return this.#reveal(question.uri);
+      case "edits":
+        return this.#changes.take();
     }
+  }
+
+  /**
+   * A reply's reference to a file of the project (#148): its editor, at the line, the lines marked for a moment.
+   * False for a place that is not a file of the open folder, so the panel opens the link its own way.
+   */
+  async #reveal(uri: string): Promise<boolean> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const place = filePlace(uri);
+    if (folder === undefined || place === null) return false;
+    const file = vscode.Uri.joinPath(folder.uri, place.path);
+    try {
+      if ((await vscode.workspace.fs.stat(file)).type !== vscode.FileType.File) return false;
+    } catch {
+      return false;
+    }
+    const first = Math.max(0, (place.line ?? 1) - 1);
+    const start = new vscode.Position(first, 0);
+    const editor = await vscode.window.showTextDocument(file, {
+      preview: false,
+      selection: new vscode.Range(start, start),
+    });
+    if (place.line === undefined) return true;
+    const last = Math.max(first, (place.endLine ?? place.line) - 1);
+    const lines = new vscode.Range(start, new vscode.Position(last, 0));
+    editor.revealRange(lines, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    this.#flash ??= vscode.window.createTextEditorDecorationType({
+      backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
+      isWholeLine: true,
+    });
+    const flash = this.#flash;
+    editor.setDecorations(flash, [lines]);
+    setTimeout(() => editor.setDecorations(flash, []), 1500);
+    return true;
   }
 
   #giveUpAll(): void {
@@ -483,6 +526,7 @@ export class ChatPanel implements vscode.Disposable {
   dispose(): void {
     clearTimeout(this.#contextTimer);
     this.#giveUpAll();
+    this.#flash?.dispose();
     for (const listener of this.#listeners) listener.dispose();
   }
 }

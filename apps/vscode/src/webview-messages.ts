@@ -25,7 +25,11 @@ export type Question =
    * Put text the app copied in the clipboard: VS Code allows clipboard writes only for its own webview pages, not the
    * app's page framed in this one. The answer says whether VS Code did.
    */
-  | { readonly what: "copy"; readonly text: string };
+  | { readonly what: "copy"; readonly text: string }
+  /** Show a place a reply names (`file:<path>:<line>`) in the editor; the answer says whether it is a file here (#148). */
+  | { readonly what: "reveal"; readonly uri: string }
+  /** What the chat's edits changed in the project since the last reply ended, as Show edits pages (#148). */
+  | { readonly what: "edits" };
 
 export type ToExtension =
   | ({ readonly type: "ask"; readonly id: number } & Question)

@@ -10,6 +10,7 @@
  */
 import type {
   EmbedAppMessage,
+  EmbedEditPage,
   EmbedFiles,
   EmbedHostMessage,
   EmbedSettings,
@@ -18,7 +19,7 @@ import type {
   HostContext,
 } from "@omp-app/contracts";
 
-export type { EmbedFiles, EmbedSettings, EmbedTool, EmbedToolResult, HostContext };
+export type { EmbedEditPage, EmbedFiles, EmbedSettings, EmbedTool, EmbedToolResult, HostContext };
 
 /** One of the host's tools, with what answers its calls. */
 export interface HostTool extends EmbedTool {
@@ -120,6 +121,11 @@ export interface Panel {
   setContext(context: HostContext | null): void;
   /** The tools from now on, in place of those before. */
   setTools(tools: readonly HostTool[]): void;
+  /**
+   * What the last reply in `chat` (as `onReady` named it) changed in the host's documents, sent once the reply ended
+   * (`onTurn` with `working` false): the panel shows it above its message box with Show edits. Empty `pages`: nothing.
+   */
+  setEdits(chat: string, pages: readonly EmbedEditPage[]): void;
   /** Takes the frame away and stops listening; calls still running are aborted. */
   close(): void;
 }
@@ -423,6 +429,9 @@ export function openPanel(options: PanelOptions): Panel {
       checkTools(next);
       tools = next;
       if (greeted) post({ type: "tools", tools: described(next) });
+    },
+    setEdits(chat, pages) {
+      if (greeted) post({ type: "edits", chat, pages: [...pages] });
     },
     close() {
       clearTimeout(silent);
