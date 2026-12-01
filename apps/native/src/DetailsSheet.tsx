@@ -10,13 +10,16 @@ import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progr
 import { AgentView, agentName, isRunning } from "./AgentView";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
+import { GoalCard } from "./GoalCard";
+import { JobsTab } from "./JobsTab";
 import { colors } from "./theme";
 
-export type DetailsTab = "progress" | "agents";
+export type DetailsTab = "progress" | "agents" | "jobs";
 
 const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
   { id: "progress", title: "Progress" },
   { id: "agents", title: "Agents" },
+  { id: "jobs", title: "Jobs" },
 ];
 
 export function DetailsSheet({
@@ -82,6 +85,14 @@ export function DetailsSheet({
               <Progress chat={chat} />
             ) : tab === "agents" ? (
               <Agents agents={agents} onOpen={setAgentId} />
+            ) : tab === "jobs" ? (
+              <JobsTab
+                chat={chat}
+                onAgent={(id) => {
+                  setAgentId(id);
+                  onTab("agents");
+                }}
+              />
             ) : null}
           </ScrollView>
         )}
@@ -130,6 +141,9 @@ function Progress({ chat }: { chat: NativeChat }) {
   const plan = snapshot.planMode;
   return (
     <>
+      <Section title="Goal">
+        <GoalCard chat={chat} />
+      </Section>
       <Section
         title="Todos"
         {...(tasks.length > 0 ? { aside: `${done}/${tasks.length} done` } : {})}

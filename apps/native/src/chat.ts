@@ -33,7 +33,10 @@ import {
   type ChatHostMethodMap,
   type HostDialogAnswer,
   isHostDialogRequest,
+  type JobDetail,
+  type JobList,
 } from "@omp-app/contracts/chat-host";
+import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, toChatModel } from "../../ui/src/chat/store";
 import { follow } from "../../ui/src/follow";
 
@@ -165,6 +168,8 @@ export class NativeChat {
       this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
       this.#readState(),
       this.#readPlanMode().catch(() => undefined),
+      // omp follows it with `goal_updated` from here on.
+      this.#readGoal().catch(() => undefined),
     ]);
     setup.catch(() => undefined);
     this.#subscription = await subscribing;
@@ -338,6 +343,28 @@ export class NativeChat {
       .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), fromByte });
   }
 
+  /** The chat's background jobs, running and recent (the Jobs tab); null when omp keeps none for it. */
+  async jobs(): Promise<JobList | null> {
+    await this.#whenOpen();
+    if (this.#threadId === null) return null;
+    return (await this.#request("get_jobs", {})).jobs;
+  }
+
+  /** One background job's command, output and exit code; null once omp no longer keeps it. */
+  async inspectJob(jobId: string): Promise<JobDetail | null> {
+    return (await this.#request("inspect_job", { jobId })).job;
+  }
+
+  /** Cancels one of the chat's own running background jobs; false when it no longer runs. */
+  async cancelJob(jobId: string): Promise<boolean> {
+    return (await this.#request("cancel_job", { jobId })).cancelled;
+  }
+
+  /** Pauses or resumes every chat the server runs (omp's `/pause` in each); says what came of it. */
+  pauseEveryChat(paused: boolean): Promise<string> {
+    return pauseAllChats(this.client, paused);
+  }
+
   /** omp's hard kill of a running subagent; false when it was no longer running. */
   async cancelSubagent(subagentId: string): Promise<boolean> {
     return (await this.#request("cancel_subagent", { subagentId })).cancelled;
@@ -451,6 +478,26 @@ export class NativeChat {
   async #readPlanMode(): Promise<void> {
     const status = await this.#request("get_plan_mode", {});
     if (!this.#disposed) this.store.setPlanMode(status);
+  }
+
+  async #readGoal(): Promise<void> {
+    const answer = await this.#request("goal", { op: "get" });
+    if (!this.#disposed) this.store.setGoal(answer.goal);
+  }
+
+  /** omp's goal mode: create (with its objective, and a token budget if given), pause, resume or drop the chat's goal. */
+  async goal(
+    op: "create" | "pause" | "resume" | "drop",
+    objective?: string,
+    tokenBudget?: number,
+  ): Promise<void> {
+    await this.#whenOpen();
+    const answer = await this.#request("goal", {
+      op,
+      ...(objective === undefined ? {} : { objective }),
+      ...(tokenBudget === undefined ? {} : { token_budget: tokenBudget }),
+    });
+    this.store.setGoal(answer.goal);
   }
 
   /** omp's `/` commands for this chat, read once and then kept current by omp's `available_commands`. */

@@ -1,19 +1,8 @@
-import type { GoalAnswer } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
 import { fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
-
-export type Goal = NonNullable<GoalAnswer["goal"]>;
-
-/** omp's goal states, as the app says them. */
-export const GOAL_SAID = {
-  active: "Working on it",
-  paused: "Paused",
-  "budget-limited": "Out of budget",
-  complete: "Done",
-  dropped: "Dropped",
-} as const satisfies Record<Goal["status"], string>;
+import { GOAL_SAID, type Goal } from "./goalSaid";
 
 /**
  * A goal's objective, its state, tokens and time, and Pause, Resume and Drop: the goal chip's popover and the side
