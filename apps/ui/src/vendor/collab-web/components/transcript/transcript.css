@@ -736,6 +736,26 @@
 	text-decoration: underline;
 }
 
+/* omp-app: a reference to a place in a host app (a SiYuan block): a chip that shows it there when clicked. */
+.tr-md a.tr-ref {
+	padding: 0 5px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	background: var(--bg-raised);
+	color: var(--accent);
+	white-space: normal;
+}
+
+.tr-md a.tr-ref::before {
+	content: "↗ ";
+	color: var(--fg-muted);
+}
+
+.tr-md a.tr-ref:hover {
+	text-decoration: none;
+	border-color: var(--accent);
+}
+
 .tr-md hr {
 	margin: 12px 0;
 	border: none;

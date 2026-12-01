@@ -25,6 +25,20 @@ describe("images in a reply", () => {
   });
 });
 
+describe("references to a SiYuan block", () => {
+  test("a block's link is a reference chip the host shows; other siyuan: links stay text", () => {
+    const html = render("See [the plan's goal](siyuan://blocks/20261105162647-ghq0f0w).");
+    expect(html).toContain('class="tr-ref" data-ref="siyuan://blocks/20261105162647-ghq0f0w"');
+    expect(html).toContain(">the plan&#39;s goal</a>");
+    expect(html).not.toContain('href="siyuan:');
+    for (const href of ["siyuan://notebooks/x", "siyuan://blocks/123", "siyuan://blocks/20261105162647-GHQ0F0W"]) {
+      const plain = render(`[x](${href})`);
+      expect(plain).not.toContain("<a");
+      expect(plain).toContain("x");
+    }
+  });
+});
+
 describe("links to a heading of the same text", () => {
   test("headings carry GitHub's anchors, in any script", () => {
     expect(headingSlug("For AI agents")).toBe("for-ai-agents");

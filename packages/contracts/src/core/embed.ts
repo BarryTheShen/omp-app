@@ -123,6 +123,13 @@ export const EmbedHostMessage = z.discriminatedUnion("type", [
     id: z.string().min(1).max(100),
     ok: z.boolean(),
   }),
+  /** The host's answer to `reveal`: whether it showed that place. */
+  z.strictObject({
+    ...envelope,
+    type: z.literal("revealed"),
+    id: z.string().min(1).max(100),
+    ok: z.boolean(),
+  }),
 ]);
 export type EmbedHostMessage = z.infer<typeof EmbedHostMessage>;
 
@@ -150,6 +157,12 @@ export type EmbedAppBody =
   | { readonly type: "open"; readonly url: string }
   /** Put this text in the clipboard: the browser's clipboard refused the view; the host answers `copied`. */
   | { readonly type: "copy"; readonly id: string; readonly text: string }
+  /**
+   * Show the place a reply cites (a reference: `siyuan://blocks/<id>`): the host that has it scrolls to it and marks it,
+   * and answers `revealed`. A host that does not know the place answers with `ok: false`; one that predates `reveal`
+   * does not answer, and the view opens the reference instead.
+   */
+  | { readonly type: "reveal"; readonly id: string; readonly uri: string }
   /**
    * A reply runs in the chat shown (`working`), including while omp runs it again by itself (a retry, its queued
    * message), or none does any more. `sent`: the person's message in the view (Retry too), sent while no reply ran,

@@ -104,6 +104,11 @@ export interface PanelOptions {
    * the browser's clipboard alone.
    */
   readonly onCopy?: (text: string) => boolean | Promise<boolean>;
+  /**
+   * Shows the place a reply cites (a reference, `siyuan://blocks/<id>`) in the host: scrolled to and marked; returns
+   * true once it did. Left out, or false, the panel opens the reference as a link instead.
+   */
+  readonly onReveal?: (uri: string) => boolean | Promise<boolean>;
   /** The frame's name for screen readers. */
   readonly title?: string;
 }
@@ -379,6 +384,22 @@ export function openPanel(options: PanelOptions): Panel {
           .then(
             (copied) => post({ type: "copied", id, ok: copied === true }),
             () => post({ type: "copied", id, ok: false }),
+          );
+        return;
+      }
+      case "reveal": {
+        const { id, uri } = message;
+        if (typeof id !== "string" || typeof uri !== "string") return;
+        const revealer = options.onReveal;
+        if (revealer === undefined) {
+          post({ type: "revealed", id, ok: false });
+          return;
+        }
+        void Promise.resolve()
+          .then(() => revealer(uri))
+          .then(
+            (shown) => post({ type: "revealed", id, ok: shown === true }),
+            () => post({ type: "revealed", id, ok: false }),
           );
         return;
       }

@@ -110,6 +110,8 @@ export class EmbedEndpoint {
   readonly #opening = new Map<string, () => void>();
   /** The copies the host was asked for, each with what hears its `copied`. */
   readonly #copying = new Map<string, (ok: boolean) => void>();
+  /** The places the host was asked to show (`reveal`), each with what hears its `revealed`. */
+  readonly #revealing = new Map<string, (ok: boolean) => void>();
   /** The chat the panel shows (`bindChat`): only its replies are told to the host. */
   #shown: EmbedChat | null = null;
   /** Whether a reply runs in it, as the host was last told (`turn`); null while nothing was told of this chat. */
@@ -143,6 +145,7 @@ export class EmbedEndpoint {
       this.#waiting.clear();
       this.#opening.clear();
       for (const done of [...this.#copying.values()]) done(false);
+      for (const done of [...this.#revealing.values()]) done(false);
     };
   }
 
@@ -216,6 +219,9 @@ export class EmbedEndpoint {
         return;
       case "copied":
         this.#copying.get(message.id)?.(message.ok);
+        return;
+      case "revealed":
+        this.#revealing.get(message.id)?.(message.ok);
         return;
     }
   }
@@ -357,6 +363,25 @@ export class EmbedEndpoint {
       const timer = setTimeout(() => done(false), waitMs);
       this.#copying.set(id, done);
       this.#post({ type: "copy", id, text });
+    });
+  }
+
+  /**
+   * Asks the host to show the place a reply cites (`reveal`): true once it says it did; false when no host said hello,
+   * the host does not know that place, or none answers in `waitMs` (a host from before `reveal`).
+   */
+  reveal(uri: string, waitMs = HOST_OPEN_WAIT_MS): Promise<boolean> {
+    if (this.#origin === null) return Promise.resolve(false);
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const done = (ok: boolean): void => {
+        clearTimeout(timer);
+        this.#revealing.delete(id);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), waitMs);
+      this.#revealing.set(id, done);
+      this.#post({ type: "reveal", id, uri });
     });
   }
 
@@ -513,6 +538,19 @@ export const embed: EmbedEndpoint | null =
   typeof window !== "undefined" && isLiteView() && window.parent !== window
     ? new EmbedEndpoint(window, new URLSearchParams(window.location.search).get("embed") === "1")
     : null;
+
+/**
+ * Shows a place a reply cites (a reference, `siyuan://blocks/<id>`): the panel's host shows it where it can; otherwise
+ * it opens as a link, through the host (whose frame may not open another app's links) or the page itself, so the
+ * system's SiYuan app takes it.
+ */
+export function showReference(uri: string): void {
+  void (async () => {
+    if (embed !== null && (await embed.reveal(uri))) return;
+    if (embed !== null && (await embed.open(uri))) return;
+    window.open(uri, "_blank", "noopener");
+  })();
+}
 
 /** What the framing page said, kept up to date; the empty state outside a frame. */
 export function useEmbed(): EmbedState {

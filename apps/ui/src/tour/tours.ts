@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** References to SiYuan blocks in replies (#142). */
+const SIYUAN_REFERENCES_TOUR: Tour = {
+  id: "siyuan-references-2026-12-01",
+  title: "References to your notes",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Click a ↗ reference",
+      text: "When a reply points at a paragraph of a SiYuan note, it shows as a ↗ chip. In the panel inside SiYuan, a click opens that page, scrolled to the paragraph, and flashes it.",
+      action: next,
+    },
+  ],
+};
+
 /** The Answered card shows each answer's note (#141). */
 const WORKBENCH_RECEIPT_NOTE_TOUR: Tour = {
   id: "workbench-receipt-note-2026-12-01",
@@ -4485,6 +4501,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-siyuan-references",
+    when: "2026-12-01T06:50:00Z",
+    summary:
+      "Replies point at the paragraph they mean in your SiYuan notes: a ↗ chip that, clicked in the panel inside SiYuan, opens the page scrolled to it and flashes it.",
+    tours: [SIYUAN_REFERENCES_TOUR],
+  },
   {
     id: "2026-12-01-workbench-receipt-note",
     when: "2026-12-01T06:04:00Z",

@@ -10,7 +10,7 @@ import "./styles/index.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
 import { writeClipboard } from "./clipboard";
-import { embed } from "./lite/embed";
+import { embed, showReference } from "./lite/embed";
 import { applyHostLook, BROWSER_CHECKS, hostLook } from "./lite/hostLook";
 import { isLiteView, liteThemeMode } from "./lite/lite";
 import { installPageErrorReporting } from "./pageErrors";
@@ -18,6 +18,7 @@ import { reviewSetupProposal } from "./setup/open";
 import { liteTheme, startLiteTheme, startTheme } from "./theme/theme";
 import {
   CodeCopyContext,
+  ReferenceContext,
   SetupProposalContext,
 } from "./vendor/collab-web/components/transcript/Markdown";
 import { followVisualViewport } from "./viewport";
@@ -43,7 +44,10 @@ createRoot(root).render(
       <CodeCopyContext value={writeClipboard}>
         {/* The setup's proposal block in a chat opens its review (`setup/proposal.ts`). */}
         <SetupProposalContext value={reviewSetupProposal}>
-          <App />
+          {/* A reply's reference to a place (a SiYuan block) is shown by the panel's host app, else opened as a link. */}
+          <ReferenceContext value={showReference}>
+            <App />
+          </ReferenceContext>
         </SetupProposalContext>
       </CodeCopyContext>
     </TooltipProvider>

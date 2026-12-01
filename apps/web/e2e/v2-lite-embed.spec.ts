@@ -31,6 +31,7 @@ const app = ${JSON.stringify(app)};
 window.calls = [];
 window.ready = [];
 window.opens = [];
+window.reveals = [];
 window.log = [];
 const send = (message) => frame.contentWindow.postMessage({ omp: "embed", v: 1, ...message }, app);
 window.setContext = (context) => send({ type: "context", context });
@@ -57,6 +58,10 @@ window.addEventListener("message", (event) => {
   if (message.type === "open" && ${vscode}) {
     window.opens.push(message.url);
     send({ type: "opened", url: message.url });
+  }
+  if (message.type === "reveal") {
+    window.reveals.push(message.uri);
+    send({ type: "revealed", id: message.id, ok: true });
   }
 });`;
   const sandbox = vscode
@@ -155,6 +160,45 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
           }),
         );
         await expect(sentWith).toContainText("Looking at Another page");
+      } finally {
+        await context.close();
+        await stop(server);
+      }
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a reply's reference to a SiYuan block is a chip, and a click asks the host to show that block",
+    async ({ realApp, browser }) => {
+      const app = new URL((await realApp.open({ path: "/lite" })).url()).origin;
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(hostPage(app, realApp.token));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(HOST_PORT, "127.0.0.1", resolve);
+      });
+      const context = await browser.newContext();
+      try {
+        const host = await context.newPage();
+        await host.goto(`${HOST_APP}/doc`);
+        const panel = host.frameLocator('iframe[title="omp"]');
+        const box = panel.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await box.fill("siyuan_ref_probe");
+        await panel.getByRole("button", { name: "Send", exact: true }).click();
+        const chip = panel
+          .getByRole("region", { name: "Transcript" })
+          .getByRole("link", { name: "the plan's first paragraph" });
+        await expect(chip).toBeVisible({ timeout: 60_000 });
+        await chip.click();
+        await expect
+          .poll(() => host.evaluate(() => (window as unknown as { reveals: string[] }).reveals))
+          .toEqual(["siyuan://blocks/20261105162647-ghq0f0w"]);
+        // The host showed it: nothing opened in a new window as well.
+        expect(context.pages()).toHaveLength(1);
       } finally {
         await context.close();
         await stop(server);

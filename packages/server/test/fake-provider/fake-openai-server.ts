@@ -1164,6 +1164,11 @@ function reply(request: Request): Reply {
     return {
       text: "A [link to example](https://example.com/page) and a bare https://example.org link. Check [example.com](https://evil.test/login) before you sign in.",
     };
+  // A reply citing a SiYuan block, for the lite view's references (a chip the host app shows).
+  if (prompt.includes("siyuan_ref_probe"))
+    return {
+      text: "The goal is in [the plan's first paragraph](siyuan://blocks/20261105162647-ghq0f0w).",
+    };
   // A link to another host whose text is a host name of N characters, for the 390 px wrap spec (issue 944): where
   // the address starts on a 390 px line decides whether a line can break inside its scheme.
   if (prompt.includes("link_wrap_probe")) {

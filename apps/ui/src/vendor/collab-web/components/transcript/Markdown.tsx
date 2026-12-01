@@ -26,6 +26,12 @@ export const CodeCopyContext = createContext<(text: string) => Promise<void>>((t
 /** omp-app: opens the setup's review of a proposal block's text (`setup/proposal.ts`); null where nothing reviews it. */
 export const SetupProposalContext = createContext<((text: string) => void) | null>(null);
 
+/**
+ * omp-app: shows a place a reply cites (`referenceOf`) where it lives: the lite view asks its host app to reveal it (a
+ * block in SiYuan). Without one, the link goes to the system, whose SiYuan app opens `siyuan://` links.
+ */
+export const ReferenceContext = createContext<((uri: string) => void) | null>(null);
+
 function unescapeHtml(raw: string): string {
 	const parseCodePoint = (value: number): string => {
 		if (Number.isFinite(value) && value >= 0 && value <= 0x10ffff) {
@@ -75,6 +81,18 @@ function safeHref(href: string): string | null {
 	}
 	if (protocol === "https:" || protocol === "http:" || protocol === "mailto:") return trimmed;
 	return null; // unknown scheme (javascript:, data:, …)
+}
+
+/** omp-app: a SiYuan block's id: its creation time to the second and seven letters or digits. */
+const SIYUAN_BLOCK = /^siyuan:\/\/blocks\/(\d{14}-[a-z0-9]{7})\/?$/;
+
+/**
+ * omp-app: the place a link names when it is a reference a host app can show (`ReferenceContext`): a SiYuan block,
+ * `siyuan://blocks/<id>`, as SiYuan writes its own links. Null for any other link.
+ */
+export function referenceOf(href: string): string | null {
+	const block = SIYUAN_BLOCK.exec(href.trim());
+	return block === null ? null : `siyuan://blocks/${block[1]}`;
 }
 
 /**
@@ -146,6 +164,12 @@ const md = new Marked({
 				const titleAttr = ` title="${escapeHtml(title || `Open ${named} here`)}"`;
 				return `<a href="#" data-file="${escapeHtml(named)}"${titleAttr}>${inner}</a>`;
 			}
+			// omp-app: a reference to a block in SiYuan is a chip the host app shows when clicked (`clickIn`).
+			const reference = referenceOf(href);
+			if (reference !== null) {
+				const titleAttr = ` title="${escapeHtml(title || "Show in SiYuan")}"`;
+				return `<a href="#" class="tr-ref" data-ref="${escapeHtml(reference)}"${titleAttr}>${inner}</a>`;
+			}
 			const url = safeHref(href);
 			if (url === null) return inner;
 			const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
@@ -202,8 +226,19 @@ function clickIn(
 	openFile: ((href: string) => void) | null,
 	copy: (text: string) => Promise<void>,
 	review: ((text: string) => void) | null,
+	reveal: ((uri: string) => void) | null,
 ): void {
 	const target = event.target instanceof Element ? event.target : null;
+	// omp-app: a reference (`referenceOf`) goes to the host app that shows it, else to the system.
+	const reference = target?.closest("a[data-ref]");
+	if (reference instanceof HTMLAnchorElement) {
+		event.preventDefault();
+		const uri = reference.dataset.ref;
+		if (uri === undefined) return;
+		if (reveal !== null) reveal(uri);
+		else window.open(uri, "_blank", "noopener");
+		return;
+	}
 	const fileLink = target?.closest("a[data-file]");
 	if (fileLink instanceof HTMLAnchorElement) {
 		event.preventDefault();
@@ -245,9 +280,10 @@ export const Markdown = memo(function Markdown({ text }: { text: string }): Reac
 	const openFile = use(FileLinkContext);
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
+	const reveal = use(ReferenceContext);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**
@@ -362,7 +398,8 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { tex
 	const openFile = use(FileLinkContext);
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
+	const reveal = use(ReferenceContext);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
