@@ -3271,6 +3271,22 @@ const IPHONE_FILL_TOUR: Tour = {
   ],
 };
 
+/** The iPhone app takes the server's pages reliably (#135). */
+const IPHONE_PAGES_TOUR: Tour = {
+  id: "iphone-pages-2026-12-01",
+  title: "Fewer reinstalls on the iPhone",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Updates without a new .ipa",
+      text: "The iPhone app takes the server's newer pages more reliably: time it spends in the background no longer counts against a new build, a build gets a second chance, a download that fails is retried quietly, and the banner asking for a new .ipa shows only when the app really needs one.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone app has omp app's own icon (#128). */
 const IPHONE_ICON_TOUR: Tour = {
   id: "iphone-icon-2026-12-01",
@@ -4480,6 +4496,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "A closed Workbench thread shows all its steps done, also the ones its chat did not tick; threads closed before read the same.",
     tours: [WORKBENCH_COMPLETE_TOUR],
+  },
+  {
+    id: "2026-12-01-iphone-pages",
+    when: "2026-12-01T03:27:00Z",
+    summary:
+      "The iPhone app takes the server's newer pages more reliably, so new features and fixes arrive without reinstalling: switching away or locking the phone no longer makes a new build count as failed, a build gets a second chance, a failed download is retried quietly, and the banner asking for a new .ipa shows only when the app really needs one (and goes once it does not). This needs the new .ipa once.",
+    tours: [IPHONE_PAGES_TOUR],
   },
   {
     id: "2026-12-01-workbench-reach",

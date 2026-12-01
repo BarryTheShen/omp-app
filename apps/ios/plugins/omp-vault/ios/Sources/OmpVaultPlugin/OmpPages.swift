@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Capacitor
+import UIKit
 
 /// The server's pages, taken when they differ from the app's own (#112). The app carries the pages of its release; the
 /// server it pairs with updates more often, and its answers can stop fitting older pages. So the page asks the native
@@ -61,7 +62,8 @@ enum OmpPages {
         let listed = try JSONDecoder().decode(Listed.self, from: data)
         if listed.build == running { return ("same", listed.build) }
         let target = try folder(of: listed.build)
-        if (UserDefaults.standard.stringArray(forKey: failedKey) ?? []).contains(target.lastPathComponent) {
+        // A build is refused once it failed to start twice: one miss can be the app's, not the build's.
+        if (UserDefaults.standard.stringArray(forKey: failedKey) ?? []).filter({ $0 == target.lastPathComponent }).count >= 2 {
             throw Refused("the server's pages did not start in this app")
         }
         if isComplete(target) { return ("staged", listed.build) }
@@ -136,9 +138,16 @@ enum OmpPages {
         if UserDefaults.standard.string(forKey: pendingKey) != nil { watch(bridge) }
     }
 
+    /// The switched-to build gets `confirmWithin` of the app on screen to confirm its start. A dispatch deadline runs on
+    /// while iOS has the app suspended (switched away, screen locked) and fires at once when it comes back, which failed
+    /// builds that were fine (2026-12-01): a deadline that comes while the app is not active waits for it again.
     private static func watch(_ bridge: CAPBridgeProtocol?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + confirmWithin) {
             guard let pending = UserDefaults.standard.string(forKey: pendingKey) else { return }
+            guard UIApplication.shared.applicationState == .active else {
+                watch(bridge)
+                return
+            }
             let failed = UserDefaults.standard.stringArray(forKey: failedKey) ?? []
             UserDefaults.standard.set(Array((failed + [pending]).suffix(20)), forKey: failedKey)
             try? FileManager.default.removeItem(at: snapshots.appendingPathComponent(pending, isDirectory: true))
