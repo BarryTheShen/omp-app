@@ -1,0 +1,20 @@
+# A new chat: the message box sends, the message shows at once, and omp's fake model answers "pong".
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 20000
+- tapOn: "Message"
+- inputText: "hello from the native app"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "hello from the native app"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "pong"
+    timeout: 90000
+- takeScreenshot: sent

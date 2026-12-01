@@ -3,10 +3,10 @@
  * above, and follows new output only while the reader is at the end (FlashList's `maintainVisibleContentPosition`).
  */
 import type { AppClient } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
+import { useHeaderHeight } from "@react-navigation/elements";
 import { FlashList } from "@shopify/flash-list";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, StyleSheet, Text, View } from "react-native";
 import {
   buildRows,
   groupToolRuns,
@@ -14,15 +14,17 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
-import { NativeChat } from "./chat";
+import { Composer } from "./Composer";
+import { type ChatTarget, NativeChat } from "./chat";
 import { RowView } from "./Rows";
 import { colors } from "./theme";
 
 /** Within a tenth of the screen of the end, new output keeps the end in view. */
 const FOLLOW_WITHIN = 0.1;
 
-export function ChatScreen({ client, threadId }: { client: AppClient; threadId: ThreadId }) {
-  const chat = useMemo(() => new NativeChat(client, threadId), [client, threadId]);
+export function ChatScreen({ client, target }: { client: AppClient; target: ChatTarget }) {
+  const chat = useMemo(() => new NativeChat(client, target), [client, target]);
+  const headerHeight = useHeaderHeight();
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     chat.open().catch((error: unknown) => {
@@ -45,47 +47,53 @@ export function ChatScreen({ client, threadId }: { client: AppClient; threadId: 
     [snapshot.entries, snapshot.jobs],
   );
 
-  if (problem !== null && rows.length === 0)
-    return (
-      <View style={styles.center}>
-        <Text style={styles.problem}>{problem}</Text>
-      </View>
-    );
-  if (snapshot.phase === "connecting" && rows.length === 0)
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={colors.muted} />
-      </View>
-    );
-
   return (
-    <FlashList<TranscriptRow>
-      data={rows}
-      keyExtractor={(row) => row.key}
-      getItemType={(row) => row.kind}
-      renderItem={({ item }) => <RowView row={item} results={results} />}
-      contentInsetAdjustmentBehavior="automatic"
-      initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
-      maintainVisibleContentPosition={{
-        autoscrollToBottomThreshold: FOLLOW_WITHIN,
-        animateAutoScrollToBottom: false,
-        startRenderingFromBottom: true,
-      }}
-      onStartReached={() => void chat.loadOlder()}
-      ListHeaderComponent={
-        snapshot.olderLoad === "loading" ? (
-          <ActivityIndicator style={styles.older} color={colors.muted} />
-        ) : snapshot.olderLoad === "failed" ? (
-          <Text style={[styles.problem, styles.older]}>Older messages did not load.</Text>
-        ) : null
-      }
-      ListFooterComponent={<View style={styles.footer} />}
-      keyboardDismissMode="interactive"
-    />
+    // The list and the box move up with the keyboard; the box stays right above it.
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
+    >
+      {problem !== null && rows.length === 0 ? (
+        <View style={styles.center}>
+          <Text style={styles.problem}>{problem}</Text>
+        </View>
+      ) : snapshot.phase === "connecting" && rows.length === 0 && target.kind === "existing" ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.muted} />
+        </View>
+      ) : (
+        <FlashList<TranscriptRow>
+          data={rows}
+          keyExtractor={(row) => row.key}
+          getItemType={(row) => row.kind}
+          renderItem={({ item }) => <RowView row={item} results={results} />}
+          initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
+          maintainVisibleContentPosition={{
+            autoscrollToBottomThreshold: FOLLOW_WITHIN,
+            animateAutoScrollToBottom: false,
+            startRenderingFromBottom: true,
+          }}
+          onStartReached={() => void chat.loadOlder()}
+          ListHeaderComponent={
+            snapshot.olderLoad === "loading" ? (
+              <ActivityIndicator style={styles.older} color={colors.muted} />
+            ) : snapshot.olderLoad === "failed" ? (
+              <Text style={[styles.problem, styles.older]}>Older messages did not load.</Text>
+            ) : null
+          }
+          ListFooterComponent={<View style={styles.footer} />}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        />
+      )}
+      <Composer chat={chat} working={snapshot.working} queue={snapshot.queue} />
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
   older: { paddingVertical: 12 },

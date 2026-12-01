@@ -3,18 +3,18 @@
  * under the bar says when the link is not open.
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
 import { DarkTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChatListScreen } from "./ChatListScreen";
 import { ChatScreen } from "./ChatScreen";
+import type { ChatTarget } from "./chat";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
 
 type Screens = {
   Chats: undefined;
-  Chat: { readonly id: ThreadId; readonly title: string };
+  Chat: { readonly target: ChatTarget; readonly title: string };
 };
 
 const Stack = createNativeStackNavigator<Screens>();
@@ -61,19 +61,42 @@ export function Navigator({
         <Stack.Navigator>
           <Stack.Screen
             name="Chats"
-            options={{
+            options={({ navigation }) => ({
               headerLargeTitle: true,
-              headerRight: () => (
+              headerLeft: () => (
                 <Pressable accessibilityRole="button" onPress={onForget} hitSlop={10}>
                   <Text style={styles.headerAction}>Server</Text>
                 </Pressable>
               ),
-            }}
+              headerRight: () => {
+                const folder = list.folder;
+                return folder === null ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="New chat"
+                    hitSlop={10}
+                    onPress={() =>
+                      navigation.push("Chat", {
+                        target: { kind: "new", folder },
+                        title: "New chat",
+                      })
+                    }
+                  >
+                    <Text style={styles.headerAction}>New</Text>
+                  </Pressable>
+                );
+              },
+            })}
           >
             {({ navigation }) => (
               <ChatListScreen
                 list={list}
-                onOpen={(row) => navigation.push("Chat", { id: row.id, title: row.title })}
+                onOpen={(row) =>
+                  navigation.push("Chat", {
+                    target: { kind: "existing", threadId: row.id },
+                    title: row.title,
+                  })
+                }
               />
             )}
           </Stack.Screen>
@@ -81,7 +104,7 @@ export function Navigator({
             name="Chat"
             options={({ route }) => ({ title: route.params.title, headerBackTitle: "Chats" })}
           >
-            {({ route }) => <ChatScreen client={client} threadId={route.params.id} />}
+            {({ route }) => <ChatScreen client={client} target={route.params.target} />}
           </Stack.Screen>
         </Stack.Navigator>
       </NavigationContainer>

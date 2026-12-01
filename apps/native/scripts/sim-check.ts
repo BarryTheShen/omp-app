@@ -17,6 +17,7 @@ const FLOWS = join(ROOT, "apps/native/maestro");
 const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
 const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
+const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -158,6 +159,24 @@ await seed(
   ]).flat(),
 );
 
+// omp's fake model answers the chats (`pong`, or a reply that streams for a minute for `stream_steady`); the chats run
+// on the chat host the workflow built (`OMP_APP_CHAT_HOST_BIN`).
+const env: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  HOME: dirs.home,
+  PI_CODING_AGENT_DIR: dirs.agent,
+  OMP_APP_DATA_DIR: dirs.data,
+  ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
+  PI_NO_TITLE: "1",
+};
+const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
+  cwd: dirs.agent,
+  env,
+  stdio: ["pipe", "pipe", "pipe"],
+});
+await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
+log("fake model ready");
+
 const serverFile = join(root, "server.ts");
 await writeFile(
   serverFile,
@@ -170,6 +189,7 @@ const server = await createCompositionServer({
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
+  ompArgs: ["--model", "fake/fake-model"],
   logger: createLogger({ dir: ${JSON.stringify(dirs.logs)} }),
 });
 console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));
@@ -179,12 +199,7 @@ process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)))
 
 const child = spawn("bun", [serverFile], {
   cwd: ROOT,
-  env: {
-    ...(process.env as Record<string, string>),
-    HOME: dirs.home,
-    PI_CODING_AGENT_DIR: dirs.agent,
-    OMP_APP_DATA_DIR: dirs.data,
-  },
+  env,
   stdio: ["ignore", "pipe", "pipe"],
 });
 // Everything the server says goes into the run's output (`server.log`), for a step that fails on the server's side.
@@ -263,6 +278,16 @@ await step("opens a long chat at its end and loads its start while scrolling up"
   return undefined;
 });
 
+await step("starts a new chat, sends a message and shows the answer", async () => {
+  flow("send");
+  return undefined;
+});
+
+await step("queues a message while omp answers; Stop brings it back into the box", async () => {
+  flow("queue");
+  return undefined;
+});
+
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
   flow("relaunch");
   return undefined;
@@ -278,6 +303,7 @@ await step("goes back to pairing when the server removes this iPhone", async () 
 });
 
 child.kill("SIGTERM");
+provider.kill("SIGTERM");
 const report = [
   "# React Native app in the simulator",
   "",

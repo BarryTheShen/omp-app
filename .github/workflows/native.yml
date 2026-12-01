@@ -11,6 +11,11 @@ on:
       - apps/native/**
       - packages/client/**
       - packages/contracts/**
+      - apps/ui/src/chat/store.ts
+      - apps/ui/src/chat/rows.ts
+      - apps/ui/src/follow.ts
+      - apps/ui/src/vendor/collab-web/lib/**
+      - apps/ui/src/vendor/collab-web/tool-render/util.ts
       - bun.lock
       - .github/workflows/native.yml
   workflow_dispatch:
@@ -89,6 +94,22 @@ jobs:
             || { echo "the app is not running ten seconds after launch"; exit 1; }
           echo "SIM_UDID=$device" >>"$GITHUB_ENV"
 
+      # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4), as
+      # ios.yml does.
+      - name: Build the chat host with Bun 1.4.5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/chat-host-bun"
+          cd "$RUNNER_TEMP/chat-host-bun"
+          gh release download bun-v1.4.5 --repo oven-sh/bun --pattern bun-darwin-aarch64.zip --pattern SHASUMS256.txt
+          grep ' bun-darwin-aarch64.zip$' SHASUMS256.txt | shasum -a 256 -c -
+          unzip -q bun-darwin-aarch64.zip
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/chat-host-bun/bun-darwin-aarch64/bun" packages/server/scripts/build-chat-host.ts "$RUNNER_TEMP/app/chat-host"
+          echo "OMP_APP_CHAT_HOST_BIN=$RUNNER_TEMP/app/chat-host" >>"$GITHUB_ENV"
+
       # Maestro drives the app by its accessibility labels (apps/native/maestro); its CLI needs Java 17, which the
       # runner has.
       - name: Install Maestro
@@ -100,8 +121,9 @@ jobs:
           echo "$HOME/.maestro/bin" >>"$GITHUB_PATH"
           "$HOME/.maestro/bin/maestro" --version
 
-      # The app against a throwaway server of this checkout: pairing with a one-time code, the key in the Keychain
-      # across a relaunch, the iPhone removed on the server (apps/native/scripts/sim-check.ts).
+      # The app against a throwaway server of this checkout with omp's fake model: pairing, the chat list, a chat's
+      # transcript and its older windows, sending, queueing and Stop, the key across a relaunch, the iPhone removed on the
+      # server (apps/native/scripts/sim-check.ts).
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check

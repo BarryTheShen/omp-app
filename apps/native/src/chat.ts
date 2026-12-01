@@ -3,7 +3,7 @@
  * what only a browser pane does (panes kept, embeds, subagents, side questions, perf marks). Its state is the web app's
  * own `ChatStore`, read by React with `useSyncExternalStore`.
  *
- * Order, as the web app's: the server's open goes out beside the read of the file's window; the subscription follows
+ * Order, as the web app's: the server's open goes out first, then the file's window is read; the subscription follows
  * the window, from the first event the server holds (`afterSeq: 0`), so nothing between them is lost; the replay applies
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
@@ -15,6 +15,7 @@ import {
   type ChatSessionEvent,
   ChatSessionPort,
   type EntryId,
+  type FolderPath,
   SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
@@ -28,8 +29,14 @@ import { ChatStore } from "../../ui/src/chat/store";
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
 
+/** A chat on the server's list, or a new one in a folder. */
+export type ChatTarget =
+  | { readonly kind: "existing"; readonly threadId: ThreadId }
+  | { readonly kind: "new"; readonly folder: FolderPath };
+
 export class NativeChat {
   readonly store = new ChatStore();
+  #threadId: ThreadId | null;
   #sessionFile: string | null = null;
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
   #live = false;
@@ -40,28 +47,32 @@ export class NativeChat {
 
   constructor(
     private readonly client: AppClient,
-    readonly threadId: ThreadId,
+    private readonly target: ChatTarget,
   ) {
+    this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#stopLinkWatch = this.#holdAcrossLinks();
   }
 
   async open(): Promise<void> {
     const chat = this.#chat();
-    const opening = chat.open({ threadId: this.threadId });
-    opening.catch(() => undefined);
-    const opened = await opening;
+    const opened = await chat.open(
+      this.target.kind === "existing"
+        ? { threadId: this.target.threadId }
+        : { folderPath: this.target.folder, start: "new" },
+    );
     this.#viewHeld = true;
+    this.#threadId = opened.threadId;
     if (this.#disposed) return this.#release();
     this.#sessionFile = opened.sessionFile;
     await this.#readWindow();
     if (this.#disposed) return this.#release();
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
-      scope: this.threadId,
+      scope: opened.threadId,
       afterSeq: 0,
       onEvent: (payload) => this.#onEvent(payload),
     });
     const setup = Promise.all([
-      chat.setEventOptions({ threadId: this.threadId, messageUpdates: "delta" }),
+      chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
       this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
       this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
       this.#readState(),
@@ -81,12 +92,57 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setPhase("live");
     chat
-      .openRequests({ threadId: this.threadId })
+      .openRequests({ threadId: opened.threadId })
       .then((open) => {
         if (!this.#disposed)
           this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
       })
       .catch(() => undefined);
+  }
+
+  /**
+   * Sends a message, as the web app does: to an idle chat it starts a reply (shown at once, before omp starts it); while
+   * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue).
+   */
+  async send(text: string, mode: "steer" | "followUp" = "steer"): Promise<void> {
+    const message = { text };
+    if (this.store.getSnapshot().working) {
+      await this.#request("prompt", { ...message, streamingBehavior: mode });
+      return;
+    }
+    const prompt = async (): Promise<void> => {
+      const asked = this.store.activityMark.turn;
+      const answer = await this.#request("prompt", message);
+      if (
+        answer.resultFollows &&
+        this.store.activityMark.turn === asked &&
+        this.store.getSnapshot().pausedAt === null
+      )
+        this.store.sendStarted(text, []);
+    };
+    try {
+      await prompt();
+    } catch (failure) {
+      if (!(failure instanceof AppFailure)) throw failure;
+      if (failure.appError.code === "agent_busy") {
+        // A reply this app did not see start runs: the message joins it.
+        this.store.markWorking();
+        await this.#request("prompt", { ...message, streamingBehavior: mode });
+        return;
+      }
+      // The chat's omp ended (idle, or the server restarted): opened again, the message goes to the new omp.
+      const gone = failure.appError.code === "not_found" || failure.appError.code === "omp_exited";
+      if (!gone || this.#threadId === null) throw failure;
+      await this.#chat().open({ threadId: this.#threadId });
+      this.#viewHeld = true;
+      await prompt();
+    }
+  }
+
+  /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
+  async stop(): Promise<string[]> {
+    const restored = await this.#request("abort_and_restore_queue", {});
+    return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
   }
 
   /** The window before the oldest entry shown, as the reader nears the top. */
@@ -134,7 +190,9 @@ export class NativeChat {
     method: M,
     params: ChatHostMethodMap[M]["params"],
   ): Promise<ChatHostMethodMap[M]["result"]> {
-    return this.#chat().request({ threadId: this.threadId, method, params });
+    const threadId = this.#threadId;
+    if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
+    return this.#chat().request({ threadId, method, params });
   }
 
   async #readState(): Promise<void> {
@@ -166,7 +224,10 @@ export class NativeChat {
   }
 
   #onEvent(payload: ChatSessionEvent): void {
-    if (payload.kind === "moved") this.#sessionFile = payload.sessionFile;
+    if (payload.kind === "moved") {
+      this.#threadId = payload.threadId;
+      this.#sessionFile = payload.sessionFile;
+    }
     this.store.apply(payload, !this.#live);
     if (payload.kind === "host_request") {
       if (this.#live && isHostDialogRequest(payload.request))
@@ -196,10 +257,11 @@ export class NativeChat {
         away = true;
         return;
       }
-      if (!away || this.#disposed || !this.#live) return;
+      const threadId = this.#threadId;
+      if (!away || this.#disposed || !this.#live || threadId === null) return;
       away = false;
       void this.#chat()
-        .open({ threadId: this.threadId })
+        .open({ threadId })
         .then(() => {
           this.#viewHeld = true;
           if (this.#disposed) return this.#release();
@@ -212,10 +274,11 @@ export class NativeChat {
   }
 
   async #release(): Promise<void> {
-    if (!this.#viewHeld) return;
+    const threadId = this.#threadId;
+    if (!this.#viewHeld || threadId === null) return;
     this.#viewHeld = false;
     await this.#chat()
-      .close({ threadId: this.threadId })
+      .close({ threadId })
       .catch(() => undefined);
   }
 }

@@ -34,6 +34,8 @@ export interface ChatList {
   readonly loaded: boolean;
   readonly problem: string | null;
   readonly refresh: () => Promise<void>;
+  /** The server's launch folder, where the list's chats are and a new chat starts; null until the server says it. */
+  readonly folder: FolderPath | null;
 }
 
 /** A chat's name as the web list shows it: the name it was given, else its first message. */
@@ -142,5 +144,5 @@ export function useChatList(client: AppClient): ChatList {
   ];
   // Pinned first, each part newest first as the server lists them.
   rows.sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  return { rows, loaded, problem, refresh };
+  return { rows, loaded, problem, refresh, folder };
 }
