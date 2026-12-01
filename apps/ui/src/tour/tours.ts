@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** The person picks a thread's kind (#139). */
+const WORKBENCH_KIND_PICK_TOUR: Tour = {
+  id: "workbench-kind-pick-2026-12-01",
+  title: "Sort threads yourself",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "The kind is a menu",
+      text: "In a <b>Workbench</b> thread, the kind under its title (New, Bug, Feature, Task, Question) is a menu: pick one yourself, and the thread's chat is told to keep it.",
+      action: next,
+    },
+  ],
+};
+
 /** Older pages keep their link (#138). */
 const OLDER_PAGES_TOUR: Tour = {
   id: "older-pages-2026-12-01",
@@ -4421,6 +4437,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-kind-pick",
+    when: "2026-12-01T04:25:00Z",
+    summary:
+      "You can sort a Workbench thread yourself: the kind under its title is a menu (Bug, Feature, Task, Question), and the thread's chat is told to keep your choice. `omp-app thread <id> --kind <kind>` sorts one from a job's command too.",
+    tours: [WORKBENCH_KIND_PICK_TOUR],
+  },
   {
     id: "2026-12-01-older-pages",
     when: "2026-12-01T03:48:00Z",

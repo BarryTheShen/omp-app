@@ -12,6 +12,7 @@ import {
   type WorkThreadLink,
   type WorkThreadProgress,
   type WorkThreadQuestion,
+  type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
   WorkThreadsPort,
@@ -21,6 +22,7 @@ import {
   ArrowLeft,
   Bug,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -44,6 +46,15 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -116,6 +127,9 @@ const STATE_LABELS: Record<WorkThreadState, string> = { open: "Open", closed: "C
 
 const kindLabel = (kind: WorkThreadKind): string =>
   kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
+
+/** The kinds a thread can be given once opened (not New again). */
+const SORTED_KINDS: readonly WorkThreadSortedKind[] = ["bug", "feature", "task", "question"];
 
 /** A thread's title by its id in the list, or null (none, or not in it). */
 const titleOf = (
@@ -853,10 +867,50 @@ export function ThreadView({
               Waiting on you
             </span>
           )}
-          <span className="inline-flex items-center gap-1 text-t2">
-            <KindMark kind={summary.kind} />
-            {kindLabel(summary.kind)}
-          </span>
+          {summary.kind === "briefing" ? (
+            <span className="inline-flex items-center gap-1 text-t2">
+              <KindMark kind={summary.kind} />
+              {kindLabel(summary.kind)}
+            </span>
+          ) : (
+            // The kind is the person's to give too: a click picks it, and the thread's chat is told to keep it.
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={`Kind: ${kindLabel(summary.kind)}`}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-t2 hover:bg-l2 hover:text-t1"
+                  />
+                }
+              >
+                <KindMark kind={summary.kind} />
+                {kindLabel(summary.kind)}
+                <ChevronDown className="size-3" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-auto min-w-36">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Kind</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={summary.kind}
+                    onValueChange={(next: unknown) => {
+                      const picked = SORTED_KINDS.find((one) => one === next);
+                      if (picked !== undefined && picked !== summary.kind)
+                        run(() => client.port(WorkThreadsPort).setKind({ id, kind: picked }));
+                    }}
+                  >
+                    {SORTED_KINDS.map((kind) => (
+                      <DropdownMenuRadioItem key={kind} value={kind}>
+                        <KindMark kind={kind} />
+                        {kindLabel(kind)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <span>
             opened {WHEN.format(summary.createdAt)} by{" "}
             {authorName(summary.createdBy, summary.owner)}

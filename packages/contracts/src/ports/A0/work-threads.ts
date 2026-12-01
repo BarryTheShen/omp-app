@@ -175,9 +175,13 @@ export const WORK_THREAD_ANSWERED_IN_CHAT = "Answered in the chat";
 /** Where a job on the server's computer ticks a thread's step, posts to it or closes it (`omp-app thread`). */
 export const WORK_THREAD_HOOK_PATH = "/threads/hook";
 
+/** The kinds a thread can be given once opened: not unsorted again, never the daily briefing. */
+export const WorkThreadSortedKind = WorkThreadKind.exclude(["new", "briefing"]);
+export type WorkThreadSortedKind = z.infer<typeof WorkThreadSortedKind>;
+
 /**
- * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --close`): the step it finished (by its
- * name, or its number from 1), words to post, whether the thread is done. At least one of them.
+ * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --close`): the step it finished
+ * (by its name, or its number from 1), words to post, the kind it is, whether the thread is done. At least one of them.
  */
 export const WorkThreadHook = z
   .strictObject({
@@ -186,11 +190,16 @@ export const WorkThreadHook = z
       .union([z.string().trim().min(1).max(WORK_THREAD_LABEL_MAX), z.number().int().min(1)])
       .optional(),
     text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX).optional(),
+    kind: WorkThreadSortedKind.optional(),
     close: z.boolean().optional(),
   })
   .refine(
-    (hook) => hook.step !== undefined || hook.text !== undefined || hook.close === true,
-    "Say what happened: a step, words, or close.",
+    (hook) =>
+      hook.step !== undefined ||
+      hook.text !== undefined ||
+      hook.kind !== undefined ||
+      hook.close === true,
+    "Say what happened: a step, words, a kind, or close.",
   );
 export type WorkThreadHook = z.infer<typeof WorkThreadHook>;
 
@@ -417,6 +426,11 @@ export const WorkThreadsPort = definePort({
     },
     setState: {
       args: z.strictObject({ ...ById, state: WorkThreadState }),
+      result: WorkThreadSummary,
+    },
+    /** The person gives the thread its kind (an unsorted one, or one a chat sorted otherwise); its chat is told. */
+    setKind: {
+      args: z.strictObject({ ...ById, kind: WorkThreadSortedKind }),
       result: WorkThreadSummary,
     },
     /** Hands the thread to another chat (null: the main chat takes it). */

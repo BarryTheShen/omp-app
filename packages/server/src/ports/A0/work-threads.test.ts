@@ -105,6 +105,20 @@ describe("a job's word to a thread (omp-app thread)", () => {
     );
     expect((await failure(hook({ id: thread.id }))).message).toContain("Say what happened");
   });
+
+  test("sorts a thread by --kind, as the app; refuses a kind that is not one", async () => {
+    const { store, hook } = await setup();
+    const thread = await store.open(
+      { title: "Slow list", kind: "new", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    expect(await hook({ id: thread.id, kind: "bug" })).toMatchObject({ kind: "bug" });
+    expect(store.read(thread.id)?.entries.at(-1)).toMatchObject({
+      type: "kind",
+      by: { kind: "app" },
+    });
+    expect((await failure(hook({ id: thread.id, kind: "briefing" }))).message).toBeTruthy();
+  });
 });
 
 async function failure(work: Promise<unknown>): Promise<AppFailure> {
@@ -446,5 +460,28 @@ describe("Workbench's port", () => {
     await call("message", { id: thread.id, text: "One more thing" });
     expect(store.read(thread.id)?.summary.state).toBe("open");
     expect(sent.at(-1)?.text).toContain("the person wrote:\n\nOne more thing");
+  });
+
+  test("the person gives a thread its kind: the chat is told to keep it, and giving the same kind again tells nobody", async () => {
+    const { sent, call, store } = await setup();
+    const thread = await store.open(
+      { title: "Make lite mode follow the app", kind: "new", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    expect(await call("setKind", { id: thread.id, kind: "feature" })).toMatchObject({
+      kind: "feature",
+    });
+    expect(store.read(thread.id)?.entries.at(-1)).toMatchObject({
+      type: "kind",
+      by: { kind: "person" },
+    });
+    expect(sent.at(-1)).toMatchObject({
+      target: { kind: "chat", threadId: CHAT },
+      source: "thread",
+    });
+    expect(sent.at(-1)?.text).toContain("the person made it a feature. Keep that kind");
+    const told = sent.length;
+    await call("setKind", { id: thread.id, kind: "feature" });
+    expect(sent).toHaveLength(told);
   });
 });

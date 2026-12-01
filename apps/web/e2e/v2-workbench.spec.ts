@@ -504,4 +504,33 @@ realTest.describe("Workbench", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "the person gives a thread its kind from the menu under its title, and the thread says so",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"Theme follows the app","kind":"task","text":"x"}',
+      );
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: /^Theme follows the app, Open/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: Theme follows the app" });
+      await thread.getByRole("button", { name: "Kind: Task" }).click();
+      await page.getByRole("menuitemradio", { name: "Feature" }).click();
+      await expect(thread.getByRole("button", { name: "Kind: Feature" })).toBeVisible();
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
+        "made it a Feature",
+      );
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

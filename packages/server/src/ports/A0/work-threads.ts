@@ -12,6 +12,7 @@ import {
   type WorkThreadKind,
   type WorkThreadList,
   type WorkThreadQuestion,
+  type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
   WorkThreadsPort,
@@ -132,6 +133,11 @@ export function stateNotice(summary: WorkThreadSummary): string {
   return summary.state === "closed"
     ? `${named(summary)}: the person closed it. Stop work on it; it needs nothing more from this chat unless they reopen it.`
     : `${named(summary)}: the person reopened it. Read it (its id: ${summary.id}) and take it up again.`;
+}
+
+/** What a chat is told when the person gives one of its threads a kind by hand. */
+export function kindNotice(summary: WorkThreadSummary): string {
+  return `${named(summary)}: the person made it a ${summary.kind}. Keep that kind; do not change it.`;
 }
 
 /** An answer's lines: the one choice alone, else each as a list item, then the written answer and the note. */
@@ -425,6 +431,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (chat !== null) await deliverTo(chat, stateNotice(summary));
         return summary;
       }),
+    setKind: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, kind } = args as { id: string; kind: WorkThreadSortedKind };
+        const before = found(id);
+        if (before.kind === kind) return before;
+        const { summary } = await store.post(before.id, { type: "kind", kind }, PERSON);
+        // Its chat hears of it, so it keeps the person's choice rather than sorting the thread again.
+        const chat = chatOf(summary);
+        if (chat !== null) await deliverTo(chat, kindNotice(summary));
+        return summary;
+      }),
     setOwner: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, owner } = args as { id: string; owner: ThreadId | null };
@@ -451,7 +468,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const parsed = WorkThreadHook.safeParse(args);
       if (!parsed.success)
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
-      const { id, step, text, close } = parsed.data;
+      const { id, step, text, kind, close } = parsed.data;
       let summary = found(id);
       if (step !== undefined) {
         const progress = summary.progress;
@@ -475,6 +492,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }
       if (text !== undefined)
         summary = (await store.post(summary.id, { type: "update", text }, APP)).summary;
+      if (kind !== undefined && summary.kind !== kind)
+        summary = (await store.post(summary.id, { type: "kind", kind }, APP)).summary;
       if (close === true && summary.state !== "closed")
         summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
       return summary;

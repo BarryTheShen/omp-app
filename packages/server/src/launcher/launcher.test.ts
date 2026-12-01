@@ -42,6 +42,12 @@ describe("omp-app thread", () => {
       text: "Built.",
       close: false,
     });
+    expect(parseThreadHook(["mx1", "--kind", "feature"])).toEqual({
+      id: "mx1",
+      kind: "feature",
+      close: false,
+    });
+    expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind needs a value");
     expect(parseThreadHook(["mx1"])).toContain("Say what happened");
     expect(parseThreadHook(["--close"])).toContain("Name the thread");
     expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
