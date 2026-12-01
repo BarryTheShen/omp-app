@@ -1,11 +1,16 @@
 /**
- * The chats in a drawer from the left (☰ or the edge swipe), as the ChatGPT, Claude and Notion apps keep them: a search
- * field, New chat, the chats newest first with the pinned on top, and the server at the bottom.
+ * The chats in a drawer from the left (☰ or the edge swipe), as the ChatGPT, Claude and Notion apps keep them, with the
+ * omp app's sections and menu: a search field, New chat; "Needs you" (chats waiting for your answer), "Pinned",
+ * "Running in other folders" and "Chats", each row marked by what its chat does now; a touch-and-hold opens a chat's
+ * menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The server is at the bottom.
  */
 import { FlashList } from "@shopify/flash-list";
+import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import {
+  ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -15,8 +20,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "./chrome";
+import { drawerItems } from "./drawerItems";
 import { colors } from "./theme";
-import type { ChatList, ChatRow } from "./useChatList";
+import type { ChatList, ChatMark, ChatRow } from "./useChatList";
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string | null, now = Date.now()): string {
@@ -28,6 +34,12 @@ export function ago(iso: string | null, now = Date.now()): string {
   if (minutes < 48 * 60) return "Yesterday";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
+  waiting: "waits for you",
+  paused: "paused",
+  running: "working",
+};
 
 export function ChatDrawer({
   list,
@@ -45,9 +57,107 @@ export function ChatDrawer({
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const words = query.trim().toLowerCase();
-  const rows =
-    words === "" ? list.rows : list.rows.filter((row) => row.title.toLowerCase().includes(words));
+  const [problem, setProblem] = useState<string | null>(null);
+  const items = drawerItems(list, query);
+
+  const run = (what: string, action: () => Promise<void>) => {
+    setProblem(null);
+    action().then(
+      () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+      (error: unknown) =>
+        setProblem(`${what}: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  };
+
+  /** A chat's menu, as the omp app's touch-and-hold on a phone. */
+  const openMenu = (row: ChatRow) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const options: { label: string; act: () => void; destructive?: boolean }[] = [
+      {
+        label: row.pinned ? "Unpin" : "Pin",
+        act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+      },
+      {
+        label: "Rename",
+        act: () =>
+          Alert.prompt(
+            "Rename",
+            undefined,
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Rename",
+                onPress: (typed: string | undefined) => {
+                  const name = (typed ?? "").trim();
+                  if (name !== "" && name !== row.title)
+                    run("Could not rename it", () => list.rename(row.id, name));
+                },
+              },
+            ],
+            "plain-text",
+            row.title,
+          ),
+      },
+      ...(row.running
+        ? [
+            {
+              label: "Stop running",
+              act: () => {
+                // A chat in the middle of a turn (or waiting, or paused) asks first: the stop ends that turn.
+                if (row.mark === null) {
+                  run("Could not stop it", () => list.stop(row.id));
+                  return;
+                }
+                Alert.alert(
+                  "Stop running?",
+                  `"${row.title}" ends its current turn. It stays in the list.`,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Stop",
+                      style: "destructive",
+                      onPress: () => run("Could not stop it", () => list.stop(row.id)),
+                    },
+                  ],
+                );
+              },
+            },
+          ]
+        : []),
+      {
+        label: "Add to the to-do list",
+        act: () => run("Could not add it", () => list.addTodo(row)),
+      },
+      ...(row.file === null
+        ? []
+        : [
+            {
+              label: "Delete…",
+              destructive: true,
+              act: () =>
+                Alert.alert("Delete this chat?", row.title, [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: () => run("Could not delete it", () => list.remove(row)),
+                  },
+                ]),
+            },
+          ]),
+    ];
+    const labels = [...options.map((option) => option.label), "Cancel"];
+    const destructive = options.findIndex((option) => option.destructive === true);
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: row.title,
+        options: labels,
+        cancelButtonIndex: options.length,
+        ...(destructive === -1 ? {} : { destructiveButtonIndex: destructive }),
+      },
+      (index) => options[index]?.act(),
+    );
+  };
 
   return (
     <View style={[styles.drawer, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 4 }]}>
@@ -74,7 +184,11 @@ export function ChatDrawer({
         <Icon name="square.and.pencil" size={17} />
         <Text style={styles.itemText}>New chat</Text>
       </Pressable>
-      <Text style={styles.section}>Recent</Text>
+      {problem === null ? null : (
+        <Text style={styles.problem} numberOfLines={3}>
+          {problem}
+        </Text>
+      )}
       <View style={styles.list}>
         {!list.loaded ? (
           <View style={styles.center}>
@@ -86,8 +200,9 @@ export function ChatDrawer({
           </View>
         ) : (
           <FlashList
-            data={rows}
-            keyExtractor={(row) => row.id}
+            data={items}
+            keyExtractor={(item) => item.key}
+            getItemType={(item) => item.kind}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             refreshControl={
@@ -102,31 +217,42 @@ export function ChatDrawer({
             }
             ListEmptyComponent={
               <Text style={styles.empty}>
-                {words === "" ? "No chats in this folder yet." : "No chats match."}
+                {query.trim() === "" ? "No chats in this folder yet." : "No chats match."}
               </Text>
             }
-            renderItem={({ item }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title}, ${item.running ? "working" : ago(item.updatedAt)}`}
-                onPress={() => onOpen(item)}
-                style={({ pressed }) => [
-                  styles.row,
-                  item.id === currentId && styles.current,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.title} numberOfLines={1}>
-                  {item.pinned ? "📌 " : ""}
-                  {item.title}
-                </Text>
-                {item.running ? (
-                  <View style={styles.dot} />
-                ) : (
-                  <Text style={styles.when}>{ago(item.updatedAt)}</Text>
-                )}
-              </Pressable>
-            )}
+            renderItem={({ item }) => {
+              if (item.kind === "header") return <Text style={styles.section}>{item.title}</Text>;
+              const row = item.row;
+              const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${row.title}, ${state}`}
+                  accessibilityHint="Touch and hold for the chat's menu"
+                  onPress={() => onOpen(row)}
+                  onLongPress={() => openMenu(row)}
+                  delayLongPress={350}
+                  style={({ pressed }) => [
+                    styles.row,
+                    row.id === currentId && styles.current,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.rowText}>
+                    <Text style={styles.title} numberOfLines={1}>
+                      {row.title}
+                    </Text>
+                    {row.elsewhere === null ? null : (
+                      <Text style={styles.folder} numberOfLines={1}>
+                        {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+                      </Text>
+                    )}
+                  </View>
+                  <Mark mark={row.mark} />
+                  {row.mark === null ? <Text style={styles.when}>{ago(row.updatedAt)}</Text> : null}
+                </Pressable>
+              );
+            }}
           />
         )}
       </View>
@@ -141,6 +267,15 @@ export function ChatDrawer({
       </Pressable>
     </View>
   );
+}
+
+/** A row's mark: amber when the chat waits for you, a pause sign when paused, the accent dot while it works. */
+function Mark({ mark }: { mark: ChatMark }) {
+  if (mark === "waiting")
+    return <Icon name="questionmark.circle.fill" size={16} color={colors.warning} />;
+  if (mark === "paused") return <Icon name="pause.circle" size={16} color={colors.muted} />;
+  if (mark === "running") return <View style={styles.dot} />;
+  return null;
 }
 
 const styles = StyleSheet.create({
@@ -175,7 +310,7 @@ const styles = StyleSheet.create({
   },
   list: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  problem: { color: colors.danger, fontSize: 15 },
+  problem: { color: colors.danger, fontSize: 14, paddingHorizontal: 8, paddingTop: 6 },
   empty: { color: colors.muted, fontSize: 15, padding: 8 },
   row: {
     flexDirection: "row",
@@ -187,7 +322,9 @@ const styles = StyleSheet.create({
   },
   current: { backgroundColor: colors.surface },
   pressed: { backgroundColor: colors.surface, opacity: 0.8 },
-  title: { flex: 1, color: colors.text, fontSize: 16 },
+  rowText: { flex: 1, gap: 1 },
+  title: { color: colors.text, fontSize: 16 },
+  folder: { color: colors.muted, fontSize: 12 },
   when: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
   foot: {

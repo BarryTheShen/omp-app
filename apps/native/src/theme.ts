@@ -8,4 +8,6 @@ export const colors = {
   accent: "#c98a1a",
   onAccent: "#14171c",
   danger: "#e5766b",
+  /** A chat that waits for you (the web app's `--warning`, oklch(0.79 0.14 85)). */
+  warning: "#e2a83b",
 } as const;

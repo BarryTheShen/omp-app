@@ -433,6 +433,11 @@ await step(
   async () => flow("f2-attach"),
 );
 
+await step(
+  "F3: a chat's menu pins it under Pinned and unpins it; it offers Rename, Add to the to-do list and Delete",
+  async () => flow("f3-menu"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
