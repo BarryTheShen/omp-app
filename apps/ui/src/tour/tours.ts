@@ -3223,6 +3223,22 @@ const WORKBENCH_KINDS_TOUR: Tour = {
   ],
 };
 
+/** The iPhone app uses the whole screen (#129). */
+const IPHONE_FILL_TOUR: Tour = {
+  id: "iphone-fill-2026-12-01",
+  title: "More room in the iPhone app",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "No bar over the keyboard",
+      text: "In the iPhone app the keyboard has no ▲ ▼ ✓ bar above it any more, so the chat keeps that room: drag down on the chat to put the keyboard away, as in Messages. The chat list also starts right under the status bar.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone app has omp app's own icon (#128). */
 const IPHONE_ICON_TOUR: Tour = {
   id: "iphone-icon-2026-12-01",
@@ -4453,6 +4469,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "What you type in Workbench's box opens a thread with no kind yet, and the chat that takes it sorts it (bug, feature, task or question); New thread offers New first too. Question threads close by themselves 15 minutes after their last entry instead of an hour.",
     tours: [WORKBENCH_KINDS_TOUR],
+  },
+  {
+    id: "2026-12-01-iphone-fill",
+    when: "2026-12-01T01:16:00Z",
+    summary:
+      "The iPhone app uses more of the screen: no ▲ ▼ ✓ bar over the keyboard (drag down on the chat to put the keyboard away, as in Messages), and the chat list starts right under the status bar.",
+    tours: [IPHONE_FILL_TOUR],
   },
   {
     id: "2026-12-01-iphone-icon",

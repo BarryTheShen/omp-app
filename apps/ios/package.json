@@ -10,6 +10,7 @@
     "@capacitor/cli": "8.6.3",
     "@capacitor/core": "8.6.3",
     "@capacitor/ios": "8.6.3",
+    "@capacitor/keyboard": "8.0.6",
     "omp-vault": "file:./plugins/omp-vault"
   }
 }

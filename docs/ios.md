@@ -55,6 +55,10 @@ remove the iPhone in the first server's Devices too.
   Save to Files, AirDrop, or another app. The app has no tabs or downloads list.
 - **Voice input and photos** ask for the microphone and the camera the first time, as any app does.
 - **Links** to other sites open in Safari.
+- **The keyboard** has no ▲ ▼ ✓ bar above it, so the chat keeps that room; drag down anywhere outside the box you
+  type in (on the chat, say) to put the keyboard away, as in Messages.
+- **The whole screen** is the app's, edge to edge: the chat list starts right under the status bar (the Home Screen
+  web app had to leave room there for a blur iOS draws over it).
 
 ## How does it stay current with my server?
 

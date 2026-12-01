@@ -12,6 +12,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", exact: "8.6.3"),
+        .package(name: "CapacitorKeyboard", path: "../../../../../node_modules/.bun/@capacitor+keyboard@8.0.6+1d2841335984e9f5/node_modules/@capacitor/keyboard"),
         .package(name: "OmpVault", path: "../../../../../node_modules/.bun/omp-vault@file+apps+ios+plugins+omp-vault+1d2841335984e9f5/node_modules/omp-vault")
     ],
     targets: [
@@ -20,6 +21,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Capacitor", package: "capacitor-swift-pm"),
                 .product(name: "Cordova", package: "capacitor-swift-pm"),
+                .product(name: "CapacitorKeyboard", package: "CapacitorKeyboard"),
                 .product(name: "OmpVault", package: "OmpVault")
             ]
         )

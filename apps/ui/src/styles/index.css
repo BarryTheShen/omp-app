@@ -142,7 +142,8 @@
    * the status bar of a Home Screen app, above the page, and no CSS turns it off; what sits there is smeared. The chat
    * and the other screens keep that room (the most room for the chat, the blur over their top bar's top accepted); the
    * phone's chat list starts this much lower, so its top stays sharp. ChatGPT's header starts 1rem lower for the same
-   * reason. 0 where no status bar is over the page (a browser tab): the `min()` is 0 there.
+   * reason. 0 where no status bar is over the page (a browser tab): the `min()` is 0 there; 0 in the iPhone app too
+   * (`data-native-app`, index.html), whose native web view gets no such blur: the band was 20 pt of nothing there.
    */
   :root {
     --status-inset: env(safe-area-inset-top, 0px);
@@ -151,6 +152,9 @@
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --blur-band: min(1.25rem, var(--status-inset) * 1000);
+  }
+  :root[data-native-app] {
+    --blur-band: 0px;
   }
 
   /*
