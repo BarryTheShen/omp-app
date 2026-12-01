@@ -48,6 +48,9 @@ export function ChatScreen({
   onThread,
   onWorkbench,
   onServer,
+  draft,
+  onDraft,
+  onGone,
 }: {
   client: AppClient;
   target: ChatTarget;
@@ -60,23 +63,53 @@ export function ChatScreen({
   onThread: (threadId: ThreadId) => void;
   onWorkbench: (threadId: ThreadId) => void;
   onServer: () => void;
+  /** What was typed in this chat before, and where what is typed now is kept. */
+  draft: string;
+  onDraft: (text: string) => void;
+  /** The server lost this new, empty chat (it restarted): a new one takes its place, `unsent` in its box. */
+  onGone: (unsent: string | null) => void;
 }) {
   const chat = useMemo(() => new NativeChat(client, target), [client, target]);
   const insets = useSafeAreaInsets();
   const [problem, setProblem] = useState<string | null>(null);
+  // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
+  const [attempt, setAttempt] = useState(0);
   const reportThread = useRef(onThread);
   reportThread.current = onThread;
+  const reportGone = useRef(onGone);
+  reportGone.current = onGone;
   useEffect(() => {
-    chat.open().then(
-      () => {
-        if (chat.threadId !== null) reportThread.current(chat.threadId);
-      },
-      (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
-    );
+    const stopGone = chat.onGone((unsent) => reportGone.current(unsent));
     return () => {
+      stopGone();
       void chat.dispose();
     };
   }, [chat]);
+  useEffect(() => {
+    // Each Retry (or the link coming back after a failed open) is a new `attempt`.
+    void attempt;
+    let current = true;
+    setProblem(null);
+    chat.open().then(
+      () => {
+        if (current && chat.threadId !== null) reportThread.current(chat.threadId);
+      },
+      (error: unknown) => {
+        if (current) setProblem(error instanceof Error ? error.message : String(error));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [chat, attempt]);
+  const failed = problem !== null;
+  useEffect(() => {
+    if (!failed) return;
+    return client.onConnectionState((event) => {
+      if (event.state === "open") setAttempt((count) => count + 1);
+    });
+  }, [client, failed]);
+  const retry = () => setAttempt((count) => count + 1);
 
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`).
@@ -100,12 +133,13 @@ export function ChatScreen({
 
   function openChatMenu(): void {
     const id = chat.threadId;
-    const options = id === null ? ["Server", "Cancel"] : ["Workbench", "Server", "Cancel"];
+    const options =
+      id === null ? ["Forget server…", "Cancel"] : ["Workbench", "Forget server…", "Cancel"];
     ActionSheetIOS.showActionSheetWithOptions(
       { title, options, cancelButtonIndex: options.length - 1 },
       (index) => {
         if (options[index] === "Workbench" && id !== null) onWorkbench(id);
-        else if (options[index] === "Server") onServer();
+        else if (options[index] === "Forget server…") onServer();
       },
     );
   }
@@ -118,6 +152,9 @@ export function ChatScreen({
           {problem !== null && rows.length === 0 ? (
             <View style={[styles.center, { paddingTop: topHeight }]}>
               <Text style={styles.problem}>{problem}</Text>
+              <Pressable accessibilityRole="button" onPress={retry} hitSlop={10}>
+                <Text style={styles.retry}>Retry</Text>
+              </Pressable>
             </View>
           ) : snapshot.phase === "connecting" && rows.length === 0 && target.kind === "existing" ? (
             <View style={[styles.center, { paddingTop: topHeight }]}>
@@ -153,7 +190,15 @@ export function ChatScreen({
                   {snapshot.olderLoad === "loading" ? (
                     <ActivityIndicator style={styles.older} color={colors.muted} />
                   ) : snapshot.olderLoad === "failed" ? (
-                    <Text style={[styles.problem, styles.older]}>Older messages did not load.</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void chat.loadOlder()}
+                      style={styles.older}
+                    >
+                      <Text style={styles.problem}>
+                        Older messages did not load. Tap to try again.
+                      </Text>
+                    </Pressable>
                   ) : null}
                 </View>
               }
@@ -184,7 +229,7 @@ export function ChatScreen({
             <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Chat menu"
+              accessibilityLabel={`${status ?? title}, chat menu`}
               onPress={openChatMenu}
               style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
             >
@@ -212,7 +257,20 @@ export function ChatScreen({
                 request={snapshot.requests[0]}
               />
             )}
-            <Composer chat={chat} working={snapshot.working} queue={snapshot.queue} />
+            {problem !== null && rows.length > 0 ? (
+              <Pressable accessibilityRole="button" onPress={retry} style={styles.banner}>
+                <Text style={styles.bannerText} numberOfLines={2}>
+                  {problem} Tap to retry.
+                </Text>
+              </Pressable>
+            ) : null}
+            <Composer
+              chat={chat}
+              working={snapshot.working}
+              queue={snapshot.queue}
+              draft={draft}
+              onDraft={onDraft}
+            />
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -249,6 +307,16 @@ const styles = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
   hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
   older: { paddingVertical: 12 },
+  retry: { color: colors.accent, fontSize: 16, fontWeight: "600", paddingTop: 12 },
+  banner: {
+    marginHorizontal: 10,
+    marginBottom: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  bannerText: { color: colors.danger, fontSize: 13 },
   statusBar: { position: "absolute", top: 0, left: 0, right: 0, borderWidth: 0 },
   top: {
     position: "absolute",

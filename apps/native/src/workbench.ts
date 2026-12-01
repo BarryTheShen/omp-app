@@ -10,10 +10,17 @@ import { follow } from "../../ui/src/follow";
 export function useThreadList(client: AppClient): {
   readonly threads: readonly WorkThreadSummary[];
   readonly loaded: boolean;
+  /** Why the list could not be read, until a read works; `retry` reads it again. */
+  readonly problem: string | null;
+  readonly retry: () => void;
 } {
   const [threads, setThreads] = useState<readonly WorkThreadSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
   useEffect(() => {
+    void attempt;
     let active = true;
     const read = () =>
       client
@@ -23,8 +30,11 @@ export function useThreadList(client: AppClient): {
           if (!active) return;
           setThreads(list.threads);
           setLoaded(true);
+          setProblem(null);
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          if (active) setProblem(error instanceof Error ? error.message : String(error));
+        });
     void read();
     const stops = [
       client.onOutage(() => void read()),
@@ -44,8 +54,8 @@ export function useThreadList(client: AppClient): {
       active = false;
       for (const stop of stops) stop();
     };
-  }, [client]);
-  return { threads, loaded };
+  }, [client, attempt]);
+  return { threads, loaded, problem, retry };
 }
 
 export function useThread(
@@ -55,11 +65,21 @@ export function useThread(
   readonly summary: WorkThreadSummary | null;
   readonly entries: readonly WorkThreadEntry[];
   readonly reread: () => Promise<void>;
+  /** Why the thread could not be read, until a read works. */
+  readonly problem: string | null;
 } {
   const [summary, setSummary] = useState<WorkThreadSummary | null>(null);
   const [entries, setEntries] = useState<readonly WorkThreadEntry[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
   const reread = useCallback(async () => {
-    const read = await client.port(WorkThreadsPort).read({ id });
+    const read = await client
+      .port(WorkThreadsPort)
+      .read({ id })
+      .catch((error: unknown) => {
+        setProblem(error instanceof Error ? error.message : String(error));
+        throw error;
+      });
+    setProblem(null);
     setSummary(read.summary);
     setEntries(read.entries);
     const newest = read.entries[read.entries.length - 1];
@@ -90,5 +110,5 @@ export function useThread(
       for (const stop of stops) stop();
     };
   }, [client, id, reread]);
-  return { summary, entries, reread };
+  return { summary, entries, reread, problem };
 }

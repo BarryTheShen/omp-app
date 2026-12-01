@@ -5,9 +5,10 @@
  */
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
+import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, useContext, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect } from "react";
 import { ActivityIndicator, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
@@ -89,7 +90,7 @@ function CallLine({
 }
 
 function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecyclingState(false, [text]);
   if (redacted) return <Text style={styles.muted}>Thinking (hidden)</Text>;
   return (
     <Pressable onPress={() => setOpen(!open)} accessibilityRole="button">
@@ -163,12 +164,12 @@ function Reply({
 }
 
 function ReplyActions({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useRecyclingState(false, [text]);
   useEffect(() => {
     if (!copied) return;
     const back = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(back);
-  }, [copied]);
+  }, [copied, setCopied]);
   return (
     <View style={styles.actions}>
       <Pressable
@@ -287,7 +288,9 @@ function Group({
   busy: boolean;
   results: ReadonlyMap<string, ToolResultMessage>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecyclingState(false, [
+    items[0]?.kind === "call" ? items[0].id : items.length,
+  ]);
   const calls = items.filter((item) => item.kind === "call");
   const running = calls.some((call) => call.pending && !results.has(call.id)) || busy;
   const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
@@ -303,7 +306,8 @@ function Group({
     <Pressable
       onPress={() => setOpen(!open)}
       accessibilityRole="button"
-      accessibilityLabel={`${calls.length} steps`}
+      accessibilityLabel={`${calls.length} steps${failed > 0 ? `, ${failed} failed` : ""}`}
+      accessibilityState={{ expanded: open, busy: running }}
       style={styles.group}
     >
       <View style={styles.callLine}>

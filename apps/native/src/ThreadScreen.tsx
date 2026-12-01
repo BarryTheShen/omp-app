@@ -12,11 +12,13 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, useRecyclingState } from "@shopify/flash-list";
 import { useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ago } from "./ChatDrawer";
+import { useKeyboardUp } from "./keyboard";
 import { colors } from "./theme";
 import { useThread } from "./workbench";
 
@@ -31,7 +33,7 @@ const who = (entry: WorkThreadEntry): string =>
       : "omp app";
 
 export function ThreadScreen({ client, id }: { client: AppClient; id: WorkThreadSummary["id"] }) {
-  const { summary, entries } = useThread(client, id);
+  const { summary, entries, reread, problem } = useThread(client, id);
   const headerHeight = useHeaderHeight();
   // The latest answer to each question of each ask, by `ask:questionId`.
   const answers = new Map<string, AnswerEntry>();
@@ -58,7 +60,17 @@ export function ThreadScreen({ client, id }: { client: AppClient; id: WorkThread
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          summary === null ? null : (
+          summary === null ? (
+            problem === null ? null : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void reread().catch(() => undefined)}
+                style={styles.head}
+              >
+                <Text style={styles.problem}>{problem} Tap to retry.</Text>
+              </Pressable>
+            )
+          ) : (
             <View style={styles.head}>
               <Text style={styles.title}>{summary.title}</Text>
               <Text style={styles.meta}>
@@ -192,14 +204,17 @@ function QuestionView({
   question: WorkThreadQuestion;
   answered: WorkThreadAnswer | null;
 }) {
-  const [picked, setPicked] = useState<readonly string[]>(() =>
-    question.recommended === undefined
-      ? []
-      : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
+  // FlashList reuses this view for another question while scrolling: the state starts again for each question.
+  const [picked, setPicked] = useRecyclingState<readonly string[]>(
+    () =>
+      question.recommended === undefined
+        ? []
+        : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
+    [ask.id, question.id],
   );
-  const [typed, setTyped] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [typed, setTyped] = useRecyclingState("", [ask.id, question.id]);
+  const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
+  const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
 
   const send = async (answer: WorkThreadAnswer) => {
     setSending(true);
@@ -310,6 +325,9 @@ function QuestionView({
 function ReplyBox({ client, id }: { client: AppClient; id: WorkThreadSummary["id"] }) {
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // Above the home indicator while the keyboard is down, as the chat's message box.
+  const insets = useSafeAreaInsets();
+  const keyboardUp = useKeyboardUp();
   const send = async () => {
     const value = text.trim();
     if (value === "") return;
@@ -323,7 +341,7 @@ function ReplyBox({ client, id }: { client: AppClient; id: WorkThreadSummary["id
     }
   };
   return (
-    <View style={styles.reply}>
+    <View style={[styles.reply, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 8) }]}>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       <View style={styles.replyRow}>
         <TextInput

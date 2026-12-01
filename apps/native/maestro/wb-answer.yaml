@@ -22,7 +22,7 @@ appId: app.ompapp.native
     visible: "Send"
     timeout: 90000
 # Workbench is in the menu of the chat's name, at the top.
-- tapOn: "Chat menu"
+- tapOn: ".*, chat menu"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Native check"

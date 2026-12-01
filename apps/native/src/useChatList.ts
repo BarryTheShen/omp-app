@@ -52,18 +52,38 @@ export function useChatList(client: AppClient): ChatList {
   const [problem, setProblem] = useState<string | null>(null);
   const [refresh, setRefresh] = useState<() => Promise<void>>(() => async () => undefined);
 
+  // The server's launch folder: asked again after a failure once the link is back (or after an outage), so a launch
+  // during a blip does not leave the list empty until the app is killed.
   useEffect(() => {
     let active = true;
-    client
-      .port(AppPort)
-      .serverInfo({})
-      .then(
-        (info) => active && setFolder(info.launchFolder),
-        (error: unknown) =>
-          active && setProblem(error instanceof Error ? error.message : String(error)),
-      );
+    let known = false;
+    const ask = (): void => {
+      client
+        .port(AppPort)
+        .serverInfo({})
+        .then(
+          (info) => {
+            if (!active) return;
+            known = true;
+            setProblem(null);
+            setFolder(info.launchFolder);
+          },
+          (error: unknown) =>
+            active && setProblem(error instanceof Error ? error.message : String(error)),
+        );
+    };
+    ask();
+    const stops = [
+      client.onConnectionState((event) => {
+        if (event.state === "open" && !known) ask();
+      }),
+      client.onOutage(() => {
+        if (!known) ask();
+      }),
+    ];
     return () => {
       active = false;
+      for (const stop of stops) stop();
     };
   }, [client]);
 

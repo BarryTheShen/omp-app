@@ -49,15 +49,25 @@ export function PairScreen({
   useEffect(() => {
     if (step.kind !== "waiting") return;
     let stopped = false;
+    // A poll still waiting for its answer skips the next tick: the polls never overlap.
+    let asking = false;
     const timer = setInterval(async () => {
-      const answer = await claimPairing(step.origin, step.requestId);
+      if (asking) return;
+      asking = true;
+      const answer = await claimPairing(step.origin, step.requestId).finally(() => {
+        asking = false;
+      });
       if (stopped) return;
       if (!answer.ok) {
         setProblem(answer.message);
         return;
       }
       const claimed = answer.value;
-      if (claimed.status === "waiting") return;
+      if (claimed.status === "waiting") {
+        // The server answers again: a problem from an earlier poll is over.
+        setProblem(null);
+        return;
+      }
       if (claimed.status === "paired" && claimed.key !== undefined) {
         stopped = true;
         onPaired({ origin: step.origin, deviceId: claimed.deviceId, key: claimed.key });

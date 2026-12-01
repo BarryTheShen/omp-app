@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { connect } from "./src/connection";
+import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
@@ -94,6 +95,9 @@ function Connected({
       ],
     );
   }, [server, onForget]);
+
+  // The link checked when the app comes back to the front and every 30 s while it is there (`linkWatch.ts`).
+  useEffect(() => (client === null ? undefined : watchLink(client)), [client]);
 
   if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
   return <Navigator client={client} state={state} problem={problem} onForget={askToForget} />;

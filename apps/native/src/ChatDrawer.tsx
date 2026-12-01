@@ -132,12 +132,12 @@ export function ChatDrawer({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Server"
+        accessibilityLabel="Forget server"
         onPress={onServer}
         style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
       >
         <Icon name="server.rack" size={16} color={colors.muted} />
-        <Text style={styles.footText}>Server</Text>
+        <Text style={styles.footText}>Forget server…</Text>
       </Pressable>
     </View>
   );

@@ -1,46 +1,52 @@
 /**
  * The message box, a floating card as in the ChatGPT and Claude apps: the text on top, one round button under it on
  * the right. ↑ sends to an idle chat; while omp works ↑ queues (the message waits for the reply's end) and, with nothing
- * typed, ■ stops (the queued messages come back into the box). A message that fails to send comes back too.
+ * typed, ■ stops (the queued messages come back into the box). A message that fails to send, or that Stop took back
+ * before omp started it, comes back too. What is typed is kept per chat (`draft`), across switching chats.
  */
 import * as Haptics from "expo-haptics";
-import { useEffect, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatQueue } from "../../ui/src/chat/store";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { useKeyboardUp } from "./keyboard";
 import { colors } from "./theme";
 
-/** Whether the keyboard is up (then it covers the home indicator, and the box needs no room for it). */
-function useKeyboardUp(): boolean {
-  const [up, setUp] = useState(false);
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardWillShow", () => setUp(true));
-    const hidden = Keyboard.addListener("keyboardWillHide", () => setUp(false));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-  return up;
-}
+/** `next` before `current` in the box, a blank line between. */
+const joined = (next: string, current: string): string =>
+  current === "" ? next : `${next}\n\n${current}`;
 
 export function Composer({
   chat,
   working,
   queue,
+  draft,
+  onDraft,
 }: {
   chat: NativeChat;
   working: boolean;
   queue: ChatQueue;
+  /** What was typed in this chat before (the box starts with it). */
+  draft: string;
+  onDraft: (text: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(draft);
   const [problem, setProblem] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const keyboardUp = useKeyboardUp();
   const typed = text.trim() !== "";
   const queued = queue.steering.length + queue.followUp.length;
+
+  const keep = useRef(onDraft);
+  keep.current = onDraft;
+  useEffect(() => keep.current(text), [text]);
+  // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
+  useEffect(
+    () => chat.store.onSendDropped((sent) => setText((current) => joined(sent.text, current))),
+    [chat],
+  );
 
   async function send(mode: "steer" | "followUp") {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -50,7 +56,7 @@ export function Composer({
     try {
       await chat.send(value, mode);
     } catch (error) {
-      setText((current) => (current === "" ? value : `${value}\n\n${current}`));
+      setText((current) => joined(value, current));
       setProblem(error instanceof Error ? error.message : String(error));
     }
   }
@@ -89,7 +95,10 @@ export function Composer({
         <TextInput
           style={styles.input}
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => {
+            setText(next);
+            setProblem(null);
+          }}
           placeholder="Ask omp"
           placeholderTextColor={colors.muted}
           multiline

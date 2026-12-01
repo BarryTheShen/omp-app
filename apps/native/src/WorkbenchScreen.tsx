@@ -16,7 +16,7 @@ export function WorkbenchScreen({
   chatId: ThreadId;
   onOpen: (thread: WorkThreadSummary) => void;
 }) {
-  const { threads, loaded } = useThreadList(client);
+  const { threads, loaded, problem, retry } = useThreadList(client);
   const mine = threads.filter((thread) => thread.owner === chatId);
   const rows = [
     ...mine.filter((thread) => thread.state === "open"),
@@ -25,7 +25,13 @@ export function WorkbenchScreen({
   if (!loaded)
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.muted} />
+        {problem === null ? (
+          <ActivityIndicator color={colors.muted} />
+        ) : (
+          <Pressable accessibilityRole="button" onPress={retry} hitSlop={10}>
+            <Text style={styles.empty}>{problem} Tap to retry.</Text>
+          </Pressable>
+        )}
       </View>
     );
   return (

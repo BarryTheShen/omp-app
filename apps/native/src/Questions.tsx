@@ -12,7 +12,15 @@ import type {
 } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { NativeChat } from "./chat";
 import { colors } from "./theme";
 
@@ -20,6 +28,7 @@ const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => sp
 
 export function QuestionCard({ chat, request }: { chat: NativeChat; request: HostDialogRequest }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const { height } = useWindowDimensions();
   const [sending, setSending] = useState(false);
   const answer = async (value: HostDialogAnswer) => {
     setSending(true);
@@ -105,6 +114,7 @@ export function QuestionCard({ chat, request }: { chat: NativeChat; request: Hos
             label="Allow once"
             picked={false}
             multi={false}
+            disabled={sending}
             onPress={() => void answer("once")}
           />
           {prompt.session === undefined ? null : (
@@ -112,10 +122,17 @@ export function QuestionCard({ chat, request }: { chat: NativeChat; request: Hos
               label={prompt.session}
               picked={false}
               multi={false}
+              disabled={sending}
               onPress={() => void answer("session")}
             />
           )}
-          <Choice label="Deny" picked={false} multi={false} onPress={() => void answer("deny")} />
+          <Choice
+            label="Deny"
+            picked={false}
+            multi={false}
+            disabled={sending}
+            onPress={() => void answer("deny")}
+          />
         </>
       );
       break;
@@ -123,8 +140,14 @@ export function QuestionCard({ chat, request }: { chat: NativeChat; request: Hos
   }
 
   return (
-    <View style={styles.card}>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+    // A pixel cap (55% of the screen): a percentage of the box's auto-height parent would be no cap at all.
+    <View style={[styles.card, { maxHeight: height * 0.55 }]}>
+      {/* A tap on a button while a field has the keyboard up acts at once, not only closing the keyboard. */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {body}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </ScrollView>
@@ -471,7 +494,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
-    maxHeight: "55%",
   },
   scroll: { flexGrow: 0 },
   content: { padding: 14, gap: 8 },

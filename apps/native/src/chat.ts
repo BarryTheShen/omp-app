@@ -46,6 +46,10 @@ export class NativeChat {
   #viewHeld = false;
   #replayEndedTurn = false;
   #stopLinkWatch: () => void;
+  #stopResync: () => void;
+  /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
+  #opening: Promise<void> | null = null;
+  readonly #gone = new Set<(unsent: string | null) => void>();
   /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
   #openedAt = 0;
   readonly #marks: Record<string, number> = {};
@@ -56,6 +60,35 @@ export class NativeChat {
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#stopLinkWatch = this.#holdAcrossLinks();
+    // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
+    // is read again from the file and the chat's state.
+    this.#stopResync = client.onResync((event) => {
+      const threadId = this.#threadId;
+      if (!this.#live || this.#disposed || threadId === null) return;
+      if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
+      this.#refreshWindow();
+      this.#readState().catch(() => undefined);
+    });
+  }
+
+  /**
+   * Hears that this new chat no longer exists on the server (it had no message yet when the server restarted, so it has
+   * no file to come back from): the screen starts a new one in its place, with `unsent` (the message that found it
+   * gone, if one did) in its box. Returns what stops it.
+   */
+  onGone(listener: (unsent: string | null) => void): () => void {
+    this.#gone.add(listener);
+    return () => this.#gone.delete(listener);
+  }
+
+  /** A new chat with nothing in it yet, which the server lost. */
+  #lostEmpty(failure: unknown): boolean {
+    return (
+      this.target.kind === "new" &&
+      this.store.getSnapshot().entries.length === 0 &&
+      failure instanceof AppFailure &&
+      failure.appError.code === "not_found"
+    );
   }
 
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
@@ -63,7 +96,28 @@ export class NativeChat {
     return this.#threadId;
   }
 
-  async open(): Promise<void> {
+  /**
+   * Opens the chat: its view on the server, its file's last window, its events and state. A failed open leaves nothing
+   * held, so it can be tried again.
+   */
+  open(): Promise<void> {
+    this.#opening = this.#open().catch(async (failure: unknown) => {
+      const subscription = this.#subscription;
+      this.#subscription = null;
+      this.#live = false;
+      await subscription?.unsubscribe().catch(() => undefined);
+      await this.#release();
+      throw failure;
+    });
+    return this.#opening;
+  }
+
+  /** Waits for an open under way that has not given the chat its id yet (a message sent at once into a new chat). */
+  async #whenOpen(): Promise<void> {
+    if (this.#threadId === null) await this.#opening?.catch(() => undefined);
+  }
+
+  async #open(): Promise<void> {
     this.#openedAt = performance.now();
     const chat = this.#chat();
     const opened = await chat.open(
@@ -121,6 +175,7 @@ export class NativeChat {
    * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue).
    */
   async send(text: string, mode: "steer" | "followUp" = "steer"): Promise<void> {
+    await this.#whenOpen();
     const message = { text };
     if (this.store.getSnapshot().working) {
       await this.#request("prompt", { ...message, streamingBehavior: mode });
@@ -146,6 +201,12 @@ export class NativeChat {
         await this.#request("prompt", { ...message, streamingBehavior: mode });
         return;
       }
+      // A new chat with nothing in it that the server lost (it restarted): a new one takes its place on the screen,
+      // with this message in its box.
+      if (this.#lostEmpty(failure)) {
+        for (const listener of [...this.#gone]) listener(text);
+        return;
+      }
       // The chat's omp ended (idle, or the server restarted): opened again, the message goes to the new omp.
       const gone = failure.appError.code === "not_found" || failure.appError.code === "omp_exited";
       if (!gone || this.#threadId === null) throw failure;
@@ -157,12 +218,14 @@ export class NativeChat {
 
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
   async stop(): Promise<string[]> {
+    await this.#whenOpen();
     const restored = await this.#request("abort_and_restore_queue", {});
     return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
   }
 
   /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
+    await this.#whenOpen();
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
     await this.#chat().answer({ threadId, id, answer });
@@ -198,6 +261,7 @@ export class NativeChat {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopLinkWatch();
+    this.#stopResync();
     const subscription = this.#subscription;
     this.#subscription = null;
     await subscription?.unsubscribe().catch(() => undefined);
@@ -316,7 +380,9 @@ export class NativeChat {
           this.store.setPhase("live");
           return this.#readState();
         })
-        .catch(() => undefined);
+        .catch((failure: unknown) => {
+          if (this.#lostEmpty(failure)) for (const listener of [...this.#gone]) listener(null);
+        });
     });
   }
 

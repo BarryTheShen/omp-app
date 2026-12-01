@@ -79,6 +79,8 @@ export function Navigator({
   const list = useChatList(client);
   const [current, setCurrent] = useState<Current | null>(null);
   const made = useRef(0);
+  // What is typed in each chat's box, by the screen's key: kept while the person looks at other chats.
+  const drafts = useRef(new Map<string, string>()).current;
   const status =
     state === "open" ? null : `${STATE_WORDS[state]}${problem === null ? "" : ` ${problem}`}`;
 
@@ -89,11 +91,14 @@ export function Navigator({
         : { key: row.id, target: { kind: "existing", threadId: row.id }, threadId: row.id },
     );
   }
-  function startNew(): void {
+  /** A new chat in the list's folder, its box holding `text`. */
+  function startNew(text = ""): void {
     const folder = list.folder;
     if (folder === null) return;
     made.current += 1;
-    setCurrent({ key: `new-${made.current}`, target: { kind: "new", folder }, threadId: null });
+    const key = `new-${made.current}`;
+    if (text !== "") drafts.set(key, text);
+    setCurrent({ key, target: { kind: "new", folder }, threadId: null });
   }
 
   // The app opens into the newest chat, or a new one in a folder with none.
@@ -107,10 +112,31 @@ export function Navigator({
       setCurrent({ key: "new-0", target: { kind: "new", folder }, threadId: null });
   }, [current, loaded, rows, folder]);
 
+  // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one). Only a chat seen on the
+  // list counts: a new chat has no row until its first reply, and the list holds the newest 50 only.
+  const seen = useRef(new Set<string>()).current;
+  useEffect(() => {
+    for (const row of rows) seen.add(row.id);
+    const id = current?.threadId;
+    if (!loaded || id == null || !seen.has(id) || rows.length >= 50) return;
+    if (rows.some((row) => row.id === id)) return;
+    const next = newest(rows);
+    if (next !== undefined)
+      setCurrent({
+        key: next.id,
+        target: { kind: "existing", threadId: next.id },
+        threadId: next.id,
+      });
+    else if (folder !== null) {
+      made.current += 1;
+      setCurrent({ key: `new-${made.current}`, target: { kind: "new", folder }, threadId: null });
+    }
+  }, [current, loaded, rows, folder, seen]);
+
+  const row =
+    current?.threadId == null ? undefined : list.rows.find((each) => each.id === current.threadId);
   const title =
-    current?.threadId === null || current === null
-      ? "New chat"
-      : (list.rows.find((row) => row.id === current.threadId)?.title ?? "Chat");
+    row?.title ?? (current === null || current.key.startsWith("new-") ? "New chat" : "Chat");
 
   const strip = (children: ReactNode) => (
     <View style={styles.app}>
@@ -178,12 +204,18 @@ export function Navigator({
                       title={title}
                       status={status}
                       onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
-                      onNew={startNew}
+                      onNew={() => startNew()}
                       onThread={(threadId) =>
                         setCurrent((was) => (was?.key === current.key ? { ...was, threadId } : was))
                       }
                       onWorkbench={(chatId) => navigation.push("Workbench", { chatId })}
                       onServer={onForget}
+                      draft={drafts.get(current.key) ?? ""}
+                      onDraft={(text) => {
+                        if (text === "") drafts.delete(current.key);
+                        else drafts.set(current.key, text);
+                      }}
+                      onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
                     />
                   )
                 }
