@@ -21,10 +21,16 @@ import {
   type FolderPath,
   SessionFilePath,
   SessionFileStore,
+  type StatsChat,
+  StatsPort,
   type SubagentReadResult,
   TasksPort,
   type TaskWhen,
   type ThreadId,
+  type UsageBudgetsResult,
+  UsageLimitStore,
+  type UsageLimitsResult,
+  type UsageSharesResult,
 } from "@omp-app/contracts";
 import {
   type ChatHostCommand,
@@ -72,6 +78,8 @@ export class NativeChat {
   #stopResync: () => void;
   /** Stops following when the app continues this chat by itself after a usage limit. */
   #stopContinue: () => void = () => {};
+  /** Stops following this chat's usage pause. */
+  #stopUsagePause: () => void = () => {};
   /** omp's `/` commands, read once, then kept current by omp's `available_commands`. */
   #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
@@ -192,6 +200,7 @@ export class NativeChat {
     this.#mark("live_ms");
     this.#reportTimes();
     this.#followContinue();
+    this.#followUsagePause();
     chat
       .openRequests({ threadId: opened.threadId })
       .then((open) => {
@@ -597,11 +606,111 @@ export class NativeChat {
       .catch(() => undefined);
   }
 
+  /**
+   * This chat's usage pause (#2781): read once, then followed, as the continue above. A chat a usage rule or its own
+   * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
+   */
+  #followUsagePause(): void {
+    const folder = this.target.folder;
+    this.#stopUsagePause();
+    if (folder === null) return;
+    let heard = false;
+    this.#stopUsagePause = follow(
+      this.client.subscribe(SessionFileStore, "usagePauseChanged"),
+      (change) => {
+        if (change.id !== this.#threadId) return;
+        heard = true;
+        this.store.setUsagePause(
+          change.percent === null && change.hold === null
+            ? null
+            : { percent: change.percent, hold: change.hold },
+        );
+      },
+    );
+    this.client
+      .port(SessionFileStore)
+      .listUsagePauses({ folder })
+      .then(async (listed) => {
+        if (this.#disposed || heard) return;
+        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+        if (mine !== undefined) {
+          this.store.setUsagePause({ percent: mine.percent, hold: mine.hold });
+          return;
+        }
+        const queued = await this.client
+          .port(ChatSessionPort)
+          .usageQueue({})
+          .catch(() => null);
+        if (this.#disposed || heard) return;
+        const held = queued?.chats.find((chat) => chat.id === this.#threadId);
+        this.store.setUsagePause(held === undefined ? null : { percent: null, hold: held.hold });
+      })
+      .catch(() => undefined);
+  }
+
+  /** The chat's numbers as omp's `/session` counts them, and the last reply's speed. */
+  async usage(): Promise<{
+    readonly stats: ChatHostMethodMap["get_session_stats"]["result"];
+    readonly tokensPerSecond: number | null;
+  }> {
+    const [stats, state] = await Promise.all([
+      this.#request("get_session_stats", {}),
+      this.#request("get_state", {}),
+    ]);
+    return { stats, tokensPerSecond: state.tokensPerSecond };
+  }
+
+  /** The chat's whole history in omp's statistics (its subagents' included); null while they hold nothing of it. */
+  async wholeChat(file: string): Promise<StatsChat | null> {
+    return (await this.client.port(StatsPort).chat({ file })).chat;
+  }
+
+  /** Marks this chat to pause when its provider's 5-hour usage reaches `percent`, or unmarks it (`null`). */
+  async setUsagePause(percent: number | null): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null)
+      throw new Error("Send a first message, then set the chat's usage pause.");
+    await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
+  }
+
+  /** Each provider's 5-hour window split among the chats that used it, an estimate. */
+  usageShares(): Promise<UsageSharesResult> {
+    return this.client.port(ChatSessionPort).usageShares({});
+  }
+
+  /** The chats' own budgets, as the server keeps them. */
+  usageBudgets(): Promise<UsageBudgetsResult> {
+    return this.client.port(ChatSessionPort).usageBudgets({});
+  }
+
+  /** Gives this chat its own budget: it pauses once its part of its provider's 5-hour window reaches `percent`. */
+  async setUsageBudget(percent: number | null): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("Send a first message, then give the chat a budget.");
+    await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
+  }
+
+  /** The signed-in accounts' usage limits, as omp reports them. */
+  readLimits(): Promise<UsageLimitsResult> {
+    return this.client.port(UsageLimitStore).read({});
+  }
+
+  /** Hears each new reading of the accounts' limits; returns the stop. */
+  followLimits(listener: (limits: UsageLimitsResult) => void): () => void {
+    return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
+  }
+
+  /** Pauses or continues every running chat on one provider by hand; how many took it. */
+  async pauseProvider(providerId: string, paused: boolean): Promise<number> {
+    return (await this.client.port(ChatSessionPort).pauseProvider({ providerId, paused })).chats;
+  }
+
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopLinkWatch();
     this.#stopResync();
     this.#stopContinue();
+    this.#stopUsagePause();
     const subscription = this.#subscription;
     this.#subscription = null;
     await subscription?.unsubscribe().catch(() => undefined);

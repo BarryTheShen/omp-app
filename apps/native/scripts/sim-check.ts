@@ -468,6 +468,11 @@ await step(
   async () => flow("f8-quick"),
 );
 
+await step(
+  "F9: the chat's details (Usage, Agents, Progress, Jobs, Questions); /btw asks a side question and shows it there",
+  async () => flow("f9-details"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

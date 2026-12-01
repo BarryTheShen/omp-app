@@ -40,7 +40,8 @@ function fakeLink(options: {
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
-  const continueListeners = new Set<(change: unknown) => void>();
+  /** Who follows each of the server's other events (the continue changes, the usage pauses), by event name. */
+  const followers = new Map<string, Set<(change: unknown) => void>>();
   const states = new Set<(event: ConnectionStateEvent) => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
   let opened = 0;
@@ -86,25 +87,29 @@ function fakeLink(options: {
             return { entries: [], hasOlder: false };
           },
           listContinuing: async () => ({ chats: options.continuing ?? [] }),
+          listUsagePauses: async () => ({ chats: [] }),
         };
       if (port === AppPort) return { reportClientTrace: async () => ({}) };
       throw new Error("unexpected port");
     },
     subscribe: async (
       port: unknown,
-      _event: unknown,
+      event: string,
       subscribing?: { onEvent?: (payload: unknown, seq: number) => void },
     ) => {
-      // The chat's own stream; any other (the continue changes) is followed through `onEvent`.
-      if (port !== ChatSessionPort)
+      // The chat's own stream; any other is followed through `onEvent`.
+      if (port !== ChatSessionPort) {
+        const set = followers.get(event) ?? new Set();
+        followers.set(event, set);
         return {
           historyLost: false,
           onEvent: (listener: (change: unknown) => void) => {
-            continueListeners.add(listener);
-            return () => continueListeners.delete(listener);
+            set.add(listener);
+            return () => set.delete(listener);
           },
           unsubscribe: async () => {},
         };
+      }
       calls.push({ what: "subscribe", args: {} });
       deliver = subscribing?.onEvent ?? (() => {});
       return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
@@ -143,7 +148,8 @@ function fakeLink(options: {
       calls.filter((call) => call.what === "readEntryWindow").map((call) => call.args.leafId),
     /** The server's word that a chat continues by itself at `continuesAt` (or no longer: null). */
     continueChanged: (id: string, continuesAt: number | null) => {
-      for (const listener of [...continueListeners]) listener({ id, continuesAt });
+      for (const listener of [...(followers.get("continueChanged") ?? [])])
+        listener({ id, continuesAt });
     },
   };
 }

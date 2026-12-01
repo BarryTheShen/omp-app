@@ -14,12 +14,15 @@ import { GoalCard } from "./GoalCard";
 import { JobsTab } from "./JobsTab";
 import { QuestionsTab } from "./QuestionsTab";
 import { colors } from "./theme";
+import { UsageTab } from "./UsageTab";
 
-export type DetailsTab = "progress" | "agents" | "jobs" | "questions";
+export type DetailsTab = "usage" | "agents" | "progress" | "jobs" | "questions";
 
+/** In the omp app's order. */
 const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
-  { id: "progress", title: "Progress" },
+  { id: "usage", title: "Usage" },
   { id: "agents", title: "Agents" },
+  { id: "progress", title: "Progress" },
   { id: "jobs", title: "Jobs" },
   { id: "questions", title: "Questions" },
 ];
@@ -97,6 +100,8 @@ export function DetailsSheet({
               />
             ) : tab === "questions" ? (
               <QuestionsTab chat={chat} />
+            ) : tab === "usage" ? (
+              <UsageTab chat={chat} />
             ) : null}
           </ScrollView>
         )}
