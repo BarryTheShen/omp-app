@@ -1223,7 +1223,7 @@ export function DashboardPage({
       {open && (
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 flex h-full max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none"
+          className="fixed inset-0 flex h-full max-h-none w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) ring-0 sm:max-w-none"
         >
           <DashboardBody
             client={client}

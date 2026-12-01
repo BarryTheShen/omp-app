@@ -39,17 +39,21 @@ function AlertDialogContent({
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
-      <AlertDialogPrimitive.Popup
-        data-slot="alert-dialog-content"
-        data-size={size}
-        className={cn(
-          // Centred in the safe area and no wider than it, as `dialog.tsx` (all 0 on a desktop), by insets and auto margins,
-          // never a -50% shift, which can land on half a pixel and blur the dialog.
-          "group/alert-dialog-content fixed inset-0 top-(--safe-top) right-(--safe-right) bottom-(--safe-bottom) left-(--safe-left) m-auto h-fit z-50 grid w-[calc(100%-2rem-var(--safe-left)-var(--safe-right))] gap-4 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 data-open:duration-[220ms] data-open:ease-(--out) data-closed:duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className,
-        )}
-        {...props}
-      />
+      {/* Centred by a frame over the safe area, as `dialog.tsx` says why. */}
+      <div
+        data-slot="alert-dialog-frame"
+        className="pointer-events-none fixed top-(--safe-top) right-(--safe-right) bottom-(--safe-bottom) left-(--safe-left) z-50 grid place-items-center"
+      >
+        <AlertDialogPrimitive.Popup
+          data-slot="alert-dialog-content"
+          data-size={size}
+          className={cn(
+            "group/alert-dialog-content pointer-events-auto grid max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-1rem)] w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 data-open:duration-[220ms] data-open:ease-(--out) data-closed:duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            className,
+          )}
+          {...props}
+        />
+      </div>
     </AlertDialogPortal>
   );
 }

@@ -45,7 +45,7 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
-        className={cn("top-1/3 mt-0 overflow-hidden rounded-xl! p-0", className)}
+        className={cn("fixed inset-x-0 top-1/3 mx-auto overflow-hidden rounded-xl! p-0", className)}
         showCloseButton={showCloseButton}
       >
         {children}

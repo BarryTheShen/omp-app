@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Dialogs sized to their words in the Linux desktop app; the pairing prompt says what Allow gives (#133). */
+const DIALOGS_FIT_TOUR: Tour = {
+  id: "dialogs-fit-2026-12-01",
+  title: "Dialogs that fit",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Sized to their words",
+      text: "Dialogs are as tall as what they say, also in the desktop app on Linux, where they used to fill the window. When a device asks to pair, the prompt says what pairing gives it and what each button does; paired devices are in <b>Settings → App → Devices</b>.",
+      action: next,
+    },
+  ],
+};
+
 /** Sub-threads (#132). */
 const WORKBENCH_SUB_THREADS_TOUR: Tour = {
   id: "workbench-sub-threads-2026-12-01",
@@ -3184,7 +3200,7 @@ const DESKTOP_ACCESS_ACL_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "No more \"not allowed by ACL\"",
+      title: 'No more "not allowed by ACL"',
       text: "In the desktop app's Agent access panel, giving a chat access and sharing a folder work again: the window had not let the page use those two commands. Update the desktop app to get it.",
       action: next,
     },
@@ -4342,6 +4358,13 @@ const OMP_19_3_0_TOUR: Tour = {
  */
 export const UPDATES: readonly Update[] = [
   {
+    id: "2026-12-01-dialogs-fit",
+    when: "2026-12-01T01:46:00Z",
+    summary:
+      'Dialogs are as tall as their words in the desktop app on Linux, where they filled the window. The "A device wants to pair" prompt now says that a paired device can use the app as you, which digits to compare, and what Allow, Deny and Esc do.',
+    tours: [DIALOGS_FIT_TOUR],
+  },
+  {
     id: "2026-12-01-workbench-sub-threads",
     when: "2026-12-01T01:30:00Z",
     summary:
@@ -4387,7 +4410,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-01-paste-and-pane",
     when: "2026-12-01T00:35:00Z",
     summary:
-      "Ctrl+V of a picture works in Workbench's boxes in the desktop app. A file opened beside the chat shows its name once, on its tab; the tab says \"· edited\" while changes are not saved, and closing it asks first.",
+      'Ctrl+V of a picture works in Workbench\'s boxes in the desktop app. A file opened beside the chat shows its name once, on its tab; the tab says "· edited" while changes are not saved, and closing it asks first.',
     tours: [PASTE_AND_PANE_TOUR],
   },
   {

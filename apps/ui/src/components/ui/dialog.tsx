@@ -44,35 +44,44 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Popup
-        data-slot="dialog-content"
-        className={cn(
-          // Centred in the safe area (between the status bar and the home indicator, and between the screen's sides: the
-          // Dynamic Island and the curved corners of a phone on its side), and no larger than it (all 0 on a desktop).
-          // omp-app: centred by its insets and auto margins, never by a -50% shift: a shift of half an odd width or height
-          // lands on half a pixel, and the browser then draws the whole dialog, its text too, blurred (2026-11-26).
-          "fixed inset-0 top-(--safe-top) right-(--safe-right) bottom-(--safe-bottom) left-(--safe-left) m-auto h-fit z-50 grid max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-1rem)] w-[calc(100%-2rem-var(--safe-left)-var(--safe-right))] gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 data-open:duration-[220ms] data-open:ease-(--out) data-closed:duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className,
-        )}
-        {...props}
+      {/*
+       * omp-app: centred in the safe area (between the status bar and the home indicator, and between the screen's sides:
+       * the Dynamic Island and the curved corners of a phone on its side; all 0 on a desktop) by a frame that is a grid
+       * over it, so the dialog keeps its own height. Not by insets, auto margins and `h-fit`: WebKitGTK (the desktop app
+       * on Linux, 2.52) stretches such a box to the window's full height (2026-12-01). Not by a -50% shift either: half an
+       * odd width or height lands on half a pixel, and the browser then draws the whole dialog blurred (2026-11-26). A
+       * dialog placed otherwise (full screen, a quarter down) is `fixed` itself and leaves the frame.
+       */}
+      <div
+        data-slot="dialog-frame"
+        className="pointer-events-none fixed top-(--safe-top) right-(--safe-right) bottom-(--safe-bottom) left-(--safe-left) z-50 grid place-items-center"
       >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            render={
-              <Button
-                variant="ghost"
-                className="absolute top-2 right-2 tablet:size-11"
-                size="icon-sm"
-              />
-            }
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Popup>
+        <DialogPrimitive.Popup
+          data-slot="dialog-content"
+          className={cn(
+            "pointer-events-auto grid max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-1rem)] w-[calc(100%-2rem)] gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 data-open:duration-[220ms] data-open:ease-(--out) data-closed:duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              render={
+                <Button
+                  variant="ghost"
+                  className="absolute top-2 right-2 tablet:size-11"
+                  size="icon-sm"
+                />
+              }
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          )}
+        </DialogPrimitive.Popup>
+      </div>
     </DialogPortal>
   );
 }

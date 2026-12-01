@@ -100,14 +100,23 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
         <AlertDialogHeader>
           <AlertDialogTitle>A device wants to pair</AlertDialogTitle>
           <AlertDialogDescription>
-            {request?.name} ({request === undefined ? "" : DEVICE_KIND_WORDS[request.kind]}) asks to
-            pair with this app. Allow it only if it shows these digits:
+            <b className="font-medium text-t1">{request?.name}</b> (
+            {request === undefined ? "" : DEVICE_KIND_WORDS[request.kind]}) asks to pair with this
+            app. Once paired, it can use the app as you: your chats, files and settings.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <p className="text-center text-3xl font-medium tracking-wider text-t1 tabular-nums">
-          {request === undefined ? "" : `${request.code.slice(0, 3)} ${request.code.slice(3)}`}
-        </p>
+        <div className="grid gap-1 rounded-lg bg-l2 px-3 py-2 text-center">
+          <span className="text-xs text-t3">It should show the same digits:</span>
+          <span className="text-3xl font-medium tracking-wider text-t1 tabular-nums">
+            {request === undefined ? "" : `${request.code.slice(0, 3)} ${request.code.slice(3)}`}
+          </span>
+        </div>
         {warning !== null && <p className="text-sm font-medium text-t1">{warning}</p>}
+        <p className="text-xs text-t3">
+          <b className="font-medium">Allow</b> only if the digits match and you just asked on that
+          device. <b className="font-medium">Deny</b> turns it down; it can ask again. Esc puts this
+          away: the request waits in Settings → App → Devices.
+        </p>
         {problem !== null && (
           <p role="alert" className="text-sm text-bad-ink">
             {problem}
