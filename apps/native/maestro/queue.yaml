@@ -1,7 +1,14 @@
-# In the same chat: a reply that streams for a minute; a message typed meanwhile is queued; Stop ends the reply and
+# A new chat: a reply that streams for a minute; a message typed meanwhile is queued; Stop ends the reply and
 # brings the queued message back into the box.
 appId: app.ompapp.native
 ---
+# Each flow starts from the chat list, whatever the one before left open.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
 - tapOn: "Message"
 - inputText: "stream_steady please"
 - tapOn: "Send"

@@ -361,7 +361,12 @@ function Md({ text }: { text: string }) {
       selectable
       markdownStyle={{
         paragraph: { color: colors.text, fontSize: 15, lineHeight: 21, marginBottom: 6 },
-        list: { bulletColor: colors.muted, markerColor: colors.muted },
+        list: {
+          color: colors.text,
+          fontSize: 15,
+          bulletColor: colors.muted,
+          markerColor: colors.muted,
+        },
         code: { color: colors.text, backgroundColor: colors.surface },
         link: { color: colors.accent, underline: false },
         strong: { color: colors.text },

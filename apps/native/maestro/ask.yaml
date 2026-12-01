@@ -2,6 +2,9 @@
 # one and Submit sends it to omp, the card goes, and omp's reply names the answer.
 appId: app.ompapp.native
 ---
+# Each flow starts from the chat list, whatever the one before left open.
+- launchApp:
+    stopApp: true
 - extendedWaitUntil:
     visible: "New chat"
     timeout: 30000
@@ -19,7 +22,7 @@ appId: app.ompapp.native
     notVisible: "Submit"
     timeout: 20000
 - extendedWaitUntil:
-    visible: ".*tool said.*"
+    visible: "(?s).*tool said.*"
     timeout: 90000
 - takeScreenshot: answered
 - swipe:

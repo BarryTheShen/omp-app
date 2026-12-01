@@ -2,6 +2,9 @@
 # group); the edge swipe goes back.
 appId: app.ompapp.native
 ---
+# Each flow starts from the chat list, whatever the one before left open.
+- launchApp:
+    stopApp: true
 - extendedWaitUntil:
     visible: "Fix the build"
     timeout: 30000
@@ -16,7 +19,7 @@ appId: app.ompapp.native
 - takeScreenshot: list
 - tapOn: "Fix the build"
 - extendedWaitUntil:
-    visible: ".*missing import.*"
+    visible: "(?s).*missing import.*"
     timeout: 20000
 - assertVisible: "2 steps"
 - takeScreenshot: chat-open

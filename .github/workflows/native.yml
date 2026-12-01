@@ -136,3 +136,4 @@ jobs:
             apps/native/ios/omp-native.ipa
             apps/native/ios/first-screen.png
             apps/native/sim-check
+            apps/native/maestro/*.png

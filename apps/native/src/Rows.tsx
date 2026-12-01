@@ -17,7 +17,15 @@ const markdownStyle: MarkdownStyle = {
   h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
   h2: { color: colors.text, fontSize: 19, fontWeight: "700", marginTop: 6, marginBottom: 6 },
   h3: { color: colors.text, fontSize: 17, fontWeight: "600", marginTop: 4, marginBottom: 4 },
-  list: { bulletColor: colors.muted, markerColor: colors.muted, gapWidth: 8, itemSpacing: 4 },
+  list: {
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 23,
+    bulletColor: colors.muted,
+    markerColor: colors.muted,
+    gapWidth: 8,
+    itemSpacing: 4,
+  },
   code: { color: colors.text, backgroundColor: colors.surface, fontSize: 14 },
   codeBlock: {
     backgroundColor: colors.surface,

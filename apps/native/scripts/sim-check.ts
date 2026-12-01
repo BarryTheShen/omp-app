@@ -62,8 +62,8 @@ const dirs = {
 await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
 // Three chats in the server's folder, written as omp writes them (each entry chained to the one before by `parentId`,
 // which the window reader follows from the end): "Fix the build" (Markdown, tool calls and their results), an hour
-// older "Plan the trip", and two hours older "Long chat", whose 160 exchanges are past one window of the file, so its
-// first messages load only as the reader scrolls up.
+// older "Plan the trip", and two hours older "Long chat", whose 100 exchanges (each with 2 KB of folded thinking) are
+// past one window of the file, so its first messages load only as the reader scrolls up.
 const { sessionBucketPath } = (await import(SESSION_PATHS)) as {
   sessionBucketPath: (cwd: string, sessionsRoot: string) => string;
 };
@@ -153,9 +153,13 @@ await seed("Plan the trip", 2, [
 await seed(
   "Long chat",
   3,
-  Array.from({ length: 160 }, (_, index) => [
-    { role: "user", content: `Question ${index + 1}: ${"what about this? ".repeat(20)}` },
-    reply(text(`Answer ${index + 1}. ${"Here is the reasoning in some detail. ".repeat(24)}`)),
+  Array.from({ length: 100 }, (_, index) => [
+    { role: "user", content: `Question ${index + 1}: what about this?` },
+    // About 2 KB each in the file, one folded "Thinking" line on screen: the file is two windows long, the screen short.
+    reply([
+      { type: "thinking", thinking: `Reasoning ${index + 1}. ${"step by step ".repeat(160)}` },
+      { type: "text", text: `Answer ${index + 1}. Here it is, briefly.` },
+    ]),
   ]).flat(),
 );
 
