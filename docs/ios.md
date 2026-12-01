@@ -68,11 +68,19 @@ server's pages with its SHA-256). When they differ it downloads the server's pag
 and shows "The app was updated. Reload to use the new version."; **Reload** opens them, back on the chat you had open,
 and the app keeps opening them after that. Nothing is downloaded when they are the same.
 
+So a new `.ipa` is needed only when the app's native part changes; new features and fixes in the pages arrive this way.
+
 - **Pages that need a newer app** (they call something the installed app's native part does not have) are not taken:
   the banner says "The server has newer pages than this app, which could not take them" with the reason. Install the
   newest `omp-app_<version>.ipa` then.
-- **Pages that fail to start** are dropped after 30 seconds: the app goes back to the pages it was installed with and
-  does not take that build again. The banner says they "did not start in this app".
+- **Pages that fail to start** within 30 seconds of the app on screen go back to the pages it was installed with. Time
+  the app spends in the background (switched away, screen locked) does not count. A build is offered a second time;
+  failing again, it is not taken, and the banner says it "did not start in this app".
+- **A download that fails** (a file that did not arrive, the server restarting for a release) says nothing: the app
+  tries again at its next look.
+- **The banner goes** once a later look finds nothing wrong (the server's pages are the app's own again, say).
+- **Every look's result** goes to the server's log (a `trace` line with `pages-update` and what happened), so a phone
+  that keeps its old pages shows why.
 - **A server older than this** lists no pages; the app keeps its own.
 
 ## How do I update it to a new build?

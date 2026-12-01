@@ -688,29 +688,38 @@ await step(
 );
 
 await step(
-  "a server with pages that fail to start: the app goes back to its own and does not take them again",
+  "a server with pages that fail to start: the app goes back to its own, offers them once more, and after a second failure says why",
   async () => {
     if (variants.broken === undefined) throw new Error("no build");
     await serve(variants.broken);
-    await waitFor("the update banner", hasText("The app was updated"), 120_000);
-    await act(`__sim.click("Reload")`);
-    await sleep(40_000);
-    page.close();
-    await attachPage();
-    await waitFor(
-      "the app's own pages back",
-      `${READY} && globalThis.__simBuild === undefined`,
-      60_000,
-    );
+    // One failure can be the app's (iOS suspended it while the build started): the build is offered a second time.
+    for (const attempt of [1, 2]) {
+      await waitFor(
+        `the update banner (attempt ${attempt})`,
+        hasText("The app was updated"),
+        120_000,
+      );
+      await act(`__sim.click("Reload")`);
+      await sleep(40_000);
+      page.close();
+      await attachPage();
+      await waitFor(
+        `the app's own pages back (attempt ${attempt})`,
+        `${READY} && globalThis.__simBuild === undefined`,
+        60_000,
+      );
+    }
     await waitFor("the banner saying why", hasText("did not start in this app"), 120_000);
     if (!appRunning()) throw new Error("the app ended");
     return `own pages again: ${await page.evaluate<string>(RUNNING)}`;
   },
 );
 
-await step("the server's own pages again: the app is current", async () => {
+await step("the server's own pages again: the app is current and its banner gone", async () => {
   await serve();
   await waitFor("ready", READY, 90_000);
+  // A refusal a later look no longer finds takes its banner with it.
+  await waitFor("no refusal banner", `!(${hasText("could not take them")})`, 90_000);
 });
 
 await step("removed on the server: the app asks to pair again and keeps the address", async () => {
