@@ -265,6 +265,7 @@ export function ChatScreen({
               </Pressable>
             ) : null}
             <Composer
+              client={client}
               chat={chat}
               working={snapshot.working}
               queue={snapshot.queue}

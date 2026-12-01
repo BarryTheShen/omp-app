@@ -1,0 +1,46 @@
+# Photos and files (＋): the sheet offers the photo library, the camera and Files; a photo picked shows in the box and
+# goes with the message, shown under it. The system picker is driven by position (its parts are the system's), so its
+# steps are screenshotted, not asserted.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn: "This chat's settings"
+- extendedWaitUntil:
+    visible: "Photo library"
+    timeout: 10000
+- assertVisible: "Take a photo"
+- assertVisible: "File"
+- takeScreenshot: f2-sheet
+- tapOn: "Photo library"
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
+- extendedWaitUntil:
+    visible: "Photos"
+    timeout: 15000
+    optional: true
+- takeScreenshot: f2-picker
+- tapOn:
+    point: "17%,28%"
+    optional: true
+- tapOn:
+    text: "Add"
+    optional: true
+- extendedWaitUntil:
+    visible: "Image 1"
+    timeout: 15000
+    optional: true
+- takeScreenshot: f2-attached
+- tapOn:
+    id: "message-box"
+- inputText: "what is in this picture?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "what is in this picture?"
+    timeout: 15000
+- takeScreenshot: f2-sent

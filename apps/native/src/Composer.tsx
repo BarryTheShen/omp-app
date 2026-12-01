@@ -2,15 +2,23 @@
  * The message box, a floating card as in the ChatGPT and Claude apps: the text on top, one round button under it on
  * the right. ↑ sends to an idle chat; while omp works ↑ queues (the message waits for the reply's end) and, with nothing
  * typed, ■ stops (the queued messages come back into the box). A message that fails to send, or that Stop took back
- * before omp started it, comes back too. What is typed is kept per chat (`draft`), across switching chats.
+ * before omp started it, comes back too. What is typed is kept per chat (`draft`), across switching chats. Photos and
+ * files (＋) show above the text; a file uploads into the chat's folder at once, and Send waits for it.
  */
-
+import type { AppClient } from "@omp-app/client";
+import {
+  type FolderPath,
+  WorkspaceFilesPort,
+  WorkspaceRelativePath,
+  withAttached,
+} from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
 import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -21,7 +29,25 @@ import { colors } from "./theme";
 const joined = (next: string, current: string): string =>
   current === "" ? next : `${next}\n\n${current}`;
 
+interface AttachedFile {
+  readonly kind: "file";
+  readonly key: string;
+  readonly folder: FolderPath;
+  /** The name in the chat's folder (another one when the folder held it). */
+  readonly name: string;
+  readonly size: number;
+  readonly sent: number;
+  readonly done: boolean;
+  readonly failed: string | null;
+}
+type Attached =
+  | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
+  | AttachedFile;
+
+let attachments = 0;
+const nextKey = () => `attached-${++attachments}`;
 export function Composer({
+  client,
   chat,
   working,
   queue,
@@ -31,6 +57,7 @@ export function Composer({
   thinking,
   planMode,
 }: {
+  client: AppClient;
   chat: NativeChat;
   working: boolean;
   queue: ChatQueue;
@@ -45,9 +72,15 @@ export function Composer({
   const [sheet, setSheet] = useState(false);
   const [text, setText] = useState(draft);
   const [problem, setProblem] = useState<string | null>(null);
+  const [attached, setAttached] = useState<readonly Attached[]>([]);
+  const attachedNow = useRef(attached);
+  attachedNow.current = attached;
   const insets = useSafeAreaInsets();
   const keyboardUp = useKeyboardUp();
-  const typed = text.trim() !== "";
+  const uploading = attached.some(
+    (each) => each.kind === "file" && !each.done && each.failed === null,
+  );
+  const typed = text.trim() !== "" || attached.length > 0;
   const queued = queue.steering.length + queue.followUp.length;
 
   const keep = useRef(onDraft);
@@ -59,15 +92,85 @@ export function Composer({
     [chat],
   );
 
+  const change = (key: string, next: Partial<AttachedFile>) =>
+    setAttached((list) =>
+      list.map((each) => (each.key === key && each.kind === "file" ? { ...each, ...next } : each)),
+    );
+
+  /** Photos go into the box as they are; each file starts uploading into the chat's folder at once. */
+  async function attach(from: "library" | "camera" | "files") {
+    setProblem(null);
+    try {
+      if (from !== "files") {
+        const images = await pickImages(from);
+        setAttached((list) => [
+          ...list,
+          ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
+        ]);
+        return;
+      }
+      const files = await pickFiles();
+      if (files.length === 0) return;
+      const folder = await chat.localFolder();
+      for (const file of files) {
+        const key = nextKey();
+        const reserved = new Set(
+          attachedNow.current.flatMap((each) => (each.kind === "file" ? [each.name] : [])),
+        );
+        setAttached((list) => [
+          ...list,
+          {
+            kind: "file",
+            key,
+            folder,
+            name: file.name,
+            size: file.size,
+            sent: 0,
+            done: false,
+            failed: null,
+          },
+        ]);
+        uploadFile(client, folder, file, {
+          reserved,
+          onName: (name) => change(key, { name }),
+          onProgress: (sent) => change(key, { sent }),
+        }).then(
+          () => change(key, { done: true }),
+          (error: unknown) =>
+            change(key, { failed: error instanceof Error ? error.message : String(error) }),
+        );
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Takes an attachment out of the box; an uploaded file goes from the chat's folder to the trash. */
+  function detach(item: Attached) {
+    setAttached((list) => list.filter((each) => each.key !== item.key));
+    if (item.kind === "file" && item.done)
+      void client
+        .port(WorkspaceFilesPort)
+        .trash({ folder: item.folder, path: WorkspaceRelativePath.parse(item.name) })
+        .catch(() => undefined);
+  }
+
   async function send(mode: "steer" | "followUp") {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const value = text;
+    const items = attached;
+    const images = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
+    const files = items.flatMap((each) =>
+      each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
+    );
     setText("");
+    setAttached([]);
     setProblem(null);
     try {
-      await chat.send(value, mode);
+      await chat.send(withAttached(value, files), mode, images);
     } catch (error) {
       setText((current) => joined(value, current));
+      setAttached((current) => [...items, ...current]);
       setProblem(error instanceof Error ? error.message : String(error));
     }
   }
@@ -85,9 +188,9 @@ export function Composer({
   }
 
   const action = !working
-    ? { label: "Send", run: () => void send("steer"), enabled: typed }
+    ? { label: "Send", run: () => void send("steer"), enabled: typed && !uploading }
     : typed
-      ? { label: "Queue", run: () => void send("followUp"), enabled: true }
+      ? { label: "Queue", run: () => void send("followUp"), enabled: !uploading }
       : { label: "Stop", run: () => void stop(), enabled: true };
   const stopping = action.label === "Stop";
 
@@ -103,6 +206,50 @@ export function Composer({
       ) : null}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       <View style={styles.card}>
+        {attached.length === 0 ? null : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            {attached.map((item, index) => (
+              <View key={item.key} style={styles.attachment}>
+                {item.kind === "image" ? (
+                  <Image
+                    source={{ uri: item.picked.uri }}
+                    style={styles.thumb}
+                    accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
+                  />
+                ) : (
+                  <View style={styles.fileChip}>
+                    <Text style={styles.fileName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text
+                      style={[styles.fileState, item.failed !== null && styles.failed]}
+                      numberOfLines={1}
+                    >
+                      {item.failed !== null
+                        ? "Failed"
+                        : item.done
+                          ? sizeText(item.size)
+                          : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
+                    </Text>
+                  </View>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
+                  onPress={() => detach(item)}
+                  hitSlop={8}
+                  style={styles.remove}
+                >
+                  <Icon name="xmark" size={9} color={colors.background} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        )}
         <TextInput
           style={styles.input}
           value={text}
@@ -164,6 +311,11 @@ export function Composer({
         chat={chat}
         visible={sheet}
         onClose={() => setSheet(false)}
+        onAttach={(from) => {
+          setSheet(false);
+          // The picker shows once the sheet has gone (one presented screen at a time on iOS).
+          setTimeout(() => void attach(from), 450);
+        }}
         model={model}
         thinking={thinking}
         planMode={planMode}
@@ -221,4 +373,30 @@ const styles = StyleSheet.create({
   idle: { backgroundColor: colors.border },
   stop: { backgroundColor: colors.text },
   pressed: { opacity: 0.6 },
+  chips: { gap: 8, paddingBottom: 8 },
+  attachment: { paddingTop: 6, paddingRight: 6 },
+  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.border },
+  fileChip: {
+    width: 140,
+    height: 56,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+    backgroundColor: colors.border,
+    gap: 2,
+  },
+  fileName: { color: colors.text, fontSize: 13, fontWeight: "500" },
+  fileState: { color: colors.muted, fontSize: 12 },
+  failed: { color: colors.danger },
+  remove: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.text,
+  },
 });

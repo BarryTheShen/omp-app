@@ -27,6 +27,7 @@ export function ChatSheet({
   chat,
   visible,
   onClose,
+  onAttach,
   model,
   thinking,
   planMode,
@@ -34,6 +35,8 @@ export function ChatSheet({
   chat: NativeChat;
   visible: boolean;
   onClose: () => void;
+  /** Photo or file: the box takes what is picked once the sheet has gone. */
+  onAttach: (from: "library" | "camera" | "files") => void;
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
@@ -102,6 +105,10 @@ export function ChatSheet({
                 <Text style={styles.done}>Done</Text>
               </Pressable>
             </View>
+            <Row label="Photo library" value="" onPress={() => onAttach("library")} />
+            <Row label="Take a photo" value="" onPress={() => onAttach("camera")} />
+            <Row label="File" value="" onPress={() => onAttach("files")} />
+            <Text style={styles.group}>This chat</Text>
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
             <Row
               label="Thinking"
@@ -134,7 +141,7 @@ function Row({ label, value, onPress }: { label: string; value: string; onPress?
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}, ${value}`}
+      accessibilityLabel={value === "" ? label : `${label}, ${value}`}
       disabled={onPress === undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
@@ -274,6 +281,13 @@ const styles = StyleSheet.create({
   value: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   valueText: { color: colors.muted, fontSize: 16, flexShrink: 1 },
   hint: { color: colors.muted, fontSize: 13, paddingVertical: 10 },
+  group: {
+    color: colors.muted,
+    fontSize: 13,
+    fontWeight: "600",
+    paddingTop: 22,
+    paddingBottom: 4,
+  },
   problem: { color: colors.danger, fontSize: 14, paddingVertical: 10 },
   search: {
     flexDirection: "row",

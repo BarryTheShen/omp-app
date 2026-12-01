@@ -21,6 +21,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import {
+  type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
   type HostDialogAnswer,
@@ -176,11 +177,16 @@ export class NativeChat {
 
   /**
    * Sends a message, as the web app does: to an idle chat it starts a reply (shown at once, before omp starts it); while
-   * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue).
+   * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue). Pictures
+   * go to the model with it.
    */
-  async send(text: string, mode: "steer" | "followUp" = "steer"): Promise<void> {
+  async send(
+    text: string,
+    mode: "steer" | "followUp" = "steer",
+    images: readonly ChatHostImage[] = [],
+  ): Promise<void> {
     await this.#whenOpen();
-    const message = { text };
+    const message = { text, ...(images.length > 0 ? { images: [...images] } : {}) };
     if (this.store.getSnapshot().working) {
       await this.#request("prompt", { ...message, streamingBehavior: mode });
       return;
@@ -193,7 +199,7 @@ export class NativeChat {
         this.store.activityMark.turn === asked &&
         this.store.getSnapshot().pausedAt === null
       )
-        this.store.sendStarted(text, []);
+        this.store.sendStarted(text, images);
     };
     try {
       await prompt();
@@ -218,6 +224,13 @@ export class NativeChat {
       this.#viewHeld = true;
       await prompt();
     }
+  }
+
+  /** The chat's own folder on the server (omp's `local://`), where a message's files are uploaded. */
+  async localFolder(): Promise<FolderPath> {
+    await this.#whenOpen();
+    const answer = await this.#request("local_folder", {});
+    return answer.folder as FolderPath;
   }
 
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */

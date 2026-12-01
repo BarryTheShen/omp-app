@@ -9,7 +9,16 @@ import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { createContext, memo, useContext, useEffect } from "react";
-import { ActivityIndicator, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
@@ -196,7 +205,23 @@ function ReplyActions({ text }: { text: string }) {
   );
 }
 
-function UserMessage({ content }: { content: string }) {
+/** The pictures a person's message carries (its image parts), as data URIs for thumbnails under the bubble. */
+function picturesOf(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part: { type?: string; data?: string; mimeType?: string }) =>
+    part.type === "image" && typeof part.data === "string"
+      ? [`data:${part.mimeType ?? "image/jpeg"};base64,${part.data}`]
+      : [],
+  );
+}
+
+function UserMessage({
+  content,
+  pictures = [],
+}: {
+  content: string;
+  pictures?: readonly string[];
+}) {
   const selectText = useContext(SelectTextContext);
   const notice = splitAppNotice(content);
   if (notice !== null)
@@ -228,6 +253,21 @@ function UserMessage({ content }: { content: string }) {
           </Text>
         ))}
       </Pressable>
+      {pictures.length === 0 ? null : (
+        <View style={styles.pictures}>
+          {pictures.map((uri, index) => (
+            // The data's last characters tell the pictures apart (one picture attached twice would share a key).
+            <View key={uri.slice(-32)} style={styles.picture}>
+              <Image
+                source={{ uri }}
+                style={styles.pictureImage}
+                accessibilityLabel={`Image ${index + 1}`}
+              />
+              <Text style={styles.pictureCaption}>Image {index + 1}</Text>
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -242,7 +282,13 @@ function Entry({
   switch (entry.type) {
     case "message": {
       const role: string = entry.message.role;
-      if (role === "user") return <UserMessage content={contentText(entry.message.content)} />;
+      if (role === "user")
+        return (
+          <UserMessage
+            content={contentText(entry.message.content)}
+            pictures={picturesOf(entry.message.content)}
+          />
+        );
       if (role === "assistant")
         return (
           <Reply message={entry.message as AssistantMessage} results={results} streaming={false} />
@@ -424,6 +470,10 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   userText: { color: colors.text, fontSize: 17, lineHeight: 24 },
+  pictures: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
+  picture: { alignItems: "center", gap: 2 },
+  pictureImage: { width: 120, height: 120, borderRadius: 12, backgroundColor: colors.surface },
+  pictureCaption: { color: colors.muted, fontSize: 12 },
   actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
   tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
   file: { color: colors.muted, fontSize: 14 },

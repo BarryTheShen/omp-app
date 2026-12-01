@@ -20,6 +20,16 @@
         "CADisableMinimumFrameDurationOnPhone": true
       }
     },
-    "plugins": ["expo-secure-store"]
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "omp attaches the photos you pick to your message.",
+          "cameraPermission": "omp attaches the photos you take to your message.",
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }

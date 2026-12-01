@@ -428,6 +428,11 @@ await step(
   async () => flow("f1-sheet"),
 );
 
+await step(
+  "F2: ＋ offers photos, the camera and files; a picked photo goes with the message",
+  async () => flow("f2-attach"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
