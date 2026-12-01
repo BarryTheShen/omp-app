@@ -183,22 +183,45 @@ export class NativeChat {
   /**
    * Sends a message, as the web app does: to an idle chat it starts a reply (shown at once, before omp starts it); while
    * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue). Pictures
-   * go to the model with it.
+   * go to the model with it. Sent while a new chat's omp still starts (which can take many seconds), it shows at once
+   * too, and goes again if it fails or starts no reply.
    */
   async send(
     text: string,
     mode: "steer" | "followUp" = "steer",
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
+    const early =
+      this.#threadId === null && this.#opening !== undefined && !this.store.getSnapshot().working;
+    if (early) this.store.sendStarted(text, images);
+    try {
+      await this.#sendOpen(text, mode, images, early);
+    } catch (failure) {
+      if (early) this.store.takeBackSent();
+      throw failure;
+    }
+  }
+
+  async #sendOpen(
+    text: string,
+    mode: "steer" | "followUp",
+    images: readonly ChatHostImage[],
+    shown: boolean,
+  ): Promise<void> {
     await this.#whenOpen();
     const message = { text, ...(images.length > 0 ? { images: [...images] } : {}) };
-    if (this.store.getSnapshot().working) {
+    if (!shown && this.store.getSnapshot().working) {
       await this.#request("prompt", { ...message, streamingBehavior: mode });
       return;
     }
     const prompt = async (): Promise<void> => {
       const asked = this.store.activityMark.turn;
       const answer = await this.#request("prompt", message);
+      // Shown already: it stays when a reply follows; a command that took it starts none.
+      if (shown) {
+        if (!answer.resultFollows) this.store.takeBackSent();
+        return;
+      }
       if (
         answer.resultFollows &&
         this.store.activityMark.turn === asked &&
@@ -212,6 +235,7 @@ export class NativeChat {
       if (!(failure instanceof AppFailure)) throw failure;
       if (failure.appError.code === "agent_busy") {
         // A reply this app did not see start runs: the message joins it.
+        if (shown) this.store.takeBackSent();
         this.store.markWorking();
         await this.#request("prompt", { ...message, streamingBehavior: mode });
         return;
@@ -219,6 +243,7 @@ export class NativeChat {
       // A new chat with nothing in it that the server lost (it restarted): a new one takes its place on the screen,
       // with this message in its box.
       if (this.#lostEmpty(failure)) {
+        if (shown) this.store.takeBackSent();
         for (const listener of [...this.#gone]) listener(text);
         return;
       }

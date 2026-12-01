@@ -153,6 +153,35 @@ describe("NativeChat", () => {
     expect(link.calls.find((call) => call.what === "prompt")?.args.threadId).toBe("t-new");
   });
 
+  test("a message sent while a new chat's omp still starts shows at once, and still shows once the chat opened", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    const sending = chat.send("hello");
+    const shown = () => chat.store.getSnapshot().entries.map((entry) => JSON.stringify(entry));
+    expect(shown().join()).toContain("hello");
+    expect(chat.store.getSnapshot().working).toBe(true);
+    // The open reads the new chat's (empty) file: the message stays.
+    answer({ threadId: "t-new", sessionFile: "/chats/t-new.jsonl" });
+    await opening;
+    await sending;
+    expect(shown().filter((entry) => entry.includes("hello"))).toHaveLength(1);
+  });
+
+  test("a message shown early goes again when its send fails, so it is not shown as sent", async () => {
+    let fail: (error: Error) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((_, refuse) => (fail = refuse))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open().catch(() => undefined);
+    const sending = chat.send("hello").catch((error: unknown) => error);
+    fail(new Error("no omp"));
+    await opening;
+    expect(await sending).toBeInstanceOf(Error);
+    expect(chat.store.getSnapshot().entries).toHaveLength(0);
+    expect(chat.store.getSnapshot().working).toBe(false);
+  });
+
   test("an open that fails after the server gave the chat's view lets the view go, and opening again works", async () => {
     const link = fakeLink({ opens: [opened("t-1"), opened("t-1")], windowFailures: 1 });
     const chat = new NativeChat(link.client, { kind: "existing", threadId: "t-1" as never });
