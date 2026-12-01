@@ -5,7 +5,7 @@
  * float over the transcript, and the message box floats over its end; the transcript scrolls under both.
  */
 import type { AppClient } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
+import { splitAppNotice, splitHostContext, type ThreadId } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -29,6 +29,7 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
+import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton } from "./chrome";
@@ -144,6 +145,18 @@ export function ChatScreen({
   const results = useMemo(
     () => toolResults(snapshot.entries, snapshot.jobs),
     [snapshot.entries, snapshot.jobs],
+  );
+  // What was sent in this chat, oldest first (the ⚡ panel's Sent): your messages, without notices or panel context.
+  const sent = useMemo(
+    () =>
+      snapshot.entries.flatMap((entry) => {
+        if (entry.type !== "message" || entry.message.role !== "user") return [];
+        const raw = contentText(entry.message.content);
+        if (splitAppNotice(raw) !== null) return [];
+        const words = splitHostContext(raw).text.trim();
+        return words === "" ? [] : [words];
+      }),
+    [snapshot.entries],
   );
 
   const list = useRef<FlashListRef<TranscriptRow>>(null);
@@ -335,6 +348,7 @@ export function ChatScreen({
                   sheetAsked={sheetAsked}
                   pausedAt={snapshot.pausedAt}
                   held={snapshot.held}
+                  sent={sent}
                 />
               </View>
             </View>

@@ -22,11 +22,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +42,7 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { useKeyboardUp } from "./keyboard";
 import { PausedRow, QueueRows } from "./QueueRows";
+import { QuickPanel } from "./QuickPanel";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
 
@@ -88,6 +91,7 @@ export function Composer({
   sheetAsked,
   pausedAt,
   held,
+  sent,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -106,6 +110,8 @@ export function Composer({
   /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
   pausedAt: number | null;
   held: readonly string[];
+  /** What was sent in this chat, oldest first: the quick panel's Sent. */
+  sent: readonly string[];
 }) {
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -125,6 +131,35 @@ export function Composer({
     setPlaceCaret({ start: next.caret, end: next.caret });
   }
   const [problem, setProblem] = useState<string | null>(null);
+  // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
+  const [quick, setQuick] = useState(false);
+  const box = useRef<TextInputInstance>(null);
+  function toggleQuick() {
+    void Haptics.selectionAsync();
+    if (quick) {
+      setQuick(false);
+      box.current?.focus();
+      return;
+    }
+    Keyboard.dismiss();
+    setQuick(true);
+  }
+  /** A quick prompt, sent at once: a steer while omp works, the next message when it is idle. */
+  function sendQuick(prompt: string) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setProblem(null);
+    chat
+      .send(prompt, "steer")
+      .catch((error: unknown) =>
+        setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
+      );
+  }
+  /** A prompt or an earlier message, put in the box to change before sending. */
+  function putQuick(words: string) {
+    setText((current) => (current.trim() === "" ? words : `${current.trimEnd()} ${words}`));
+    setQuick(false);
+    box.current?.focus();
+  }
   const [attached, setAttached] = useState<readonly Attached[]>([]);
   const attachedNow = useRef(attached);
   attachedNow.current = attached;
@@ -409,6 +444,8 @@ export function Composer({
           </ScrollView>
         )}
         <TextInput
+          ref={box}
+          onFocus={() => setQuick(false)}
           style={styles.input}
           value={text}
           onChangeText={(next) => {
@@ -450,6 +487,15 @@ export function Composer({
             </Pressable>
           ) : null}
           <View style={styles.grow} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+            onPress={toggleQuick}
+            hitSlop={8}
+            style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+          >
+            <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+          </Pressable>
           {working || pausedAt !== null ? (
             <Pressable
               accessibilityRole="button"
@@ -487,6 +533,9 @@ export function Composer({
           </Pressable>
         </View>
       </View>
+      {quick ? (
+        <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+      ) : null}
       <ChatSheet
         chat={chat}
         visible={sheet}

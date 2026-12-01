@@ -463,6 +463,11 @@ await step(
   async () => flow("f7-queue"),
 );
 
+await step(
+  "F8: ⚡ quick prompts in the keyboard's place: a tap sends one; Sent puts an earlier message back in the box",
+  async () => flow("f8-quick"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

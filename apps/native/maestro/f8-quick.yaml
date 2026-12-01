@@ -1,0 +1,34 @@
+# Quick prompts (⚡): the panel takes the keyboard's place; a tap sends a prompt at once; Sent puts an earlier message
+# back in the box.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 30000
+- tapOn: "Quick prompts"
+- extendedWaitUntil:
+    visible: "Continue"
+    timeout: 10000
+- assertVisible: "Idk, need to think about this"
+- takeScreenshot: f8-panel
+- tapOn: "Yes"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Quick prompts"
+- tapOn: "Sent"
+- tapOn:
+    text: "Yes"
+    index: 1
+- assertVisible:
+    id: "message-box"
+    text: "Yes"
+- takeScreenshot: f8-sent
+- eraseText: 10
