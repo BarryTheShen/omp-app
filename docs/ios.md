@@ -20,10 +20,12 @@ Once, on the computer and the phone:
 1. **Computer (Linux):** install `usbmuxd` (`sudo apt install usbmuxd`), download the iloader AppImage for your computer
    from [iloader's releases](https://github.com/nab138/iloader/releases/latest), make it runnable (`chmod +x`) and start
    it. On Windows, iloader's installer from the same page. ([SideStore prerequisites](https://docs.sidestore.io/docs/installation/prerequisites))
-2. **iPhone:** set a passcode if it has none. Settings → Privacy & Security → Developer Mode → on; the phone restarts;
-   confirm. ([Expo: iOS Developer Mode](https://docs.expo.dev/guides/ios-developer-mode))
-3. Connect the iPhone to the computer by USB and tap **Trust** on the phone.
-4. In iloader: sign in with the Apple ID, then **Install SideStore**. ([iloader](https://github.com/nab138/iloader))
+2. **iPhone:** set a passcode if it has none. Connect it to the computer by USB and tap **Trust** (then the passcode).
+3. In iloader: sign in with the Apple ID, then **Install SideStore**. ([iloader](https://github.com/nab138/iloader))
+4. **iPhone:** Settings → Privacy & Security → **Developer Mode** (at the bottom, under Security) → on; the phone
+   restarts; tap **Turn On** and enter the passcode. The switch shows only once the phone was paired with a computer or
+   has a developer-signed app, so after steps 2 and 3, not before; if it is still missing, unplug and replug the cable,
+   or open SideStore once. ([Apple: Enabling Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device))
 5. **iPhone:** install **LocalDevVPN** from the App Store, open it and connect it (allow its VPN configuration). Then
    Settings → General → VPN & Device Management → your Apple ID → **Trust**.
 6. Open SideStore, sign in with the same Apple ID, and refresh SideStore once before anything else.
