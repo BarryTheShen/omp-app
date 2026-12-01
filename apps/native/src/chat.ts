@@ -16,11 +16,14 @@ import {
   type ChatSessionEvent,
   ChatSessionPort,
   type EntryId,
+  type FileSearchCandidate,
+  FileSearchPort,
   type FolderPath,
   SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
 import {
+  type ChatHostCommand,
   type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
@@ -59,6 +62,8 @@ export class NativeChat {
   #stopResync: () => void;
   /** Stops following when the app continues this chat by itself after a usage limit. */
   #stopContinue: () => void = () => {};
+  /** omp's `/` commands, read once, then kept current by omp's `available_commands`. */
+  #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
   readonly #gone = new Set<(unsent: string | null) => void>();
@@ -391,6 +396,29 @@ export class NativeChat {
     if (!this.#disposed) this.store.setPlanMode(status);
   }
 
+  /** omp's `/` commands for this chat, read once and then kept current by omp's `available_commands`. */
+  commands(): Promise<readonly ChatHostCommand[]> {
+    if (this.#commands === null) {
+      const read = this.#whenOpen()
+        .then(() => this.#request("get_available_commands", {}))
+        .then((result) => result.commands);
+      // A failed read is tried again next time.
+      read.catch(() => {
+        if (this.#commands === read) this.#commands = null;
+      });
+      this.#commands = read;
+    }
+    return this.#commands;
+  }
+
+  /** Files and folders of the chat's folder that match an `@` mention (none when its folder is not known). */
+  async searchFiles(query: string): Promise<readonly FileSearchCandidate[]> {
+    const folder = this.target.folder;
+    if (folder === null) return [];
+    const found = await this.client.port(FileSearchPort).search({ folder, query, limit: 30 });
+    return found.results;
+  }
+
   /** Retry on a failed request: omp's own `/retry`, the last failed turn again (as the web app's). */
   retry(): Promise<void> {
     return this.send("/retry");
@@ -540,6 +568,8 @@ export class NativeChat {
     if (payload.kind !== "event") return;
     // A new turn is written on from the branch's end, which makes it the file's last entry again.
     if (payload.event.type === "agent_start") this.#leaf = undefined;
+    if (payload.event.type === "available_commands")
+      this.#commands = Promise.resolve(payload.event.commands);
     if (!this.#live) {
       if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
       return;

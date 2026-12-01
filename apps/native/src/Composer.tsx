@@ -19,11 +19,14 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
+import { BoxMenuPanel } from "./BoxMenuPanel";
+import { chooseRow, type MenuRow } from "./boxMenu";
 import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { useKeyboardUp } from "./keyboard";
 import { colors } from "./theme";
+import { useBoxMenu } from "./useBoxMenu";
 
 /** `next` before `current` in the box, a blank line between. */
 const joined = (next: string, current: string): string =>
@@ -86,6 +89,18 @@ export function Composer({
     if (sheetAsked > 0) setSheet(true);
   }, [sheetAsked]);
   const [text, setText] = useState(draft);
+  // Where the caret is (the `/` and `@` menu reads it), and where a chosen row puts it, held for one change.
+  const [caret, setCaret] = useState(draft.length);
+  const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
+  const menu = useBoxMenu(chat, text, caret);
+  function choose(row: MenuRow) {
+    if (menu.trigger === null) return;
+    void Haptics.selectionAsync();
+    const next = chooseRow(text, menu.trigger, row);
+    setText(next.text);
+    setCaret(next.caret);
+    setPlaceCaret({ start: next.caret, end: next.caret });
+  }
   const [problem, setProblem] = useState<string | null>(null);
   const [attached, setAttached] = useState<readonly Attached[]>([]);
   const attachedNow = useRef(attached);
@@ -236,6 +251,15 @@ export function Composer({
         </Text>
       ) : null}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {menu.trigger === null ? null : (
+        <BoxMenuPanel
+          trigger={menu.trigger}
+          rows={menu.rows}
+          loading={menu.loading}
+          onChoose={choose}
+          onDismiss={menu.dismiss}
+        />
+      )}
       <View style={styles.card}>
         {attached.length === 0 ? null : (
           <ScrollView
@@ -287,6 +311,11 @@ export function Composer({
           onChangeText={(next) => {
             setText(next);
             setProblem(null);
+          }}
+          selection={placeCaret ?? undefined}
+          onSelectionChange={({ nativeEvent }) => {
+            setCaret(nativeEvent.selection.end);
+            if (placeCaret !== null) setPlaceCaret(null);
           }}
           placeholder={
             model === null ? "Ask omp" : `${model.name}${thinking === null ? "" : ` · ${thinking}`}`

@@ -453,6 +453,11 @@ await step(
   async () => flow("f5-failure"),
 );
 
+await step(
+  "F6: / lists omp's commands and a tap puts one in the box; @ lists the folder's files",
+  async () => flow("f6-menus"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
