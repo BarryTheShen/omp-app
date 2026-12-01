@@ -77,7 +77,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       const box = page.getByRole("textbox", { name: "Message", exact: true });
       await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
       await box.fill(
-        'call_tool thread_open {"title":"Report links","kind":"task","text":"See [Full report](reports/report.md), or [Elsewhere](../outside.md)."}',
+        'call_tool thread_open {"title":"Report links","kind":"task","text":"See [Full report](reports/report.md), or [Elsewhere](../outside.md), or [The guide](docs/guide.md)."}',
       );
       await box.press("Enter");
       await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
@@ -108,6 +108,13 @@ realTest.describe("new UI: a reply's links to files", () => {
       await file.getByRole("link", { name: "the CSV" }).click();
       await expect(page.getByRole("region", { name: "File summary.csv" })).toContainText(
         "Northwind",
+        { timeout: 30_000 },
+      );
+
+      // A link to a file the folder does not have (a path from the wrong folder) says which path and which folder.
+      await thread.getByRole("link", { name: "The guide" }).click();
+      await expect(page.getByRole("region", { name: "File guide.md" })).toContainText(
+        `Could not open it: docs/guide.md is not in ${realApp.folder}.`,
         { timeout: 30_000 },
       );
       expect(realApp.problems).toEqual([]);

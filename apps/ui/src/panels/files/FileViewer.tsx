@@ -1,8 +1,9 @@
-import type {
-  FileHash,
-  FolderPath,
-  WorkspaceRelativePath,
-  WorkspaceStatResult,
+import {
+  AppFailure,
+  type FileHash,
+  type FolderPath,
+  type WorkspaceRelativePath,
+  type WorkspaceStatResult,
 } from "@omp-app/contracts";
 import { createStore, del, get, set } from "idb-keyval";
 import { Download, ExternalLink, PanelTop, X } from "lucide-react";
@@ -177,7 +178,13 @@ export function FileViewer({
         }
         setShown({ state: "ready", stat, choice, bytes: read.bytes, complete });
       } catch (error) {
-        setShown({ state: "failed", message: errorText(error) });
+        // A link to a file that is not there (a path from the wrong folder) names both, not the server's "docs is not
+        // there" for the first missing folder on the way.
+        const missing = error instanceof AppFailure && error.appError.code === "not_found";
+        setShown({
+          state: "failed",
+          message: missing ? `${path} is not in ${folder}.` : errorText(error),
+        });
       }
     },
     [files, folder, path, unsavedKey],

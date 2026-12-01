@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** A link to a missing file says which path and folder (#122). */
+const MISSING_FILE_LINK_TOUR: Tour = {
+  id: "missing-file-link-2026-12-01",
+  title: "Links to files that aren't there",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Which path, which folder",
+      text: "A link to a file the chat's folder doesn't have now says so plainly: \"docs/guide.md is not in\" and the folder it looked in, so a path written from another folder is easy to spot.",
+      action: next,
+    },
+  ],
+};
+
 /** Workbench speed (#121). */
 const WORKBENCH_SPEED_TOUR: Tour = {
   id: "workbench-speed-2026-12-01",
@@ -4213,6 +4229,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-missing-file-link",
+    when: "2026-12-01T00:30:00Z",
+    summary:
+      "A link to a file the folder does not have says which path it looked for and in which folder, instead of naming only the first folder that was not there.",
+    tours: [MISSING_FILE_LINK_TOUR],
+  },
   {
     id: "2026-12-01-workbench-speed",
     when: "2026-12-01T00:22:00Z",
