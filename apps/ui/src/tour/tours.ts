@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** The iPhone app has omp app's own icon (#128). */
+const IPHONE_ICON_TOUR: Tour = {
+  id: "iphone-icon-2026-12-01",
+  title: "The iPhone app's icon",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "omp app's own icon",
+      text: "The iPhone app now shows omp app's icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.",
+      action: next,
+    },
+  ],
+};
+
 /** The desktop app gives a chat access and shares a folder again (#127). */
 const DESKTOP_ACCESS_ACL_TOUR: Tour = {
   id: "desktop-access-acl-2026-12-01",
@@ -4277,6 +4293,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-iphone-icon",
+    when: "2026-12-01T01:13:00Z",
+    summary:
+      "The iPhone app shows omp app's own icon on the Home Screen instead of a placeholder (from the new release's .ipa).",
+    tours: [IPHONE_ICON_TOUR],
+  },
   {
     id: "2026-12-01-desktop-access-acl",
     when: "2026-12-01T00:56:00Z",
