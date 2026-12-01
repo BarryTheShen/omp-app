@@ -170,4 +170,48 @@ realTest.describe("new UI lite view in its host's look", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "Match omp app shows the look kept for every device and follows a change made in the full app on another device",
+    async ({ realApp, browser }, testInfo) => {
+      testInfo.setTimeout(180_000);
+      const page = await realApp.open({ path: "/lite" });
+      await openLite(page, HOST);
+      const html = page.locator("html");
+      const menu = page.getByRole("menu");
+      await page.getByRole("button", { name: "Theme" }).click();
+      await menu.getByRole("menuitemradio", { name: "Match omp app" }).click();
+      // The app's own look, dark until it was changed, without the host's colours.
+      await expect(html).toHaveAttribute("data-theme", "tern-dark");
+      await expect
+        .poll(() => style(page, "[data-app-root='true']", "background-color"))
+        .not.toBe(SHOWN.bg);
+
+      // Another device's full app turns the look light: the panel follows.
+      const context = await browser.newContext();
+      const app = await realApp.open({ path: "/", context });
+      await app
+        .getByRole("group", { name: "Theme" })
+        .getByRole("button", { name: "Light" })
+        .click();
+      await expect(app.locator("html")).toHaveAttribute("data-theme", "tern-light");
+      await expect(html).toHaveAttribute("data-theme", "tern-light", { timeout: 15_000 });
+
+      // Kept for the next load, from its first paint.
+      await page.reload();
+      await expect(html).toHaveAttribute("data-theme", "tern-light");
+      await expect(box(page)).toBeVisible({ timeout: 120_000 });
+      await page.getByRole("button", { name: "Theme" }).click();
+      await expect(menu.getByRole("menuitemradio", { name: "Match omp app" })).toBeChecked();
+
+      // Matching the host again brings the host's look back.
+      await menu.getByRole("menuitemradio", { name: "Match the system" }).click();
+      await expect(html).toHaveAttribute("data-theme", "tern-dark");
+      await expect
+        .poll(() => style(page, "[data-app-root='true']", "background-color"))
+        .toBe(SHOWN.bg);
+      await context.close();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

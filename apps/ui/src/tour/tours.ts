@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** The lite view's theme can match the omp app's look (#144). */
+const LITE_MATCH_APP_TOUR: Tour = {
+  id: "lite-match-app-2026-12-01",
+  title: "Panels that match the app",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Match omp app",
+      text: "In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match omp app</b>: the panel takes the app's look kept for every device, and changes when you change it here.",
+      action: next,
+    },
+  ],
+};
+
 /** What the last reply changed, in the lite view inside SiYuan (#143). */
 const LITE_EDITS_TOUR: Tour = {
   id: "lite-edits-2026-12-01",
@@ -4533,6 +4549,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-lite-match-app",
+    when: "2026-12-01T08:10:00Z",
+    summary:
+      "Side panels can match the app: Match omp app in a panel's theme menu takes the look kept for every device and follows it when you change it.",
+    tours: [LITE_MATCH_APP_TOUR],
+  },
   {
     id: "2026-12-01-lite-edits",
     when: "2026-12-01T07:45:00Z",

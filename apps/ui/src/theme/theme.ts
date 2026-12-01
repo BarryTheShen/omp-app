@@ -174,21 +174,55 @@ export function startTheme(): void {
 let liteMode: "light" | "dark" | null = null;
 /**
  * A theme chosen in the lite view itself, kept for every lite view in this browser (index.html's boot script reads the
- * same keys); null matches the framing app (or the system).
+ * same keys); null matches the framing app (or the system); `LITE_APP` matches the omp app's look.
  */
 const LITE_KEY = "omp-app.lite.theme";
 const LITE_MODE_KEY = "omp-app.lite.theme.mode";
+/**
+ * "Match omp app" (#144): the lite view shows the theme of the look kept on the server for every device (`look/sync.ts`)
+ * and follows it. The theme it showed last is kept (`LITE_APP_THEME_KEY`, its mode in `LITE_MODE_KEY`) for the boot
+ * script's first paint, before the server's look comes.
+ */
+export const LITE_APP = "app";
+const LITE_APP_THEME_KEY = "omp-app.lite.theme.app";
 let liteOwn: string | null = null;
+/** The theme part of the omp app's look, as last heard from the server; null until it came. */
+let liteApp: ThemeLook | null = null;
 
 function readLiteOwn(): string | null {
   const kept = read(LITE_KEY);
-  return kept !== null && byId.has(kept) ? kept : null;
+  return kept === LITE_APP || (kept !== null && byId.has(kept)) ? kept : null;
 }
 
-/** The lite view's choice in force: its own theme, else the framing page's mode, else the system's. */
+/** The theme a look shows now: the one kept for its mode, or for the system's when it follows the system. */
+function lookTheme(look: ThemeLook): string {
+  const mode = look.mode === "system" ? (systemLight().matches ? "light" : "dark") : look.mode;
+  const id = look[mode];
+  return byId.get(id)?.mode === mode ? id : SYSTEM_DEFAULTS[mode];
+}
+
+/**
+ * The lite view's choice in force: its own theme; the omp app's (as heard, else as shown last); else the framing
+ * page's mode, else the system's.
+ */
 function liteChoice(): ThemeChoice {
-  if (liteOwn !== null) return liteOwn;
+  if (liteOwn === LITE_APP) {
+    if (liteApp !== null) return lookTheme(liteApp);
+    const shown = read(LITE_APP_THEME_KEY);
+    if (shown !== null && byId.has(shown)) return shown;
+  } else if (liteOwn !== null) return liteOwn;
   return liteMode === null ? "system" : systemTheme(liteMode).id;
+}
+
+/** Works out the lite view's theme again and shows it; under "Match omp app", keeps it for the next first paint. */
+function liteChanged(): void {
+  choice = liteChoice();
+  const theme = byId.get(choice);
+  if (liteOwn === LITE_APP && liteApp !== null && theme !== undefined) {
+    write(LITE_APP_THEME_KEY, theme.id);
+    write(LITE_MODE_KEY, theme.mode);
+  }
+  changed();
 }
 
 /**
@@ -200,28 +234,38 @@ export function startLiteTheme(mode: "light" | "dark" | null): void {
   liteOwn = readLiteOwn();
   setLiteThemeMode(mode);
   systemLight().addEventListener("change", () => {
-    if (choice === "system") changed();
+    if (choice === "system" || (liteOwn === LITE_APP && liteApp?.mode === "system")) liteChanged();
   });
   window.addEventListener("storage", (event) => {
     if (event.key === LITE_KEY) liteOwn = readLiteOwn();
     else if (event.key !== SYSTEM_KEYS.light && event.key !== SYSTEM_KEYS.dark) return;
-    choice = liteChoice();
-    changed();
+    liteChanged();
   });
 }
 
 /** The framing page asks the lite view for another mode, or (`null`) the system's. */
 export function setLiteThemeMode(mode: "light" | "dark" | null): void {
   liteMode = mode;
-  choice = liteChoice();
-  changed();
+  liteChanged();
 }
 
-/** Chooses the lite view's own theme, or (`null`) to match the framing app again; kept in this browser. */
+/** The omp app's look came from the server (`look/sync.ts` `followAppLook`): shown under "Match omp app". */
+export function setLiteAppLook(look: ThemeLook): void {
+  liteApp = look;
+  if (liteOwn === LITE_APP) liteChanged();
+}
+
+/**
+ * Chooses the lite view's own theme, `LITE_APP` to match the omp app, or (`null`) to match the framing app again;
+ * kept in this browser.
+ */
 export function setLiteTheme(id: string | null): void {
   const theme = id === null ? undefined : byId.get(id);
+  const app = id === LITE_APP;
   try {
-    if (theme === undefined) {
+    if (app) {
+      localStorage.setItem(LITE_KEY, LITE_APP);
+    } else if (theme === undefined) {
       localStorage.removeItem(LITE_KEY);
       localStorage.removeItem(LITE_MODE_KEY);
     } else {
@@ -231,9 +275,8 @@ export function setLiteTheme(id: string | null): void {
   } catch {
     // Storage can be off; the choice then lasts until the page is closed.
   }
-  liteOwn = theme?.id ?? null;
-  choice = liteChoice();
-  changed();
+  liteOwn = app ? LITE_APP : (theme?.id ?? null);
+  liteChanged();
 }
 
 /** The lite view's own theme; null while it matches the framing app. */

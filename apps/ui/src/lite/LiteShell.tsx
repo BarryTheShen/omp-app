@@ -35,9 +35,11 @@ import { useFolder } from "../folders/useFolder";
 import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
 import { LinkEngine, LinkPlace } from "../links/LinkEngine";
+import { followAppLook } from "../look/sync";
 import { titleOf } from "../sidebar/title";
 import { type ChatList, useChatList } from "../sidebar/useChatList";
 import {
+  LITE_APP,
   setLiteTheme,
   setLiteThemeMode,
   THEMES,
@@ -139,6 +141,8 @@ export function LiteShell({
   // A link that stopped answering shows as such and is opened again (#2789), as in the full app.
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
+  // "Match omp app" in the theme menu follows the look kept on the server for every device (#144).
+  useEffect(() => followAppLook(client), [client]);
   return (
     <div data-app-root="true" className="flex h-full min-w-0 flex-col bg-panel">
       <ConnectionBanner client={client} />
@@ -366,7 +370,7 @@ function ThemeMenu(): ReactNode {
   const own = useLiteTheme();
   const shown = useShownTheme();
   const kept = useSystemThemes();
-  const mode = own === null ? "match" : shown.mode;
+  const mode = own === LITE_APP ? "app" : own === null ? "match" : shown.mode;
   const label = "Theme";
   return (
     <DropdownMenu>
@@ -381,11 +385,13 @@ function ThemeMenu(): ReactNode {
         <DropdownMenuRadioGroup
           value={mode}
           onValueChange={(next: unknown) => {
-            if (next === "match") setLiteTheme(null);
+            if (next === "app") setLiteTheme(LITE_APP);
+            else if (next === "match") setLiteTheme(null);
             else if (next === "light") setLiteTheme(kept.light.id);
             else if (next === "dark") setLiteTheme(kept.dark.id);
           }}
         >
+          <DropdownMenuRadioItem value="app">Match omp app</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="match">Match {hostName(host)}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>

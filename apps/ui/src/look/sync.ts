@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { groupToolsNow, setGroupTools } from "../chat/groupTools";
 import { follow } from "../follow";
 import { setStyle, styleNow } from "../theme/style";
-import { readThemeLook, writeThemeLook } from "../theme/theme";
+import { readThemeLook, setLiteAppLook, writeThemeLook } from "../theme/theme";
 import { closeAfterNow, DEFAULT_CLOSE_AFTER, setCloseAfter } from "../workspace/closeIdle";
 import { onLookChanged } from "./changes";
 
@@ -145,6 +145,26 @@ export function startLookSync(next: AppClient): () => void {
     stopServer();
     if (client === next) client = null;
   };
+}
+
+/**
+ * The lite view's "Match omp app" (#144): the look kept on the server for every device, read and followed; the lite
+ * view shows its theme part while it matches the omp app. The look's default where it says nothing: dark, Tern's two.
+ */
+export function followAppLook(next: AppClient): () => void {
+  const take = ({ look }: AppLook): void =>
+    setLiteAppLook({
+      mode: look.themeMode ?? "dark",
+      light: look.themeLight ?? "tern-light",
+      dark: look.themeDark ?? "tern-dark",
+    });
+  const stop = follow(next.subscribe(AppLookStore, "changed"), take);
+  void next
+    .port(AppLookStore)
+    .read({})
+    .then(take)
+    .catch(() => undefined);
+  return stop;
 }
 
 /**
