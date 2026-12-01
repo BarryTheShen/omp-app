@@ -2,6 +2,7 @@ import { Info, ListChecks } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { agentsSaid } from "../agents/AgentsPill";
+import { litColor, litOf } from "../panels/workbench/threads";
 import { currentTask, finished } from "../todos/TodoList";
 import type { ChatController } from "./controller";
 
@@ -26,7 +27,7 @@ export function PhoneDetailsButton({
   readonly chat: ChatController | null;
   /** What of the chat waits on you (its Workbench's count, as the side panel's button shows it on a computer). */
   readonly waiting: number;
-  /** Its Workbench threads with something new since you read them: a dot when nothing waits on you. */
+  /** Its Workbench threads with something new since you read them: the button lights up in the accent for them. */
   readonly fresh: number;
   /** Opens the chat's details at `panel`, or at the panel shown last (`null`). */
   readonly onOpen: (panel: "progress" | "agents" | "workbench" | null) => void;
@@ -39,8 +40,9 @@ export function PhoneDetailsButton({
   const running = agents.filter(
     (agent) => agent.status === "running" || agent.status === "pending",
   ).length;
-  // Something waits on you: the button carries its count, as the side panel's Workbench button does, and opens there;
-  // a thread with news only, a dot.
+  // Something waits on you: the button lights up amber and carries its count, as the side panel's Workbench button does,
+  // and opens there; a thread with news only, it lights up in the accent.
+  const lit = litOf(waiting > 0, fresh > 0);
   const badge =
     waiting > 0 ? (
       <span
@@ -49,12 +51,6 @@ export function PhoneDetailsButton({
       >
         {waiting}
       </span>
-    ) : fresh > 0 ? (
-      <span
-        data-new=""
-        aria-hidden="true"
-        className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary"
-      />
     ) : null;
   const waits =
     waiting > 0 ? `${waiting} waiting for you. ` : fresh > 0 ? `${fresh} with news. ` : "";
@@ -64,7 +60,8 @@ export function PhoneDetailsButton({
       <Button
         variant="ghost"
         size="icon"
-        className="relative size-11 shrink-0 text-t2"
+        className={`relative size-11 shrink-0 ${litColor(lit, "text-t2")}`}
+        data-lit={lit}
         aria-label={`${waits}Details`}
         data-tour="chat-details-button"
         onClick={() => onOpen(workbench ? "workbench" : null)}
@@ -86,7 +83,8 @@ export function PhoneDetailsButton({
   return (
     <Button
       variant="ghost"
-      className="relative h-11 shrink-0 gap-2 px-2 text-xs text-t2 tabular-nums"
+      className={`relative h-11 shrink-0 gap-2 px-2 text-xs tabular-nums ${litColor(lit, "text-t2")}`}
+      data-lit={lit}
       aria-label={`${waits}${said}. Details`}
       data-tour="chat-details-button"
       onClick={() => onOpen(workbench ? "workbench" : tasks.length > 0 ? "progress" : "agents")}

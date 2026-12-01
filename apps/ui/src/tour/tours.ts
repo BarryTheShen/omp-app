@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Marks light up by state instead of a dot (#131). */
+const WORKBENCH_LIT_TOUR: Tour = {
+  id: "workbench-lit-2026-12-01",
+  title: "Marks that light up",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Amber needs you, the accent is news",
+      text: "A <b>Workbench</b> thread's mark lights up amber while something in it waits on you, and in the accent while its chat added something since you read it; Workbench's button lights up the same way. No more dots.",
+      action: next,
+    },
+  ],
+};
+
 /** Questions close after 15 minutes; new threads start unsorted (#130). */
 const WORKBENCH_KINDS_TOUR: Tour = {
   id: "workbench-kinds-2026-12-01",
@@ -4309,6 +4325,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-lit",
+    when: "2026-12-01T01:23:00Z",
+    summary:
+      "Workbench marks light up instead of showing a dot: amber while something waits on you, the accent for news from the chat; a thread's kind mark, Workbench's button and the phone's Details button alike.",
+    tours: [WORKBENCH_LIT_TOUR],
+  },
   {
     id: "2026-12-01-workbench-kinds",
     when: "2026-12-01T01:20:00Z",

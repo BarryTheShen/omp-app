@@ -83,6 +83,12 @@ realTest.describe("Workbench", () => {
       await card.getByRole("textbox", { name: "Your answer" }).fill("Keep it small");
       // Half an answer is kept: going back to the list and opening the thread again finds it.
       await thread.getByRole("button", { name: "Threads" }).click();
+      // In the list, a thread that waits on you has its mark lit amber, and so does Workbench's button.
+      await expect(
+        panel.getByRole("button", { name: /^Slow new chat, Open/ }).locator('[data-lit="waits"]'),
+      ).toBeVisible();
+      mkdirSync(screenshots, { recursive: true });
+      await page.screenshot({ path: join(screenshots, "workbench-waits-dark.png") });
       await panel.getByRole("button", { name: /^Slow new chat, Open/ }).click();
       await expect(card.getByRole("textbox", { name: "Your answer" })).toHaveValue("Keep it small");
       mkdirSync(screenshots, { recursive: true });
@@ -324,12 +330,20 @@ realTest.describe("Workbench", () => {
         exact: true,
       });
       await expect(row).toBeVisible({ timeout: 10_000 });
-      await expect(row.locator("[data-new]")).toBeVisible();
-      await expect(
-        rail(page).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
-      ).toBeVisible();
+      // Its kind's mark lights up in the accent (no dot), and so does Workbench's button.
+      await expect(row.locator('[data-lit="news"]')).toBeVisible();
+      const button = rail(page).getByRole("button", {
+        name: "Workbench, 1 with news",
+        exact: true,
+      });
+      await expect(button).toHaveAttribute("data-lit", "news");
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-news-dark.png") });
+      await page
+        .getByRole("group", { name: "Theme" })
+        .getByRole("button", { name: "Light" })
+        .click();
+      await page.screenshot({ path: join(screenshots, "workbench-news-light.png") });
       const other = await realApp.open({ path: "/" });
       await other
         .getByRole("navigation", { name: "Chats" })

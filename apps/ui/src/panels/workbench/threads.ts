@@ -24,11 +24,28 @@ export const isOpen = (thread: WorkThreadSummary): boolean => thread.state === "
 export const isNew = (thread: WorkThreadSummary): boolean =>
   thread.heardAt != null && thread.heardAt > (thread.seenAt ?? 0);
 
-/** How many of a chat's threads have something new for the person: the dot on Workbench's button. */
+/** How many of a chat's threads have something new for the person: Workbench's button lights up for them. */
 export const newIn = (here: string | null, threads: readonly WorkThreadSummary[] | null): number =>
   here === null
     ? 0
     : (threads ?? []).filter((thread) => thread.owner === here && isNew(thread)).length;
+
+/**
+ * How a thread's mark (and Workbench's button) lights up, one meaning everywhere: `waits`, amber, something waits on you
+ * (a question to answer); `news`, the accent, something new from its chat since you read it; `quiet`, nothing for you.
+ * Waiting on you wins over news.
+ */
+export type Lit = "waits" | "news" | "quiet";
+
+export const litOf = (waiting: boolean, fresh: boolean): Lit =>
+  waiting ? "waits" : fresh ? "news" : "quiet";
+
+/**
+ * The text colour of something that lights up: amber or the accent, else its own colour (`quiet`, as `text-t3 …`). One
+ * colour class each: two on one element would leave the winner to the stylesheet's order.
+ */
+export const litColor = (lit: Lit, quiet: string): string =>
+  lit === "waits" ? "text-warn-ink" : lit === "news" ? "text-accent-ink" : quiet;
 
 /**
  * What of a chat waits on you, as its Workbench counts it everywhere (the side panel's button, the phone's Details):

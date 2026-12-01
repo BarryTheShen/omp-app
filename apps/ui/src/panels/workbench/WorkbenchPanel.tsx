@@ -65,6 +65,8 @@ import {
   type Filter,
   filtered,
   isNew,
+  litColor,
+  litOf,
   sinceText,
   tabName,
   threadFromMessage,
@@ -438,8 +440,9 @@ function ProgressBar({ thread }: { readonly thread: WorkThreadSummary }): ReactN
 }
 
 /**
- * A thread in the list: its kind's mark, its title and how long ago it moved; under them what waits on you (its
- * unanswered questions) or how far it is, and its latest words.
+ * A thread in the list: its kind's mark, lit amber while it waits on you and in the accent while its chat added something
+ * since you read it (`litOf`), its title and how long ago it moved; under them what waits on you (its unanswered
+ * questions) or how far it is, and its latest words.
  */
 export function ThreadRow({
   thread,
@@ -451,6 +454,7 @@ export function ThreadRow({
   const now = useMinute();
   const waiting = waitsOnYou(thread);
   const fresh = isNew(thread);
+  const lit = litOf(waiting, fresh);
   const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
   const waits = waiting ? `, waiting on you: ${questions}` : "";
   return (
@@ -462,7 +466,11 @@ export function ThreadRow({
       className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""}`}
     >
       <span className="flex min-w-0 items-center gap-1.5">
-        <span className="flex shrink-0 text-t3" title={kindLabel(thread.kind)}>
+        <span
+          data-lit={lit}
+          className={`flex shrink-0 ${litColor(lit, "text-t3")}`}
+          title={`${kindLabel(thread.kind)}${lit === "waits" ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}`}
+        >
           <KindMark kind={thread.kind} />
         </span>
         <span
@@ -470,14 +478,6 @@ export function ThreadRow({
         >
           {thread.title}
         </span>
-        {fresh && (
-          <span
-            data-new=""
-            aria-hidden="true"
-            title="New since you read it"
-            className="size-2 shrink-0 rounded-full bg-primary"
-          />
-        )}
         <time
           dateTime={new Date(thread.updatedAt).toISOString()}
           title={WHEN.format(thread.updatedAt)}

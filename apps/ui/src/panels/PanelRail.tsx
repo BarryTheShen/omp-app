@@ -8,7 +8,7 @@ import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { PANELS } from "./registry";
-import { newIn, useWorkbenchWaiting } from "./workbench/threads";
+import { litColor, litOf, newIn, useWorkbenchWaiting } from "./workbench/threads";
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -32,7 +32,8 @@ export function PanelRail({
   const { open, panel } = usePanelState();
   // What stops the chat (omp's questions, a plan) and its threads that wait on you: counted on Workbench's button.
   const workbenchWaiting = useWorkbenchWaiting(chat, workThreads);
-  // Its threads with something new since you read them: a dot, when nothing waits on you there (the count says more).
+  // Its threads with something new since you read them: the button's icon lights up for them (in the accent), as it
+  // does amber while something waits on you there (the count says how much).
   const workbenchNew = newIn(chat?.threadId ?? null, workThreads);
   return (
     <nav
@@ -45,11 +46,11 @@ export function PanelRail({
       {PANELS.map((item) => {
         const shown = open && item.id === panel;
         const count = item.id === "workbench" ? workbenchWaiting : 0;
-        const fresh = item.id === "workbench" && count === 0 && workbenchNew > 0;
+        const lit = litOf(count > 0, item.id === "workbench" && workbenchNew > 0);
         const label =
-          count > 0
+          lit === "waits"
             ? `${item.title}, ${count} waiting for you`
-            : fresh
+            : lit === "news"
               ? `${item.title}, ${workbenchNew} with news`
               : item.title;
         return (
@@ -61,7 +62,8 @@ export function PanelRail({
                   size="icon-sm"
                   aria-label={label}
                   aria-pressed={shown}
-                  className="relative text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11"
+                  data-lit={lit}
+                  className={`relative aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11 ${litColor(lit, "text-t3 hover:text-t1")}`}
                   onClick={() => (shown ? hidePanel() : showPanel(item.id))}
                 />
               }
@@ -74,13 +76,6 @@ export function PanelRail({
                 >
                   {count}
                 </span>
-              )}
-              {fresh && (
-                <span
-                  data-new=""
-                  aria-hidden="true"
-                  className="absolute top-0.5 right-0.5 size-2 rounded-full bg-primary"
-                />
               )}
             </TooltipTrigger>
             <TooltipContent side="left">
