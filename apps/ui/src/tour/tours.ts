@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Sub-threads (#132). */
+const WORKBENCH_SUB_THREADS_TOUR: Tour = {
+  id: "workbench-sub-threads-2026-12-01",
+  title: "Sub-threads",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "One thread, several pieces",
+      text: "When a <b>Workbench</b> thread asks for several things, its chat splits it into sub-threads under it, as a repository's sub-issues: they sit indented under their parent, which counts how many are closed, and each page leads to the other.",
+      action: next,
+    },
+  ],
+};
+
 /** Marks light up by state instead of a dot (#131). */
 const WORKBENCH_LIT_TOUR: Tour = {
   id: "workbench-lit-2026-12-01",
@@ -4325,6 +4341,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-sub-threads",
+    when: "2026-12-01T01:30:00Z",
+    summary:
+      "Workbench has sub-threads: a chat splits a thread that bundles several things into sub-threads under it (as a repository's sub-issues). They sit indented under their parent in the list, the parent counts how many are closed, and each page leads to the other.",
+    tours: [WORKBENCH_SUB_THREADS_TOUR],
+  },
   {
     id: "2026-12-01-workbench-lit",
     when: "2026-12-01T01:23:00Z",

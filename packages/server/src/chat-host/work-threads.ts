@@ -62,6 +62,11 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           type: "string",
           description: "What it is about and what done looks like, in Markdown",
         },
+        parent: {
+          type: "string",
+          description:
+            "The thread this one is a sub-thread of (a piece of a bundled request); thread_split opens several at once",
+        },
       },
       required: ["title", "kind", "text"],
     },
@@ -208,6 +213,42 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         chat: { type: "string" },
       },
       required: ["id", "kind"],
+    },
+  },
+  {
+    name: "thread_split",
+    label: "Split a Workbench thread",
+    description: [
+      "Splits a thread that bundles several pieces of work into sub-threads under it, as a repository's sub-issues: one per piece, each with its own title, kind and the user's words for that piece; the thread stays as their parent and says it was split.",
+      "Use it when a thread (often one the user opened from Workbench's box) asks for several things; work and post in each sub-thread after. A sub-thread is split under its own parent (one level). Returns the sub-threads' ids.",
+    ].join(" "),
+    parameters: {
+      type: "object",
+      properties: {
+        id: ID,
+        pieces: {
+          type: "array",
+          minItems: 2,
+          maxItems: 8,
+          items: {
+            type: "object",
+            properties: {
+              title: {
+                type: "string",
+                description: "A few words: the piece, as the user would name it",
+              },
+              kind: { type: "string", enum: ["bug", "feature", "task", "question"] },
+              text: {
+                type: "string",
+                description:
+                  "The user's words for this piece, and what done looks like, in Markdown",
+              },
+            },
+            required: ["title", "kind", "text"],
+          },
+        },
+      },
+      required: ["id", "pieces"],
     },
   },
 ];

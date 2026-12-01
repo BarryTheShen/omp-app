@@ -80,6 +80,44 @@ export function filtered(
   return [...open.filter(waitsOnYou), ...open.filter((thread) => !waitsOnYou(thread))];
 }
 
+/** A row of a list as shown: a thread, and whether it sits under its parent (a sub-thread, indented). */
+export interface ListedThread {
+  readonly thread: WorkThreadSummary;
+  readonly under: boolean;
+}
+
+/**
+ * A list (as `filtered` orders it) with each sub-thread right under its parent, as a repository lists sub-issues under
+ * their issue, in the list's own order among them. A sub-thread whose parent is not in this list (a closed parent on the
+ * Open tab) keeps its own place.
+ */
+export function nested(threads: readonly WorkThreadSummary[]): ListedThread[] {
+  const shown = new Set<string>(threads.map((thread) => thread.id));
+  const subs = new Map<string, WorkThreadSummary[]>();
+  for (const thread of threads) {
+    const parent = thread.parent ?? null;
+    if (parent === null || !shown.has(parent)) continue;
+    subs.set(parent, [...(subs.get(parent) ?? []), thread]);
+  }
+  const rows: ListedThread[] = [];
+  for (const thread of threads) {
+    const parent = thread.parent ?? null;
+    if (parent !== null && shown.has(parent)) continue;
+    rows.push({ thread, under: false });
+    for (const sub of subs.get(thread.id) ?? []) rows.push({ thread: sub, under: true });
+  }
+  return rows;
+}
+
+/** A thread's sub-threads in the whole list, open or closed: how many there are and how many are closed. */
+export function subsOf(
+  threads: readonly WorkThreadSummary[],
+  id: string,
+): { readonly total: number; readonly closed: number } {
+  const subs = threads.filter((thread) => thread.parent === id);
+  return { total: subs.length, closed: subs.filter((thread) => !isOpen(thread)).length };
+}
+
 /** A tab's name with its count: "Open 5", "Closed 3". */
 export const tabName = (filter: Filter, threads: readonly WorkThreadSummary[]): string =>
   `${filter} ${filtered(threads, filter).length}`;

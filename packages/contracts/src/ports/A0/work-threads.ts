@@ -232,6 +232,11 @@ const KindPost = z.strictObject({
   type: z.literal("kind"),
   kind: WorkThreadKind.exclude(["new", "briefing"]),
 });
+/**
+ * The thread goes under a parent thread, as a sub-thread (a bundled request split, as a repository's sub-issues), or
+ * out of it (null). One level: a sub-thread has no sub-threads.
+ */
+const ParentPost = z.strictObject({ type: z.literal("parent"), parent: WorkThreadId.nullable() });
 
 export const WorkThreadPost = z.discriminatedUnion("type", [
   UpdatePost,
@@ -244,6 +249,7 @@ export const WorkThreadPost = z.discriminatedUnion("type", [
   StatePost,
   OwnerPost,
   KindPost,
+  ParentPost,
 ]);
 export type WorkThreadPost = z.infer<typeof WorkThreadPost>;
 
@@ -258,6 +264,8 @@ export const OpenWorkThreadArgs = z.strictObject({
   owner: ThreadId.nullable(),
   /** Images the person opened it with, kept beside it. */
   images: Images,
+  /** The thread it is a sub-thread of (a piece of a bundled request); absent: none. */
+  parent: WorkThreadId.optional(),
 });
 export type OpenWorkThreadArgs = z.infer<typeof OpenWorkThreadArgs>;
 
@@ -277,6 +285,7 @@ export const WorkThreadEntry = z.discriminatedUnion("type", [
   StatePost.extend(EntryHead),
   OwnerPost.extend(EntryHead),
   KindPost.extend(EntryHead),
+  ParentPost.extend(EntryHead),
 ]);
 export type WorkThreadEntry = z.infer<typeof WorkThreadEntry>;
 
@@ -306,6 +315,8 @@ export const WorkThreadSummary = z.strictObject({
   heardAt: z.number().nullable().optional(),
   /** When the person last read the thread, on any device (`seen`); absent before they did, or from an older server. */
   seenAt: z.number().optional(),
+  /** The thread this one is a sub-thread of; null or absent (an older server): none. */
+  parent: WorkThreadId.nullable().optional(),
 });
 export type WorkThreadSummary = z.infer<typeof WorkThreadSummary>;
 

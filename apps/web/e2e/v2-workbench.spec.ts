@@ -431,4 +431,63 @@ realTest.describe("Workbench", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "a bundled thread splits into sub-threads: they sit under it in the list, and each page leads to the other",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"Bundle","kind":"task","text":"Two things in one."}',
+      );
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+      const id = /Opened thread (\w+)/.exec(await transcript(page).innerText())?.[1];
+      expect(id).toBeDefined();
+      await send(
+        page,
+        `call_tool thread_split ${JSON.stringify({
+          id,
+          pieces: [
+            { title: "Piece one", kind: "bug", text: "The first." },
+            { title: "Piece two", kind: "feature", text: "The second." },
+          ],
+        })}`,
+      );
+      await expect(transcript(page).getByText(/tool said: Split thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = workbench(page);
+      const rows = panel.getByRole("list", { name: "Thread list" }).getByRole("button");
+      // The parent, then its sub-threads right under it, each naming it.
+      await expect(rows.nth(0)).toHaveAccessibleName(/^Bundle, Open/);
+      await expect(rows.nth(0)).toContainText("0/2 sub-threads closed");
+      await expect(rows.nth(1)).toHaveAccessibleName(
+        /^Piece (one|two), Open.*, sub-thread of Bundle$/,
+      );
+      await expect(rows.nth(2)).toHaveAccessibleName(
+        /^Piece (one|two), Open.*, sub-thread of Bundle$/,
+      );
+      mkdirSync(screenshots, { recursive: true });
+      await page.screenshot({ path: join(screenshots, "workbench-sub-threads-dark.png") });
+
+      // The parent's page lists them; a sub-thread's page leads back to it.
+      await rows.nth(0).click();
+      const parent = panel.getByRole("region", { name: "Thread: Bundle" });
+      const subs = parent.getByRole("region", { name: "Sub-threads" });
+      await expect(subs).toContainText("0/2 closed");
+      await subs.getByRole("button", { name: /^Piece one/ }).click();
+      const piece = panel.getByRole("region", { name: "Thread: Piece one" });
+      await piece.getByRole("button", { name: "Part of Bundle" }).click();
+      await expect(panel.getByRole("region", { name: "Thread: Bundle" })).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

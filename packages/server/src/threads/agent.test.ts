@@ -172,4 +172,66 @@ describe("Workbench's tools, as the server answers them", () => {
       "Thread thread1 has no questions still open.",
     );
   });
+
+  test("a bundled thread splits into sub-threads under it, one level, and says so", async () => {
+    const { store, call } = await setup();
+    await call(OWNER, "thread_open", { title: "Three things", kind: "task", text: "a, b and c" });
+    const split = await call(OWNER, "thread_split", {
+      id: "thread1",
+      pieces: [
+        { title: "Piece a", kind: "bug", text: "a" },
+        { title: "Piece b", kind: "feature", text: "b" },
+      ],
+    });
+    expect(split.isError).toBeUndefined();
+    expect(store.read(WorkThreadId.parse("thread2"))?.summary).toMatchObject({
+      title: "Piece a",
+      kind: "bug",
+      parent: "thread1",
+      owner: "chat-owner",
+    });
+    expect(store.read(WorkThreadId.parse("thread3"))?.summary.parent).toBe(
+      WorkThreadId.parse("thread1"),
+    );
+    expect(store.read(WorkThreadId.parse("thread1"))?.entries.at(-1)).toMatchObject({
+      type: "update",
+      text: "Split into sub-threads:\n- Piece a\n- Piece b",
+    });
+    // A sub-thread split again: its pieces go under the same parent, never a level deeper.
+    await call(OWNER, "thread_split", {
+      id: "thread2",
+      pieces: [
+        { title: "Piece a1", kind: "bug", text: "a1" },
+        { title: "Piece a2", kind: "bug", text: "a2" },
+      ],
+    });
+    expect(store.read(WorkThreadId.parse("thread4"))?.summary.parent).toBe(
+      WorkThreadId.parse("thread1"),
+    );
+    // A thread is not put under a sub-thread, nor does a parent become one.
+    expect(
+      words(
+        await call(OWNER, "thread_open", {
+          title: "Deeper",
+          kind: "task",
+          text: "x",
+          parent: "thread2",
+        }),
+      ),
+    ).toContain("thread thread2 is a sub-thread of thread1");
+    await call(OWNER, "thread_open", { title: "Other", kind: "task", text: "y" });
+    const other = store.list().find((summary) => summary.title === "Other");
+    expect(other).toBeDefined();
+    await expect(
+      store.post(
+        WorkThreadId.parse("thread1"),
+        { type: "parent", parent: other?.id ?? null },
+        { kind: "person" },
+      ),
+    ).rejects.toThrow("has sub-threads of its own");
+    // The agent's list says which is whose.
+    expect(words(await call(OWNER, "thread_read", {}))).toContain(
+      '"Piece a", owner this chat, sub-thread of thread1',
+    );
+  });
 });

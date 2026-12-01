@@ -41,6 +41,14 @@ const OpenParams = z.object({
   kind: WorkThreadKind.exclude(["new", "briefing"]),
   // The person may open a thread with its title only; a chat says what it is about.
   text: z.string().trim().min(1),
+  parent: WorkThreadId.optional(),
+});
+const SplitParams = z.object({
+  id: WorkThreadId,
+  pieces: z
+    .array(OpenParams.omit({ parent: true }))
+    .min(2)
+    .max(8),
 });
 const ReadParams = z.object({
   id: WorkThreadId.optional(),
@@ -90,7 +98,8 @@ const progressIn = (summary: WorkThreadSummary): string =>
 /** One row of the list as the agent reads it. */
 function rowOf(summary: WorkThreadSummary, chat: ThreadId): string {
   const waits = summary.unanswered === 0 ? "" : `, ${summary.unanswered} question(s) unanswered`;
-  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${waits}`;
+  const under = (summary.parent ?? null) === null ? "" : `, sub-thread of ${summary.parent}`;
+  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${waits}${under}`;
 }
 
 /** One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`). */
@@ -137,6 +146,10 @@ function entryLines(
       return `${head} handed it to ${entry.owner === null ? "no chat" : entry.owner === chat ? "this chat" : `chat ${entry.owner}`}`;
     case "kind":
       return `${head} made it a ${entry.kind}`;
+    case "parent":
+      return entry.parent === null
+        ? `${head} took it out of its parent thread`
+        : `${head} put it under thread ${entry.parent}`;
   }
 }
 
@@ -353,6 +366,23 @@ export async function answerThreadCall(
         if (!link.success) return refused(issues(link.error));
         await post(parsed.data.id, { type: "link", link: link.data });
         return said(`Linked to thread ${parsed.data.id}.`);
+      }
+      case "thread_split": {
+        const parsed = SplitParams.safeParse(params);
+        if (!parsed.success) return refused(issues(parsed.error));
+        const from = thread(parsed.data.id);
+        // One level: a sub-thread's pieces go under its own parent.
+        const parent = from.parent ?? from.id;
+        const opened: WorkThreadSummary[] = [];
+        for (const piece of parsed.data.pieces)
+          opened.push(await store.open({ ...piece, owner: chat.threadId, parent }, by));
+        // The parent's note is read by the person: titles only. The chat gets the ids to post in each.
+        const titles = opened.map((one) => `- ${one.title}`).join("\n");
+        await post(parent, { type: "update", text: `Split into sub-threads:\n${titles}` });
+        const lines = opened.map((one) => `- ${one.id} "${one.title}"`).join("\n");
+        return said(
+          `Split thread ${parent} into ${opened.length} sub-threads:\n${lines}\nWork and post in each with its id; the parent stays open over them.`,
+        );
       }
     }
   } catch (error) {

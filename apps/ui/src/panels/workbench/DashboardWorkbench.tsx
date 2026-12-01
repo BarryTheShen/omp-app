@@ -11,7 +11,15 @@ import {
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
-import { FILTERS, type Filter, filtered, tabName, useWorkThreadList } from "./threads";
+import {
+  FILTERS,
+  type Filter,
+  filtered,
+  nested,
+  subsOf,
+  tabName,
+  useWorkThreadList,
+} from "./threads";
 import { ThreadRow, ThreadView } from "./WorkbenchPanel";
 
 /** A chat's group in the list: its id, its name, and its threads in the list's order. */
@@ -142,7 +150,7 @@ export function DashboardWorkbench({
                 )}
               </div>
               <ul className="flex flex-col gap-0.5">
-                {group.threads.map((thread) => (
+                {nested(group.threads).map(({ thread, under }) => (
                   // The thread shown on the right is marked as a list marks where you are: a bar at its edge.
                   <li
                     key={thread.id}
@@ -153,7 +161,16 @@ export function DashboardWorkbench({
                         : undefined
                     }
                   >
-                    <ThreadRow thread={thread} onOpen={() => setPicked(thread.id)} />
+                    <ThreadRow
+                      thread={thread}
+                      under={under}
+                      subs={subsOf(list.threads, thread.id)}
+                      partOf={
+                        list.threads.find((one) => one.id === (thread.parent ?? null))?.title ??
+                        null
+                      }
+                      onOpen={() => setPicked(thread.id)}
+                    />
                   </li>
                 ))}
               </ul>
@@ -172,6 +189,7 @@ export function DashboardWorkbench({
             chat={null}
             {...(onOpenChat === undefined ? {} : { openChat: onOpenChat })}
             onBack={() => setPicked(null)}
+            onOpenThread={setPicked}
             listBeside
           />
         ) : (

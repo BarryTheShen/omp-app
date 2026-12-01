@@ -194,6 +194,9 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     case "kind":
       summary.kind = entry.kind;
       break;
+    case "parent":
+      summary.parent = entry.parent;
+      break;
   }
   const words = wordsOf(entry);
   if (words !== null) summary.last = { type: entry.type, text: cut(words), at: entry.at };
@@ -221,6 +224,7 @@ function started(id: WorkThreadId, entry: WorkThreadEntry & { type: "created" })
       last: null,
       entries: 0,
       heardAt: null,
+      parent: entry.parent ?? null,
     },
     entries: [],
     asks: new Map(),
@@ -373,6 +377,7 @@ export class WorkThreadStore {
     return this.#serial(async () => {
       const id = WorkThreadId.parse(this.#newId());
       if (this.#threads.has(id)) throw new WorkThreadRefused(`thread ${id} exists already`);
+      if (args.parent !== undefined) this.#checkParent(null, args.parent);
       const images = await this.#saveImages(id, "e1", uploads);
       const entry = WorkThreadEntry.parse({
         ...args,
@@ -404,6 +409,7 @@ export class WorkThreadStore {
       const kept = this.#threads.get(id);
       if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
       check(kept, post);
+      if (post.type === "parent") this.#checkParent(id, post.parent);
       if (uploads.length > 0 && post.type !== "message")
         throw new WorkThreadRefused("only a message carries images");
       const entryId = `e${kept.entries.length + 1}`;
@@ -420,6 +426,32 @@ export class WorkThreadStore {
       this.#tell(kept.summary);
       return { summary: kept.summary, entry };
     });
+  }
+
+  /**
+   * A parent a thread may go under (`child`: the thread, null for one being opened): one that is there, not the thread
+   * itself, not a sub-thread (one level), not the daily briefing; and a thread with sub-threads of its own does not
+   * become one. Null (out of its parent) always may.
+   */
+  #checkParent(child: WorkThreadId | null, parent: WorkThreadId | null): void {
+    if (parent === null) return;
+    const found = this.#threads.get(parent)?.summary;
+    if (found === undefined) throw new WorkThreadRefused(`there is no thread ${parent}`);
+    if (parent === child) throw new WorkThreadRefused("a thread is not its own sub-thread");
+    if (found.kind === "briefing")
+      throw new WorkThreadRefused("the daily briefing has no sub-threads");
+    if ((found.parent ?? null) !== null)
+      throw new WorkThreadRefused(
+        `thread ${parent} is a sub-thread of ${found.parent}: put it under that one (one level)`,
+      );
+    if (child === null) return;
+    if (this.#threads.get(child)?.summary.kind === "briefing")
+      throw new WorkThreadRefused("the daily briefing is no sub-thread");
+    for (const kept of this.#threads.values())
+      if (kept.summary.parent === child)
+        throw new WorkThreadRefused(
+          `thread ${child} has sub-threads of its own: it cannot become one (one level)`,
+        );
   }
 
   /** Where an image of a thread is kept (`<id>.files/<name>`), for a chat to read it with its own tools. */

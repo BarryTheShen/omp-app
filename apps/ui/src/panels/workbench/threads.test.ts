@@ -4,8 +4,10 @@ import { describe, expect, test } from "vitest";
 import {
   afterChange,
   afterSend,
+  nested,
   sharedListOf,
   sinceText,
+  subsOf,
   threadFromMessage,
   withChange,
 } from "./threads";
@@ -151,6 +153,34 @@ describe("a change heard by Workbench", () => {
     expect(afterChange(shown, { id: a, summary: summary({ id: "a", entries: 3 }) })).toBeNull();
     expect(afterChange(shown, { id: a })).toBeNull();
     expect(afterChange(null, { id: a, summary: seen })).toBeNull();
+  });
+});
+
+describe("sub-threads in a list", () => {
+  const parent = summary({ id: "p" });
+  const a = summary({ id: "a", parent: "p" as never });
+  const b = summary({ id: "b", parent: "p" as never, state: "closed" });
+  const other = summary({ id: "o" });
+
+  test("each sits right under its parent, in the list's order; the rest keep theirs", () => {
+    expect(nested([a, other, parent, b]).map((row) => [row.thread.id, row.under])).toEqual([
+      ["o", false],
+      ["p", false],
+      ["a", true],
+      ["b", true],
+    ]);
+  });
+
+  test("a sub-thread whose parent is not in the list (a closed parent on the Open tab) keeps its own place", () => {
+    expect(nested([other, a]).map((row) => [row.thread.id, row.under])).toEqual([
+      ["o", false],
+      ["a", false],
+    ]);
+  });
+
+  test("a parent counts its sub-threads, open or closed, in the whole list", () => {
+    expect(subsOf([parent, a, b, other], "p")).toEqual({ total: 2, closed: 1 });
+    expect(subsOf([parent, a, b, other], "o")).toEqual({ total: 0, closed: 0 });
   });
 });
 

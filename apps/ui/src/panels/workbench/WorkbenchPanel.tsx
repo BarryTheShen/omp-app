@@ -67,7 +67,9 @@ import {
   isNew,
   litColor,
   litOf,
+  nested,
   sinceText,
+  subsOf,
   tabName,
   threadFromMessage,
   traceWorkbench,
@@ -114,6 +116,12 @@ const STATE_LABELS: Record<WorkThreadState, string> = { open: "Open", closed: "C
 
 const kindLabel = (kind: WorkThreadKind): string =>
   kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
+
+/** A thread's title by its id in the list, or null (none, or not in it). */
+const titleOf = (
+  threads: readonly WorkThreadSummary[],
+  id: WorkThreadId | null | undefined,
+): string | null => (id == null ? null : (threads.find((one) => one.id === id)?.title ?? null));
 
 /** Each kind's mark, as a repository's labels: seen at a glance in the list and the thread's head. */
 const KIND_ICONS: Record<WorkThreadKind, LucideIcon> = {
@@ -254,6 +262,7 @@ export function WorkbenchPanel({
         chat={chat}
         openChat={openChat}
         onBack={() => setView({ kind: "list" })}
+        onOpenThread={(next) => setView({ kind: "thread", id: next })}
         focusReply={justOpened === view.id}
       />
     );
@@ -301,10 +310,13 @@ export function WorkbenchPanel({
           </p>
         ) : (
           <ul aria-label="Thread list" className="flex flex-col gap-1 px-2 pb-2">
-            {shown.map((thread) => (
+            {nested(shown).map(({ thread, under }) => (
               <li key={thread.id}>
                 <ThreadRow
                   thread={thread}
+                  under={under}
+                  subs={subsOf(list.threads, thread.id)}
+                  partOf={titleOf(list.threads, thread.parent)}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
                 />
               </li>
@@ -442,14 +454,24 @@ function ProgressBar({ thread }: { readonly thread: WorkThreadSummary }): ReactN
 /**
  * A thread in the list: its kind's mark, lit amber while it waits on you and in the accent while its chat added something
  * since you read it (`litOf`), its title and how long ago it moved; under them what waits on you (its unanswered
- * questions) or how far it is, and its latest words.
+ * questions) or how far it is, how many of its sub-threads are closed, and its latest words. A sub-thread sits indented
+ * under its parent (`under`); one listed apart from it names it ("Part of …").
  */
 export function ThreadRow({
   thread,
   onOpen,
+  under = false,
+  subs,
+  partOf = null,
 }: {
   readonly thread: WorkThreadSummary;
   readonly onOpen: () => void;
+  /** Shown right under its parent, indented. */
+  readonly under?: boolean;
+  /** Its sub-threads: how many, how many closed. */
+  readonly subs?: { readonly total: number; readonly closed: number };
+  /** Its parent's title, when it is a sub-thread. */
+  readonly partOf?: string | null;
 }): ReactNode {
   const now = useMinute();
   const waiting = waitsOnYou(thread);
@@ -457,13 +479,14 @@ export function ThreadRow({
   const lit = litOf(waiting, fresh);
   const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
   const waits = waiting ? `, waiting on you: ${questions}` : "";
+  const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
   return (
     <button
       type="button"
-      aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}${fresh ? ", new since you read it" : ""}`}
+      aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}${fresh ? ", new since you read it" : ""}${parentSaid}`}
       title={thread.title}
       onClick={onOpen}
-      className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""}`}
+      className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""} ${under ? "ml-4 w-[calc(100%-1rem)] border-l border-l2" : ""}`}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <span
@@ -502,6 +525,14 @@ export function ThreadRow({
             </span>
           )}
         </span>
+      )}
+      {subs !== undefined && subs.total > 0 && (
+        <span className="pl-5 text-xs text-t3">
+          {subs.closed}/{subs.total} sub-thread{subs.total === 1 ? "" : "s"} closed
+        </span>
+      )}
+      {partOf !== null && !under && (
+        <span className="line-clamp-1 pl-5 text-xs text-t3">Part of {partOf}</span>
       )}
       {thread.last !== null && (
         <span className="line-clamp-1 pl-5 text-xs text-t3">{thread.last.text}</span>
@@ -662,6 +693,7 @@ export function ThreadView({
   chat,
   openChat,
   onBack,
+  onOpenThread,
   listBeside = false,
   focusReply = false,
 }: {
@@ -671,12 +703,16 @@ export function ThreadView({
   readonly chat: ChatController | null;
   readonly openChat?: (target: ChatTarget) => void;
   readonly onBack: () => void;
+  /** Opens another thread in its place: a sub-thread from its parent, the parent from a sub-thread. */
+  readonly onOpenThread?: (id: WorkThreadId) => void;
   /** The list stands beside the thread on a wide page (the dashboard): Back shows only when it does not. */
   readonly listBeside?: boolean;
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
 }): ReactNode {
   const read = useWorkThread(client, id);
+  // Its parent and its sub-threads, from the list every part of the page shares.
+  const all = useWorkThreadList(client).list?.threads ?? [];
   const [reply, setReply] = useKeptText(client, `reply:${id}`);
   const [replyImages, setReplyImages] = useState<readonly Attachment[]>([]);
   const latestReply = useRef(reply);
@@ -833,6 +869,15 @@ export function ThreadView({
             ))}
           </ul>
         )}
+        {(summary.parent ?? null) !== null && onOpenThread !== undefined && (
+          <button
+            type="button"
+            className="self-start px-1 text-left text-xs text-t2 underline-offset-2 hover:text-t1 hover:underline"
+            onClick={() => onOpenThread(summary.parent as WorkThreadId)}
+          >
+            Part of {titleOf(all, summary.parent) ?? "another thread"}
+          </button>
+        )}
       </header>
       {/* What stops the chat scrolls with the timeline, so a big plan or question never pushes the reply box away. */}
       <div
@@ -847,6 +892,22 @@ export function ThreadView({
           <div className="shrink-0 pt-2">
             <ChatStops controller={chat} />
           </div>
+        )}
+        {onOpenThread !== undefined && all.some((one) => one.parent === id) && (
+          <section aria-label="Sub-threads" className="flex shrink-0 flex-col gap-1 px-2 pt-2">
+            <h3 className="px-1 text-xs font-medium text-t2">
+              Sub-threads · {subsOf(all, id).closed}/{subsOf(all, id).total} closed
+            </h3>
+            <ul className="flex flex-col gap-0.5">
+              {all
+                .filter((one) => one.parent === id)
+                .map((one) => (
+                  <li key={one.id}>
+                    <ThreadRow thread={one} onOpen={() => onOpenThread(one.id)} />
+                  </li>
+                ))}
+            </ul>
+          </section>
         )}
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
