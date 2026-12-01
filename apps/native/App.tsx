@@ -1,9 +1,10 @@
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { connect } from "./src/connection";
+import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { colors } from "./src/theme";
@@ -33,21 +34,23 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.app}>
-        {server === undefined ? (
-          <ActivityIndicator style={styles.center} color={colors.muted} />
-        ) : server === null ? (
-          <PairScreen onPaired={paired} notice={notice} />
-        ) : (
-          <Connected server={server} onForget={forget} />
-        )}
-        <StatusBar style="light" />
-      </SafeAreaView>
+      {server === undefined || server === null ? (
+        <SafeAreaView style={styles.app}>
+          {server === undefined ? (
+            <ActivityIndicator style={styles.app} color={colors.muted} />
+          ) : (
+            <PairScreen onPaired={paired} notice={notice} />
+          )}
+        </SafeAreaView>
+      ) : (
+        <Connected server={server} onForget={forget} />
+      )}
+      <StatusBar style="light" />
     </SafeAreaProvider>
   );
 }
 
-/** The link to a paired server and its state (M1); the chat list comes here next. */
+/** The link to a paired server, for as long as the app is paired with it. */
 function Connected({
   server,
   onForget,
@@ -55,13 +58,15 @@ function Connected({
   server: SavedServer;
   onForget: (why?: string | null) => void;
 }) {
+  const [client, setClient] = useState<AppClient | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    const client: AppClient = connect(server);
-    setState(client.connectionState);
-    const stop = client.onConnectionState((event) => {
+    const next = connect(server);
+    setClient(next);
+    setState(next.connectionState);
+    const stop = next.onConnectionState((event) => {
       if (event.refusal === "unpaired") {
         onForget("This iPhone is no longer paired with the server. Pair it again.");
         return;
@@ -71,31 +76,25 @@ function Connected({
     });
     return () => {
       stop();
-      client.dispose();
+      next.dispose();
     };
   }, [server, onForget]);
 
-  return (
-    <View style={styles.connected}>
-      <Text style={styles.title}>{new URL(server.origin).host}</Text>
-      <Text style={styles.note} testID="connection-state">
-        {state === "open" ? "Connected" : state}
-      </Text>
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-      <Pressable accessibilityRole="button" onPress={() => onForget()} style={styles.forget}>
-        <Text style={styles.forgetLabel}>Forget this server</Text>
-      </Pressable>
-    </View>
-  );
+  const askToForget = useCallback(() => {
+    Alert.alert(
+      new URL(server.origin).host,
+      "Forget this server? The app pairs again before it can reach it.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Forget", style: "destructive", onPress: () => onForget() },
+      ],
+    );
+  }, [server, onForget]);
+
+  if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
+  return <Navigator client={client} state={state} problem={problem} onForget={askToForget} />;
 }
 
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
-  center: { flex: 1 },
-  connected: { flex: 1, padding: 24, gap: 10, justifyContent: "center" },
-  title: { color: colors.text, fontSize: 22, fontWeight: "600" },
-  note: { color: colors.muted, fontSize: 16 },
-  problem: { color: colors.danger, fontSize: 15 },
-  forget: { marginTop: 24, paddingVertical: 12 },
-  forgetLabel: { color: colors.accent, fontSize: 17 },
 });

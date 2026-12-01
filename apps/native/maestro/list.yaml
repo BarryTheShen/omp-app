@@ -1,0 +1,24 @@
+# The list: the newer chat first; a tap opens it under its title; the edge swipe goes back.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Fix the build"
+    timeout: 30000
+- assertVisible:
+    text: "Plan the trip"
+    below:
+      text: "Fix the build"
+- takeScreenshot: list
+- tapOn: "Fix the build"
+- extendedWaitUntil:
+    visible: "The chat's messages come in M3."
+    timeout: 10000
+- takeScreenshot: chat-open
+- swipe:
+    start: 2%, 50%
+    end: 80%, 50%
+    duration: 300
+- extendedWaitUntil:
+    visible: "Plan the trip"
+    timeout: 10000
+- assertVisible: "Chats"

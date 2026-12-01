@@ -4,6 +4,7 @@ appId: app.ompapp.native
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Connected"
+    visible: "Fix the build"
     timeout: 30000
+- assertVisible: "Chats"
 - takeScreenshot: relaunched

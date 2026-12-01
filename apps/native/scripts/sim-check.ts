@@ -7,7 +7,7 @@
  *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -16,7 +16,7 @@ const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
 const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
 const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
-
+const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -59,6 +59,45 @@ const dirs = {
   logs: join(root, "logs"),
 };
 await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
+// Two chats in the server's folder, as omp writes them: "Plan the trip" an hour older than "Fix the build". The list
+// shows the newer first.
+const { sessionBucketPath } = (await import(SESSION_PATHS)) as {
+  sessionBucketPath: (cwd: string, sessionsRoot: string) => string;
+};
+const bucket = sessionBucketPath(dirs.workspace, join(dirs.agent, "sessions"));
+await mkdir(bucket, { recursive: true });
+const SEEDED = [
+  { title: "Plan the trip", hoursAgo: 2, ask: "Plan a weekend trip", answer: "Here is a plan." },
+  {
+    title: "Fix the build",
+    hoursAgo: 1,
+    ask: "Why does the build fail?",
+    answer: "A missing import.",
+  },
+];
+for (const chat of SEEDED) {
+  const id = crypto.randomUUID();
+  const at = new Date(Date.now() - chat.hoursAgo * 3_600_000);
+  const file = join(bucket, `${at.toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
+  const lines = [
+    {
+      type: "session",
+      version: 3,
+      id,
+      timestamp: at.toISOString(),
+      cwd: dirs.workspace,
+      title: chat.title,
+    },
+    { type: "message", id: `${id}-u`, message: { role: "user", content: chat.ask } },
+    {
+      type: "message",
+      id: `${id}-a`,
+      message: { role: "assistant", stopReason: "stop", content: chat.answer },
+    },
+  ];
+  await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  await utimes(file, at, at);
+}
 
 const serverFile = join(root, "server.ts");
 await writeFile(
@@ -153,6 +192,11 @@ await step("pairs with a one-time code and connects with its key", async () => {
   const paired = list.devices.filter((device) => device.kind === "iphone-app");
   if (paired.length !== 1) throw new Error(`${paired.length} iPhone devices listed`);
   return `device ${paired[0]?.id}`;
+});
+
+await step("lists the chats newest first, opens one and swipes back", async () => {
+  flow("list");
+  return undefined;
 });
 
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
