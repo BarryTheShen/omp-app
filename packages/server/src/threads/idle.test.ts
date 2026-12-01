@@ -57,4 +57,32 @@ describe("quick questions close by themselves", () => {
       quiet.id,
     );
   });
+
+  test("the person's word last keeps a question open until the chat answers; the chat's reply starts the 15 minutes", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "idle-"));
+    roots.push(root);
+    const clock = { now: 1_000 };
+    const store = await WorkThreadStore.open(root, { now: () => clock.now });
+    const PERSON: WorkThreadAuthor = { kind: "person" };
+    // Opened by the person and never answered: no timer closes it.
+    const asked = await store.open(
+      { title: "Update less often?", kind: "question", text: "x", owner: CHAT },
+      PERSON,
+    );
+    clock.now += QUESTION_IDLE_MS * 3;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([]);
+    // The chat answers: 15 minutes after its reply it closes, not before.
+    await store.post(asked.id, { type: "update", text: "Yes, done." }, AGENT);
+    const answeredAt = clock.now;
+    clock.now = answeredAt + QUESTION_IDLE_MS - 1;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([]);
+    // The person writes again before then: open until the chat answers that too.
+    await store.post(asked.id, { type: "message", text: "One more thing" }, PERSON);
+    clock.now = answeredAt + QUESTION_IDLE_MS * 4;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([]);
+    await store.post(asked.id, { type: "update", text: "Done too." }, AGENT);
+    clock.now += QUESTION_IDLE_MS;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([asked.id]);
+  });
 });

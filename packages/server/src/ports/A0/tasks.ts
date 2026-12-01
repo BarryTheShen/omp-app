@@ -6,6 +6,7 @@ import {
   type MoveTaskArgs,
   QueuedTask,
   type StreamKey,
+  splitAppNotice,
   streamKey,
   TASKS_KEPT,
   type TaskId,
@@ -48,8 +49,11 @@ export interface TaskQueueDeps {
   readonly timer?: ProcessTimer;
   readonly load: () => Promise<readonly QueuedTask[]>;
   readonly save: (tasks: readonly QueuedTask[]) => Promise<void>;
-  /** Sends the message, into the chat (opened again from its file if need be) or a new chat of the folder. */
-  readonly deliver: (target: TaskTarget, text: string) => Promise<TaskDelivery>;
+  /**
+   * Sends the message, into the chat (opened again from its file if need be) or a new chat of the folder. With `steer`,
+   * also into a running turn, as the person's message while the chat works.
+   */
+  readonly deliver: (target: TaskTarget, text: string, steer: boolean) => Promise<TaskDelivery>;
   /** When the 5-hour window of the chat's provider next resets (epoch ms), from the last reading; null: not known. */
   readonly resetOf: (threadId: ThreadId) => Promise<number | null>;
   /** Hears each change of the list. */
@@ -254,11 +258,18 @@ export class TaskQueue {
         const looked = new Set<string>();
         for (const task of this.#waiting()) {
           const line = lineOf(task);
-          // A chat's first waiting task goes first; one in flight lets none of them go.
-          if (looked.has(line) || this.#inFlight.has(line)) continue;
-          looked.add(line);
+          // A notice (a thread's message, an access answer, a wake-up) goes into the chat as soon as it can take one,
+          // also during a turn, as it would have gone at first: it starts no turn of its own, so it holds no chat's line
+          // and waits for none. Waiting for a free chat lost Workbench's messages to a chat that worked on for hours
+          // (2026-12-01: queued while it compacted, never sent). Anything else waits for the chat to be free.
+          const notice = splitAppNotice(task.text) !== null;
+          if (!notice) {
+            // A chat's first waiting task goes first; one in flight lets none of them go.
+            if (looked.has(line) || this.#inFlight.has(line)) continue;
+            looked.add(line);
+          }
           if (!this.#due(task, now)) continue;
-          const delivery = await this.#deps.deliver(task.target, task.text).catch(
+          const delivery = await this.#deps.deliver(task.target, task.text, notice).catch(
             (failure: unknown): TaskDelivery => ({
               outcome: "gone",
               problem: failure instanceof Error ? failure.message : String(failure),
@@ -266,7 +277,7 @@ export class TaskQueue {
           );
           if (this.#closed) return;
           if (delivery.outcome === "sent") {
-            this.#inFlight.set(`chat:${delivery.threadId}`, this.#deps.now());
+            if (!notice) this.#inFlight.set(`chat:${delivery.threadId}`, this.#deps.now());
             this.#replace({
               ...task,
               state: "sent",

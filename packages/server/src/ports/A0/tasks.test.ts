@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AppFailure, type FolderPath, type QueuedTask, type ThreadId } from "@omp-app/contracts";
+import {
+  AppFailure,
+  type FolderPath,
+  type QueuedTask,
+  type ThreadId,
+  withAppNotice,
+} from "@omp-app/contracts";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   TASK_RESET_GRACE_MS,
@@ -67,12 +73,12 @@ function setup(more: Partial<TaskQueueDeps> = {}) {
     timer,
     load: async () => [],
     save: async () => undefined,
-    deliver: async (target, text) => {
+    deliver: async (target, text, steer) => {
       const key = target.kind === "chat" ? target.threadId : `new:${target.folder}`;
       const outcome = answers.get(key)?.shift() ?? "sent";
       if (outcome === "gone") return { outcome, problem: "The chat is no longer on the server." };
       if (outcome !== "sent") return { outcome };
-      sent.push(`${key}: ${text}`);
+      sent.push(`${key}: ${text}${steer ? " (steered)" : ""}`);
       return {
         outcome,
         threadId: (target.kind === "chat" ? target.threadId : "new-chat") as ThreadId,
@@ -104,6 +110,23 @@ describe("the task queue (#14)", () => {
     queue.onTurnEnd(A);
     await settle();
     expect(sent).toEqual(["chat-a: first for A", "chat-b: for B", "chat-a: second for A"]);
+  });
+
+  test("a notice goes into a working chat as soon as it can take one, steered in, past the chat's waiting task", async () => {
+    const { timer, sent, answers, queue } = setup();
+    const notice = withAppNotice("thread", "The person wrote in a thread.");
+    await queue.add({ text: "first for A", target: toChat(A), when: free });
+    await queue.add({ text: "second for A", target: toChat(A), when: free });
+    // The chat compacts when the notice first comes: it waits a look, then goes during the turn the first task started.
+    answers.set(A, ["busy"]);
+    await queue.add({ text: notice, target: toChat(A), when: free });
+    await settle();
+    await timer.advance(TASKS_TICK_MS);
+    expect(sent).toEqual(["chat-a: first for A", `chat-a: ${notice} (steered)`]);
+    // The plain task still waits for the turn to end.
+    queue.onTurnEnd(A);
+    await settle();
+    expect(sent.at(-1)).toBe("chat-a: second for A");
   });
 
   test("a busy, paused or held chat keeps its task waiting, and it goes at a later look once the chat is free", async () => {

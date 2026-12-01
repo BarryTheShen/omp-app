@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Thread messages reach a busy chat; questions wait for the chat's answer before closing (#134). */
+const WORKBENCH_REACH_TOUR: Tour = {
+  id: "workbench-reach-2026-12-01",
+  title: "Your thread messages always arrive",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Never lost, never closed unanswered",
+      text: "What you write or answer in <b>Workbench</b> reaches its chat even while the chat is busy compacting or paused: it goes in as soon as the chat can take it, in the middle of its work. A question thread now closes 15 minutes after the chat's reply, never while your words are unanswered.",
+      action: next,
+    },
+  ],
+};
+
 /** Dialogs sized to their words in the Linux desktop app; the pairing prompt says what Allow gives (#133). */
 const DIALOGS_FIT_TOUR: Tour = {
   id: "dialogs-fit-2026-12-01",
@@ -4357,6 +4373,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-reach",
+    when: "2026-12-01T03:22:00Z",
+    summary:
+      "What you write or answer in a Workbench thread reaches its chat even when the chat was busy (compacting, paused) at that moment: it goes in within half a minute of the chat being able to take it, in the middle of its work, where before it could wait for hours. Question threads close 15 minutes after the chat's reply, never while your words in them are unanswered.",
+    tours: [WORKBENCH_REACH_TOUR],
+  },
   {
     id: "2026-12-01-dialogs-fit",
     when: "2026-12-01T01:46:00Z",

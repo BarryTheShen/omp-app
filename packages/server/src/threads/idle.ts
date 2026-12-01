@@ -2,9 +2,9 @@ import type { WorkThreadId } from "@omp-app/contracts";
 import type { WorkThreadStore } from "./store";
 
 /**
- * How long a quick question (a thread of kind Question) stays open with nothing new and nothing waiting on the person:
- * 15 minutes (an hour until 2026-12-01, a day until 2026-11-30). Chats leave their answered question threads open for
- * it, so the answer can be read and followed up first.
+ * How long a quick question (a thread of kind Question) stays open after the chat's last word, with nothing from the
+ * person since and nothing waiting on them: 15 minutes (an hour until 2026-12-01, a day until 2026-11-30). Chats leave
+ * their answered question threads open for it, so the answer can be read and followed up first.
  */
 export const QUESTION_IDLE_MS = 15 * 60 * 1000;
 /** How often the server looks for them: a question closes within a minute of its 15. */
@@ -13,18 +13,22 @@ const APP = { kind: "app" } as const;
 
 /** What the app writes in a quick question it closes. */
 export const IDLE_CLOSED_TEXT =
-  "Closed after 15 minutes without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.";
+  "Closed 15 minutes after the chat's last reply, with nothing from you since: a quick question closes by itself once it is answered. Reopen it to go on.";
 
 /** Every note the app has left closing a question, this one and the ones before: none is a row's preview. */
 export const IDLE_CLOSED_TEXTS: ReadonlySet<string> = new Set([
   IDLE_CLOSED_TEXT,
+  "Closed after 15 minutes without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.",
   "Closed after an hour without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.",
   "Closed after a day without activity: a quick question closes by itself once nothing in it waits on you. Reopen it to go on.",
 ]);
 
 /**
- * Closes the quick questions that are done with: open threads of kind Question with no unanswered question and no entry
- * for an hour. Bugs, features and tasks hold real work and are never closed on a timer. Answers the threads closed.
+ * Closes the quick questions that are done with: open threads of kind Question whose last word is the chat's, 15
+ * minutes old, with no question waiting on the person. The person's own word last (a message, an answer, a reopen)
+ * keeps it open until the chat answers: a question is never closed unanswered (the person, 2026-12-01: "Questions should be
+ * closed after 15 minutes of inactivity from u (after its answered) rather than from me"). The app's own entries are
+ * not words. Bugs, features and tasks hold real work and are never closed on a timer. Answers the threads closed.
  */
 export async function closeIdleQuestions(
   store: WorkThreadStore,
@@ -33,7 +37,11 @@ export async function closeIdleQuestions(
   const closed: WorkThreadId[] = [];
   for (const thread of store.list()) {
     if (thread.kind !== "question" || thread.state !== "open" || thread.unanswered > 0) continue;
-    if (now - thread.updatedAt < QUESTION_IDLE_MS) continue;
+    const last = store
+      .read(thread.id)
+      ?.entries.filter((entry) => entry.by.kind !== "app")
+      .at(-1);
+    if (last === undefined || last.by.kind !== "chat" || now - last.at < QUESTION_IDLE_MS) continue;
     await store.post(thread.id, { type: "update", text: IDLE_CLOSED_TEXT }, APP);
     await store.post(thread.id, { type: "state", state: "closed" }, APP);
     closed.push(thread.id);

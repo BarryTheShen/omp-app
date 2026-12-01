@@ -932,7 +932,7 @@ export async function createCompositionServer(
   const taskQueue = new TaskQueue({
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
-    deliver: (target, text) => a0Runtime.tasks.deliver(target, text),
+    deliver: (target, text, steer) => a0Runtime.tasks.deliver(target, text, { steer }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
     changed: () => publish(TASKS_CHANGED, { at: Date.now() }),
     logger,
