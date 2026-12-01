@@ -782,6 +782,7 @@ function Shell({
                   onView={setView}
                   onShown={showChatView}
                   linkedChat={linkedChat}
+                  running={running}
                   workspaces={workspaces}
                   strip={listHidden || short}
                   stripLeading={

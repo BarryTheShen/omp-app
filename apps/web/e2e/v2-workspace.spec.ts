@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, realTest, startNewChat } from "./real-omp";
+import { expect, realTest, sendPrompt, startNewChat } from "./real-omp";
 
 /**
  * The new UI's workspaces (#2791) on real omp: tabs on top, always shown, each made of windows; a window is blank, with
@@ -76,6 +76,47 @@ realTest.describe("new UI workspace", () => {
       await expect(blanks(page)).toHaveCount(0);
       await expect(boxes(page)).toHaveCount(2);
 
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "after a reload a workspace not yet in front opens its chat only when it comes to the front, with its messages",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await opened(page, 1);
+      await sendPrompt(boxes(page).first(), "Kept in the first workspace");
+      await expect(shown(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+
+      await chats(page).getByRole("button", { name: "New workspace" }).click();
+      await expect(workspaces(page)).toHaveCount(2);
+      await startNewChat(page);
+      await expect(shown(page).getByRole("textbox", { name: "Message" })).toHaveAttribute(
+        "placeholder",
+        "Message omp",
+        { timeout: 120_000 },
+      );
+
+      await page.reload();
+      await expect(shown(page).getByRole("textbox", { name: "Message" })).toHaveAttribute(
+        "placeholder",
+        "Message omp",
+        { timeout: 120_000 },
+      );
+      // Out of sight, the first workspace's chat has not opened: its transcript draws nothing of it yet (the list and
+      // the workspace's name may still show its title).
+      const hidden = page.locator("[data-tab][data-hidden]");
+      await page.waitForTimeout(3_000);
+      await expect(
+        hidden.getByLabel("Transcript").getByText("Kept in the first workspace"),
+      ).toHaveCount(0);
+
+      await workspaces(page).first().click();
+      await expect(
+        shown(page).getByLabel("Transcript").getByText("Kept in the first workspace"),
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(shown(page).getByLabel("Transcript").getByText("pong")).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

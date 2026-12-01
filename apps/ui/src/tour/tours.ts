@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Workspaces open their chats when first in front (#140). */
+const WORKSPACES_LATE_OPEN_TOUR: Tour = {
+  id: "workspaces-late-open-2026-12-01",
+  title: "Faster start with many workspaces",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Chats open when you get to them",
+      text: "After a reload or a restart, only the workspace in front opens its chats at once; the others open theirs the first time you bring them to the front. A chat that works or waits for you opens at once wherever it is.",
+      action: next,
+    },
+  ],
+};
+
 /** References to SiYuan blocks in replies (#142). */
 const SIYUAN_REFERENCES_TOUR: Tour = {
   id: "siyuan-references-2026-12-01",
@@ -4501,6 +4517,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workspaces-late-open",
+    when: "2026-12-01T07:20:00Z",
+    summary:
+      "The app is ready sooner after a reload or a restart with many workspaces: only the one in front opens its chats at once, the others when you first bring them to the front. A chat that works or waits for you still opens at once, so its questions and notifications come as before.",
+    tours: [WORKSPACES_LATE_OPEN_TOUR],
+  },
   {
     id: "2026-12-01-siyuan-references",
     when: "2026-12-01T06:50:00Z",

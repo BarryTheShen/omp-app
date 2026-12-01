@@ -22,6 +22,7 @@ import type { ComposerHandle } from "../chat/Composer";
 import { useChatTitle } from "../chat/chatTitle";
 import { ChatController, type ChatTarget } from "../chat/controller";
 import { LinkReopens } from "../chat/reopens";
+import type { ChatSnapshot } from "../chat/store";
 import { inbox } from "../inbox/inbox";
 import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import {
@@ -175,6 +176,12 @@ export function ChatPanel({
   } | null>(null);
   const controller =
     opened?.chat === params.chat && opened.attempt === attempt ? opened.controller : null;
+  /**
+   * The open (chat and attempt) the gate let through: only then is the chat drawn. A pane in a workspace not yet in front
+   * draws nothing: seven such chats each drawing an empty chat froze a page coming back for most of a second.
+   */
+  const [through, setThrough] = useState<string | null>(null);
+  const drawn = controller !== null && through === `${params.chat}:${attempt}`;
   const root = useRef<HTMLDivElement | null>(null);
 
   // A controller only when the pane is given another chat, or opens its chat afresh; the same chat gaining its id keeps
@@ -190,10 +197,14 @@ export function ChatPanel({
     setOpened({ chat: params.chat, attempt, controller: next });
     controllers.set(api.id, next);
     let current = true;
+    const key = `${params.chat}:${attempt}`;
     if (kept === undefined)
-      void openGate.wait(api.id).then(() => {
-        if (current) void next.open();
+      void openGate.wait(api.id, containerApi.id).then(() => {
+        if (!current) return;
+        setThrough(key);
+        void next.open();
       });
+    else setThrough(key);
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
         api.updateParameters({
@@ -222,13 +233,13 @@ export function ChatPanel({
 
   // Once the pane's message box is drawn, the keys that move between panes can put the caret in it.
   useEffect(() => {
-    if (controller === null) return;
+    if (controller === null || !drawn) return;
     return focus.register(api.id, () => {
       const box = root.current?.querySelector<HTMLTextAreaElement>("textarea");
       box?.focus();
       return box !== null && box !== undefined && document.activeElement === box;
     });
-  }, [controller, api.id, focus]);
+  }, [controller, drawn, api.id, focus]);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click only puts the caret in the message box, as Tab does
@@ -241,7 +252,7 @@ export function ChatPanel({
         if (paneClickTakesCaret(event)) focus.request(api.id);
       }}
     >
-      {controller !== null && (
+      {controller !== null && drawn && (
         <PaneChat
           key={`${params.chat}:${attempt}`}
           controller={controller}
@@ -253,9 +264,37 @@ export function ChatPanel({
           inView={paneInView}
         />
       )}
+      {controller !== null && !drawn && (
+        <PaneTitle controller={controller} api={api} onPaneChanged={onPaneChanged} />
+      )}
       <PaneModeOutline api={api} />
     </div>
   );
+}
+
+/** A chat not drawn yet has no messages to name it by. */
+const NO_ENTRIES: ChatSnapshot["entries"] = [];
+
+/**
+ * The name of a chat not drawn yet (its workspace never in front): its window's tab and its workspace are named as the
+ * chat list names it, from the saved title alone, without opening the chat.
+ */
+function PaneTitle({
+  controller,
+  api,
+  onPaneChanged,
+}: {
+  readonly controller: ChatController;
+  readonly api: IDockviewPanelProps<ChatPanelParams>["api"];
+  readonly onPaneChanged: () => void;
+}): ReactNode {
+  const title = useChatTitle(controller, NO_ENTRIES);
+  useEffect(() => {
+    if (api.title === title) return;
+    api.setTitle(title);
+    onPaneChanged();
+  }, [api, title, onPaneChanged]);
+  return null;
 }
 
 function PaneChat({

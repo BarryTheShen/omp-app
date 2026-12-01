@@ -1,5 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { ChatSessionPort, type FolderPath, type ThreadId } from "@omp-app/contracts";
+import {
+  ChatSessionPort,
+  type FolderPath,
+  type RunningChat,
+  type ThreadId,
+} from "@omp-app/contracts";
 import {
   type DockviewApi,
   type DockviewGroupPanel,
@@ -235,6 +240,7 @@ export function Workspace({
   strip = true,
   workspaces,
   linkedChat = null,
+  running = [],
   ref,
 }: {
   readonly client: AppClient;
@@ -254,6 +260,11 @@ export function Workspace({
    * shown workspace is ready, as a click in the list opens it.
    */
   readonly linkedChat?: ChatTarget | null;
+  /**
+   * The chats that run on the server (D1): on a desktop, one that works or waits for you opens even in a workspace not
+   * yet in front, so what it asks reaches you as it did before workspaces opened only once shown.
+   */
+  readonly running?: readonly RunningChat[];
   readonly ref: Ref<WorkspaceHandle>;
 }): ReactNode {
   const onShownRef = useRef(onShown);
@@ -475,9 +486,13 @@ export function Workspace({
       api.maximizeGroup(panel);
   }, []);
 
-  /** The pane in front of a tab opens its chat: on a phone the only one that does (`openGate`). */
+  /**
+   * The tab came to the front, or its pane in front changed: its panes open their chats (on a desktop all of them, on a
+   * phone the one in front; `openGate`). A tab never in front opens none.
+   */
   const allowFront = useCallback(
     (api: DockviewApi) => {
+      openGate.showView(api.id);
       const front = api.activePanel;
       if (front !== undefined && isChatPane(front)) openGate.allow(front.id);
     },
@@ -1164,8 +1179,26 @@ export function Workspace({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the workspaces open are what changes the report
   useEffect(() => report(), [tabIds, report]);
 
-  // Leaving the phone layout (a tablet turned, a window made wider) opens every pane that waited.
+  // Leaving the phone layout (a tablet turned, a window made wider) opens every pane that waited in a workspace shown.
   useEffect(() => openGate.setEveryPane(!phone), [openGate, phone]);
+
+  // A workspace never in front opens no chat (`openGate`), except one that works or waits for you: its question and its
+  // notification come as before. An idle chat there opens once its workspace comes to the front.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: workspaces made ready bring panes to look through
+  useEffect(() => {
+    if (phone) return;
+    const busy = new Set(
+      running
+        .filter((chat) => chat.state === "working" || chat.state === "waiting")
+        .map((chat) => chat.threadId),
+    );
+    if (busy.size === 0) return;
+    for (const api of apis.current.values())
+      for (const panel of api.panels) {
+        const target = paramsOf(panel.params)?.target;
+        if (target?.kind === "existing" && busy.has(target.threadId)) openGate.allow(panel.id);
+      }
+  }, [running, readyApis, phone, openGate]);
 
   // kitty's keys for windows and tabs (`keys/table.ts`). They work from the message box too.
   const keys: Options = { enableOnFormTags: true, preventDefault: true, enabled: !phone };
