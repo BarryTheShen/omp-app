@@ -10,6 +10,7 @@ import type {
   HostDialogAnswer,
   HostDialogRequest,
 } from "@omp-app/contracts/chat-host";
+import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { NativeChat } from "./chat";
@@ -25,6 +26,7 @@ export function QuestionCard({ chat, request }: { chat: NativeChat; request: Hos
     setProblem(null);
     try {
       await chat.answer(request.id, value);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {

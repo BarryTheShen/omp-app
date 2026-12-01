@@ -2,6 +2,7 @@
  * The message box: Send to an idle chat; while omp works, Queue (the message waits for the reply's end) or, with
  * nothing typed, Stop (the queued messages come back into the box). A message that fails to send comes back too.
  */
+import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ChatQueue } from "../../ui/src/chat/store";
@@ -23,6 +24,7 @@ export function Composer({
   const queued = queue.steering.length + queue.followUp.length;
 
   async function send(mode: "steer" | "followUp") {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const value = text;
     setText("");
     setProblem(null);
@@ -35,6 +37,7 @@ export function Composer({
   }
 
   async function stop() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProblem(null);
     try {
       const back = await chat.stop();

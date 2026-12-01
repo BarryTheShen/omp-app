@@ -5,12 +5,16 @@
  */
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
-import { memo, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { openMessageMenu } from "./messageMenu";
 import { colors } from "./theme";
+
+/** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
+export const SelectTextContext = createContext<(text: string) => void>(() => {});
 
 const markdownStyle: MarkdownStyle = {
   paragraph: { color: colors.text, fontSize: 16, lineHeight: 23, marginBottom: 8 },
@@ -48,7 +52,7 @@ function Md({ text, streaming = false }: { text: string; streaming?: boolean }) 
       flavor="github"
       markdownStyle={markdownStyle}
       streamingAnimation={streaming}
-      selectable
+      selectable={false}
       onLinkPress={({ url }) => void Linking.openURL(url)}
     />
   );
@@ -102,8 +106,17 @@ function Reply({
   streaming: boolean;
 }) {
   const last = message.content.length - 1;
+  const selectText = useContext(SelectTextContext);
+  const words = message.content
+    .flatMap((block) => (block.type === "text" && block.text.trim() !== "" ? [block.text] : []))
+    .join("\n\n");
   return (
-    <View style={styles.reply}>
+    <Pressable
+      style={styles.reply}
+      disabled={words === ""}
+      onLongPress={() => openMessageMenu(words, selectText)}
+      delayLongPress={350}
+    >
       {message.content.map((block, index) => {
         const key = `${index}`;
         switch (block.type) {
@@ -136,11 +149,12 @@ function Reply({
           {message.stopReason === "aborted" ? "Stopped" : (message.errorMessage ?? "Failed")}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
 function UserMessage({ content }: { content: string }) {
+  const selectText = useContext(SelectTextContext);
   const notice = splitAppNotice(content);
   if (notice !== null)
     return (
@@ -158,18 +172,18 @@ function UserMessage({ content }: { content: string }) {
           {context.title ?? context.host}
         </Text>
       )}
-      <View style={styles.user}>
-        {text.trim() === "" ? null : (
-          <Text style={styles.userText} selectable>
-            {text}
-          </Text>
-        )}
+      <Pressable
+        style={styles.user}
+        onLongPress={() => openMessageMenu(text, selectText)}
+        delayLongPress={350}
+      >
+        {text.trim() === "" ? null : <Text style={styles.userText}>{text}</Text>}
         {files.map((file) => (
           <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
             📎 {file.name}
           </Text>
         ))}
-      </View>
+      </Pressable>
     </View>
   );
 }
