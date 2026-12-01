@@ -17,6 +17,20 @@ export const WORK_THREAD_QUESTIONS_MAX = 20;
 export const WORK_THREAD_OPTIONS_MAX = 20;
 export const WORK_THREAD_LABEL_MAX = 200;
 export const WORK_THREAD_STEPS_MAX = 50;
+export const WORK_THREAD_TAGS_MAX = 12;
+
+/**
+ * A tag on a thread (#146): a short word as the person or a chat named it, kept lowercase (letters and digits, then
+ * also `.`, `-`, `_`), so `iOS` and `ios` are one tag.
+ */
+export const WorkThreadTag = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(32)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u, "expected a tag: letters and digits, then . - _");
+export const WorkThreadTags = z.array(WorkThreadTag).max(WORK_THREAD_TAGS_MAX);
 
 /** A thread's id: short, so an agent can carry it (`thread_update {id}`). */
 export const WorkThreadId = z
@@ -246,6 +260,8 @@ const KindPost = z.strictObject({
  * out of it (null). One level: a sub-thread has no sub-threads.
  */
 const ParentPost = z.strictObject({ type: z.literal("parent"), parent: WorkThreadId.nullable() });
+/** The thread's tags from now on, the whole set (none: an empty one). */
+const TagsPost = z.strictObject({ type: z.literal("tags"), tags: WorkThreadTags });
 
 export const WorkThreadPost = z.discriminatedUnion("type", [
   UpdatePost,
@@ -259,6 +275,7 @@ export const WorkThreadPost = z.discriminatedUnion("type", [
   OwnerPost,
   KindPost,
   ParentPost,
+  TagsPost,
 ]);
 export type WorkThreadPost = z.infer<typeof WorkThreadPost>;
 
@@ -295,6 +312,7 @@ export const WorkThreadEntry = z.discriminatedUnion("type", [
   OwnerPost.extend(EntryHead),
   KindPost.extend(EntryHead),
   ParentPost.extend(EntryHead),
+  TagsPost.extend(EntryHead),
 ]);
 export type WorkThreadEntry = z.infer<typeof WorkThreadEntry>;
 
@@ -326,6 +344,8 @@ export const WorkThreadSummary = z.strictObject({
   seenAt: z.number().optional(),
   /** The thread this one is a sub-thread of; null or absent (an older server): none. */
   parent: WorkThreadId.nullable().optional(),
+  /** Its tags, in the order given; absent from an older server or before any. */
+  tags: z.array(WorkThreadTag).optional(),
 });
 export type WorkThreadSummary = z.infer<typeof WorkThreadSummary>;
 
@@ -432,6 +452,19 @@ export const WorkThreadsPort = definePort({
     setKind: {
       args: z.strictObject({ ...ById, kind: WorkThreadSortedKind }),
       result: WorkThreadSummary,
+    },
+    /** The person sets the thread's tags, the whole set; its chat is not told (tags are for finding, not for work). */
+    setTags: {
+      args: z.strictObject({ ...ById, tags: WorkThreadTags }),
+      result: WorkThreadSummary,
+    },
+    /**
+     * The threads whose title, tags or any entry's words hold every word of `query` (case aside), newest first; the page
+     * filters by kind, state, tag and owner itself.
+     */
+    search: {
+      args: z.strictObject({ query: z.string().trim().min(1).max(200) }),
+      result: z.strictObject({ ids: z.array(WorkThreadId) }),
     },
     /** Hands the thread to another chat (null: the main chat takes it). */
     setOwner: {

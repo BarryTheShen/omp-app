@@ -15,6 +15,14 @@ import { appToolDefinition } from "./tool-definition";
 import type { HostRequests } from "./ui-context";
 
 const ID = { type: "string", description: "The thread's id" } as const;
+/** A thread's tags (#146), the whole set: what the user finds threads by in Workbench's search (`tag:ios`). */
+const TAGS = {
+  type: "array",
+  items: { type: "string" },
+  maxItems: 12,
+  description:
+    "The thread's tags, the whole set (an empty list takes them off): short lowercase words (letters and digits, then . - _), as the user would search for it, such as the area or the device (ios, workbench)",
+} as const;
 const PROGRESS = {
   type: "object",
   description:
@@ -70,6 +78,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The thread this one is a sub-thread of (a piece of a bundled request); thread_split opens several at once",
         },
+        tags: TAGS,
       },
       required: ["title", "kind", "text"],
     },
@@ -105,6 +114,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "What the thread is about, when it has no kind yet or the one it has does not fit",
         },
+        tags: TAGS,
       },
       required: ["id"],
     },

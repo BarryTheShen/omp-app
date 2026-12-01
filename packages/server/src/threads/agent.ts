@@ -11,6 +11,7 @@ import {
   WorkThreadPost,
   WorkThreadStateWritten,
   type WorkThreadSummary,
+  WorkThreadTags,
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
@@ -42,11 +43,12 @@ const OpenParams = z.object({
   // The person may open a thread with its title only; a chat says what it is about.
   text: z.string().trim().min(1),
   parent: WorkThreadId.optional(),
+  tags: WorkThreadTags.optional(),
 });
 const SplitParams = z.object({
   id: WorkThreadId,
   pieces: z
-    .array(OpenParams.omit({ parent: true }))
+    .array(OpenParams.omit({ parent: true, tags: true }))
     .min(2)
     .max(8),
 });
@@ -58,6 +60,7 @@ const IdParams = z.object({ id: WorkThreadId });
 const UpdateParams = z.object({
   id: WorkThreadId,
   kind: WorkThreadKind.exclude(["new", "briefing"]).optional(),
+  tags: WorkThreadTags.optional(),
 });
 const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
 const ResolveParams = z.object({
@@ -99,7 +102,8 @@ const progressIn = (summary: WorkThreadSummary): string =>
 function rowOf(summary: WorkThreadSummary, chat: ThreadId): string {
   const waits = summary.unanswered === 0 ? "" : `, ${summary.unanswered} question(s) unanswered`;
   const under = (summary.parent ?? null) === null ? "" : `, sub-thread of ${summary.parent}`;
-  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${waits}${under}`;
+  const tags = (summary.tags ?? []).length === 0 ? "" : `, tags ${(summary.tags ?? []).join(", ")}`;
+  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${waits}${under}${tags}`;
 }
 
 /** One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`). */
@@ -150,6 +154,10 @@ function entryLines(
       return entry.parent === null
         ? `${head} took it out of its parent thread`
         : `${head} put it under thread ${entry.parent}`;
+    case "tags":
+      return entry.tags.length === 0
+        ? `${head} took its tags off`
+        : `${head} tagged it ${entry.tags.join(", ")}`;
   }
 }
 
@@ -210,12 +218,15 @@ export async function answerThreadCall(
       case "thread_open": {
         const parsed = OpenParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
+        const { tags, ...opening } = parsed.data;
         const summary = await store
-          .open({ ...parsed.data, owner: chat.threadId }, by)
+          .open({ ...opening, owner: chat.threadId }, by)
           .catch((error: unknown) => {
             if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
             throw error;
           });
+        if (tags !== undefined && tags.length > 0)
+          await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
         return said(
           `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
         );
@@ -252,12 +263,30 @@ export async function answerThreadCall(
       case "thread_update": {
         const parsed = UpdateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { id, kind } = parsed.data;
+        const { id, kind, tags } = parsed.data;
         const { text, progress } = params as { text?: unknown; progress?: unknown };
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
         if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
-        if (kind !== undefined && text === undefined && progress === undefined)
-          return said(`Thread ${id} is a ${kind} now.`);
+        const next = tags === undefined ? undefined : [...new Set(tags)];
+        if (next !== undefined && JSON.stringify(next) !== JSON.stringify(thread(id).tags ?? []))
+          await post(id, { type: "tags", tags: next });
+        if (
+          (kind !== undefined || next !== undefined) &&
+          text === undefined &&
+          progress === undefined
+        )
+          return said(
+            [
+              kind === undefined ? null : `Thread ${id} is a ${kind} now.`,
+              next === undefined
+                ? null
+                : next.length === 0
+                  ? `Thread ${id} has no tags now.`
+                  : `Thread ${id} is tagged ${next.join(", ")}.`,
+            ]
+              .filter((line) => line !== null)
+              .join(" "),
+          );
         const entry = await post(id, {
           type: "update",
           text,

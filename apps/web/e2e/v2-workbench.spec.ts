@@ -543,4 +543,67 @@ realTest.describe("Workbench", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "search finds threads by any entry's words and by typed filters; tags come from the chat and the thread's Tag button (#146)",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"Scroll jumps","kind":"bug","text":"x","tags":["iOS"]}',
+      );
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+      await send(page, 'call_tool thread_open {"title":"Release notes","kind":"task","text":"y"}');
+      const second = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+ "Release/);
+      await expect(second).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await second.textContent()) ?? "")?.[1] ?? "";
+      await send(page, `call_tool thread_update {"id":"${id}","text":"The zebra build passed"}`);
+      await send(page, `call_tool thread_update {"id":"${id}","text":"Later words"}`);
+      await expect(transcript(page).getByText(/tool said: Posted e3/)).toBeVisible({
+        timeout: 90_000,
+      });
+
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = workbench(page);
+      const search = panel.getByRole("searchbox", { name: "Search threads" });
+      const rows = panel.getByRole("list", { name: "Thread list" }).getByRole("button");
+      await expect(rows).toHaveCount(2);
+      // A word only an earlier update holds (the row shows the latest): the server finds it.
+      await search.fill("zebra");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toHaveAccessibleName(/^Release notes/);
+      // The chat's tag, typed as a filter.
+      await search.fill("tag:ios");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toHaveAccessibleName(/^Scroll jumps/);
+      await expect(panel.getByRole("tab", { name: "Open 1" })).toBeVisible();
+
+      // A tag from the thread's own button: a chip, and a line in its timeline.
+      await search.fill("");
+      await rows.filter({ hasText: "Release notes" }).click();
+      const thread = panel.getByRole("region", { name: "Thread: Release notes" });
+      await thread.getByRole("button", { name: "Tag", exact: true }).click();
+      await page.getByRole("combobox", { name: "Tag" }).fill("Docs");
+      await page.getByRole("option", { name: "Make “docs”" }).click();
+      const tags = thread.getByRole("list", { name: "Tags" });
+      await expect(tags).toContainText("docs");
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("tagged it docs");
+      await panel.getByRole("button", { name: "Threads", exact: true }).first().click();
+
+      // The Filter menu writes the same words into the box.
+      await panel.getByRole("button", { name: "Filter" }).click();
+      await page.getByRole("menuitemcheckbox", { name: "docs" }).click();
+      await page.keyboard.press("Escape");
+      await expect(search).toHaveValue("tag:docs ");
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toHaveAccessibleName(/^Release notes/);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

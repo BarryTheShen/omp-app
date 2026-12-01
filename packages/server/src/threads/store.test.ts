@@ -109,6 +109,53 @@ describe("Workbench threads", () => {
     ]);
   });
 
+  test("keep a thread's tags as its last tags entry set them, once each, and after a restart", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const thread = await store.open(
+      { title: "Scroll jumps", kind: "bug", text: "On the phone", owner: CHAT },
+      AGENT,
+    );
+    expect(thread.tags).toBeUndefined();
+    await store.post(thread.id, { type: "tags", tags: ["iOS", "phone", "ios"] }, YOU);
+    expect(store.read(thread.id)?.summary.tags).toEqual(["ios", "phone"]);
+    await store.post(thread.id, { type: "tags", tags: [] }, YOU);
+    expect(store.read(thread.id)?.summary.tags).toEqual([]);
+    await store.post(thread.id, { type: "tags", tags: ["scroll"] }, AGENT);
+    expect((await open(root)).read(thread.id)?.summary.tags).toEqual(["scroll"]);
+    await expect(
+      store.post(thread.id, { type: "tags", tags: ["two words"] }, YOU),
+    ).rejects.toThrow();
+  });
+
+  test("are found by every word of a search in their title, tags or any entry, newest activity first", async () => {
+    const root = await folder();
+    const clock = { now: 1_000 };
+    const store = await open(root, clock);
+    const scroll = await store.open(
+      { title: "Scroll jumps", kind: "bug", text: "The chat jumps while reading", owner: CHAT },
+      YOU,
+    );
+    clock.now = 2_000;
+    const release = await store.open(
+      { title: "Release 0.3", kind: "task", text: "Build and install", owner: CHAT },
+      AGENT,
+    );
+    clock.now = 3_000;
+    await store.post(release.id, { type: "update", text: "The iPhone build passed" }, AGENT);
+    await store.post(scroll.id, { type: "tags", tags: ["iphone"] }, YOU);
+    clock.now = 4_000;
+    await store.post(release.id, ASK, AGENT);
+
+    expect(store.search("IPHONE")).toEqual([release.id, scroll.id]);
+    expect(store.search("iphone jumps")).toEqual([scroll.id]);
+    expect(store.search("build passed")).toEqual([release.id]);
+    // A question's words and its choices count too ("Build it before or after?").
+    expect(store.search("before")).toEqual([release.id]);
+    expect(store.search("nothing-like-this")).toEqual([]);
+    expect(store.search("   ")).toEqual([]);
+  });
+
   test("read the states older releases wrote as open or closed", async () => {
     const root = await folder();
     const store = await open(root);

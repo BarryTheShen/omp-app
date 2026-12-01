@@ -121,6 +121,33 @@ function wordsOf(entry: WorkThreadEntry): string | null {
   }
 }
 
+/** Every word of an entry a search can find (#146): its text, its questions and their choices, an answer, a link. */
+function searchText(entry: WorkThreadEntry): string {
+  switch (entry.type) {
+    case "created":
+    case "message":
+    case "update":
+      return entry.text;
+    case "question":
+      return entry.questions
+        .flatMap((question) => [
+          question.header ?? "",
+          question.question,
+          question.context ?? "",
+          ...question.options.map((option) => `${option.label} ${option.description ?? ""}`),
+        ])
+        .join("\n");
+    case "answer":
+      return [...entry.answer.picked, entry.answer.typed ?? "", entry.answer.note ?? ""].join("\n");
+    case "link":
+      return Object.values(entry.link)
+        .filter((value): value is string => typeof value === "string")
+        .join(" ");
+    default:
+      return "";
+  }
+}
+
 /**
  * Whether an entry can be new to the person: one a chat or the app added that says or asks something, moves the
  * progress or links something (a new thread from a chat too). Their own entries, answers handed over, owner moves and
@@ -205,6 +232,9 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
       break;
     case "parent":
       summary.parent = entry.parent;
+      break;
+    case "tags":
+      summary.tags = [...new Set(entry.tags)];
       break;
   }
   const words = wordsOf(entry);
@@ -345,6 +375,32 @@ export class WorkThreadStore {
       this.#tell(kept.summary);
       return kept.summary;
     });
+  }
+
+  /**
+   * The threads whose title, tags or any entry's words hold every word of `query` (case aside), the one with the latest
+   * entry first: what the search box of Workbench finds (#146).
+   */
+  search(query: string): WorkThreadId[] {
+    const words = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((word) => word !== "");
+    if (words.length === 0) return [];
+    return [...this.#threads.values()]
+      .filter((kept) => {
+        const text = [
+          kept.summary.title,
+          ...(kept.summary.tags ?? []),
+          ...kept.entries.map(searchText),
+        ]
+          .join("\n")
+          .toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
+      .map((kept) => kept.summary)
+      .sort((left, right) => right.updatedAt - left.updatedAt || (right.id < left.id ? -1 : 1))
+      .map((summary) => summary.id);
   }
 
   /** The threads, the one with the latest entry first. */

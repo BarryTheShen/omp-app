@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
+import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import {
   FILTERS,
   type Filter,
@@ -21,6 +22,7 @@ import {
   useWorkThreadList,
 } from "./threads";
 import { ThreadRow, ThreadView } from "./WorkbenchPanel";
+import { WorkbenchSearch } from "./WorkbenchSearch";
 
 /** A chat's group in the list: its id, its name, and its threads in the list's order. */
 interface ChatGroup {
@@ -47,6 +49,10 @@ export function DashboardWorkbench({
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
+  // The side panel's search (#146), over every chat's threads; the chat picker narrows them as before.
+  const [searchText, setSearchText] = useState("");
+  const query = parseQuery(searchText);
+  const found = useThreadSearch(client, query.words);
   if (missing && list === null)
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
@@ -54,7 +60,9 @@ export function DashboardWorkbench({
   const names = new Map((list.chats ?? []).map((one) => [one.threadId as string, one.title]));
   const nameOf = (owner: ThreadId | null): string =>
     owner === null ? "No chat" : (names.get(owner) ?? "A chat");
-  const mine = list.threads.filter((thread) => chat === ALL || thread.owner === chat);
+  const ofChat = list.threads.filter((thread) => chat === ALL || thread.owner === chat);
+  const searching = !emptyQuery(query);
+  const mine = ofChat.filter((thread) => matchesQuery(thread, query, found));
   const groups: ChatGroup[] = [];
   for (const thread of filtered(mine, filter)) {
     const group = groups.find((one) => one.threadId === thread.owner);
@@ -117,9 +125,14 @@ export function DashboardWorkbench({
             </SelectContent>
           </Select>
         </div>
+        <WorkbenchSearch text={searchText} onText={setSearchText} threads={ofChat} />
         {groups.length === 0 ? (
           <p className="px-1 py-2 text-sm text-t3">
-            {filter === "Open" ? "No open threads." : "No closed threads."}
+            {searching
+              ? `No ${filter === "Open" ? "open" : "closed"} thread matches.`
+              : filter === "Open"
+                ? "No open threads."
+                : "No closed threads."}
           </p>
         ) : (
           groups.map((group) => (

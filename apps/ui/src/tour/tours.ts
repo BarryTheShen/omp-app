@@ -3159,6 +3159,22 @@ const LITE_EDITS_TOUR: Tour = {
   ],
 };
 
+/** Workbench search, filters and tags (#146). */
+const WORKBENCH_SEARCH_TOUR: Tour = {
+  id: "workbench-search-2026-12-01",
+  title: "Find threads",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Search, filters, tags",
+      text: "In <b>Workbench</b>, the box under the tabs searches every thread's words, and takes filters such as <code>kind:bug</code>, <code>tag:ios</code> or <code>is:waiting</code>; <b>Filter</b> beside it writes them for you. Under a thread's title, <b>＋ Tag</b> tags it.",
+      action: next,
+    },
+  ],
+};
+
 /** Workspaces open their chats when first in front (#140). */
 const WORKSPACES_LATE_OPEN_TOUR: Tour = {
   id: "workspaces-late-open-2026-12-01",
@@ -4565,6 +4581,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-search",
+    when: "2026-12-01T09:20:00Z",
+    summary:
+      "Workbench can search: words found in any thread's entries, filters such as kind:bug, tag:ios and is:waiting, and tags you add under a thread's title.",
+    tours: [WORKBENCH_SEARCH_TOUR],
+  },
   {
     id: "2026-12-01-thread-tools-live",
     when: "2026-12-01T08:45:00Z",

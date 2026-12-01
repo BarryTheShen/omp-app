@@ -70,6 +70,8 @@ import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptText, useKeptValue } from "./kept";
+import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
+import { ThreadTags } from "./ThreadTags";
 import {
   afterSend,
   FILTERS,
@@ -90,6 +92,7 @@ import {
   waitsOnYou,
 } from "./threads";
 import { WorkbenchBox } from "./WorkbenchBox";
+import { WorkbenchSearch } from "./WorkbenchSearch";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -248,6 +251,10 @@ export function WorkbenchPanel({
     setJustOpened(id);
   };
   const [filter, setFilter] = useState<Filter>("Open");
+  // Workbench's search (#146): words found on the server in every entry, and typed filters, as a repository's issues.
+  const [searchText, setSearchText] = useState("");
+  const query = parseQuery(searchText);
+  const found = useThreadSearch(client, query.words);
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
@@ -289,9 +296,11 @@ export function WorkbenchPanel({
         onCancel={() => setView({ kind: "list" })}
       />
     );
-  const threads = list.threads.filter((thread) => thread.owner === here);
+  const own = list.threads.filter((thread) => thread.owner === here);
+  const searching = !emptyQuery(query);
+  const threads = own.filter((thread) => matchesQuery(thread, query, found));
   const shown = filtered(threads, filter);
-  const stopsShown = filter === "Open" && chat !== null;
+  const stopsShown = filter === "Open" && chat !== null && !searching;
   return (
     <div data-tour="workbench-panel" className="flex h-full min-h-0 flex-col">
       {/* Open and Closed, and New thread at the row's end: one row, as a repository's issues head their list. In a narrow
@@ -316,11 +325,16 @@ export function WorkbenchPanel({
           <span className="hidden @[18rem]:inline">New thread</span>
         </Button>
       </div>
+      <WorkbenchSearch text={searchText} onText={setSearchText} threads={own} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {stopsShown && <ChatStops controller={chat} />}
         {shown.length === 0 && (!stopsShown || stops === 0) ? (
           <p className="px-3 py-2 text-sm text-t3">
-            {filter === "Open" ? "No open threads." : "No closed threads."}
+            {searching
+              ? `No ${filter === "Open" ? "open" : "closed"} thread matches.`
+              : filter === "Open"
+                ? "No open threads."
+                : "No closed threads."}
           </p>
         ) : (
           <ul aria-label="Thread list" className="flex flex-col gap-1 px-2 pb-2">
@@ -916,6 +930,18 @@ export function ThreadView({
             {authorName(summary.createdBy, summary.owner)}
           </span>
         </div>
+        {summary.kind !== "briefing" && (
+          <div className="px-1 text-xs">
+            <ThreadTags
+              client={client}
+              id={id}
+              tags={summary.tags ?? []}
+              all={all}
+              busy={busy}
+              run={run}
+            />
+          </div>
+        )}
         {summary.progress !== null && <Steps progress={summary.progress} />}
         {summary.links.length > 0 && (
           <ul aria-label="Links" className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs">
@@ -1070,6 +1096,11 @@ function eventText(
       };
     case "kind":
       return { icon: Tag, text: `made it a ${kindLabel(entry.kind)}` };
+    case "tags":
+      return {
+        icon: Tag,
+        text: entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
+      };
     default:
       return null;
   }

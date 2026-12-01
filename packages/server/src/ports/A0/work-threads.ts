@@ -442,6 +442,18 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (chat !== null) await deliverTo(chat, kindNotice(summary));
         return summary;
       }),
+    setTags: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, tags } = args as { id: string; tags: string[] };
+        const before = found(id);
+        const next = [...new Set(tags)];
+        if (JSON.stringify(before.tags ?? []) === JSON.stringify(next)) return before;
+        // Tags are for finding threads, not for the work: the chat is not told.
+        const { summary } = await store.post(before.id, { type: "tags", tags: next }, PERSON);
+        return summary;
+      }),
+    search: (args: unknown): Promise<{ ids: WorkThreadId[] }> =>
+      Promise.resolve({ ids: store.search((args as { query: string }).query) }),
     setOwner: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, owner } = args as { id: string; owner: ThreadId | null };
