@@ -7,6 +7,10 @@
  * page's text to the output folder; the run ends with `report.md` and fails when a step failed.
  *
  *   bun apps/ios/scripts/sim-check.ts <simulator udid> <output folder>
+ *
+ * With `SIM_RELAY=1` it also runs GlanceKit's live relay tests (`apps/ios/glance-kit`, what the watch asks of the
+ * iPhone app, on a key of its own); with `SIM_WATCH_UDID` (a watch simulator paired with this iPhone) and
+ * `SIM_WATCH_APP` (the built watch app), the watch app sends requests through the iPhone app to this server.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -492,6 +496,11 @@ await step("sends a message and the fake model answers, its box above the keyboa
     `(document.activeElement instanceof HTMLElement && document.activeElement.blur(), window.__kb = 0, window.Capacitor.Plugins.Keyboard.addListener("keyboardDidShow", (info) => { window.__kb = info.keyboardHeight; }), "listening")`,
   );
   await sleep(1_500);
+  // Every write to the message box, with what made it: the sent text came back in the box in 2 of 4 runs
+  // (2026-12-01), and only here (the real phone never did it). The page's own setter, wrapped once.
+  await page.evaluate(
+    `(() => { if (window.__boxLog) return "already"; window.__boxLog = []; const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value"); const t0 = performance.now(); Object.defineProperty(HTMLTextAreaElement.prototype, "value", { configurable: true, get: d.get, set(v) { if (this.getAttribute("aria-label") === "Message") window.__boxLog.push(Math.round(performance.now() - t0) + "ms " + JSON.stringify(String(v).slice(0, 60)) + " <- " + (new Error().stack || "").split("\\n").slice(1, 10).join(" | ")); return d.set.call(this, v); } }); return "hooked"; })()`,
+  );
   await act(`__sim.fill("Message", "Say hello from the simulator")`);
   await act(`__sim.click("Send")`);
   // The fake model answers "pong" to a message it has no rule for.
@@ -500,6 +509,14 @@ await step("sends a message and the fake model answers, its box above the keyboa
     `${hasText("Say hello from the simulator")} && /\\bpong\\b/.test(document.querySelector('[aria-label="Transcript"]')?.innerText ?? "")`,
     60_000,
   );
+  await sleep(2_000);
+  const writes = await page.evaluate<string>(`(window.__boxLog || []).join("\\n")`);
+  await writeFile(join(OUT, "box-writes.txt"), `${writes}\n`);
+  const left = await page.evaluate<string>(
+    `document.querySelector('[aria-label="Message"]')?.value ?? ""`,
+  );
+  if (left === "Say hello from the simulator")
+    throw new Error("the sent text came back in the message box (box-writes.txt names each write)");
   // The box being typed in sits above the keyboard, not behind it (`resize: "none"` left it behind, 2026-12-01).
   await waitFor(
     "the message box above the keyboard",
@@ -721,6 +738,155 @@ await step("the server's own pages again: the app is current and its banner gone
   // A refusal a later look no longer finds takes its banner with it.
   await waitFor("no refusal banner", `!(${hasText("could not take them")})`, 90_000);
 });
+
+// ---- The widget and the watch (#112 glance) ---------------------------------------------------------------------------
+
+if (process.env.SIM_RELAY === "1")
+  await step("GlanceKit's relay does what the watch does, against this server", async () => {
+    const code = (await own("/pair/new-code", {})) as { code: string };
+    if (server === undefined) throw new Error("no server");
+    // Paired as the iPhone app pairs (its origin, the key kept by the app), as another device than the app itself.
+    const answer = await fetch(`${server.url}/pair/code`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "capacitor://localhost" },
+      body: JSON.stringify({
+        code: code.code,
+        name: "GlanceKit relay test",
+        kind: "browser",
+        keep: "host",
+      }),
+    });
+    const paired = (await answer.json()) as { status: string; key?: string };
+    if (paired.key === undefined)
+      throw new Error(`pairing: ${answer.status} ${JSON.stringify(paired)}`);
+    const run = spawnSync(
+      "swift",
+      ["test", "--package-path", join(ROOT, "apps/ios/glance-kit"), "--filter", "RelayLiveTests"],
+      {
+        encoding: "utf8",
+        timeout: 300_000,
+        env: {
+          ...process.env,
+          // Each test's lines as they come: a run that is stopped still shows where it was.
+          NSUnbufferedIO: "YES",
+          OMP_TEST_SERVER: server.url,
+          OMP_TEST_KEY: paired.key,
+          OMP_TEST_FOLDER: dirs.workspace,
+        },
+      },
+    );
+    await writeFile(join(OUT, "relay-live.txt"), `${run.stdout}\n${run.stderr}`);
+    const summary = `${run.stdout}${run.stderr}`
+      .match(/Executed \d+ tests?, with \d+ failures?[^\n]*/g)
+      ?.at(-1);
+    if (
+      run.status !== 0 ||
+      summary === undefined ||
+      / with [1-9]/.test(summary) ||
+      /skipped/i.test(summary)
+    )
+      throw new Error(
+        `swift test: exit ${run.status}, ${summary ?? "no summary"} (relay-live.txt)`,
+      );
+    return summary;
+  });
+
+const watchUdid = process.env.SIM_WATCH_UDID || undefined;
+const watchApp = process.env.SIM_WATCH_APP || undefined;
+if (watchUdid !== undefined && watchApp !== undefined) {
+  const WATCH_BUNDLE = `${BUNDLE}.watchkitapp`;
+  /**
+   * Runs the watch app with one request (`-omp-test-request`) and returns its reply as the watch recorded it, with the
+   * launch it came on. A watch app just installed may launch before the watch and the iPhone can talk (WatchConnectivity
+   * settles a little later), so a launch with no reply in 75 s is tried once more.
+   */
+  async function fromTheWatch(request: unknown): Promise<{
+    ok: boolean;
+    problem?: string;
+    glance?: { threads: { title: string; kind: string }[]; open: number };
+    launch: number;
+  }> {
+    const data = simctl("get_app_container", watchUdid as string, WATCH_BUNDLE, "data").trim();
+    const file = join(data, "Documents", "test-reply.json");
+    const encoded = Buffer.from(JSON.stringify(request)).toString("base64");
+    for (let launch = 1; launch <= 2; launch += 1) {
+      spawnSync("xcrun", ["simctl", "terminate", watchUdid as string, WATCH_BUNDLE]);
+      spawnSync("rm", ["-f", file]);
+      simctl("launch", watchUdid as string, WATCH_BUNDLE, "-omp-test-request", encoded);
+      const until = Date.now() + 75_000;
+      while (Date.now() < until) {
+        try {
+          return { ...JSON.parse(readFileSync(file, "utf8")), launch };
+        } catch {
+          await sleep(1_000);
+        }
+      }
+    }
+    // What the two simulators said meanwhile, for the next look: whether the watch sent, WatchConnectivity carried it,
+    // and the iPhone app heard it (on 2026-12-01 the server saw no connection from the iPhone app at all).
+    const predicate =
+      'process == "App" OR process CONTAINS "OmpWatch" OR process == "wcd" OR subsystem CONTAINS "WatchConnectivity"';
+    for (const [name, sim] of [
+      ["iphone", udid],
+      ["watch", watchUdid as string],
+    ] as const) {
+      const shown = spawnSync(
+        "xcrun",
+        [
+          "simctl",
+          "spawn",
+          sim,
+          "log",
+          "show",
+          "--last",
+          "4m",
+          "--style",
+          "compact",
+          "--predicate",
+          predicate,
+        ],
+        { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
+      );
+      writeFileSync(join(OUT, `watch-step-log-${name}.txt`), `${shown.stdout}${shown.stderr}`);
+    }
+    throw new Error(
+      "the watch recorded no reply on two launches of 75 s (iPhone not reachable from the watch?); logs in watch-step-log-*.txt",
+    );
+  }
+
+  await step("the watch reads what waits through the iPhone app", async () => {
+    simctl("install", watchUdid, watchApp);
+    const reply = await fromTheWatch({ refresh: {} });
+    if (!reply.ok) throw new Error(`refused: ${reply.problem}`);
+    spawnSync("xcrun", ["simctl", "io", watchUdid, "screenshot", join(OUT, "watch-home.png")]);
+    return `${reply.glance?.open ?? "?"} open thread(s), on launch ${reply.launch}`;
+  });
+
+  await step("the watch asks the main chat something new", async () => {
+    const text = `From the watch simulator ${Date.now()}`;
+    const reply = await fromTheWatch({ ask: { text } });
+    // The throwaway server may have no main chat (the relay step above names one): either a thread or the reason.
+    if (reply.ok) {
+      const made = reply.glance?.threads.find((thread) => thread.title === text);
+      if (made === undefined)
+        throw new Error("asked, but the new question thread is not in the glance");
+      spawnSync("xcrun", ["simctl", "io", watchUdid, "screenshot", join(OUT, "watch-asked.png")]);
+      return `thread "${made.title}" (${made.kind})`;
+    }
+    if (reply.problem === undefined || reply.problem === "")
+      throw new Error("refused with no reason");
+    return `refused with a reason: ${reply.problem}`;
+  });
+
+  await step("the watch's screens with the demo glance", async () => {
+    spawnSync("xcrun", ["simctl", "terminate", watchUdid, WATCH_BUNDLE]);
+    simctl("launch", watchUdid, WATCH_BUNDLE, "-omp-demo");
+    await sleep(5_000);
+    spawnSync("xcrun", ["simctl", "io", watchUdid, "screenshot", join(OUT, "watch-demo.png")]);
+    spawnSync("xcrun", ["simctl", "terminate", watchUdid, WATCH_BUNDLE]);
+    simctl("launch", watchUdid, WATCH_BUNDLE);
+  });
+}
 
 await step("removed on the server: the app asks to pair again and keeps the address", async () => {
   const devices = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };

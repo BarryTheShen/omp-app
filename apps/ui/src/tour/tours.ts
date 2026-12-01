@@ -3479,6 +3479,22 @@ const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
   ],
 };
 
+/** The iPhone widget and the Apple Watch app (#112 glance). */
+const IPHONE_GLANCE_TOUR: Tour = {
+  id: "iphone-glance-2026-11-30",
+  title: "Workbench on your wrist",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Widget and watch",
+      text: "The iPhone app has a <b>widget</b> for the Home and Lock Screen: what waits on you and your open threads; a tap opens the thread. <b>omp-app-watch_&lt;version&gt;.ipa</b> adds an Apple Watch app: answer questions, write in a thread, ask the main chat, close or reopen threads, through your iPhone.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone app (#112): installed from a release's .ipa, current with the server by itself. */
 const IPHONE_APP_TOUR: Tour = {
   id: "iphone-app-2026-11-30",
@@ -4575,6 +4591,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "The iPhone app shows omp app's own icon on the Home Screen instead of a placeholder (from the new release's .ipa).",
     tours: [IPHONE_ICON_TOUR],
+  },
+  {
+    id: "2026-11-30-iphone-glance",
+    when: "2026-12-01T01:11:00Z",
+    summary:
+      "The iPhone app has a Home and Lock Screen widget showing what waits on you in Workbench, and each release carries omp-app-watch_<version>.ipa with an Apple Watch app: answer waiting questions, write in a thread, ask the main chat something new, and close or reopen threads, carried out through the iPhone.",
+    tours: [IPHONE_GLANCE_TOUR],
   },
   {
     id: "2026-12-01-desktop-access-acl",

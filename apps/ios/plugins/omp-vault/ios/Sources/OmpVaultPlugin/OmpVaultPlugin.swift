@@ -18,11 +18,28 @@ public class OmpVaultPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openPages", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "confirmPages", returnType: CAPPluginReturnPromise),
         // Files the page makes, through the share sheet (OmpFiles.swift).
-        CAPPluginMethod(name: "shareFile", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "shareFile", returnType: CAPPluginReturnPromise),
+        // The widget and the watch (WatchRelay.swift in the app).
+        CAPPluginMethod(name: "refreshGlance", returnType: CAPPluginReturnPromise)
     ]
 
     override public func load() {
         OmpPages.launched(bridge)
+        // A tap on the widget (or a link) opens omp app at `ompapp://thread/<id>?chat=<chat>`: the page shows that thread.
+        NotificationCenter.default.addObserver(forName: .capacitorOpenURL, object: nil, queue: .main) { [weak self] note in
+            guard let url = (note.object as? [String: Any])?["url"] as? URL, url.scheme == "ompapp", url.host == "thread",
+                  let id = url.pathComponents.dropFirst().first else { return }
+            let chat = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "chat" }?.value
+            var data: [String: Any] = ["thread": id]
+            if let chat { data["chat"] = chat }
+            self?.notifyListeners("openThread", data: data, retainUntilConsumed: true)
+        }
+    }
+
+    /// Workbench's list changed on the page: the app's native side reads the glance again for the widget and the watch.
+    @objc func refreshGlance(_ call: CAPPluginCall) {
+        NotificationCenter.default.post(name: Notification.Name("app.ompapp.glance.refresh"), object: nil)
+        call.resolve()
     }
 
     private let service = "app.ompapp.client.server"

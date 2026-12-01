@@ -54,6 +54,7 @@ import { isLiteView } from "./lite/lite";
 import { loadable } from "./loadable";
 import { startLookSync } from "./look/sync";
 import { nativeApp } from "./native/app";
+import { useNativeGlance } from "./native/glance";
 import { setPageErrorSink } from "./pageErrors";
 import { reloadPage, traceReloads } from "./pageReload";
 import { PairingScreen } from "./pairing/PairingScreen";
@@ -465,6 +466,15 @@ function Shell({
         );
       },
       [list.sessions, openChat],
+    ),
+  );
+  // The iPhone app's widget and watch: told when Workbench changes; a widget tap opens its thread here.
+  useNativeGlance(
+    client,
+    useCallback((target: ChatTarget) => openChat(target, "front"), [openChat]),
+    useCallback(
+      (id: ThreadId) => list.sessions.find((session) => session.id === id)?.sessionFile ?? null,
+      [list.sessions],
     ),
   );
   /** Stops a running chat (D1); its windows here go blank, as a deleted chat's do, and it stays in its folder's list. */

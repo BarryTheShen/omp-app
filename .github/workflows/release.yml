@@ -382,8 +382,9 @@ jobs:
           cp SHA256SUMS "$bundle.sha256"
           gh release upload "v$VERSION" "$bundle" "$bundle.sha256" --repo "$GITHUB_REPOSITORY"
 
-  # The iPhone app (#112, apps/ios, docs/ios.md): an unsigned omp-app_<version>.ipa of the released commit, built on a
-  # macOS runner with no Apple account; the person's iloader or SideStore signs it when it installs it.
+  # The iPhone app (#112, apps/ios, docs/ios.md): unsigned .ipa files of the released commit, built on a macOS runner
+  # with no Apple account; the person's iloader, SideStore or WatchBridge signs one when it installs it.
+  # omp-app_<version>.ipa holds the app and its widget; omp-app-watch_<version>.ipa the Apple Watch app as well.
   iphone-app:
     needs: release
     if: needs.release.outputs.changed == 'true'
@@ -416,6 +417,12 @@ jobs:
           bun run --cwd apps/ui build
           cd apps/ios && bun x cap sync ios
 
+      - name: Add the widget and watch targets to the Xcode project
+        run: |
+          set -euo pipefail
+          sudo gem install xcodeproj --no-document >/dev/null
+          ruby apps/ios/scripts/glance-targets.rb
+
       - name: Build the unsigned device app, versioned as the release
         working-directory: apps/ios/ios/App
         env:
@@ -423,18 +430,25 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project App.xcodeproj -scheme App -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${VERSION##*.}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -5
           rm -rf Payload && mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Payload/App.app/Info.plist)" = "$VERSION"
+          for plist in Info PlugIns/OmpWidget.appex/Info Watch/OmpWatch.app/Info; do
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "Payload/App.app/$plist.plist")" = "$VERSION"
+          done
+          zip -qr "omp-app-watch_${VERSION}.ipa" Payload
+          rm -rf Payload/App.app/Watch
           zip -qr "omp-app_${VERSION}.ipa" Payload
           shasum -a 256 "omp-app_${VERSION}.ipa" >"omp-app_${VERSION}.ipa.sha256"
+          shasum -a 256 "omp-app-watch_${VERSION}.ipa" >"omp-app-watch_${VERSION}.ipa.sha256"
 
-      - name: Add the .ipa and its checksum to the release
+      - name: Add the .ipa files and their checksums to the release
         working-directory: apps/ios/ios/App
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release.outputs.version }}
-        run: gh release upload "v$VERSION" "omp-app_${VERSION}.ipa" "omp-app_${VERSION}.ipa.sha256" --repo "$GITHUB_REPOSITORY"
+        run: |
+          gh release upload "v$VERSION" "omp-app_${VERSION}.ipa" "omp-app_${VERSION}.ipa.sha256" \
+            "omp-app-watch_${VERSION}.ipa" "omp-app-watch_${VERSION}.ipa.sha256" --repo "$GITHUB_REPOSITORY"
