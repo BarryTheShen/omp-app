@@ -32,6 +32,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { btwQuestion } from "../../ui/src/btw/btw";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
@@ -92,6 +93,7 @@ export function Composer({
   pausedAt,
   held,
   sent,
+  onBtw,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -112,6 +114,8 @@ export function Composer({
   held: readonly string[];
   /** What was sent in this chat, oldest first: the quick panel's Sent. */
   sent: readonly string[];
+  /** `/btw` was typed: the chat's side questions show (Details, Questions). */
+  onBtw: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -346,6 +350,23 @@ export function Composer({
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
     if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
       pauseOrResume();
+      return;
+    }
+    // omp's `/btw`: a side question, answered beside the chat and kept out of it; `/btw` alone shows them.
+    const question = items.length === 0 ? btwQuestion(value) : null;
+    if (question !== null) {
+      if (question === "") {
+        onBtw();
+        return;
+      }
+      try {
+        const record = await chat.askBtw(question);
+        chat.btw.reveal(record.id);
+        onBtw();
+      } catch (error) {
+        setText((current) => joined(value, current));
+        setProblem(error instanceof Error ? error.message : String(error));
+      }
       return;
     }
     const message = withAttached(value, files);

@@ -39,6 +39,7 @@ import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { QuestionCard } from "./Questions";
 import { EditContext, RowView, SelectTextContext } from "./Rows";
+import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 
 /** Within a tenth of the screen of the end, new output keeps the end in view. */
@@ -352,6 +353,9 @@ export function ChatScreen({
                 pointerEvents="box-none"
                 onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
               >
+                {snapshot.toast === null ? null : (
+                  <ToastLine toast={snapshot.toast} onDone={(id) => chat.store.dismissToast(id)} />
+                )}
                 {snapshot.requests[0] === undefined ? null : (
                   <QuestionCard
                     key={snapshot.requests[0].id}
@@ -381,6 +385,7 @@ export function ChatScreen({
                   pausedAt={snapshot.pausedAt}
                   held={snapshot.held}
                   sent={sent}
+                  onBtw={() => setDetails("questions")}
                 />
               </View>
             </View>

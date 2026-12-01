@@ -65,7 +65,8 @@ const markdownStyle: MarkdownStyle = {
   blockquote: { borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
 } as MarkdownStyle;
 
-function Md({ text, streaming = false }: { text: string; streaming?: boolean }) {
+/** Markdown as the transcript draws it (also a side question's answer). */
+export function Md({ text, streaming = false }: { text: string; streaming?: boolean }) {
   return (
     <EnrichedMarkdownText
       markdown={text}

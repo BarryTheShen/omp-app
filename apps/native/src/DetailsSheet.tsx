@@ -12,14 +12,16 @@ import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
 import { GoalCard } from "./GoalCard";
 import { JobsTab } from "./JobsTab";
+import { QuestionsTab } from "./QuestionsTab";
 import { colors } from "./theme";
 
-export type DetailsTab = "progress" | "agents" | "jobs";
+export type DetailsTab = "progress" | "agents" | "jobs" | "questions";
 
 const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
   { id: "progress", title: "Progress" },
   { id: "agents", title: "Agents" },
   { id: "jobs", title: "Jobs" },
+  { id: "questions", title: "Questions" },
 ];
 
 export function DetailsSheet({
@@ -93,6 +95,8 @@ export function DetailsSheet({
                   onTab("agents");
                 }}
               />
+            ) : tab === "questions" ? (
+              <QuestionsTab chat={chat} />
             ) : null}
           </ScrollView>
         )}

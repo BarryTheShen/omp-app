@@ -341,4 +341,22 @@ describe("NativeChat", () => {
     link.continueChanged("t-1", null);
     expect(chat.store.getSnapshot().continuesAt).toBeNull();
   });
+
+  test("a side question's answer streams into its topic and stays out of the chat", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    chat.btw.setRecords([
+      { id: "b-1", question: "why?", answer: "", status: "running", createdAt: 1, updatedAt: 1 },
+    ] as never);
+    const before = chat.store.getSnapshot();
+    link.event({ type: "btw_delta", recordId: "b-1", delta: "Because " });
+    link.event({ type: "btw_delta", recordId: "b-1", delta: "of it." });
+    expect(chat.btw.getSnapshot().records?.[0]?.answer).toBe("Because of it.");
+    expect(chat.store.getSnapshot()).toBe(before);
+  });
 });

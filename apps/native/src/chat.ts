@@ -36,6 +36,7 @@ import {
   type JobDetail,
   type JobList,
 } from "@omp-app/contracts/chat-host";
+import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, toChatModel } from "../../ui/src/chat/store";
 import { follow } from "../../ui/src/follow";
@@ -53,6 +54,8 @@ export type ChatTarget =
 
 export class NativeChat {
   readonly store = new ChatStore();
+  /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
+  readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
   #sessionFile: string | null = null;
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
@@ -365,6 +368,36 @@ export class NativeChat {
     return pauseAllChats(this.client, paused);
   }
 
+  /**
+   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
+   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams in.
+   */
+  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+    await this.#whenOpen();
+    const { record } = await this.#request("btw", {
+      question,
+      ...(recordId === undefined ? {} : { recordId }),
+    });
+    this.btw.asked(record);
+    return record;
+  }
+
+  /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
+  async cancelBtw(recordId: string): Promise<boolean> {
+    return (await this.#request("btw_cancel", { recordId })).cancelled;
+  }
+
+  /** Reads the chat's side questions, as omp keeps them (omp's terminal may have asked some). */
+  async loadBtw(): Promise<void> {
+    await this.#whenOpen();
+    if (this.#threadId === null) {
+      this.btw.setRecords([]);
+      return;
+    }
+    const { records } = await this.#request("get_btw_history", {});
+    if (!this.#disposed) this.btw.setRecords(records);
+  }
+
   /** omp's hard kill of a running subagent; false when it was no longer running. */
   async cancelSubagent(subagentId: string): Promise<boolean> {
     return (await this.#request("cancel_subagent", { subagentId })).cancelled;
@@ -505,7 +538,8 @@ export class NativeChat {
     if (this.#commands === null) {
       const read = this.#whenOpen()
         .then(() => this.#request("get_available_commands", {}))
-        .then((result) => result.commands);
+        // `/btw` too, after omp's own commands: omp lists it for its terminal only, and the app runs it.
+        .then((result) => withBtwCommand(result.commands));
       // A failed read is tried again next time.
       read.catch(() => {
         if (this.#commands === read) this.#commands = null;
@@ -662,7 +696,10 @@ export class NativeChat {
     if (payload.kind === "moved") {
       this.#threadId = payload.threadId;
       this.#sessionFile = payload.sessionFile;
+      this.btw.reset();
     }
+    // A side question's answer redraws its tab only, not the chat.
+    if (payload.kind === "event" && this.btw.apply(payload.event)) return;
     this.store.apply(payload, !this.#live);
     if (payload.kind === "host_request") {
       if (this.#live && isHostDialogRequest(payload.request))
@@ -673,7 +710,7 @@ export class NativeChat {
     // A new turn is written on from the branch's end, which makes it the file's last entry again.
     if (payload.event.type === "agent_start") this.#leaf = undefined;
     if (payload.event.type === "available_commands")
-      this.#commands = Promise.resolve(payload.event.commands);
+      this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     if (!this.#live) {
       if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
       return;
