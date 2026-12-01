@@ -488,6 +488,19 @@ function settleBounce(
 const READER_SCROLL_MS = 1_000;
 
 /**
+ * Where the reader was in each chat left scrolled up, for going back to it (`place`): the rows' measured sizes (TanStack's
+ * `takeSnapshot`, so the rows above are drawn at their heights at once), the row at the top of the view and how far into
+ * it. A chat left at its end has none and opens at its end. As many chats as the page keeps (`docs/using.md`).
+ */
+interface ReadingPlace {
+  readonly sizes: VirtualItem[];
+  readonly key: VirtualItem["key"];
+  readonly into: number;
+}
+const places = new Map<string, ReadingPlace>();
+const KEPT_PLACES = 8;
+
+/**
  * Keeps a reader who follows the latest output at the end (#2778). Following is the reader's own choice: it changes
  * only with a scroll the reader makes (a wheel, a touch, a scroll key, the scrollbar), off when it leaves the end and on
  * when it comes back, and with Jump to latest. TanStack's own following decides from how far the view is from the end
@@ -503,14 +516,16 @@ const READER_SCROLL_MS = 1_000;
 function useFollowLatest(
   scrollRef: RefObject<HTMLDivElement | null>,
   instance: Virtualizer<HTMLDivElement, Element>,
+  /** False for a chat opened at the place the reader left it, above its end. */
+  startFollowing: boolean,
 ): {
   readonly follow: () => void;
   readonly following: RefObject<boolean>;
   readonly follows: boolean;
 } {
-  const following = useRef(true);
+  const following = useRef(startFollowing);
   // While a reader follows, output arriving leaves the end for one render, and the view is taken back after it.
-  const [follows, setFollows] = useState(true);
+  const [follows, setFollows] = useState(startFollowing);
   const lastReader = useRef(Number.NEGATIVE_INFINITY);
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -531,14 +546,25 @@ function useFollowLatest(
     const onPointer = (event: PointerEvent): void => {
       if (event.offsetX > element.clientWidth || event.offsetY > element.clientHeight) input();
     };
-    // A scroll soon after the reader's input is the reader's, and so is the rest of that scroll (a fling glides on).
+    // A scroll soon after the reader's input is the reader's, and so is the rest of that scroll (a fling glides on). A
+    // list hidden (`display: none`, a phone's chat list shown over it) ends the reader's scroll: its position drops to 0
+    // with no height, and shown again the list moves itself, and either, read as the reader's within a second of a
+    // wheel, put a reader who had just scrolled up back to following the end (#152).
     const onScroll = (): void => {
+      if (element.clientHeight === 0) {
+        lastReader.current = Number.NEGATIVE_INFINITY;
+        return;
+      }
       if (performance.now() - lastReader.current > READER_SCROLL_MS) return;
       lastReader.current = performance.now();
       following.current =
         element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
       setFollows(following.current);
     };
+    const hidden = new ResizeObserver(() => {
+      if (element.clientHeight === 0) lastReader.current = Number.NEGATIVE_INFINITY;
+    });
+    hidden.observe(element);
     const passive = { passive: true } as const;
     element.addEventListener("wheel", input, passive);
     element.addEventListener("touchstart", input, passive);
@@ -553,6 +579,7 @@ function useFollowLatest(
       element.removeEventListener("keydown", onKey);
       element.removeEventListener("pointerdown", onPointer);
       element.removeEventListener("scroll", onScroll);
+      hidden.disconnect();
     };
   }, [scrollRef]);
 
@@ -585,6 +612,7 @@ export function TranscriptList({
   host,
   label = "Transcript",
   edge = false,
+  place,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -604,8 +632,14 @@ export function TranscriptList({
    * a read of them failed, and the chat's beginning once its first entry is shown. An agent's log does not.
    */
   readonly edge?: boolean;
+  /** The chat's id: going back to it shows the place the reader left it (`places`); none for an unsaved chat. */
+  readonly place?: string | null;
 }): ReactNode {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The place the reader left this chat, taken once as the list mounts.
+  const [kept] = useState(() =>
+    place === null || place === undefined ? undefined : places.get(place),
+  );
   const { stream, streamDone, activeTools, jobs, working, olderLoad, shell } = snapshot;
   /** What the transcript does once the reader's scroll rests; set below, once the list exists. */
   const atRest = useRef<() => void>(() => undefined);
@@ -690,6 +724,7 @@ export function TranscriptList({
     followOnAppend: true,
     scrollEndThreshold: AT_END_PX,
     overscan: 6,
+    ...(kept === undefined ? {} : { initialMeasurementsCache: kept.sizes }),
     rangeExtractor: (range) => {
       const shown = defaultRangeExtractor(range);
       return ios && edge && !moving.current
@@ -758,7 +793,11 @@ export function TranscriptList({
   }, [virtualizer]);
   const holding = useHoldCorrectionsWhileReading(scrollRef, virtualizer);
   useStayAtEndWhenShorter(scrollRef, virtualizer);
-  const { follow, following, follows } = useFollowLatest(scrollRef, virtualizer);
+  const { follow, following, follows } = useFollowLatest(
+    scrollRef,
+    virtualizer,
+    kept === undefined,
+  );
   const atEnd = virtualizer.isAtEnd();
   useFollowTrace(scrollRef, virtualizer, {
     atEnd,
@@ -783,11 +822,81 @@ export function TranscriptList({
   topState.current = topNow;
   useTopTrace(scrollRef, virtualizer, topState, ios && edge);
 
-  // Start at the latest entry once the first window is there.
+  // Start at the latest entry once the first window is there, or at the place the reader left this chat when its row is
+  // still among the rows (the page kept the chat).
   const empty = rows.length === 0;
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
+  /**
+   * Takes the view to a place, when its row is among the rows; false when it is not. Again a frame later: shown again or
+   * opened, the list keeps its end in view by itself first (TanStack's anchor at the end, after a resize it sees
+   * once this has run), which took the view back to the end.
+   */
+  const goTo = (at: { readonly key: VirtualItem["key"]; readonly into: number }): boolean => {
+    const go = (): boolean => {
+      const index = rowsNow.current.findIndex((row) => row.key === at.key);
+      const start = index === -1 ? undefined : virtualizer.getOffsetForIndex(index, "start")?.[0];
+      if (start === undefined) return false;
+      virtualizer.scrollToOffset(start + at.into);
+      return true;
+    };
+    if (!go()) return false;
+    requestAnimationFrame(() => {
+      if (!following.current) go();
+    });
+    return true;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, with the rows and the place as the first window shows
   useLayoutEffect(() => {
-    if (!empty) virtualizer.scrollToEnd();
+    if (empty) return;
+    if (kept !== undefined && goTo(kept)) return;
+    if (kept !== undefined) follow();
+    virtualizer.scrollToEnd();
   }, [virtualizer, empty]);
+  // Where the reader is, kept while the list is shown: a list hidden (`display: none`, as under a phone's chat list) has
+  // lost its position by the time it shows again or is left, and draws no rows meanwhile. Shown again, it goes back
+  // there; left for another chat, the place is kept for coming back (`places`). At the end, there is no place.
+  const placeNow = useRef<{ readonly key: VirtualItem["key"]; readonly into: number } | null>(
+    kept === undefined ? null : { key: kept.key, into: kept.into },
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `goTo` reads the rows of the moment through a ref
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element === null) return;
+    let shown = element.clientHeight > 0;
+    const note = (): void => {
+      // Shown again, the list moves itself before the observer below sees it shown: that is not the reader's place.
+      if (!shown || element.clientHeight === 0) return;
+      if (following.current) {
+        placeNow.current = null;
+        return;
+      }
+      const top = virtualizer.scrollOffset ?? element.scrollTop;
+      const item = virtualizer.getVirtualItemForOffset(top);
+      if (item !== undefined) placeNow.current = { key: item.key, into: top - item.start };
+    };
+    const resized = new ResizeObserver(() => {
+      const now = element.clientHeight > 0;
+      const at = placeNow.current;
+      if (now && !shown && !following.current && at !== null) goTo(at);
+      shown = now;
+    });
+    element.addEventListener("scroll", note, { passive: true });
+    resized.observe(element);
+    return () => {
+      element.removeEventListener("scroll", note);
+      resized.disconnect();
+      if (place === null || place === undefined) return;
+      places.delete(place);
+      const at = placeNow.current;
+      if (following.current || at === null) return;
+      places.set(place, { sizes: virtualizer.takeSnapshot(), ...at });
+      for (const old of places.keys()) {
+        if (places.size <= KEPT_PLACES) break;
+        places.delete(old);
+      }
+    };
+  }, [place, virtualizer, following]);
   // The render that first shows a window is drawn from the top, before the list has moved to the latest entry: its
   // first rows are not the reader near the top, and taking them so read 1 MB of older entries on every open (#2768). One
   // frame on, the move's scroll event has come (a frame's scroll events run before its animation frames).

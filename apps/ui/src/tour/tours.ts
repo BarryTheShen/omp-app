@@ -3175,6 +3175,22 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
   ],
 };
 
+/** Going back to a chat shows the place you left it (#152). */
+const READING_PLACE_TOUR: Tour = {
+  id: "reading-place-2026-12-01",
+  title: "Back where you were",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: TRANSCRIPT,
+      title: "Your reading place is kept",
+      text: "Go back to a chat you left scrolled up, from the list or another chat, and it opens at the message you were reading. A chat you left at its end opens at its newest message.",
+      action: next,
+    },
+  ],
+};
+
 /** A restart in the middle of a new chat's first reply keeps the chat (#151). */
 const RESTART_KEEPS_CHAT_TOUR: Tour = {
   id: "restart-keeps-chat-2026-12-01",
@@ -4683,6 +4699,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "On a phone, the box you type an answer in, in a question card or in Workbench, stays above the keyboard.",
     tours: [ANSWER_ABOVE_KEYBOARD_TOUR],
+  },
+  {
+    id: "2026-12-01-reading-place",
+    when: "2026-12-01T12:00:00Z",
+    summary:
+      "Going back to a chat you left scrolled up opens it at the message you were reading, not at its end.",
+    tours: [READING_PLACE_TOUR],
   },
   {
     id: "2026-12-01-restart-keeps-chat",

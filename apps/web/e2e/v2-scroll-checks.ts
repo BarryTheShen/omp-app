@@ -268,6 +268,72 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
+      "on a phone, going back to a chat left scrolled up shows the place the reader left; one left at its end shows its end",
+      async ({ realApp, browser }) => {
+        const context = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+        });
+        const page = await realApp.open({ path: "/", context });
+        const list = page.getByRole("navigation", { name: "Chats" });
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        const openChat = async (): Promise<void> => {
+          if (!(await list.isVisible()))
+            await page.getByRole("button", { name: "Chats", exact: true }).tap();
+          await list.getByRole("button", { name: /^scroll question 1/ }).tap();
+          await expect(transcript.locator(".tl-item").first()).toBeVisible({ timeout: 90_000 });
+        };
+        await openChat();
+        await expect(transcript.getByText(CHAT.marker)).toBeInViewport({ timeout: 90_000 });
+        // The reader scrolls up some way and reads there.
+        await transcript.hover();
+        for (let n = 0; n < 6; n += 1) {
+          await page.mouse.wheel(0, -400);
+          await settled(page);
+        }
+        await page.waitForTimeout(500);
+        const left = await topRow(page);
+        expect(left).not.toBeNull();
+        expect(await fromEnd(page)).toBeGreaterThan(1500);
+
+        /** The chat shows the row read when it was left, as far into it, and stays there once live. */
+        const atPlaceLeft = async (): Promise<void> => {
+          await expect
+            .poll(async () => (await topRow(page))?.text, { timeout: 10_000 })
+            .toBe(left?.text);
+          expect(Math.abs(((await topRow(page))?.top ?? 0) - (left?.top ?? 0))).toBeLessThanOrEqual(
+            2,
+          );
+          await page.waitForTimeout(1_000);
+          expect((await topRow(page))?.text).toBe(left?.text);
+        };
+        // The list in between, as the phone's Chats button shows it over the chat.
+        await openChat();
+        await atPlaceLeft();
+        // Another chat in between: the chat's view is drawn anew.
+        await page.getByRole("button", { name: "New chat", exact: true }).tap();
+        await expect(transcript.getByText(CHAT.marker)).toHaveCount(0, { timeout: 10_000 });
+        await openChat();
+        await atPlaceLeft();
+
+        // Left at its end, the chat opens at its end.
+        await transcript.hover();
+        await page.mouse.wheel(0, 300);
+        await page.evaluate(() => {
+          const root = document.querySelector<HTMLElement>("section[aria-label='Transcript']");
+          if (root !== null) root.scrollTop = root.scrollHeight;
+        });
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        await page.waitForTimeout(500);
+        await openChat();
+        await expect(transcript.getByText(CHAT.marker)).toBeInViewport({ timeout: 10_000 });
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        expect(realApp.problems).toEqual([]);
+        await context.close();
+      },
+    );
+
+    realTest(
       "opening a long chat reads none of its older entries until the reader scrolls up",
       async ({ realApp }) => {
         let olderReads = 0;

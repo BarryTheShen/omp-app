@@ -272,6 +272,7 @@ export function ChatPane({
           welcome={welcome}
           host={host}
           edge
+          place={controller.threadId}
         />
       </FoldContext>
       {/* omp's status line floats above what sits over the message box (omp's requests, the plan, the box itself) and
