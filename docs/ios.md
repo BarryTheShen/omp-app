@@ -11,7 +11,8 @@ SideStore included).
 
 The app is built by GitHub (`.github/workflows/ios.yml`) as an unsigned `.ipa`, attached to each release as
 `omp-app_<version>.ipa` with its `.sha256`; your computer or your phone signs
-it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it.
+it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it. The app carries a Home and
+Lock Screen widget; `omp-app-watch_<version>.ipa`, the same app with an Apple Watch app in it, is for the watch.
 
 ## How do I install it the first time?
 
@@ -59,6 +60,48 @@ remove the iPhone in the first server's Devices too.
   type in (on the chat, say) to put the keyboard away, as in Messages.
 - **The whole screen** is the app's, edge to edge: the chat list starts right under the status bar (the Home Screen
   web app had to leave room there for a blur iOS draws over it).
+
+## The widget
+
+The widget shows what waits on you in Workbench: how many questions wait, then your open threads (those with questions
+first, then the newest), each with its kind's colour and its progress. Long-press the Home Screen → **Edit** → **Add
+Widget** → **omp app**:
+
+- **Small:** the count and the newest thread.
+- **Medium:** the count and three threads.
+- **Large:** the count, the first waiting question, and six threads.
+- **Lock Screen:** a round one with the count, or a line with the count and the first question.
+
+A tap opens omp app at that thread, in its chat's Workbench. The widget is as new as the app's last look at the server:
+the app looks whenever it opens and whenever Workbench changes while it is open; iOS redraws the widget about every 15
+to 60 minutes on its own. The line at the bottom says when ("as of 5 min ago"), orange once it is more than 6 hours old.
+"Open omp app once" means it has nothing yet: open the app, paired, and it fills in. If it stays like that after the
+app was open (the app and its widget could not share their folder after a renewal), install the `.ipa` again with
+iloader (unverified: seen only in the simulator so far).
+
+## The Apple Watch app
+
+omp on the watch: questions waiting on you, with their options as buttons or an answer you say or scribble (an ask of
+several questions goes to its chat once each has its answer, as on the page); **Ask the main chat** for something new
+(it opens a question thread for the main chat, as Workbench's message box does); your open threads, each with its
+latest words and progress, **Write in it**, and **Close thread** or **Reopen**.
+
+The watch has no key of its own: it asks the iPhone app, which does it on your server and sends back what is new. So
+the iPhone must be near (Bluetooth or the same Wi-Fi), with omp app installed and paired; it need not be open, iOS wakes
+it. Without the iPhone the watch shows what it last had and says "iPhone not reachable".
+
+SideStore cannot install watch apps. Install it with **WatchBridge**, a version of iloader that can
+([WatchBridge](https://github.com/AdminZachary/WatchBridge), unverified on a real watch):
+
+1. Watch: Settings → Privacy & Security → **Developer Mode** → on (it shows once the iPhone was connected to a
+   computer for development, as in the install steps above); the watch restarts; confirm.
+2. Computer: install WatchBridge from its releases (a `.deb` on Linux), connect the iPhone by USB, sign in with the
+   same Apple ID.
+3. Install `omp-app-watch_<version>.ipa` (the newest release, as your server's version). It replaces omp app on the
+   iPhone, with its pairing kept, and puts omp on the watch.
+
+Renew it from the computer with WatchBridge every 7 days, as SideStore cannot. The watch app, the iPhone app and the
+widget use 3 of the 10 App IDs a free Apple ID may make in 7 days.
 
 ## How does it stay current with my server?
 

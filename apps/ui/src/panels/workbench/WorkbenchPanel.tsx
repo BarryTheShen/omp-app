@@ -201,6 +201,18 @@ type View =
 const SHOWN = new Map<ThreadId, View>();
 const viewOf = (chat: ThreadId | null): View =>
   (chat === null ? undefined : SHOWN.get(chat)) ?? { kind: "list" };
+/** The open panels, told when a thread is shown from outside (`showThreadIn`). */
+const SHOWN_LISTENERS = new Set<(chat: ThreadId, view: View) => void>();
+
+/**
+ * Shows `thread` in `chat`'s Workbench, from outside it (a tap on the iPhone widget): kept for when that chat's
+ * Workbench next shows, and at once in a panel that shows it now.
+ */
+export function showThreadIn(chat: ThreadId, thread: WorkThreadId): void {
+  const view: View = { kind: "thread", id: thread };
+  SHOWN.set(chat, view);
+  for (const listener of SHOWN_LISTENERS) listener(chat, view);
+}
 
 /** Esc from a Workbench view goes back, unless it leaves a text box with words in it (or a menu takes it first). */
 const onEscBack =
@@ -265,6 +277,13 @@ export function WorkbenchPanel({
     setShownFor(here);
     setShownView(viewOf(here));
   }
+  useEffect(() => {
+    const shown = (chat: ThreadId, next: View): void => {
+      if (chat === here) setShownView(next);
+    };
+    SHOWN_LISTENERS.add(shown);
+    return () => void SHOWN_LISTENERS.delete(shown);
+  }, [here]);
   // A list once read stays on screen when a later read fails; only a server that never answered has no Workbench.
   if (missing && list === null)
     return <p className="px-3 py-2 text-sm text-t3">This server has no Workbench yet.</p>;

@@ -1,4 +1,4 @@
-import { registerPlugin } from "@capacitor/core";
+import { type PluginListenerHandle, registerPlugin } from "@capacitor/core";
 import { startNativeKeyboard } from "./keyboard";
 
 /**
@@ -28,6 +28,13 @@ interface VaultPlugin {
   confirmPages(): Promise<void>;
   /** A file the page made, offered in the share sheet (Save to Files, AirDrop, other apps); `shared` once it closes. */
   shareFile(file: { name: string; base64: string }): Promise<{ readonly shared: boolean }>;
+  /** Workbench's list changed: the app reads the glance again for its widget and the watch (`WatchRelay.swift`). */
+  refreshGlance(): Promise<void>;
+  /** A tap on the widget opened `ompapp://thread/<id>?chat=<chat>`. */
+  addListener(
+    event: "openThread",
+    listener: (opened: { readonly thread: string; readonly chat?: string }) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 /**
@@ -94,6 +101,15 @@ export const nativeApp =
           for (let at = 0; at < bytes.length; at += 0x8000)
             binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
           await Vault.shareFile({ name, base64: btoa(binary) });
+        },
+        /** Workbench's list changed: the widget and the watch get a new glance (an app from before them: nothing). */
+        refreshGlance: (): Promise<void> => Vault.refreshGlance().catch(() => undefined),
+        /** A thread the widget opened; returns how to stop listening. */
+        onOpenThread(open: (thread: string, chat: string | null) => void): () => void {
+          const handle = Vault.addListener("openThread", (opened) =>
+            open(opened.thread, opened.chat ?? null),
+          );
+          return () => void handle.then((each) => each.remove()).catch(() => undefined);
         },
       };
 
