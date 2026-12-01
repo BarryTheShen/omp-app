@@ -3175,6 +3175,22 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
   ],
 };
 
+/** Browser panel: references to passages of a web page (#149). */
+const BROWSER_REFERENCES_TOUR: Tour = {
+  id: "browser-references-2026-12-01",
+  title: "Quotes from web pages",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Click a quote to see it on the page",
+      text: "When a reply quotes a web page, the quote is a ↗ chip. In the browser's panel, a click selects that passage in the tab on that page and scrolls to it; otherwise the page opens with the passage highlighted.",
+      action: next,
+    },
+  ],
+};
+
 /** VS Code: file references open in the editor; Show edits for the reply's edits (#148). */
 const VSCODE_REFERENCES_TOUR: Tour = {
   id: "vscode-references-2026-12-01",
@@ -4629,6 +4645,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-browser-references",
+    when: "2026-12-01T11:00:00Z",
+    summary:
+      "A reply's quote of a web page is a ↗ chip: in the browser's panel a click selects that passage on the page and scrolls to it.",
+    tours: [BROWSER_REFERENCES_TOUR],
+  },
   {
     id: "2026-12-01-vscode-references",
     when: "2026-12-01T10:40:00Z",

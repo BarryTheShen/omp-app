@@ -88,11 +88,14 @@ const SIYUAN_BLOCK = /^siyuan:\/\/blocks\/(\d{14}-[a-z0-9]{7})\/?$/;
 
 /**
  * omp-app: the place a link names when it is a reference a host app can show (`ReferenceContext`): a SiYuan block,
- * `siyuan://blocks/<id>`, as SiYuan writes its own links. Null for any other link.
+ * `siyuan://blocks/<id>`, as SiYuan writes its own links, or a passage of a web page, an http(s) address with a text
+ * fragment (`#:~:text=…`, #149), which a browser's panel shows in the tab on that page. Null for any other link.
  */
 export function referenceOf(href: string): string | null {
 	const block = SIYUAN_BLOCK.exec(href.trim());
-	return block === null ? null : `siyuan://blocks/${block[1]}`;
+	if (block !== null) return `siyuan://blocks/${block[1]}`;
+	const url = safeHref(href);
+	return url !== null && /^https?:/i.test(url) && url.includes(":~:text=") ? url : null;
 }
 
 /**
@@ -167,7 +170,7 @@ const md = new Marked({
 			// omp-app: a reference to a block in SiYuan is a chip the host app shows when clicked (`clickIn`).
 			const reference = referenceOf(href);
 			if (reference !== null) {
-				const titleAttr = ` title="${escapeHtml(title || "Show in SiYuan")}"`;
+				const titleAttr = ` title="${escapeHtml(title || (reference.startsWith("siyuan:") ? "Show in SiYuan" : "Show on the page"))}"`;
 				return `<a href="#" class="tr-ref" data-ref="${escapeHtml(reference)}"${titleAttr}>${inner}</a>`;
 			}
 			const url = safeHref(href);

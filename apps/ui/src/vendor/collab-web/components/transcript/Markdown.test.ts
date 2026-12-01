@@ -39,6 +39,19 @@ describe("references to a SiYuan block", () => {
   });
 });
 
+describe("references to a passage of a web page", () => {
+  test("a link with a text fragment is a reference chip; a plain web link stays a link to a new tab", () => {
+    const passage = "https://example.com/doc#:~:text=the%20rule,applies";
+    const html = render(`As [the docs say](${passage}).`);
+    expect(html).toContain(`class="tr-ref" data-ref="${passage}"`);
+    expect(html).toContain('title="Show on the page"');
+    const plain = render("[the docs](https://example.com/doc#intro)");
+    expect(plain).not.toContain("tr-ref");
+    expect(plain).toContain('target="_blank"');
+    expect(render("[x](javascript:alert(1)#:~:text=x)")).not.toContain("tr-ref");
+  });
+});
+
 describe("links to a heading of the same text", () => {
   test("headings carry GitHub's anchors, in any script", () => {
     expect(headingSlug("For AI agents")).toBe("for-ai-agents");

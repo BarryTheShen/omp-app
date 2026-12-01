@@ -3,6 +3,7 @@ import { keepKeyFor, keyFor, STORED, saveAppAddress, storedAppAddress } from "./
 import { noAnswerText, whyNotShown } from "./check";
 import { Follower } from "./follow";
 import { watchSelection } from "./page";
+import { pageOf, passageOf, showPassage } from "./passage";
 import { appOrigins, firefoxTabs, pageTools, type TabScope } from "./tools";
 
 /**
@@ -196,6 +197,26 @@ async function showChat(app: string, windowId: number): Promise<void> {
     },
     onTurn: (working, sent) => follower.turn(working, sent),
     onNoAnswer: () => void note.show(),
+    // A reply's reference to a passage of a web page (#149): shown in the tab already on that page, else opened.
+    onReveal: async (uri) => {
+      const passage = passageOf(uri);
+      if (passage === null) return false;
+      const onPage = (tab: browser.tabs.Tab | undefined): tab is browser.tabs.Tab =>
+        tab?.id !== undefined && tab.url !== undefined && pageOf(tab.url) === passage.page;
+      const tab = onPage(front)
+        ? front
+        : (await browser.tabs.query({ windowId })).find((each) => onPage(each));
+      if (tab?.id !== undefined) {
+        await browser.tabs.update(tab.id, { active: true });
+        const shown = await firefoxTabs
+          .run(tab.id, showPassage, [passage.start, passage.end ?? ""])
+          .catch(() => false);
+        if (shown) return true;
+      }
+      // No tab on that page, or the page no longer has the words: the browser opens it and highlights them itself.
+      await browser.tabs.create({ url: uri, windowId });
+      return true;
+    },
   });
   frame = panel.frame;
 
