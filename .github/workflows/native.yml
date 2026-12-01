@@ -48,12 +48,16 @@ jobs:
           install -m 0755 bun-darwin-aarch64/bun "$HOME/.bun/bin/bun"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
-      - name: Install, typecheck and make the Xcode project
+      - name: Install, typecheck, test and make the Xcode project
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
           cd apps/native
           bun x tsc --noEmit
+          bun x tsc -p tsconfig.scripts.json
+          bun x tsc -p tsconfig.test.json
+          # The app's logic against a fake link: seconds, before the half-hour build.
+          bun test test
           bun x expo prebuild --platform ios --clean
           ls ios
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
