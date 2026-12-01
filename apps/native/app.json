@@ -19,6 +19,7 @@
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true
       }
-    }
+    },
+    "plugins": ["expo-secure-store"]
   }
 }

@@ -1,0 +1,24 @@
+/**
+ * The app's link to its server: `@omp-app/client` as the web app uses it, signed in with the device's key (in the
+ * socket's protocols) and the server's own address as the socket's Origin, which the server allows for its own pages.
+ */
+import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
+import type { SavedServer } from "./saved";
+
+/** React Native's WebSocket takes headers as a third argument, which the DOM's type does not declare. */
+type NativeWebSocket = new (
+  url: string,
+  protocols: readonly string[] | undefined,
+  options: { headers: Record<string, string> },
+) => WebSocketLike;
+
+export function connect(server: SavedServer): AppClient {
+  const Socket = WebSocket as unknown as NativeWebSocket;
+  return createAppClient({
+    url: `${server.origin.replace(/^http/, "ws")}/ws`,
+    device: server.key,
+    webSocketFactory: (url, protocols) =>
+      new Socket(url, protocols, { headers: { origin: server.origin } }),
+    clientName: "@omp-app/native",
+  });
+}

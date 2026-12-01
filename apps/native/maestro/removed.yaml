@@ -1,0 +1,10 @@
+# The server removed this iPhone: the app goes back to pairing and says why.
+appId: app.ompapp.native
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "This iPhone is no longer paired with the server. Pair it again."
+    timeout: 30000
+- assertVisible: "Server address"
+- takeScreenshot: removed

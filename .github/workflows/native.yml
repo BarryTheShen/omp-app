@@ -87,6 +87,24 @@ jobs:
           xcrun simctl io "$device" screenshot first-screen.png
           xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
             || { echo "the app is not running ten seconds after launch"; exit 1; }
+          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
+
+      # Maestro drives the app by its accessibility labels (apps/native/maestro); its CLI needs Java 17, which the
+      # runner has.
+      - name: Install Maestro
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_17_arm64" >>"$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_17_arm64"
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >>"$GITHUB_PATH"
+          "$HOME/.maestro/bin/maestro" --version
+
+      # The app against a throwaway server of this checkout: pairing with a one-time code, the key in the Keychain
+      # across a relaunch, the iPhone removed on the server (apps/native/scripts/sim-check.ts).
+      - name: Check the app against a server in the simulator
+        if: ${{ !cancelled() && env.SIM_UDID != '' }}
+        run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -95,3 +113,4 @@ jobs:
           path: |
             apps/native/ios/omp-native.ipa
             apps/native/ios/first-screen.png
+            apps/native/sim-check

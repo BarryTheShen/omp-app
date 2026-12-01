@@ -1,0 +1,19 @@
+# Pairs a fresh install with a one-time code (SERVER, CODE from sim-check.ts) and waits for the link.
+appId: app.ompapp.native
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Server address"
+    timeout: 30000
+- tapOn: "Server address"
+- inputText: ${SERVER}
+- tapOn: "Enter a code instead"
+- tapOn: "One-time code"
+- inputText: ${CODE}
+- tapOn: "Pair"
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 30000
+- takeScreenshot: paired
