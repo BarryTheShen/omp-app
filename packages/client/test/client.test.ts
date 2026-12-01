@@ -489,6 +489,27 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("an event this page cannot read is passed over with a resync, and the link stays for the next one", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const resyncs: string[] = [];
+    client.onResync((event) => resyncs.push(event.reason));
+    const received: Array<{ value: string; seq: number }> = [];
+    await client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      afterSeq: 0,
+      onEvent: (payload, seq) => received.push({ value: payload.value, seq }),
+    });
+    // A newer server's event: its value is not what this page's schema reads.
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: 42 });
+    server.emit("A0.testEvents/updated/thread-1", 2, { value: "two" });
+    await eventually(() => received.length === 1);
+    expect(received).toEqual([{ value: "two", seq: 2 }]);
+    expect(resyncs).toEqual(["invalid-event"]);
+    expect(server.connections).toHaveLength(1);
+    client.dispose();
+  });
+
   test("an explicit afterSeq of zero is the cursor, and a reconnect before any event sends it again", async () => {
     const server = new FakeServer();
     const client = await openClient(server);

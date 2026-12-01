@@ -867,8 +867,12 @@ class AppClientImpl implements AppClient {
     }
     const payload = record.payload.safeParse(frame.payload);
     if (!payload.success) {
+      // An event this page cannot read (a page older than the server, which added a field or a value since) is passed
+      // over, and the stream says it may be behind (a chat's pane reads itself again). The link stays: closing it
+      // brought the same event again after each reconnect, and the panels of an older page dropped their link at every
+      // change of a Workbench thread (2026-12-01).
+      record.lastSeq = frame.seq;
       this.emitResync({ reason: "invalid-event", stream: record.stream });
-      this.protocolFailure(this.socket);
       return;
     }
     record.lastSeq = frame.seq;

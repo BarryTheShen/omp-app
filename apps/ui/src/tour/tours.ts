@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Older pages keep their link (#138). */
+const OLDER_PAGES_TOUR: Tour = {
+  id: "older-pages-2026-12-01",
+  title: "Panels stay connected",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "No more drops after an update",
+      text: "A page still running an older version (a panel in VS Code or Firefox, say) no longer drops its connection when the updated server sends something it cannot read, such as a Workbench thread changing: it passes that over until you reload it.",
+      action: next,
+    },
+  ],
+};
+
 /** Workbench's boxes name pictures by marker, as the chat's message box (#137). */
 const WORKBENCH_MARKERS_TOUR: Tour = {
   id: "workbench-markers-2026-12-01",
@@ -4405,6 +4421,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-older-pages",
+    when: "2026-12-01T03:48:00Z",
+    summary:
+      "Pages still running an older version (panels in VS Code or Firefox, say) keep their connection after an update: a change they cannot read, such as a Workbench thread changing, is passed over instead of dropping the connection each time.",
+    tours: [OLDER_PAGES_TOUR],
+  },
   {
     id: "2026-12-01-workbench-markers",
     when: "2026-12-01T03:35:00Z",
