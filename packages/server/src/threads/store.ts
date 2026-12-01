@@ -187,6 +187,15 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     }
     case "state":
       summary.state = entry.state;
+      // A closed thread's work is over: its steps read complete, also when its chat did not tick the last ones (the
+      // person, 2026-12-01: closed threads left at 5/6 "should auto go through all the steps"). Folded on every read,
+      // so threads closed before show full too.
+      if (
+        entry.state === "closed" &&
+        summary.progress != null &&
+        summary.progress.done < summary.progress.total
+      )
+        summary.progress = { ...summary.progress, done: summary.progress.total };
       break;
     case "owner":
       summary.owner = entry.owner;

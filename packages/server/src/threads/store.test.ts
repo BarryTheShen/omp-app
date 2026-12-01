@@ -376,6 +376,23 @@ describe("Workbench threads", () => {
     );
     expect(posted.summary.last?.text).toBe("Done thread_open and snake_case names stay x * y * z");
   });
+
+  test("read complete once closed: steps a chat left unticked show done, also after a restart", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const work = await store.open(
+      { title: "Release", kind: "task", text: "Ship it", owner: CHAT },
+      AGENT,
+    );
+    await store.post(
+      work.id,
+      { type: "progress", progress: { done: 5, total: 6, steps: ["a", "b", "c", "d", "e", "f"] } },
+      AGENT,
+    );
+    const closed = await store.post(work.id, { type: "state", state: "closed" }, AGENT);
+    expect(closed.summary.progress).toMatchObject({ done: 6, total: 6 });
+    expect((await open(root)).read(work.id)?.summary.progress).toMatchObject({ done: 6, total: 6 });
+  });
 });
 
 /** An answer to a sent question is refused after a restart too: what was sent stays sent. */

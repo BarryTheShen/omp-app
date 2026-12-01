@@ -80,7 +80,8 @@ describe("Workbench's tools, as the server answers them", () => {
     expect(list).toBe('1 thread(s):\n- thread1 [open, 1/3] bug: "Slow new chat", owner this chat');
     expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toBe("No threads.");
     await call(OWNER, "thread_state", { id, state: "closed" });
-    expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toContain("[closed, 1/3]");
+    // Closed, its steps read complete.
+    expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toContain("[closed, 3/3]");
   });
 
   test("only the owner asks, a subagent only reads, and a call that does not fit is refused in words", async () => {

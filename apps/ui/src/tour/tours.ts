@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** A closed thread's steps read complete (#136). */
+const WORKBENCH_COMPLETE_TOUR: Tour = {
+  id: "workbench-complete-2026-12-01",
+  title: "Closed threads read complete",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Done means every step",
+      text: "A closed <b>Workbench</b> thread shows all its steps done (6/6), also the ones its chat did not tick, and threads closed before read the same.",
+      action: next,
+    },
+  ],
+};
+
 /** Thread messages reach a busy chat; questions wait for the chat's answer before closing (#134). */
 const WORKBENCH_REACH_TOUR: Tour = {
   id: "workbench-reach-2026-12-01",
@@ -4373,6 +4389,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-workbench-complete",
+    when: "2026-12-01T03:29:00Z",
+    summary:
+      "A closed Workbench thread shows all its steps done, also the ones its chat did not tick; threads closed before read the same.",
+    tours: [WORKBENCH_COMPLETE_TOUR],
+  },
   {
     id: "2026-12-01-workbench-reach",
     when: "2026-12-01T03:22:00Z",
