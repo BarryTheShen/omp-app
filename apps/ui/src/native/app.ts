@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import { startNativeKeyboard } from "./keyboard";
 
 /**
  * The iPhone app (#112): this page runs inside omp's iOS app, which carries the app's pages itself (Capacitor serves them
@@ -42,6 +43,8 @@ export type NativePages =
 const IN_APP = typeof window !== "undefined" && window.location.protocol === "capacitor:";
 
 const Vault = IN_APP ? registerPlugin<VaultPlugin>("OmpVault") : null;
+
+if (IN_APP) startNativeKeyboard();
 
 /** The server's address as typed or pasted: `https://host` from a pairing link, a bare host, or an address with a path. */
 export function serverOriginOf(typed: string): string | null {

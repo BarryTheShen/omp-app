@@ -68,6 +68,9 @@
       // (styles/index.css). `navigator.standalone` is iOS's own flag; the media query covers other installed apps.
       if (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches)
         document.documentElement.style.setProperty("--app-base-height", "100vh");
+      // The iPhone app (its pages at `capacitor://localhost`): a native web view, which iOS draws no blur over and sizes
+      // right, so the Home Screen app's room for that blur is not kept there (styles/index.css, `--blur-band`).
+      if (location.protocol === "capacitor:") document.documentElement.dataset.nativeApp = "";
     </script>
   </head>
   <body>

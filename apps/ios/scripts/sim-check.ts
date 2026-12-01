@@ -485,8 +485,13 @@ await step("pairs with a pasted pairing link", async () => {
   return `ready ${ms} ms after Pair; listed as "${mine.name}" (${mine.kind})`;
 });
 
-await step("sends a message and the fake model answers", async () => {
+await step("sends a message and the fake model answers, its box above the keyboard", async () => {
   await messageBox();
+  // The keyboard's height as the keyboard plugin says it, for the check below; put away first, so it shows anew.
+  await page.evaluate(
+    `(document.activeElement instanceof HTMLElement && document.activeElement.blur(), window.__kb = 0, window.Capacitor.Plugins.Keyboard.addListener("keyboardDidShow", (info) => { window.__kb = info.keyboardHeight; }), "listening")`,
+  );
+  await sleep(1_500);
   await act(`__sim.fill("Message", "Say hello from the simulator")`);
   await act(`__sim.click("Send")`);
   // The fake model answers "pong" to a message it has no rule for.
@@ -495,7 +500,16 @@ await step("sends a message and the fake model answers", async () => {
     `${hasText("Say hello from the simulator")} && /\\bpong\\b/.test(document.querySelector('[aria-label="Transcript"]')?.innerText ?? "")`,
     60_000,
   );
-  return `answered in ${ms} ms`;
+  // The box being typed in sits above the keyboard, not behind it (`resize: "none"` left it behind, 2026-12-01).
+  await waitFor(
+    "the message box above the keyboard",
+    `window.__kb > 0 && (() => { const box = document.querySelector('[aria-label="Message"]')?.getBoundingClientRect(); return box !== undefined && box.height > 0 && box.bottom <= screen.height - window.__kb + 2; })()`,
+    15_000,
+  );
+  const bottom = await page.evaluate<string>(
+    `String(Math.round(document.querySelector('[aria-label="Message"]').getBoundingClientRect().bottom)) + " of " + String(screen.height - window.__kb)`,
+  );
+  return `answered in ${ms} ms; box bottom ${bottom} (keyboard top)`;
 });
 
 // The sheet stays open (nothing taps it here); the relaunch that follows closes it.
