@@ -3111,6 +3111,22 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   ],
 };
 
+/** Chats link files with their absolute path (#125). */
+const ABSOLUTE_FILE_LINKS_TOUR: Tour = {
+  id: "absolute-file-links-2026-12-01",
+  title: "File links that open",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "Links with the whole path",
+      text: "Chats are now told to link a file they point you to with its absolute path, so a click opens it in the app's viewer from a reply or a Workbench thread alike.",
+      action: next,
+    },
+  ],
+};
+
 /** Pasting pictures into Workbench in the desktop app (#123); a file pane named once (#124). */
 const PASTE_AND_PANE_TOUR: Tour = {
   id: "paste-and-pane-2026-12-01",
@@ -4245,6 +4261,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-absolute-file-links",
+    when: "2026-12-01T00:47:00Z",
+    summary:
+      "Chats are told to link the files they point you to as Markdown links with their absolute path, which open in the app's viewer from a reply or a Workbench thread alike; a path in backticks does not open.",
+    tours: [ABSOLUTE_FILE_LINKS_TOUR],
+  },
   {
     id: "2026-12-01-paste-and-pane",
     when: "2026-12-01T00:35:00Z",
