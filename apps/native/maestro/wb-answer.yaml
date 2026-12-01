@@ -1,0 +1,33 @@
+# The chat asks in its thread (thread_ask, THREAD_ID from sim-check.ts); in the chat's Workbench the thread shows the
+# question; the answer goes, and a reply typed over the keyboard shows in the thread.
+appId: app.ompapp.native
+---
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Message"
+- inputText: 'call_tool thread_ask {"id":"${THREAD_ID}","questions":[{"id":"way","question":"Which way?","options":[{"label":"Left"},{"label":"Right"}],"multi":false}]}'
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*tool said.*"
+    timeout: 90000
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check"
+    timeout: 20000
+- tapOn: "Native check"
+- extendedWaitUntil:
+    visible: "Which way?"
+    timeout: 20000
+- takeScreenshot: thread-question
+- tapOn: "Right"
+- tapOn: "Answer"
+- extendedWaitUntil:
+    visible: "Answers sent to the chat"
+    timeout: 20000
+- tapOn: "Reply in this thread"
+- inputText: "Looks good from the phone"
+- takeScreenshot: thread-typing
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    visible: "Looks good from the phone"
+    timeout: 20000
+- takeScreenshot: thread-replied

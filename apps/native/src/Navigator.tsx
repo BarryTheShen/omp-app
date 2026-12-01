@@ -3,18 +3,23 @@
  * under the bar says when the link is not open.
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
+import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import { DarkTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChatListScreen } from "./ChatListScreen";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
+import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
+import { WorkbenchScreen } from "./WorkbenchScreen";
 
 type Screens = {
   Chats: undefined;
   Chat: { readonly target: ChatTarget; readonly title: string };
+  Workbench: { readonly chatId: ThreadId };
+  Thread: { readonly id: WorkThreadSummary["id"]; readonly title: string };
 };
 
 const Stack = createNativeStackNavigator<Screens>();
@@ -102,9 +107,39 @@ export function Navigator({
           </Stack.Screen>
           <Stack.Screen
             name="Chat"
-            options={({ route }) => ({ title: route.params.title, headerBackTitle: "Chats" })}
+            options={({ route, navigation }) => ({
+              title: route.params.title,
+              headerBackTitle: "Chats",
+              headerRight: () => {
+                const target = route.params.target;
+                return target.kind !== "existing" ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Workbench"
+                    hitSlop={10}
+                    onPress={() => navigation.push("Workbench", { chatId: target.threadId })}
+                  >
+                    <Text style={styles.headerAction}>Workbench</Text>
+                  </Pressable>
+                );
+              },
+            })}
           >
             {({ route }) => <ChatScreen client={client} target={route.params.target} />}
+          </Stack.Screen>
+          <Stack.Screen name="Workbench" options={{ title: "Workbench" }}>
+            {({ route, navigation }) => (
+              <WorkbenchScreen
+                client={client}
+                chatId={route.params.chatId}
+                onOpen={(thread) =>
+                  navigation.push("Thread", { id: thread.id, title: thread.title })
+                }
+              />
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="Thread" options={({ route }) => ({ title: route.params.title })}>
+            {({ route }) => <ThreadScreen client={client} id={route.params.id} />}
           </Stack.Screen>
         </Stack.Navigator>
       </NavigationContainer>

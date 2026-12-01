@@ -293,6 +293,50 @@ await step("answers omp's question form; omp goes on with the answer", async () 
   return undefined;
 });
 
+await step(
+  "Workbench: a chat's thread, its question answered and a reply sent from the phone",
+  async () => {
+    flow("wb-open");
+    const { createAppClient } = (await import(join(ROOT, "packages/client/src/index.ts"))) as {
+      createAppClient: (options: Record<string, unknown>) => {
+        port: (port: unknown) => Record<string, (args: unknown) => Promise<unknown>>;
+        dispose: () => void;
+      };
+    };
+    const { WorkThreadsPort } = (await import(join(ROOT, "packages/contracts/src/index.ts"))) as {
+      WorkThreadsPort: unknown;
+    };
+    const client = createAppClient({
+      url: `${ready.url.replace(/^http/, "ws")}/ws`,
+      token: ready.token,
+      webSocketFactory: (url: string, protocols?: string[]) =>
+        new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
+    });
+    try {
+      const list = (await client.port(WorkThreadsPort).list?.({})) as {
+        threads: { id: string; title: string }[];
+      };
+      const thread = list.threads.find((each) => each.title === "Native check");
+      if (thread === undefined) throw new Error("the chat's thread was not opened");
+      flow("wb-answer", { THREAD_ID: thread.id });
+      const read = (await client.port(WorkThreadsPort).read?.({ id: thread.id })) as {
+        entries: { type: string; text?: string; answer?: { picked: string[] } }[];
+      };
+      const answered = read.entries.some(
+        (entry) => entry.answer?.picked.includes("Right") === true,
+      );
+      const replied = read.entries.some(
+        (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
+      );
+      if (!answered || !replied)
+        throw new Error(`thread holds answer ${answered}, reply ${replied}`);
+      return `thread ${thread.id}`;
+    } finally {
+      client.dispose();
+    }
+  },
+);
+
 await step("connects again after a relaunch, with the key from the Keychain", async () => {
   flow("relaunch");
   return undefined;
