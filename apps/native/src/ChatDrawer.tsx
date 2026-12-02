@@ -32,6 +32,7 @@ import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
+import { useFolded } from "./foldedSections";
 import { InboxSheet } from "./InboxSheet";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
@@ -94,7 +95,8 @@ export function ChatDrawer({
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const items = drawerItems(list, query);
+  const [folded, fold] = useFolded();
+  const items = drawerItems(list, query, folded);
   const meaning = useMeaningSearch(client, query);
   const shownByTitle = new Set(
     items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
@@ -274,7 +276,26 @@ export function ChatDrawer({
               />
             }
             renderItem={({ item }) => {
-              if (item.kind === "header") return <Text style={styles.section}>{item.title}</Text>;
+              if (item.kind === "header")
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: !item.folded }}
+                    accessibilityLabel={
+                      item.folded ? `${item.title}, ${item.count} folded` : item.title
+                    }
+                    onPress={() => fold(item.title)}
+                    style={styles.sectionHead}
+                  >
+                    <Icon
+                      name={item.folded ? "chevron.right" : "chevron.down"}
+                      size={10}
+                      color={colors.muted}
+                    />
+                    <Text style={styles.section}>{item.title}</Text>
+                    {item.folded ? <Text style={styles.section}>{item.count}</Text> : null}
+                  </Pressable>
+                );
               if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
               const row = item.row;
               const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
@@ -470,14 +491,15 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   itemText: { color: colors.text, fontSize: 16, fontWeight: "500" },
-  section: {
-    color: colors.muted,
-    fontSize: 13,
-    fontWeight: "600",
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: 8,
     paddingTop: 14,
     paddingBottom: 4,
   },
+  section: { color: colors.muted, fontSize: 13, fontWeight: "600" },
   list: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 14, paddingHorizontal: 8, paddingTop: 6 },

@@ -63,4 +63,27 @@ describe("the drawer's sections", () => {
     // Nothing at all: no rows, and the drawer's own empty words show.
     expect(drawerItems({ rows: [], elsewhere: [] }, "")).toEqual([]);
   });
+
+  test("a folded section shows only its header with its count; a search shows its matching rows again", () => {
+    const folded = new Set(["Pinned", "Chats"]);
+    const headers = drawerItems(list, "", folded).flatMap((item) =>
+      item.kind === "header"
+        ? [`${item.title} ${item.folded ? `folded ${item.count}` : "open"}`]
+        : [],
+    );
+    expect(headers).toEqual([
+      "Needs you open",
+      "Pinned folded 1",
+      "Running in other folders open",
+      "Chats folded 1",
+    ]);
+    expect(
+      drawerItems(list, "", folded).flatMap((item) => (item.kind === "row" ? [item.row.id] : [])),
+    ).toEqual(["w", "e"] as never[]);
+    expect(
+      drawerItems(list, "plan", folded).flatMap((item) =>
+        item.kind === "row" ? [item.row.id] : [],
+      ),
+    ).toEqual(["p", "e"] as never[]);
+  });
 });
