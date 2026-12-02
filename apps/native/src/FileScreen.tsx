@@ -24,6 +24,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,8 +38,9 @@ import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { sizeText } from "./attachments";
 import { failureText, readBytes, shareBytes, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
+import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
-import { colors } from "./theme";
+import { colors, webLook } from "./theme";
 import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
 
 /** The most the app reads to share a file. */
@@ -92,6 +94,13 @@ export function FileScreen({
   const [rendered, setRendered] = useState(true);
   const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
+  const [merging, setMerging] = useState<{
+    readonly disk: string;
+    readonly hash: string | null;
+    readonly mine: string;
+    readonly merged: string;
+  } | null>(null);
   const text = shown.kind === "open" ? shown.text : null;
   const dirty = draft !== null && draft !== text;
 
@@ -230,23 +239,45 @@ export function FileScreen({
     void write(mine, base, "Saved");
   }
 
+  /** Compare: the disk's version beside the person's, to merge and save against what is on disk now. */
+  async function compare(mine: string): Promise<void> {
+    setBusy(true);
+    try {
+      let disk = "";
+      let hash: string | null = null;
+      try {
+        hash = (await client.port(WorkspaceFilesPort).stat({ folder, path })).hash;
+        disk = decodeUtf8((await readBytes(client, folder, path)).bytes) ?? "";
+      } catch (failure) {
+        if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+          throw failure;
+      }
+      setMerging({ disk, hash, mine, merged: mine });
+    } catch (failure) {
+      setStatus(`Could not read the file on disk: ${failureText(failure)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** The file changed since it was read: nothing is overwritten unless chosen. */
   function conflict(mine: string): void {
-    const options = ["Discard mine", "Save as copy", "Overwrite", "Cancel"];
+    const options = ["Compare", "Discard mine", "Save as copy", "Overwrite", "Cancel"];
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: "This file changed since you opened it",
         message: `${name} was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it.`,
         options,
-        cancelButtonIndex: 3,
-        destructiveButtonIndex: 2,
+        cancelButtonIndex: 4,
+        destructiveButtonIndex: 3,
       },
       (index) => {
-        if (index === 0) {
+        if (index === 0) void compare(mine);
+        else if (index === 1) {
           setDraft(null);
           void load();
           setStatus("Your edits were dropped");
-        } else if (index === 1) {
+        } else if (index === 2) {
           const copy = conflictCopyName(name, new Date());
           const copyPath = WorkspaceRelativePath.parse(childPath(parentOf(path), copy));
           void writeBytes(client, folder, copyPath, encodeUtf8(mine), null)
@@ -259,7 +290,7 @@ export function FileScreen({
               }
             })
             .catch((failure: unknown) => setStatus(`Could not save it: ${failureText(failure)}`));
-        } else if (index === 2) void write(mine, undefined, "Saved over the version on disk");
+        } else if (index === 3) void write(mine, undefined, "Saved over the version on disk");
       },
     );
   }
@@ -390,6 +421,42 @@ export function FileScreen({
           </Text>
         </View>
       )}
+      <Modal
+        visible={merging !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setMerging(null)}
+      >
+        {merging === null ? null : (
+          <View style={styles.screen}>
+            <View style={styles.bar}>
+              <Button label="Cancel" onPress={() => setMerging(null)} />
+              <View style={styles.grow} />
+              <Button
+                label="Save merged"
+                primary
+                disabled={busy}
+                onPress={() => {
+                  const { merged, hash } = merging;
+                  setMerging(null);
+                  setDraft(merged);
+                  void write(merged, hash, "Saved the merge");
+                }}
+              />
+            </View>
+            <MergeDom
+              disk={merging.disk}
+              mine={merging.mine}
+              path={path}
+              look={webLook()}
+              onChange={async (merged) =>
+                setMerging((was) => (was === null ? was : { ...was, merged }))
+              }
+              dom={{ containerStyle: { flex: 1 } }}
+            />
+          </View>
+        )}
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
