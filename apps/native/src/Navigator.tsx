@@ -363,6 +363,7 @@ export function Navigator({
         <Drawer.Navigator
           drawerContent={({ navigation }) => (
             <ChatDrawer
+              client={client}
               list={list}
               currentId={current?.threadId ?? null}
               onOpen={(row) => {

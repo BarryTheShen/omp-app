@@ -3,10 +3,12 @@
  * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Needs
  * you" (chats waiting for your answer), "Pinned", "Running in other folders" and "Chats", each row marked by what its
  * chat does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The
- * server is at the bottom.
+ * server is at the bottom. A search also asks the server for chats close in meaning (the web's `useMeaningSearch`):
+ * those the titles did not find show under "By meaning", each with the passage that matched.
  */
 
-import type { ThreadId } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -25,6 +27,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
+import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
@@ -51,6 +54,7 @@ const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
 };
 
 export function ChatDrawer({
+  client,
   list,
   currentId,
   onOpen,
@@ -61,6 +65,8 @@ export function ChatDrawer({
   onOpenChatId,
   onSettings,
 }: {
+  /** The server, for the search by meaning. */
+  client: AppClient;
   list: ChatList;
   currentId: string | null;
   onOpen: (row: ChatRow) => void;
@@ -69,7 +75,7 @@ export function ChatDrawer({
   /** What waits for you on the dashboard: questions, threads asking you, to-dos due. */
   waiting: number;
   onDashboard: () => void;
-  /** A chat by its id: an inbox row. */
+  /** A chat by its id: an inbox row, a match by meaning. */
   onOpenChatId: (threadId: ThreadId) => void;
   onSettings: () => void;
 }) {
@@ -88,6 +94,10 @@ export function ChatDrawer({
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const items = drawerItems(list, query);
+  const meaning = useMeaningSearch(client, query);
+  const shownByTitle = new Set(
+    items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
+  );
 
   const run = (what: string, action: () => Promise<void>) => {
     setProblem(null);
@@ -253,6 +263,15 @@ export function ChatDrawer({
                 {query.trim() === "" ? "No chats in this folder yet." : "No chats match."}
               </Text>
             }
+            ListFooterComponent={
+              <ByMeaning
+                search={meaning}
+                query={query}
+                shownByTitle={shownByTitle}
+                onOpen={onOpenChatId}
+                onSettings={onSettings}
+              />
+            }
             renderItem={({ item }) => {
               if (item.kind === "header") return <Text style={styles.section}>{item.title}</Text>;
               if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
@@ -353,6 +372,68 @@ export function ChatDrawer({
   );
 }
 
+/** The search by meaning's part of the list: its state, or the chats the titles did not find, each with its passage. */
+function ByMeaning({
+  search,
+  query,
+  shownByTitle,
+  onOpen,
+  onSettings,
+}: {
+  search: ReturnType<typeof useMeaningSearch>;
+  query: string;
+  shownByTitle: ReadonlySet<string>;
+  onOpen: (threadId: ThreadId) => void;
+  onSettings: () => void;
+}) {
+  if (search.kind === "idle") return null;
+  if (search.kind === "searching") return <Text style={styles.empty}>Searching by meaning…</Text>;
+  if (search.kind === "off")
+    return (
+      <Pressable accessibilityRole="button" onPress={onSettings}>
+        <Text style={styles.empty}>
+          Search by meaning is off. <Text style={styles.link}>Settings</Text>
+        </Text>
+      </Pressable>
+    );
+  if (search.kind === "failed")
+    return <Text style={styles.empty}>Search by meaning failed: {search.message}</Text>;
+  const matches: readonly ChatSearchMatch[] = search.matches.filter(
+    (match) => !shownByTitle.has(match.threadId),
+  );
+  if (matches.length === 0) return null;
+  return (
+    <View>
+      <Text style={styles.section}>By meaning</Text>
+      {matches.map((match) => (
+        <Pressable
+          key={match.threadId}
+          accessibilityRole="button"
+          accessibilityLabel={match.title === "" ? "Untitled chat" : match.title}
+          onPress={() => onOpen(match.threadId)}
+          style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
+        >
+          <Text style={styles.title} numberOfLines={1}>
+            {match.title === "" ? "Untitled chat" : match.title}
+          </Text>
+          <Text style={styles.passage} numberOfLines={2}>
+            {snippet(match.passage, query).map((part, index) =>
+              part.marked ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+                <Text key={index} style={styles.marked}>
+                  {part.text}
+                </Text>
+              ) : (
+                part.text
+              ),
+            )}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /** A row's mark: amber when the chat waits for you, a pause sign when paused, the accent dot while it works. */
 function Mark({ mark }: { mark: ChatMark }) {
   if (mark === "waiting")
@@ -396,6 +477,10 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 14, paddingHorizontal: 8, paddingTop: 6 },
   empty: { color: colors.muted, fontSize: 15, padding: 8 },
+  link: { color: colors.accent },
+  meaningRow: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 10, gap: 2 },
+  passage: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  marked: { color: colors.text, fontWeight: "600" },
   row: {
     flexDirection: "row",
     alignItems: "center",
