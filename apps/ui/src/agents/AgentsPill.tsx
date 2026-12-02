@@ -1,5 +1,6 @@
 import { Bot } from "lucide-react";
 import type { ReactNode } from "react";
+import { agentsSaid } from "./agentsSaid";
 
 /** Above the message box while the chat has subagents: opens the Agent Hub. */
 export function AgentsPill({
