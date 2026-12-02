@@ -36,7 +36,9 @@ import {
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
 import { useFollowLink } from "./links";
+import { useLookPrefs } from "./lookPrefs";
 import { openMessageMenu } from "./messageMenu";
+import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
 
@@ -135,9 +137,34 @@ const bubbleStyle: MarkdownStyle = {
   paragraph: { ...markdownStyle.paragraph, marginBottom: 4 },
 };
 
+/** The Markdown style for a style's prose or the person's turn (`styleLook.ts`), made once per style. */
+const styled = new Map<string, MarkdownStyle>();
+function markdownFor(style: string, bubble: boolean): MarkdownStyle {
+  const key = `${style}:${bubble ? "turn" : "prose"}`;
+  const made = styled.get(key);
+  if (made !== undefined) return made;
+  const look = styleLook(style);
+  const words = bubble ? look.userText : look.prose;
+  const base = bubble ? bubbleStyle : markdownStyle;
+  const face = {
+    ...(words.fontFamily === undefined ? {} : { fontFamily: words.fontFamily }),
+    ...(words.fontSize === undefined ? {} : { fontSize: words.fontSize }),
+    ...(words.lineHeight === undefined ? {} : { lineHeight: words.lineHeight }),
+    ...(words.fontWeight === undefined ? {} : { fontWeight: String(words.fontWeight) }),
+    ...(typeof words.color === "string" ? { color: words.color } : {}),
+  };
+  const next: MarkdownStyle = {
+    ...base,
+    paragraph: { ...base.paragraph, ...face },
+    list: { ...base.list, ...face },
+  } as MarkdownStyle;
+  styled.set(key, next);
+  return next;
+}
+
 /**
- * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs);
- * a tapped link follows `LinkPlace`'s rules.
+ * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
+ * in the look's style; a tapped link follows `LinkPlace`'s rules.
  */
 export function Md({
   text,
@@ -151,11 +178,12 @@ export function Md({
   selectable?: boolean;
 }) {
   const follow = useFollowLink();
+  const { style } = useLookPrefs();
   return (
     <EnrichedMarkdownText
       markdown={text}
       flavor="github"
-      markdownStyle={bubble ? bubbleStyle : markdownStyle}
+      markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming}
       selectable={selectable}
       onLinkPress={({ url }) => follow(url)}
@@ -373,6 +401,7 @@ function UserMessage({
 }) {
   const selectText = useContext(SelectTextContext);
   const edit = useContext(EditContext);
+  const look = styleLook(useLookPrefs().style);
   const onEdit =
     edit === null || entryId === undefined || entryId.startsWith("live-")
       ? null
@@ -384,8 +413,9 @@ function UserMessage({
     );
   const { text: withoutContext, context } = splitHostContext(content);
   const { text, files } = splitAttached(withoutContext);
+  const words = text.trim() === "" ? null : <Md text={text} bubble />;
   return (
-    <View style={styles.userWrap}>
+    <View style={[styles.userWrap, look.userAtStart && styles.userAtStart]}>
       {context === null ? null : (
         <Text style={styles.tag} numberOfLines={1}>
           {context.title ?? context.host}
@@ -393,11 +423,18 @@ function UserMessage({
       )}
       <Pressable
         accessible={false}
-        style={styles.user}
+        style={[styles.user, look.user]}
         onLongPress={() => openMessageMenu(text, selectText, onEdit)}
         delayLongPress={LONG_PRESS_MS}
       >
-        {text.trim() === "" ? null : <Md text={text} bubble />}
+        {look.userMark === null || words === null ? (
+          words
+        ) : (
+          <View style={styles.userMarked}>
+            <Text style={styles.userMark}>{look.userMark}</Text>
+            <View style={styles.grow}>{words}</View>
+          </View>
+        )}
         {files.map((file) => (
           <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
             📎 {file.name}
@@ -625,6 +662,7 @@ function Group({
     items[0]?.kind === "call" ? items[0].id : items.length,
   ]);
   const toggled = useContext(ReaderToggleContext);
+  const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
   const running = calls.some((call) => call.pending && !results.has(call.id)) || busy;
   const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
@@ -637,7 +675,14 @@ function Group({
         ? ""
         : (lastCall.intent ?? lastCall.name);
   return (
-    <View style={[styles.card, failed > 0 && styles.cardFailed]}>
+    <View
+      style={[
+        styles.card,
+        look.card,
+        failed > 0 && styles.cardFailed,
+        failed > 0 && look.cardFailed,
+      ]}
+    >
       <Pressable
         onPress={() => {
           toggled();
@@ -646,7 +691,7 @@ function Group({
         accessibilityRole="button"
         accessibilityLabel={`${calls.length} tool calls${failed > 0 ? `, ${failed} failed` : ""}`}
         accessibilityState={{ expanded: open, busy: running }}
-        style={({ pressed }) => [styles.cardHead, pressed && styles.cardPressed]}
+        style={({ pressed }) => [styles.cardHead, look.cardHead, pressed && styles.cardPressed]}
       >
         {running ? (
           <ActivityIndicator size="small" color={colors.muted} style={styles.cardSpin} />
@@ -904,6 +949,11 @@ const styles = StyleSheet.create({
   row: { paddingHorizontal: 16, paddingVertical: 6 },
   reply: { gap: 4 },
   userWrap: { alignItems: "flex-end", gap: 4 },
+  // Styles whose turn is a line across the column (paper, console, blocks), not a bubble at the right.
+  userAtStart: { alignItems: "stretch" },
+  userMarked: { flexDirection: "row", alignItems: "baseline", gap: 10 },
+  userMark: { color: colors.accent, fontWeight: "700", fontFamily: "Menlo" },
+  grow: { flex: 1 },
   user: {
     maxWidth: "80%",
     backgroundColor: colors.surface,

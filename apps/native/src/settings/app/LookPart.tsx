@@ -1,14 +1,15 @@
 /**
- * Settings → App → Look on the phone, as the web app's (`AppPage.tsx` Look): light or dark (or the system's), and the
- * theme each shows, written to the look every device shares (`AppLookStore`). A theme picked here shows at once: the
- * app reloads in it and opens this page again (`useThemeSync`). The web's Style and its grouping of tool calls are how
- * the web app draws; the phone always groups a run of calls.
+ * Settings → App → Look on the phone, as the web app's (`AppPage.tsx` Look): light or dark (or the system's), the theme
+ * each shows, the style the app is drawn in, and whether runs of tool calls are grouped, all written to the look every
+ * device shares (`AppLookStore`). A theme picked here shows at once: the app reloads in it and opens this page again
+ * (`useThemeSync`); a style or the grouping shows without a reload (`lookPrefs.ts`).
  */
 import type { AppClient } from "@omp-app/client";
 import { type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, Text } from "react-native";
+import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text } from "react-native";
 import { follow } from "../../../../ui/src/follow";
+import { STYLES } from "../../../../ui/src/theme/style";
 import { THEMES } from "../../../../ui/src/theme/themes";
 import { Icon } from "../../chrome";
 import { colors } from "../../theme";
@@ -100,6 +101,16 @@ export function LookPart({ client }: { client: AppClient }) {
           (index) => void change({ themeDark: dark[index]?.id }),
         ),
     },
+    {
+      title: "Style",
+      value: STYLES.find((style) => style.id === (values.style ?? "tern"))?.name ?? "Tern",
+      choose: () =>
+        pick(
+          "Style",
+          STYLES.map((style) => `${style.name}: ${style.words}`),
+          (index) => void change({ style: STYLES[index]?.id }),
+        ),
+    },
   ];
   return (
     <Section title="Look">
@@ -118,6 +129,17 @@ export function LookPart({ client }: { client: AppClient }) {
           </Line>
         </Pressable>
       ))}
+      <Line
+        title="Group tool calls"
+        detail="Two or more tool calls in a row show as one card, with omp's short lines between them. Tap it to see each call."
+      >
+        <Switch
+          accessibilityLabel="Group tool calls"
+          value={values.groupTools ?? true}
+          disabled={look === null}
+          onValueChange={(next) => void change({ groupTools: next })}
+        />
+      </Line>
       <Text style={styles.note}>
         The look every device shares: a change here shows on your other devices too. The app reloads
         in a new theme and comes back to this page.

@@ -52,6 +52,7 @@ import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace } from "./links";
+import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
@@ -214,12 +215,14 @@ export function ChatScreen({
     dontContinue: () => chat.cancelContinue(),
     switchModel: () => setSheetAsked((asked) => asked + 1),
   };
-  // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`).
+  // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`). With grouping off
+  // (Settings → App → Look), each call is drawn in its reply, as the web's transcript does.
   const groupKeys = useRef(new Map<string, string>()).current;
-  const rows = useMemo(
-    () => workingInGroup(groupToolRuns(buildRows(snapshot), groupKeys)),
-    [snapshot, groupKeys],
-  );
+  const { groupTools } = useLookPrefs();
+  const rows = useMemo(() => {
+    const plain = buildRows(snapshot);
+    return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
+  }, [snapshot, groupKeys, groupTools]);
   const results = useMemo(
     () => toolResults(snapshot.entries, snapshot.jobs),
     [snapshot.entries, snapshot.jobs],

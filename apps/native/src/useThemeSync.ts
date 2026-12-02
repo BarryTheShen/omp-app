@@ -11,6 +11,7 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { Appearance, AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { takeLookPrefs } from "./lookPrefs";
 import { hasWebLook, takeWebLook } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
 import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn } from "./themeCss";
@@ -70,6 +71,10 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
     };
     const take = (next: { look: AppLookValues }): void => {
       look = next.look;
+      takeLookPrefs({
+        style: next.look.style ?? "tern",
+        groupTools: next.look.groupTools ?? true,
+      });
       check().catch(() => undefined);
     };
     const stopLook = follow(client.subscribe(AppLookStore, "changed"), take);
