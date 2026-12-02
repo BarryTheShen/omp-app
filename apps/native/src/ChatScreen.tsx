@@ -113,8 +113,10 @@ export function ChatScreen({
   reportGone.current = onGone;
   useEffect(() => {
     const stopGone = chat.onGone((unsent) => reportGone.current(unsent));
+    const stopMoved = chat.onMoved((threadId) => reportThread.current(threadId));
     return () => {
       stopGone();
+      stopMoved();
       void chat.dispose();
     };
   }, [chat]);

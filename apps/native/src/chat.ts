@@ -106,6 +106,7 @@ export class NativeChat {
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
   readonly #gone = new Set<(unsent: string | null) => void>();
+  readonly #moved = new Set<(threadId: ThreadId) => void>();
   /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
   #openedAt = 0;
   readonly #marks: Record<string, number> = {};
@@ -137,6 +138,15 @@ export class NativeChat {
   onGone(listener: (unsent: string | null) => void): () => void {
     this.#gone.add(listener);
     return () => this.#gone.delete(listener);
+  }
+
+  /**
+   * The chat's id changed on the server (a new chat's kept-ready id gives way to its own as its first reply starts):
+   * whoever holds the id (the screen's list, the chat kept for the next launch) takes the new one. Returns what stops it.
+   */
+  onMoved(listener: (threadId: ThreadId) => void): () => void {
+    this.#moved.add(listener);
+    return () => this.#moved.delete(listener);
   }
 
   /** A new chat with nothing in it yet, which the server lost. */
@@ -984,6 +994,7 @@ export class NativeChat {
       this.#threadId = payload.threadId;
       this.#sessionFile = payload.sessionFile;
       this.btw.reset();
+      for (const listener of [...this.#moved]) listener(payload.threadId);
     }
     // A side question's answer redraws its tab only, not the chat.
     if (payload.kind === "event" && this.btw.apply(payload.event)) return;

@@ -46,6 +46,7 @@ import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
+import { lastChat, rememberChat } from "./lastChat";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
@@ -157,7 +158,20 @@ export function Navigator({
   // The inbox follows every running chat; the one on screen is the one being looked at. Another chat that starts
   // waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
-  useInboxFeed(useRunningChats(client), current?.threadId ?? null, banner.tell);
+  const running = useRunningChats(client);
+  useInboxFeed(running, current?.threadId ?? null, banner.tell);
+  // The chat shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
+  const [saved] = useState(lastChat);
+  // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
+  const [runningWaited, setRunningWaited] = useState(false);
+  useEffect(() => {
+    if (current?.threadId == null) return;
+    const target = current.target;
+    rememberChat({
+      threadId: current.threadId,
+      folder: target.kind === "new" ? target.folder : (target.folder ?? null),
+    });
+  }, [current]);
   // Notifications while the app is not open (iOS lets the app check now and then), unless Bark brings them.
   useEffect(() => {
     startBackgroundCheck().catch(() => undefined);
@@ -218,18 +232,41 @@ export function Navigator({
     return () => watch.remove();
   }, []);
 
-  // The app opens into the newest chat, or a new one in a folder with none.
+  // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
+  // row until its first reply ends), else the newest chat, or a new one in a folder with none.
   const { loaded, rows, folder } = list;
   useEffect(() => {
     if (loaded) stepDone("list");
   }, [loaded]);
   useEffect(() => {
+    if (!loaded || saved === null) return;
+    const timer = setTimeout(() => setRunningWaited(true), 1_500);
+    return () => clearTimeout(timer);
+  }, [loaded, saved]);
+  useEffect(() => {
     if (current !== null || !loaded) return;
+    if (saved !== null) {
+      const row = [...rows, ...list.elsewhere].find((each) => each.id === saved.threadId);
+      if (row !== undefined) {
+        setCurrent(existing(row, folder));
+        return;
+      }
+      const live = running.find((each) => each.threadId === saved.threadId);
+      if (live !== undefined) {
+        setCurrent({
+          key: live.threadId,
+          target: { kind: "existing", threadId: live.threadId, folder: live.folder },
+          threadId: live.threadId,
+        });
+        return;
+      }
+      if (!runningWaited) return;
+    }
     const row = newest(rows);
     if (row !== undefined) setCurrent(existing(row, folder));
     else if (folder !== null)
       setCurrent({ key: "new-0", target: { kind: "new", folder }, threadId: null });
-  }, [current, loaded, rows, folder]);
+  }, [current, loaded, rows, folder, saved, running, runningWaited, list.elsewhere]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one). Only a chat seen on the
   // list counts: a new chat has no row until its first reply, and the list holds the newest 50 only.
