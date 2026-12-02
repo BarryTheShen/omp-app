@@ -4,7 +4,7 @@
  * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
  * and settles open or shut by how far and how fast the swipe went, as the drawer does.
  */
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -40,30 +40,49 @@ const settle = (to: number, ms: number) =>
   withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
 
 /**
+ * A function for a gesture's worklets that calls the newest `callback`: the gesture keeps one function, so a re-render
+ * (the swipe's own `onOpen` makes one) never hands a running gesture new worklets.
+ */
+function useLatest(callback: () => void): () => void {
+  const latest = useRef(callback);
+  latest.current = callback;
+  return useCallback(() => latest.current(), []);
+}
+
+/**
  * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
- * `onClose` when a swipe ends short of opening it.
+ * `onClose` when a swipe ends short of opening it. The swipe is made once per width: made again on each render, the
+ * re-render its own start caused gave the gesture under the finger new worklets, and its end crashed the app (three of
+ * three swipes on the test iPhone, 2026-12-02; the panel's button never did).
  */
 export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
   const { width: screen } = useWindowDimensions();
   const width = Math.min(Math.round(screen * 0.88), 440);
   const x = useSharedValue(width);
   const dragging = useSharedValue(false);
-  const openSwipe = Gesture.Pan()
-    .activeOffsetX(-ACTIVE_X)
-    .failOffsetY([-FAIL_Y, FAIL_Y])
-    .onStart(() => {
-      dragging.value = true;
-      runOnJS(onOpen)();
-    })
-    .onChange((event) => {
-      x.value = Math.min(width, Math.max(0, width + event.translationX));
-    })
-    .onEnd((event) => {
-      const opened = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
-      x.value = settle(opened ? 0 : width, opened ? OPEN_MS : SHUT_MS);
-      dragging.value = false;
-      if (!opened) runOnJS(onClose)();
-    });
+  const opened = useLatest(onOpen);
+  const closed = useLatest(onClose);
+  const openSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(-ACTIVE_X)
+        .failOffsetY([-FAIL_Y, FAIL_Y])
+        .onStart(() => {
+          dragging.value = true;
+          runOnJS(opened)();
+        })
+        .onChange((event) => {
+          x.value = Math.min(width, Math.max(0, width + event.translationX));
+        })
+        .onEnd((event) => {
+          const open =
+            -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
+          x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+          dragging.value = false;
+          if (!open) runOnJS(closed)();
+        }),
+    [width, x, dragging, opened, closed],
+  );
   return { x, width, dragging, openSwipe };
 }
 
@@ -87,21 +106,27 @@ export function RightPanel({
     if (dragging.value) return;
     x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
   }, [open, width, x, dragging]);
-  const shutSwipe = Gesture.Pan()
-    .activeOffsetX(ACTIVE_X)
-    .failOffsetY([-FAIL_Y, FAIL_Y])
-    .onStart(() => {
-      dragging.value = true;
-    })
-    .onChange((event) => {
-      x.value = Math.min(width, Math.max(0, event.translationX));
-    })
-    .onEnd((event) => {
-      const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
-      x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS);
-      dragging.value = false;
-      if (shut) runOnJS(onClose)();
-    });
+  const closed = useLatest(onClose);
+  // Made once per width, as the opening swipe (`useRightPanel`).
+  const shutSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(ACTIVE_X)
+        .failOffsetY([-FAIL_Y, FAIL_Y])
+        .onStart(() => {
+          dragging.value = true;
+        })
+        .onChange((event) => {
+          x.value = Math.min(width, Math.max(0, event.translationX));
+        })
+        .onEnd((event) => {
+          const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
+          x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS);
+          dragging.value = false;
+          if (shut) runOnJS(closed)();
+        }),
+    [width, x, dragging, closed],
+  );
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
   return (
