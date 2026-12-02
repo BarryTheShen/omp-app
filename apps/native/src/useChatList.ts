@@ -69,6 +69,8 @@ export function useChatList(client: AppClient): ChatList {
   const [sessions, setSessions] = useState<readonly SessionFile[]>([]);
   const [starting, setStarting] = useState<readonly RunningSession[]>([]);
   const [running, setRunning] = useState<ReadonlySet<ThreadId>>(new Set());
+  // The chats the app continues after their usage limit; a server older than that list has none to give.
+  const [continuing, setContinuing] = useState<ReadonlySet<ThreadId>>(new Set());
   // The pins' revision is "" until they are first read; a pin read first then.
   const [pins, setPins] = useState<{ ids: ReadonlySet<ThreadId>; revision: string }>({
     ids: new Set(),
@@ -163,6 +165,13 @@ export function useChatList(client: AppClient): ChatList {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (): Promise<void> => {
+      void client
+        .port(SessionFileStore)
+        .listContinuing({ folder })
+        .then(
+          (listed) => active && setContinuing(new Set(listed.chats.map((chat) => chat.id))),
+          () => undefined,
+        );
       const [listed] = await Promise.all([
         client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT }),
         readPins(),
@@ -284,6 +293,7 @@ export function useChatList(client: AppClient): ChatList {
     running,
     pinned: pins.ids,
     runningChats,
+    continuing,
   });
   return {
     rows,

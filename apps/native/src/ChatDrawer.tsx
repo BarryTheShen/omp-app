@@ -51,6 +51,7 @@ const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
   waiting: "waits for you",
   paused: "paused",
   running: "working",
+  continuing: "continues after its usage limit",
 };
 
 export function ChatDrawer({
@@ -434,12 +435,16 @@ function ByMeaning({
   );
 }
 
-/** A row's mark: amber when the chat waits for you, a pause sign when paused, the accent dot while it works. */
+/**
+ * A row's mark: amber when the chat waits for you, a pause sign when paused, the accent dot while it works, a clock
+ * when the app continues it after its usage limit.
+ */
 function Mark({ mark }: { mark: ChatMark }) {
   if (mark === "waiting")
     return <Icon name="questionmark.circle.fill" size={16} color={colors.warning} />;
   if (mark === "paused") return <Icon name="pause.circle" size={16} color={colors.muted} />;
   if (mark === "running") return <View style={styles.dot} />;
+  if (mark === "continuing") return <Icon name="clock" size={14} color={colors.muted} />;
   return null;
 }
 

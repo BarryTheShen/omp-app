@@ -12,8 +12,11 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 
-/** What a chat does now, for its mark: omp waits for your answer, it is paused, or a turn runs. */
-export type ChatMark = "waiting" | "paused" | "running" | null;
+/**
+ * What a chat does now, for its mark: omp waits for your answer, it is paused, a turn runs, or (none of those) the app
+ * continues it after its usage limit, as the web list's order of marks.
+ */
+export type ChatMark = "waiting" | "paused" | "running" | "continuing" | null;
 
 /** One row of the list: a chat with a file, or one whose first reply runs (omp writes its file after that reply). */
 export interface ChatRow {
@@ -33,11 +36,16 @@ export interface ChatRow {
 export const titleOf = (session: SessionFile): string =>
   session.displayTitle ?? session.title ?? session.firstPrompt ?? "Untitled chat";
 
-/** A running chat's mark from its state; an idle one has none. */
-export function markOf(state: RunningChat["state"] | undefined, running: boolean): ChatMark {
+/** A chat's mark from its state; an idle one has none, unless the app continues it after its usage limit. */
+export function markOf(
+  state: RunningChat["state"] | undefined,
+  running: boolean,
+  continuing = false,
+): ChatMark {
   if (state === "waiting") return "waiting";
   if (state === "paused") return "paused";
   if (state === "working" || running) return "running";
+  if (continuing) return "continuing";
   return null;
 }
 
@@ -52,6 +60,8 @@ export function chatRows(input: {
   readonly running: ReadonlySet<ThreadId>;
   readonly pinned: ReadonlySet<ThreadId>;
   readonly runningChats: readonly RunningChat[];
+  /** The chats the app continues after their usage limit (`listContinuing`); none from an older server. */
+  readonly continuing: ReadonlySet<ThreadId>;
 }): { rows: ChatRow[]; elsewhere: ChatRow[] } {
   const states = new Map(input.runningChats.map((chat) => [chat.threadId, chat.state]));
   const listedIds = new Set(input.sessions.map((session) => session.id));
@@ -77,7 +87,11 @@ export function chatRows(input: {
         updatedAt: session.updatedAt,
         running: input.running.has(session.id) || states.has(session.id),
         pinned: input.pinned.has(session.id),
-        mark: markOf(states.get(session.id), input.running.has(session.id)),
+        mark: markOf(
+          states.get(session.id),
+          input.running.has(session.id),
+          input.continuing.has(session.id),
+        ),
         elsewhere: null,
         file: { folder: session.cwd, sessionFile: session.sessionFile },
       }),
@@ -95,7 +109,7 @@ export function chatRows(input: {
         updatedAt: null,
         running: true,
         pinned: input.pinned.has(chat.threadId),
-        mark: markOf(chat.state, true),
+        mark: markOf(chat.state, true, input.continuing.has(chat.threadId)),
         elsewhere: chat.folder,
         file:
           chat.sessionFile === null ? null : { folder: chat.folder, sessionFile: chat.sessionFile },

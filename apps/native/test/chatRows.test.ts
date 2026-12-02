@@ -23,6 +23,7 @@ const base = {
   starting: [],
   running: new Set<never>(),
   pinned: new Set(["c"] as never[]),
+  continuing: new Set<never>(),
 };
 
 describe("the chat list", () => {
@@ -50,6 +51,19 @@ describe("the chat list", () => {
     expect(String(rows[0]?.id)).toBe("c");
     expect(elsewhere.map((row) => [String(row.id), String(row.elsewhere), row.mark])).toEqual([
       ["z", "/other", "running"],
+    ]);
+  });
+
+  test("a chat the app continues after its usage limit is marked so, unless something it does now says more", () => {
+    const { rows } = chatRows({
+      ...base,
+      continuing: new Set(["a", "b"] as never[]),
+      runningChats: [runningChat("b", "/work", "waiting")],
+    });
+    expect(rows.map((row) => [String(row.id), row.mark])).toEqual([
+      ["c", null],
+      ["a", "continuing"],
+      ["b", "waiting"],
     ]);
   });
 });
