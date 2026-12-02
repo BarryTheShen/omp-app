@@ -1,18 +1,24 @@
 /**
  * What omp waits on in a chat, the oldest first, as a card over the message box (or on the dashboard, for any chat):
- * its question form (`ui.form`, its `ask` tool), the older one-question-at-a-time ask, a choice, a yes or no, a text,
- * or a tool's approval. The answer goes to omp (`onAnswer`); Skip closes it without one.
+ * its question form (`ui.form`, its `ask` tool), omp's questions one at a time (tabs, Review, notes, Hide and the
+ * countdown, as the web's card has them), a choice, a yes or no, a text (with its sign-in page for a sign-in's), or a
+ * tool's approval with omp's own grants. The rules are the web's (`asks.ts`). The answer goes to omp (`onAnswer`).
  */
 import type {
+  ApproveDialog,
+  AskDialog,
   FormChoiceField,
   FormDialog,
   FormSpan,
   HostDialogAnswer,
   HostDialogRequest,
+  SignInLink,
 } from "@omp-app/contracts/chat-host";
+import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +27,24 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import {
+  type AskQuestion,
+  answerSummary,
+  approvalChoices,
+  approvalDetails,
+  askAnswer,
+  type Chosen,
+  canSubmitAsk,
+  clock,
+  goOnStep,
+  isAnswered,
+  NOTHING_CHOSEN,
+  questionName,
+  reviewLine,
+  useSecondsLeft,
+} from "../../ui/src/chat/asks";
+import { signInHref } from "../../ui/src/chat/signInHref";
+import { Md } from "./Rows";
 import { colors } from "./theme";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
@@ -56,29 +80,26 @@ export function QuestionCard({
       body = <FormCard form={request.params} sending={sending} onSubmit={answer} onSkip={skip} />;
       break;
     case "ui.ask":
-      body = (
-        <AskCard
-          questions={request.params.questions}
-          sending={sending}
-          onSubmit={answer}
-          onSkip={skip}
-        />
-      );
+      body = <AskCard dialog={request.params} sending={sending} onSubmit={answer} onSkip={skip} />;
       break;
     case "ui.select":
       body = (
         <>
           <Text style={styles.title}>{request.params.title}</Text>
-          {request.params.options.map((option) => (
+          {request.params.options.map((option, index) => (
             <Choice
-              key={option}
+              // omp's options can repeat a label; their order is their identity.
+              // biome-ignore lint/suspicious/noArrayIndexKey: as above
+              key={index}
               label={option}
+              description={request.params.optionDetails?.[index]?.description}
               picked={false}
               multi={false}
+              disabled={sending}
               onPress={() => void answer({ value: option })}
             />
           ))}
-          <Buttons onSkip={skip} sending={sending} />
+          <Buttons onSkip={skip} skipLabel="Cancel" sending={sending} />
         </>
       );
       break;
@@ -100,49 +121,25 @@ export function QuestionCard({
     case "ui.input":
     case "ui.editor":
       body = (
-        <TextAnswer
-          title={request.params.title}
-          prefill={request.method === "ui.editor" ? (request.params.prefill ?? "") : ""}
-          multiline={request.method === "ui.editor"}
-          sending={sending}
-          onSubmit={(value) => void answer({ value })}
-          onSkip={skip}
-        />
-      );
-      break;
-    case "ui.approve": {
-      const prompt = request.params.prompt;
-      body = (
         <>
-          <Text style={styles.title}>Allow this?</Text>
-          <Text style={styles.text}>{prompt.full}</Text>
-          <Choice
-            label="Allow once"
-            picked={false}
-            multi={false}
-            disabled={sending}
-            onPress={() => void answer("once")}
-          />
-          {prompt.session === undefined ? null : (
-            <Choice
-              label={prompt.session}
-              picked={false}
-              multi={false}
-              disabled={sending}
-              onPress={() => void answer("session")}
-            />
-          )}
-          <Choice
-            label="Deny"
-            picked={false}
-            multi={false}
-            disabled={sending}
-            onPress={() => void answer("deny")}
+          {request.method === "ui.input" && request.params.signIn !== undefined ? (
+            <SignInLinks link={request.params.signIn} />
+          ) : null}
+          <TextAnswer
+            title={request.params.title}
+            prefill={request.method === "ui.editor" ? (request.params.prefill ?? "") : ""}
+            placeholder={request.method === "ui.input" ? request.params.placeholder : undefined}
+            multiline={request.method === "ui.editor"}
+            sending={sending}
+            onSubmit={(value) => void answer({ value })}
+            onSkip={skip}
           />
         </>
       );
       break;
-    }
+    case "ui.approve":
+      body = <Approval prompt={request.params.prompt} sending={sending} onAnswer={answer} />;
+      break;
   }
 
   return (
@@ -320,78 +317,407 @@ function FormCard({
   );
 }
 
-/** The older ask: its questions, one or more answers each, and an answer of your own. */
+/** A tool's approval: what omp asks, all it sent on request, then omp's choices in omp's order (`approvalChoices`). */
+function Approval({
+  prompt,
+  sending,
+  onAnswer,
+}: {
+  prompt: ApproveDialog["prompt"];
+  sending: boolean;
+  onAnswer: (answer: HostDialogAnswer) => void;
+}) {
+  const [full, setFull] = useState(false);
+  const details = approvalDetails(prompt, full);
+  return (
+    <>
+      <Text style={styles.title}>{prompt.compact.split("\n")[0] ?? "Allow this tool?"}</Text>
+      {details === "" ? null : (
+        <ScrollView style={styles.details} nestedScrollEnabled>
+          <Text style={styles.mono} selectable>
+            {details}
+          </Text>
+        </ScrollView>
+      )}
+      {prompt.full === prompt.compact ? null : (
+        <Pressable accessibilityRole="button" onPress={() => setFull(!full)} hitSlop={8}>
+          <Text style={styles.link}>{full ? "Show less" : "Show everything omp sent"}</Text>
+        </Pressable>
+      )}
+      {approvalChoices(prompt).map((choice) => (
+        <Pressable
+          key={choice.label}
+          accessibilityRole="button"
+          accessibilityLabel={choice.label}
+          disabled={sending}
+          onPress={() => onAnswer(choice.answer)}
+          style={({ pressed }) => [
+            styles.button,
+            choice.kind === "once"
+              ? styles.primary
+              : choice.kind === "deny"
+                ? styles.outline
+                : styles.secondary,
+            (pressed || sending) && styles.dim,
+          ]}
+        >
+          <Text style={choice.kind === "once" ? styles.primaryLabel : styles.secondaryLabel}>
+            {choice.label}
+          </Text>
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
+/**
+ * omp's questions as its own question dialog asks them: one at a time, a tab for each and Review with two or more; the
+ * answers with their descriptions and the recommended one marked, Other… for your own, a preview of the answer in
+ * focus, a note; Hide folds the card to one line; the button to go on says Skip, Next or Submit (`goOnStep`). A tap on a
+ * single answer chooses it and moves on, as Enter does in omp. With omp's Ask Timeout the time left shows: at zero omp
+ * takes the recommended answer.
+ */
 function AskCard({
-  questions,
+  dialog,
   sending,
   onSubmit,
   onSkip,
 }: {
-  questions: Extract<HostDialogRequest, { method: "ui.ask" }>["params"]["questions"];
+  dialog: AskDialog;
   sending: boolean;
   onSubmit: (answer: HostDialogAnswer) => void;
   onSkip: () => void;
 }) {
-  const [picked, setPicked] = useState<readonly (readonly string[])[]>(() =>
-    questions.map(() => []),
+  const { questions } = dialog;
+  const count = questions.length;
+  const reviewTab = count > 1 ? count : null;
+  const [tab, setTab] = useState(0);
+  const [chosen, setChosen] = useState<readonly Chosen[]>(() =>
+    questions.map(() => NOTHING_CHOSEN),
   );
-  const [custom, setCustom] = useState<readonly string[]>(() => questions.map(() => ""));
+  // The answer whose preview shows: the recommended one, then the one last tapped.
+  const [focus, setFocus] = useState<readonly number[]>(() =>
+    questions.map((question) => question.recommended ?? 0),
+  );
+  const [hidden, setHidden] = useState(false);
+  const secondsLeft = useSecondsLeft(dialog.timeout);
+  const update = (index: number, next: (current: Chosen) => Chosen) =>
+    setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
+  const step = goOnStep(questions, chosen, tab);
+  const goOn = () => {
+    if (step.label === "Skip" && step.last) onSkip();
+    else if (!step.last) setTab(tab + 1);
+    else if (canSubmitAsk(questions, chosen)) onSubmit(askAnswer(questions, chosen));
+  };
+  const timer =
+    secondsLeft === undefined ? null : (
+      <Text
+        style={styles.timer}
+        accessibilityLabel={`${clock(secondsLeft)} left, then the recommended answers go`}
+      >
+        {clock(secondsLeft)}
+      </Text>
+    );
+  const current: AskQuestion | undefined = questions[tab];
+
+  if (hidden)
+    return (
+      <View style={styles.hiddenRow}>
+        {timer}
+        <Text style={styles.hiddenText} numberOfLines={1}>
+          <Text style={styles.muted}>Question </Text>
+          {(current ?? questions[0])?.question}
+          {count > 1 ? <Text style={styles.muted}> +{count - 1} more</Text> : null}
+        </Text>
+        <SmallButton label={count > 1 ? "Skip all" : "Skip"} disabled={sending} onPress={onSkip} />
+        <SmallButton label="Show" primary onPress={() => setHidden(false)} />
+      </View>
+    );
+
   return (
     <>
-      {questions.map((question, index) => (
-        <View key={question.id} style={styles.field}>
-          <Text style={styles.title}>{question.question}</Text>
-          {question.options.map((option) => (
-            <Choice
-              key={option.label}
-              label={option.label}
-              multi={question.multi === true}
-              picked={(picked[index] ?? []).includes(option.label)}
-              onPress={() =>
-                setPicked((current) =>
-                  current.map((each, at) => {
-                    if (at !== index) return each;
-                    if (question.multi !== true) return [option.label];
-                    return each.includes(option.label)
-                      ? each.filter((label) => label !== option.label)
-                      : [...each, option.label];
-                  }),
-                )
-              }
-            />
-          ))}
-          <TextInput
-            style={styles.input}
-            value={custom[index]}
-            onChangeText={(value) =>
-              setCustom((current) => current.map((each, at) => (at === index ? value : each)))
+      {reviewTab === null ? null : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabs}
+        >
+          {[...questions.map((question, index) => questionName(question, index)), "Review"].map(
+            (name, index) => {
+              const selected = index === tab;
+              const done = index < count && isAnswered(chosen[index]);
+              return (
+                <Pressable
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the questions' order is their identity
+                  key={index}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={done ? `${name}, answered` : name}
+                  onPress={() => setTab(index)}
+                  style={[styles.tab, selected && styles.tabOn]}
+                >
+                  <Text style={[styles.tabText, selected && styles.tabTextOn]}>
+                    {done ? "✓ " : ""}
+                    {name}
+                  </Text>
+                </Pressable>
+              );
+            },
+          )}
+        </ScrollView>
+      )}
+      {current === undefined ? (
+        <Review questions={questions} chosen={chosen} onOpen={setTab} />
+      ) : (
+        <AskQuestionView
+          key={tab}
+          question={current}
+          chosen={chosen[tab] ?? NOTHING_CHOSEN}
+          focus={focus[tab] ?? 0}
+          lone={reviewTab === null}
+          onPick={(label, at) => {
+            setFocus((all) => all.map((value, i) => (i === tab ? at : value)));
+            if (current.multi === true)
+              update(tab, (now) => ({
+                ...now,
+                picked: now.picked.includes(label)
+                  ? now.picked.filter((value) => value !== label)
+                  : [...now.picked, label],
+              }));
+            else {
+              void Haptics.selectionAsync();
+              update(tab, (now) => ({ ...now, picked: [label], typed: undefined }));
+              // As Enter in omp: chosen, and on to the next question or Review; never sent from here.
+              if (tab < count - 1) setTab(tab + 1);
+              else if (reviewTab !== null) setTab(reviewTab);
             }
-            placeholder="Other…"
-            placeholderTextColor={colors.muted}
-            accessibilityLabel="Other…"
+          }}
+          onOther={(on) =>
+            update(tab, (now) =>
+              on
+                ? {
+                    ...now,
+                    picked: current.multi === true ? now.picked : [],
+                    typed: now.typed ?? "",
+                  }
+                : { ...now, typed: undefined },
+            )
+          }
+          onTyped={(text) => update(tab, (now) => ({ ...now, typed: text }))}
+          onNote={(text) => update(tab, (now) => ({ ...now, note: text }))}
+        />
+      )}
+      <View style={styles.askBar}>
+        {timer}
+        <SmallButton label="Hide" onPress={() => setHidden(true)} />
+        <View style={styles.spacer} />
+        {current === undefined || chosen[tab]?.note !== undefined ? null : (
+          <SmallButton
+            label="Note"
+            onPress={() => update(tab, (now) => ({ ...now, note: now.note ?? "" }))}
           />
-        </View>
-      ))}
-      <Buttons
-        sending={sending}
-        onSubmit={() =>
-          onSubmit({
-            answers: questions.map((question, index) => ({
-              id: question.id,
-              selectedOptions: [...(picked[index] ?? [])],
-              ...((custom[index] ?? "") === "" ? {} : { customInput: custom[index] }),
-            })),
-          })
-        }
-        onSkip={onSkip}
-      />
+        )}
+        <SmallButton
+          label={step.label}
+          primary={step.label !== "Skip"}
+          disabled={sending || (step.label === "Submit" && !canSubmitAsk(questions, chosen))}
+          onPress={goOn}
+        />
+      </View>
     </>
+  );
+}
+
+/** One question: its text, its answers, Other…, the preview of the answer in focus, and the note. */
+function AskQuestionView({
+  question,
+  chosen,
+  focus,
+  lone,
+  onPick,
+  onOther,
+  onTyped,
+  onNote,
+}: {
+  question: AskQuestion;
+  chosen: Chosen;
+  focus: number;
+  /** The only question: its header shows above it, as there are no tabs. */
+  lone: boolean;
+  onPick: (label: string, at: number) => void;
+  onOther: (on: boolean) => void;
+  onTyped: (text: string) => void;
+  onNote: (text: string | undefined) => void;
+}) {
+  const multi = question.multi === true;
+  const otherOn = chosen.typed !== undefined;
+  const preview = question.options[focus]?.preview?.trim();
+  return (
+    <View style={styles.field}>
+      {lone && question.header?.trim() ? (
+        <Text style={styles.muted}>{question.header.trim()}</Text>
+      ) : null}
+      <Md text={question.question} />
+      {question.options.map((option, at) => (
+        <Choice
+          key={option.label}
+          label={option.label}
+          description={option.description}
+          recommended={question.recommended === at}
+          multi={multi}
+          picked={chosen.picked.includes(option.label)}
+          onPress={() => onPick(option.label, at)}
+        />
+      ))}
+      <Choice
+        label="Other…"
+        description="Type your own answer"
+        multi={multi}
+        picked={otherOn}
+        onPress={() => onOther(!otherOn)}
+      />
+      {otherOn ? (
+        <TextInput
+          style={[styles.input, styles.inputMid]}
+          value={chosen.typed}
+          onChangeText={onTyped}
+          multiline
+          autoFocus
+          placeholder="Type your own answer"
+          placeholderTextColor={colors.muted}
+          accessibilityLabel={`Your own answer: ${question.question}`}
+        />
+      ) : null}
+      {preview ? (
+        <View style={styles.preview} accessibilityLabel="Preview">
+          <Md text={preview} />
+        </View>
+      ) : null}
+      {chosen.note === undefined ? null : (
+        <View style={styles.noteRow}>
+          <TextInput
+            style={[styles.input, styles.inputMid, styles.note]}
+            value={chosen.note}
+            onChangeText={onNote}
+            multiline
+            autoFocus
+            placeholder="A note the agent gets with your answer"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Note on your answer"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Remove the note"
+            onPress={() => onNote(undefined)}
+            hitSlop={10}
+          >
+            <Text style={styles.removeNote}>×</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Review: what is still unanswered, then each question with its answer; a question opens its tab. */
+function Review({
+  questions,
+  chosen,
+  onOpen,
+}: {
+  questions: readonly AskQuestion[];
+  chosen: readonly Chosen[];
+  onOpen: (index: number) => void;
+}) {
+  const { unanswered, words } = reviewLine(questions, chosen);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.text}>
+        {unanswered === 0 ? null : <Text style={styles.warning}>{unanswered} unanswered · </Text>}
+        {words}
+      </Text>
+      {questions.map((question, index) => {
+        const current = chosen[index] ?? NOTHING_CHOSEN;
+        const note = current.note?.trim();
+        return (
+          <Pressable
+            key={question.id}
+            accessibilityRole="button"
+            onPress={() => onOpen(index)}
+            style={({ pressed }) => [styles.reviewRow, pressed && styles.dim]}
+          >
+            <Text style={styles.muted}>
+              {questionName(question, index)}: {question.question}
+            </Text>
+            <Text style={isAnswered(current) ? styles.text : styles.muted}>
+              {answerSummary(current)}
+              {note ? <Text style={styles.muted}> · note: {note}</Text> : null}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A sign-in's page, for omp's question that waits on it: opened in Safari, or copied to open anywhere. */
+function SignInLinks({ link }: { link: SignInLink }) {
+  const [copied, setCopied] = useState(false);
+  const href = signInHref(link.url);
+  return (
+    <View style={styles.field}>
+      {href === null ? (
+        <Text selectable style={styles.muted}>
+          {link.name}'s sign-in address is not a web page the app opens: {link.url}
+        </Text>
+      ) : (
+        <SmallButton
+          label={`Open ${link.name}'s sign-in page`}
+          primary
+          onPress={() => void Linking.openURL(href)}
+        />
+      )}
+      <SmallButton
+        label={copied ? "Copied" : "Copy link"}
+        onPress={() => void Clipboard.setStringAsync(link.url).then(() => setCopied(true))}
+      />
+    </View>
+  );
+}
+
+function SmallButton({
+  label,
+  primary = false,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  primary?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.small,
+        primary ? styles.primary : styles.quiet,
+        (pressed || disabled) && styles.dim,
+      ]}
+    >
+      <Text style={primary ? styles.primaryLabel : styles.quietLabel}>{label}</Text>
+    </Pressable>
   );
 }
 
 function TextAnswer({
   title,
   prefill,
+  placeholder,
   multiline,
   sending,
   onSubmit,
@@ -399,6 +725,7 @@ function TextAnswer({
 }: {
   title: string;
   prefill: string;
+  placeholder?: string | undefined;
   multiline: boolean;
   sending: boolean;
   onSubmit: (value: string) => void;
@@ -413,21 +740,34 @@ function TextAnswer({
         value={value}
         onChangeText={setValue}
         multiline={multiline}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
         accessibilityLabel={title}
       />
-      <Buttons sending={sending} onSubmit={() => onSubmit(value)} onSkip={onSkip} />
+      <Buttons
+        sending={sending}
+        submitLabel="Send"
+        onSubmit={() => onSubmit(value)}
+        skipLabel="Cancel"
+        onSkip={onSkip}
+      />
     </>
   );
 }
 
 function Choice({
   label,
+  description,
+  recommended = false,
   picked,
   multi,
   disabled = false,
   onPress,
 }: {
   label: string;
+  description?: string | undefined;
+  /** omp's Recommended mark. */
+  recommended?: boolean;
   picked: boolean;
   multi: boolean;
   disabled?: boolean;
@@ -436,7 +776,8 @@ function Choice({
   return (
     <Pressable
       accessibilityRole={multi ? "checkbox" : "radio"}
-      accessibilityLabel={label}
+      accessibilityLabel={recommended ? `${label}, recommended` : label}
+      accessibilityHint={description}
       accessibilityState={{ checked: picked, disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -447,7 +788,13 @@ function Choice({
       ]}
     >
       <Text style={styles.mark}>{multi ? (picked ? "☑" : "☐") : picked ? "●" : "○"}</Text>
-      <Text style={styles.choiceText}>{label}</Text>
+      <View style={styles.choiceWords}>
+        <Text style={styles.choiceText}>
+          {label}
+          {recommended ? <Text style={styles.recommended}> Recommended</Text> : null}
+        </Text>
+        {description === undefined ? null : <Text style={styles.description}>{description}</Text>}
+      </View>
     </Pressable>
   );
 }
@@ -510,7 +857,7 @@ const styles = StyleSheet.create({
   mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
   choice: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 10,
     minHeight: 44,
     paddingHorizontal: 12,
@@ -520,8 +867,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   picked: { borderColor: colors.accent },
-  mark: { color: colors.accent, fontSize: 17, width: 20, textAlign: "center" },
-  choiceText: { flex: 1, color: colors.text, fontSize: 16, paddingVertical: 10 },
+  mark: { color: colors.accent, fontSize: 17, width: 20, textAlign: "center", paddingTop: 10 },
+  choiceWords: { flex: 1, paddingVertical: 10, gap: 2 },
+  choiceText: { color: colors.text, fontSize: 16 },
+  description: { color: colors.muted, fontSize: 13 },
+  recommended: { color: colors.accent, fontSize: 12, fontWeight: "600" },
   input: {
     color: colors.text,
     backgroundColor: colors.background,
@@ -533,6 +883,50 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   inputTall: { minHeight: 96, textAlignVertical: "top" },
+  inputMid: { minHeight: 60, textAlignVertical: "top" },
+  note: { flex: 1 },
+  noteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  removeNote: { color: colors.muted, fontSize: 22, paddingHorizontal: 4 },
+  preview: {
+    maxHeight: 192,
+    overflow: "hidden",
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  details: {
+    maxHeight: 220,
+    borderRadius: 8,
+    backgroundColor: colors.background,
+    padding: 10,
+  },
+  link: { color: colors.accent, fontSize: 14 },
+  tabs: { gap: 4, paddingBottom: 4 },
+  tab: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  tabOn: { backgroundColor: colors.background },
+  tabText: { color: colors.muted, fontSize: 13 },
+  tabTextOn: { color: colors.text },
+  askBar: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  spacer: { flex: 1 },
+  timer: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
+  hiddenRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  hiddenText: { flex: 1, color: colors.text, fontSize: 14 },
+  muted: { color: colors.muted, fontSize: 14 },
+  warning: { color: colors.warning },
+  reviewRow: { gap: 2, paddingVertical: 4 },
+  small: {
+    minHeight: 36,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  outline: { borderWidth: 1, borderColor: colors.border, backgroundColor: "transparent" },
+  secondary: { backgroundColor: colors.background },
+  secondaryLabel: { color: colors.text, fontSize: 16 },
   buttons: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 4 },
   button: {
     minHeight: 44,
