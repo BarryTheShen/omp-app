@@ -136,7 +136,10 @@ export class ChatDraft {
 
   change(text: string): void {
     this.#text = text;
-    for (const key of this.#keys) void local().set(key, text).catch(() => undefined);
+    for (const key of this.#keys)
+      void local()
+        .set(key, text)
+        .catch(() => undefined);
     this.#queue(text);
   }
 
@@ -150,7 +153,9 @@ export class ChatDraft {
     this.#revision = null;
     this.#followScope();
     if (this.#text === null) return;
-    void local().set(threadId, this.#text).catch(() => undefined);
+    void local()
+      .set(threadId, this.#text)
+      .catch(() => undefined);
     this.#queue(this.#text);
   }
 
@@ -210,7 +215,10 @@ export class ChatDraft {
     const next = changed.draft?.text ?? "";
     this.#revision = revision;
     this.#text = next;
-    for (const key of this.#keys) void local().set(key, next).catch(() => undefined);
+    for (const key of this.#keys)
+      void local()
+        .set(key, next)
+        .catch(() => undefined);
     if (next !== before) this.#follower(before, next);
   }
 
