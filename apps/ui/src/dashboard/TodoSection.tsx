@@ -4,9 +4,6 @@ import {
   TODO_LIST_NAME_MAX,
   TODO_NOTES_MAX,
   TODO_TITLE_MAX,
-  type TodoAuthor,
-  TodoBoard,
-  type TodoChange,
   type TodoItem,
   type TodoMirror,
   type TodoState,
@@ -28,146 +25,22 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatTarget } from "../chat/controller";
 import { writeClipboard } from "../clipboard";
-import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
 import { usePhone } from "../phone";
 import { problemWords } from "./problems";
-
-const LATER = "The to-do list comes with the next server update.";
-
-/** The list as this browser saw it last: shown at once, after a reload too, while it is read again. */
-const kept = lastSeen<TodoBoard>("todos", (stored) => {
-  const parsed = TodoBoard.safeParse(stored);
-  return parsed.success ? parsed.data : undefined;
-});
-
-/** The list and its newest changes, read again each time the server says the list changed. */
-function useTodos(client: AppClient): {
-  readonly board: TodoBoard | null;
-  readonly changes: readonly TodoChange[];
-  readonly problem: string | null;
-} {
-  const [board, setBoard] = useState<TodoBoard | null>(() => kept.get() ?? null);
-  const [changes, setChanges] = useState<readonly TodoChange[]>([]);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const todos = client.port(TodosPort);
-    const read = (): void => {
-      todos.list({}).then(
-        (listed) => {
-          if (!active) return;
-          kept.set(listed);
-          setBoard(listed);
-          setProblem(null);
-        },
-        (failure: unknown) => active && setProblem(problemWords(failure, LATER, "read the list")),
-      );
-      todos.history({}).then(
-        (history) => active && setChanges(history.changes),
-        () => undefined,
-      );
-    };
-    read();
-    const stop = follow(client.subscribe(TodosPort, "changed"), read);
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [client]);
-  return { board, changes, problem };
-}
-
-type Show = "open" | "done" | "all";
-
-const SHOWS: readonly { readonly id: Show; readonly label: string }[] = [
-  { id: "open", label: "To do" },
-  { id: "done", label: "Done" },
-  { id: "all", label: "All" },
-];
-
-const shows = (show: Show, state: TodoState): boolean =>
-  show === "all"
-    ? true
-    : show === "done"
-      ? state === "done"
-      : state === "open" || state === "doing";
-
-/** A day as words: "today", "tomorrow", "yesterday", else "Mon 17 Nov". */
-function dayWords(day: string, today: Date = new Date()): string {
-  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  const at = new Date(year, month - 1, date);
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const days = Math.round((at.getTime() - start.getTime()) / 86_400_000);
-  if (days === 0) return "today";
-  if (days === 1) return "tomorrow";
-  if (days === -1) return "yesterday";
-  return at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-}
-
-/** Whether a day is before today. */
-function overdue(day: string, today: Date = new Date()): boolean {
-  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  return (
-    new Date(year, month - 1, date) <
-    new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  );
-}
-
-/** Who made a change, in words. */
-export function authorWords(author: TodoAuthor): string {
-  if (author.kind === "person") return "You";
-  if (author.kind === "siyuan") return "A tick in SiYuan";
-  return author.title ?? "A chat";
-}
-
-/** What a change did, in words: "marked done", "added", "moved to School". */
-export function changeWords(change: TodoChange): string {
-  const { before, after } = change;
-  switch (change.action) {
-    case "add":
-      return "added";
-    case "remove":
-      return "removed";
-    case "undo":
-      return "took back a change to";
-    case "move":
-      return `moved to ${after?.list ?? "another list"}`;
-    case "update":
-      if (before !== null && after !== null && before.state !== after.state) {
-        return after.state === "done"
-          ? "marked done"
-          : after.state === "doing"
-            ? "started"
-            : after.state === "dropped"
-              ? "dropped"
-              : "opened again";
-      }
-      if (before !== null && after !== null && before.title !== after.title) return "renamed";
-      return "changed";
-  }
-}
-
-const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-/** The items as shown, as Markdown to paste elsewhere: each list a heading, each item a task with what stands by it. */
-export function listMarkdown(items: readonly TodoItem[], lists: readonly string[]): string {
-  const blocks: string[] = [];
-  for (const list of lists) {
-    const inList = items.filter((item) => item.list === list);
-    if (inList.length === 0) continue;
-    const lines = inList.map((item) => {
-      const notes: string[] = [];
-      if (item.state === "doing") notes.push("doing");
-      if (item.state === "dropped") notes.push("dropped");
-      if (item.due !== null && item.state !== "done") notes.push(`due ${item.due}`);
-      const mark = item.state === "done" ? "x" : " ";
-      return `- [${mark}] ${item.title}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
-    });
-    blocks.push(`## ${list}\n\n${lines.join("\n")}`);
-  }
-  return `${blocks.join("\n\n")}\n`;
-}
+import {
+  authorWords,
+  changeWords,
+  copyWords,
+  dayWords,
+  TODOS_LATER as LATER,
+  listMarkdown,
+  overdue,
+  SHOWS,
+  type Show,
+  shows,
+  todoTime as time,
+  useTodos,
+} from "./todos";
 
 /** The editor of one item: title, notes, list, due day and where it stands. */
 function TodoEditor({
@@ -731,16 +604,6 @@ export function TodoSection({
       <SiyuanCopy client={client} revision={board?.revision ?? 0} />
     </div>
   );
-}
-
-/** Where the copy is written, said shortly. */
-function copyWords(mirror: TodoMirror): string {
-  if (mirror.target === null) return "Off.";
-  const last = mirror.lastWrite;
-  if (last === null) return "Set; it is written after the next change.";
-  return last.ok
-    ? `Written at ${time.format(last.at)}.`
-    : `The last write failed at ${time.format(last.at)}: ${last.problem ?? "no reason given"}.`;
 }
 
 /**

@@ -71,3 +71,27 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Task: Phone task for later"
     timeout: 20000
+- tapOn:
+    text: "To do"
+    index: 0
+- tapOn:
+    id: "todo-title"
+- inputText: "Buy a phone case"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "Done: Buy a phone case"
+- extendedWaitUntil:
+    visible: "You marked done “Buy a phone case”.*"
+    timeout: 20000
+- takeScreenshot: f13-todo
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "More for Buy a phone case"
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible: "Done: Buy a phone case"
+    timeout: 20000

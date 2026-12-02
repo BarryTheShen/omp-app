@@ -1,6 +1,6 @@
 import type { OpenQuestionsList, TodoBoard, TodoItem } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { listMarkdown } from "./TodoSection";
+import { listMarkdown } from "./todos";
 import { dashboardLabel, dueIn, openQuestionsIn } from "./waiting";
 
 const item = (title: string, fields: Partial<TodoItem> = {}): TodoItem =>
