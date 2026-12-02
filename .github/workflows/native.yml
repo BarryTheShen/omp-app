@@ -26,8 +26,9 @@ permissions:
 jobs:
   app:
     runs-on: macos-26
-    # The break-it checks (sim-check.ts) add about half an hour of simulator time.
-    timeout-minutes: 110
+    # About 60 simulator checks (F1–F18, M11 and the break-it set) take near two hours on the 3-core runner after the
+    # builds; GitHub allows a job six.
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
