@@ -251,20 +251,40 @@ export function ChatScreen({
   const following = useRef(true);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
-  /** Whether the list's first row is on screen (FlashList's viewability, `FIRST_ROW_SEEN`). */
-  const firstShown = useRef(false);
   /**
-   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: while the first row is on
-   * screen and the file has more, earlier windows load, until rows fill the screen above it or none are left. Checked
-   * when the rows on screen change and again each time a load ends, since older steps that fold into a group already
-   * shown change no row. (Comparing the content's height with the list's never fired: rows drawn from the bottom pad
-   * the content to the list's height, and a chat of tool steps stayed at a few rows under an empty screen, 2026-12-02.)
+   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: while the list's first row is
+   * on screen and the file has more, earlier windows load, until rows fill the screen or none are left. Asked of the
+   * list itself each time (when the rows on screen change, when a load ends, and once more after the new rows are laid
+   * out): a chat whose turns fold into one "N tool calls" card gains no row from a window, and a remembered "first row
+   * seen" went stale there, leaving an empty screen above three rows (2026-12-02). Each check after a load is logged
+   * (`fill` in the server's log) with the room FlashList left above the first row (`getFirstItemOffset`, the header's
+   * included, so it is logged, not used).
    */
-  const fillList = useCallback(() => {
-    if (firstShown.current) void chat.loadOlder(FILL_WINDOW_BYTES);
-  }, [chat]);
+  const fillList = useCallback(
+    (after: "rows" | "load") => {
+      const shown = list.current;
+      if (shown === null) return;
+      const start = shown.computeVisibleIndices().startIndex;
+      const room = Math.round(shown.getFirstItemOffset());
+      const fill = start === 0;
+      if (after === "load")
+        void client
+          .port(AppPort)
+          .reportClientTrace({
+            marks: { start, room, rows: rows.length, fill: fill ? 1 : 0 },
+            gaps: [],
+            supported: ["fill", "native", "react-native"],
+          })
+          .catch(() => undefined);
+      if (fill) void chat.loadOlder(FILL_WINDOW_BYTES);
+    },
+    [chat, client, rows.length],
+  );
   useEffect(() => {
-    if (snapshot.olderLoad === "idle") fillList();
+    if (snapshot.olderLoad !== "idle") return;
+    fillList("load");
+    const laidOut = setTimeout(() => fillList("load"), 250);
+    return () => clearTimeout(laidOut);
   }, [snapshot.olderLoad, fillList]);
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
@@ -508,12 +528,7 @@ export function ChatScreen({
                                   // Earlier windows load while the first row is on screen (`fillList`); a list laid out
                                   // at another width than the window's is logged (`checkWidths`).
                                   viewabilityConfig={FIRST_ROW_SEEN}
-                                  onViewableItemsChanged={({ viewableItems }) => {
-                                    firstShown.current = viewableItems.some(
-                                      (item) => item.index === 0,
-                                    );
-                                    fillList();
-                                  }}
+                                  onViewableItemsChanged={() => fillList("rows")}
                                   onLayout={({ nativeEvent }) => {
                                     widths.current.list = nativeEvent.layout.width;
                                     checkWidths("layout");
