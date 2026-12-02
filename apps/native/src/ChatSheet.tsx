@@ -1,10 +1,13 @@
 /**
- * The ＋ sheet of the message box, as the omp app's phone layout has it ("This chat"): the model (a searchable menu,
- * omp's recent models first, then each provider's), the thinking level and plan mode. Each change goes to omp at once.
+ * The ＋ sheet of the message box, as the omp app's phone layout has it ("This chat"): the model, the thinking level and
+ * plan mode; each change goes to omp at once. The model menu is the web app's (`ModelPicker.tsx`): a search, omp's roles
+ * (a pick switches the chat to the role's model and level), the starred models, the recent ones, each provider's, a
+ * model's roles tagged beside it, the hidden ones folded at the end, and "Roles and models…" at its foot. A star or a
+ * hide is the server's, so every device lists the models alike: ☆ beside a row stars it, a touch and hold hides it.
  */
-import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
+import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -18,9 +21,10 @@ import {
   View,
 } from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
+import { modelKey as key, menuSections } from "../../ui/src/models/menu";
+import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
-import { modelKey as key, modelSections } from "./modelMenu";
 import { colors } from "./theme";
 
 export function ChatSheet({
@@ -32,6 +36,7 @@ export function ChatSheet({
   model,
   thinking,
   planMode,
+  onRoles,
 }: {
   chat: NativeChat;
   visible: boolean;
@@ -43,6 +48,8 @@ export function ChatSheet({
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
+  /** Opens omp's roles and models (Settings → Model, its roles page); the sheet goes first. */
+  onRoles: () => void;
 }) {
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -99,6 +106,7 @@ export function ChatSheet({
                 setPicking(false);
               })
             }
+            onRoles={onRoles}
           />
         ) : (
           <>
@@ -119,6 +127,7 @@ export function ChatSheet({
               value={thinking ?? "none"}
               onPress={thinking === null ? undefined : () => void pickThinking()}
             />
+            <Row label="Roles and models" value="" onPress={onRoles} />
             {planMode?.available === false ? null : (
               <View style={styles.row}>
                 <Text style={styles.label}>Plan mode</Text>
@@ -163,16 +172,24 @@ function Row({ label, value, onPress }: { label: string; value: string; onPress?
   );
 }
 
+/** One row of the menu: a role (a switch to its model and level), or a model under a section. */
+type MenuItem =
+  | { readonly kind: "role"; readonly role: RoleModel }
+  | { readonly kind: "model"; readonly model: ChatModel; readonly hidden: boolean };
+
 function ModelPicker({
   chat,
   current,
   onBack,
   onPick,
+  onRoles,
 }: {
   chat: NativeChat;
   current: ChatModel | null;
   onBack: () => void;
   onPick: (model: ChatModel) => void;
+  /** Opens omp's roles and models (Settings → Model). */
+  onRoles: () => void;
 }) {
   const [menu, setMenu] = useState<{
     models: readonly ChatModel[];
@@ -180,6 +197,11 @@ function ModelPicker({
   } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [words, setWords] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const store = modelPreferencesFor(chat.client);
+  const preferences = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const saved = preferences.kind === "ready" ? preferences.preferences : null;
+  const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   useEffect(() => {
     let active = true;
     chat.modelMenu().then(
@@ -187,14 +209,81 @@ function ModelPicker({
       (error: unknown) =>
         active && setProblem(error instanceof Error ? error.message : String(error)),
     );
+    // omp's roles, read again too: another chat or omp's terminal may have changed them.
+    chat.refreshRoles().catch(() => undefined);
     return () => {
       active = false;
     };
   }, [chat]);
-  const sections = useMemo(
-    () => (menu === null ? [] : modelSections(menu.models, menu.recent, words)),
-    [menu, words],
+  const searching = words.trim() !== "";
+  const { sections, hidden } = useMemo(
+    () =>
+      menu === null
+        ? { sections: [], hidden: [] }
+        : menuSections({
+            models: menu.models,
+            recent: menu.recent,
+            favorites: saved?.favorites ?? [],
+            hidden: saved?.hidden ?? [],
+            query: words,
+          }),
+    [menu, saved, words],
   );
+  // The Roles show with two roles or more (with one there is nothing to switch to), and without a search.
+  const switchable = roles.length > 1;
+  const tags = useMemo(() => {
+    const byModel = new Map<string, string[]>();
+    if (switchable)
+      for (const each of roles) {
+        const model = key({ provider: each.provider, id: each.modelId });
+        byModel.set(model, [...(byModel.get(model) ?? []), each.role]);
+      }
+    return byModel;
+  }, [roles, switchable]);
+  const listed: { title: string; key: string; data: MenuItem[] }[] = [
+    ...(switchable && !searching
+      ? [
+          {
+            title: "Roles",
+            key: "roles",
+            data: roles.map((role): MenuItem => ({ kind: "role", role })),
+          },
+        ]
+      : []),
+    ...sections.map((section) => ({
+      title: section.heading,
+      key: section.key,
+      data: section.models.map((model): MenuItem => ({ kind: "model", model, hidden: false })),
+    })),
+    ...(hidden.length > 0 && (showHidden || searching)
+      ? [
+          {
+            title: "Hidden",
+            key: "hidden",
+            data: hidden.map((model): MenuItem => ({ kind: "model", model, hidden: true })),
+          },
+        ]
+      : []),
+  ];
+  const change = (model: string, update: { favorite?: boolean; hidden?: boolean }) => {
+    void Haptics.selectionAsync();
+    store
+      .change(model, update)
+      .catch((error: unknown) =>
+        setProblem(error instanceof Error ? error.message : String(error)),
+      );
+  };
+  const holdModel = (model: ChatModel, isHidden: boolean) =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: model.name,
+        options: [isHidden ? "Show in the menu" : "Hide from the menu", "Cancel"],
+        cancelButtonIndex: 1,
+      },
+      (index) => {
+        if (index === 0) change(key(model), { hidden: !isHidden });
+      },
+    );
   return (
     <>
       <View style={styles.head}>
@@ -226,31 +315,103 @@ function ModelPicker({
         )
       ) : (
         <SectionList
-          sections={sections}
-          keyExtractor={(model, index) => `${key(model)}-${index}`}
+          sections={listed}
+          keyExtractor={(item, index) =>
+            item.kind === "role" ? `role:${item.role.role}` : `${key(item.model)}-${index}`
+          }
           keyboardShouldPersistTaps="handled"
           stickySectionHeadersEnabled={false}
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={<Text style={styles.hint}>No model matches.</Text>}
+          ListFooterComponent={
+            <>
+              {hidden.length > 0 && !searching ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setShowHidden(!showHidden)}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <Text style={styles.valueText}>
+                    {showHidden ? "Fold the hidden models" : `Hidden models (${hidden.length})`}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={onRoles}
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              >
+                <Text style={styles.label}>Roles and models…</Text>
+                <Icon name="chevron.right" size={13} color={colors.muted} />
+              </Pressable>
+            </>
+          }
           renderItem={({ item }) => {
-            const chosen = current !== null && key(current) === key(item);
+            if (item.kind === "role")
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.role.role}: ${item.role.name}`}
+                  onPress={() => {
+                    onBack();
+                    chat
+                      .applyRole(item.role)
+                      .catch((error: unknown) =>
+                        setProblem(error instanceof Error ? error.message : String(error)),
+                      );
+                  }}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <View style={styles.modelText}>
+                    <Text style={styles.label} numberOfLines={1}>
+                      {item.role.role}
+                    </Text>
+                    <Text style={styles.modelId} numberOfLines={1}>
+                      {item.role.name}
+                      {item.role.thinkingLevel === undefined ? "" : ` · ${item.role.thinkingLevel}`}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            const model = item.model;
+            const modelId = key(model);
+            const chosen = current !== null && key(current) === modelId;
+            const starred = saved?.favorites.includes(modelId) === true;
+            const roleTags = tags.get(modelId) ?? [];
             return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={item.name}
+                accessibilityLabel={model.name}
                 accessibilityState={{ selected: chosen }}
-                onPress={() => onPick(item)}
+                accessibilityHint="Touch and hold to hide or show it in the menu"
+                onPress={() => onPick(model)}
+                onLongPress={saved === null ? undefined : () => holdModel(model, item.hidden)}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
               >
                 <View style={styles.modelText}>
-                  <Text style={styles.label} numberOfLines={1}>
-                    {item.name}
+                  <Text style={[styles.label, item.hidden && styles.dim]} numberOfLines={1}>
+                    {model.name}
                   </Text>
                   <Text style={styles.modelId} numberOfLines={1}>
-                    {item.id}
+                    {model.id}
+                    {roleTags.length === 0 ? "" : ` · ${roleTags.join(", ")}`}
                   </Text>
                 </View>
                 {chosen ? <Icon name="checkmark" size={15} color={colors.accent} /> : null}
+                {saved === null || item.hidden ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={starred ? `Unstar ${model.name}` : `Star ${model.name}`}
+                    onPress={() => change(modelId, { favorite: !starred })}
+                    hitSlop={10}
+                  >
+                    <Icon
+                      name={starred ? "star.fill" : "star"}
+                      size={16}
+                      color={starred ? colors.accent : colors.muted}
+                    />
+                  </Pressable>
+                )}
               </Pressable>
             );
           }}
@@ -315,4 +476,5 @@ const styles = StyleSheet.create({
   },
   modelText: { flex: 1, gap: 2 },
   modelId: { color: colors.muted, fontSize: 12 },
+  dim: { opacity: 0.55 },
 });

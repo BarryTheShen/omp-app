@@ -135,6 +135,7 @@ export function Composer({
   held,
   sent,
   onBtw,
+  onRoles,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -157,6 +158,8 @@ export function Composer({
   sent: readonly string[];
   /** `/btw` was typed: the chat's side questions show (Details, Questions). */
   onBtw: () => void;
+  /** omp's roles and models, from the ＋ sheet's model menu. */
+  onRoles: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -751,6 +754,11 @@ export function Composer({
         model={model}
         thinking={thinking}
         planMode={planMode}
+        onRoles={() => {
+          setSheet(false);
+          // The page opens once the sheet has gone (one presented screen at a time on iOS).
+          setTimeout(onRoles, 450);
+        }}
       />
       <AddSecretSheet
         client={client}

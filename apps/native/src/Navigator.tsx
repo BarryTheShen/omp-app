@@ -455,6 +455,7 @@ export function Navigator({
                         }
                         onOpenChat={showChat}
                         onServer={onForget}
+                        onRoles={() => navigation.push("SettingsRoles")}
                         draft={drafts.get(current.key) ?? ""}
                         onDraft={(text) => {
                           if (text === "") drafts.delete(current.key);

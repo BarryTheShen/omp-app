@@ -54,9 +54,11 @@ import {
   type ModelHub,
   type PlanFile,
   type ProviderAccounts,
+  type RoleModel,
   type SearchEngine,
   type SearchEngines,
   type SearchTest,
+  ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
@@ -89,6 +91,8 @@ export class NativeChat {
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
   #live = false;
   #disposed = false;
+  /** omp answered that it has no roles to switch between (`get_role_models` unknown): not asked again. */
+  #noRoles = false;
   #viewHeld = false;
   #replayEndedTurn = false;
   /**
@@ -688,6 +692,47 @@ export class NativeChat {
       modelId: model.id,
     });
     this.store.setModel(toChatModel(chosen));
+  }
+
+  /**
+   * omp's roles Ctrl+P switches between, each with its model, and the live model's role, into the store: the model
+   * menu's Roles and its rows' role tags (as the web app's `refreshRoles`).
+   */
+  async refreshRoles(): Promise<void> {
+    if (this.#noRoles) return;
+    await this.#whenOpen();
+    try {
+      const roles = await this.#request("get_role_models", {});
+      if (!this.#disposed) this.store.setRole(roles.current, roles.roles);
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
+        throw failure;
+      this.#noRoles = true;
+    }
+  }
+
+  /** Switches the chat to a role's model and level, as omp's Ctrl+P does (the web app's `applyRole`). */
+  async applyRole(role: RoleModel): Promise<void> {
+    await this.#whenOpen();
+    try {
+      const used = await this.#request("use_role_model", { role: role.role });
+      if (used !== null)
+        this.store.switchRole(
+          [],
+          used.role,
+          { provider: used.provider, id: used.modelId, name: used.name },
+          used.thinkingLevel,
+        );
+      await this.refreshRoles();
+      return;
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
+        throw failure;
+    }
+    await this.setModel({ provider: role.provider, id: role.modelId, name: role.name });
+    const level = ThinkingLevelParams.safeParse({ level: role.thinkingLevel });
+    if (level.success && level.data.level !== "inherit") await this.setThinking(level.data.level);
+    await this.refreshRoles();
   }
 
   /** The thinking levels omp offers for the chat's model: `off`, then the model's own, in their order. */

@@ -82,6 +82,7 @@ export function ChatScreen({
   onOpenThread,
   onOpenChat,
   onServer,
+  onRoles,
   draft,
   onDraft,
   onGone,
@@ -106,6 +107,8 @@ export function ChatScreen({
   /** Another chat (from the details' Agent access tab). */
   onOpenChat: (threadId: ThreadId) => void;
   onServer: () => void;
+  /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
+  onRoles: () => void;
   /** What was typed in this chat before, and where what is typed now is kept. */
   draft: string;
   onDraft: (text: string) => void;
@@ -551,6 +554,7 @@ export function ChatScreen({
                         held={snapshot.held}
                         sent={sent}
                         onBtw={() => setDetails("questions")}
+                        onRoles={onRoles}
                       />
                     </View>
                   </View>
