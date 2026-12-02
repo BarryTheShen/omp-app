@@ -44,7 +44,7 @@ export function SettingsScreen({
         <Icon name="magnifyingglass" size={14} color={colors.muted} />
         <TextInput
           style={styles.searchInput}
-          value={query}
+          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
           onChangeText={setQuery}
           placeholder="Search the settings"
           accessibilityLabel="Search the settings"

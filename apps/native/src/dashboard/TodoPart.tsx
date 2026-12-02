@@ -159,7 +159,7 @@ export function TodoPart({
       </View>
       <TextInput
         style={styles.search}
-        value={search}
+        // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
         onChangeText={setSearch}
         placeholder="Search"
         accessibilityLabel="Search the list"

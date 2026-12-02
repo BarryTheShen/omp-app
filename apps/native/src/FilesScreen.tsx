@@ -383,7 +383,7 @@ export function FilesScreen({
         <Icon name="magnifyingglass" size={14} color={colors.muted} />
         <TextInput
           style={styles.findInput}
-          value={match}
+          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
           onChangeText={setMatch}
           placeholder={`Find in ${dir === "" ? "the folder" : baseName(dir)} by name`}
           accessibilityLabel={`Find in ${where} by name`}

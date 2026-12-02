@@ -208,7 +208,7 @@ function ModelPicker({
         <Icon name="magnifyingglass" size={15} color={colors.muted} />
         <TextInput
           style={styles.searchInput}
-          value={words}
+          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
           onChangeText={setWords}
           placeholder="Find a model"
           accessibilityLabel="Find a model"

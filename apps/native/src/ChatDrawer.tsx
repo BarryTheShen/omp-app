@@ -195,7 +195,7 @@ export function ChatDrawer({
         <Icon name="magnifyingglass" size={15} color={colors.muted} />
         <TextInput
           style={styles.searchInput}
-          value={query}
+          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
           onChangeText={setQuery}
           placeholder="Search chats"
           accessibilityLabel="Search chats"
