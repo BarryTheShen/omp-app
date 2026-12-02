@@ -565,7 +565,17 @@ function Entry({
   }
 }
 
-/** A run of tool calls, folded to one line: how many, and what the last lead-in or call was for. */
+/** A colour of the theme's web look (`--ok`), when it came as one React Native draws; else `fallback`. */
+function webColor(name: string, fallback: string): string {
+  const value = webLook()[name];
+  return value !== undefined && /^(#|rgb)/.test(value) ? value : fallback;
+}
+
+/**
+ * A run of tool calls, folded to one card as the web app's (`ToolGroup`, `tv-card tv-group`): a status dot (a spinner
+ * while one runs), how many calls, what the last lead-in or call was for, how many failed, and a chevron; open, the
+ * calls inside it.
+ */
 function Group({
   items,
   busy,
@@ -591,30 +601,40 @@ function Group({
         ? ""
         : (lastCall.intent ?? lastCall.name);
   return (
-    <Pressable
-      onPress={() => {
-        toggled();
-        setOpen(!open);
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={`${calls.length} steps${failed > 0 ? `, ${failed} failed` : ""}`}
-      accessibilityState={{ expanded: open, busy: running }}
-      style={styles.group}
-    >
-      <View style={styles.callLine}>
+    <View style={[styles.card, failed > 0 && styles.cardFailed]}>
+      <Pressable
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${calls.length} tool calls${failed > 0 ? `, ${failed} failed` : ""}`}
+        accessibilityState={{ expanded: open, busy: running }}
+        style={({ pressed }) => [styles.cardHead, pressed && styles.cardPressed]}
+      >
         {running ? (
-          <ActivityIndicator size="small" color={colors.muted} />
+          <ActivityIndicator size="small" color={colors.muted} style={styles.cardSpin} />
         ) : (
-          <Text style={styles.callMark}>{open ? "▾" : "▸"}</Text>
+          <View
+            style={[
+              styles.cardDot,
+              {
+                backgroundColor:
+                  failed > 0 ? webColor("--err", colors.danger) : webColor("--ok", "#6fbf86"),
+              },
+            ]}
+          />
         )}
-        <Text style={styles.callText} numberOfLines={1}>
-          <Text style={styles.callName}>{calls.length} steps</Text>
-          {failed > 0 ? <Text style={styles.failed}>{`  ${failed} failed`}</Text> : null}
-          {title === "" ? "" : `  ${title}`}
+        <Text style={styles.cardName}>{calls.length} tool calls</Text>
+        <Text style={styles.cardSum} numberOfLines={1}>
+          {title}
+          {failed > 0 ? <Text style={styles.failed}>{` · ${failed} failed`}</Text> : null}
         </Text>
-      </View>
-      {open
-        ? items.map((item) =>
+        <Text style={styles.cardChev}>{open ? "⌄" : "›"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.cardBody}>
+          {items.map((item) =>
             item.kind === "call" ? (
               <CallLine
                 key={item.id}
@@ -633,9 +653,10 @@ function Group({
                 {item.text}
               </Text>
             ),
-          )
-        : null}
-    </Pressable>
+          )}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -896,7 +917,42 @@ const styles = StyleSheet.create({
   },
   callWait: { paddingVertical: 10 },
   callCode: { color: colors.text, fontFamily: "Menlo", fontSize: 12, lineHeight: 17 },
-  group: { gap: 2 },
+  // A step group as the web's `tv-card tv-group` (tool-render.css): a 1 px frame in the theme's border, 6 pt corners,
+  // a monospace head 5 × 10 pt with a 7 pt status dot, the count in small semibold, the title, a chevron.
+  card: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  cardFailed: { borderColor: colors.danger },
+  cardHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  cardPressed: { backgroundColor: colors.surface },
+  cardSpin: { width: 9, height: 9, transform: [{ scale: 0.6 }] },
+  cardDot: { width: 7, height: 7, borderRadius: 3.5 },
+  cardName: {
+    color: colors.muted,
+    fontFamily: "Menlo",
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.2,
+  },
+  cardSum: { flex: 1, color: colors.muted, fontFamily: "Menlo", fontSize: 11.5 },
+  cardChev: { color: colors.muted, fontSize: 14, marginLeft: 2 },
+  cardBody: {
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingBottom: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
   muted: { color: colors.muted, fontSize: 14 },
   working: { flexShrink: 1, color: colors.text, fontSize: 14 },
