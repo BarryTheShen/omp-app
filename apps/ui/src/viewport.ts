@@ -128,8 +128,21 @@ export function followVisualViewport(viewport = window.visualViewport): () => vo
       }
     } else {
       release();
-      // The page itself got shorter (a keyboard that resizes the web view): the box typed in is shown.
-      if (viewport.height < lastHeight - 1) showFocused();
+      if (window.scrollY !== 0 || viewport.offsetTop !== 0) {
+        // The page itself never scrolls in the app's layout, but iOS pans it to a box typed in when it can: in the iPhone
+        // app on iOS 26 the page grew taller than the app while a Workbench thread was open, and its pan of 371 pt to the
+        // reply box stayed, the box at the top and nothing below it (#157). Undone once the page is still (no touch guard
+        // runs here to tell a finger's pan from iOS's), and the box shown inside its own scroller instead.
+        clearTimeout(settling);
+        settling = setTimeout(() => {
+          settling = undefined;
+          toTop();
+          showFocused();
+        }, PAN_SETTLE_MS);
+      } else if (viewport.height < lastHeight - 1) {
+        // The page itself got shorter (a keyboard that resizes the web view): the box typed in is shown.
+        showFocused();
+      }
     }
     lastHeight = viewport.height;
   };

@@ -3239,6 +3239,22 @@ const VSCODE_REFERENCES_TOUR: Tour = {
   ],
 };
 
+/** In the iPhone app, typing in a Workbench thread's box no longer leaves the screen pushed up (#157). */
+const THREAD_BOX_IN_PLACE_TOUR: Tour = {
+  id: "thread-box-in-place-2026-12-01",
+  title: "Thread replies stay in place",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: WORKBENCH_PANEL,
+      title: "The thread stays put",
+      text: "In the iPhone app, typing a reply or an answer in a Workbench thread keeps the thread above the keyboard; the screen is no longer left pushed up with the box at its top.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone app draws at the screen's own rate, 120 Hz on ProMotion (#156). */
 const IPHONE_120HZ_TOUR: Tour = {
   id: "iphone-120hz-2026-12-01",
@@ -4741,6 +4757,13 @@ const OMP_19_3_0_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-01-thread-box-in-place",
+    when: "2026-12-01T18:30:00Z",
+    summary:
+      "In the iPhone app, typing in a Workbench thread keeps it above the keyboard; the screen no longer stays pushed up.",
+    tours: [THREAD_BOX_IN_PLACE_TOUR],
+  },
   {
     id: "2026-12-01-iphone-120hz",
     when: "2026-12-01T15:15:00Z",

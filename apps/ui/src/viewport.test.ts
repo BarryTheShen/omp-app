@@ -245,6 +245,32 @@ describe("followVisualViewport", () => {
     viewport.fire("resize");
     expect(shown).toHaveLength(1);
   });
+
+  test("in the iPhone app, iOS's pan of the page to a box typed in is undone once the page is still (#157)", () => {
+    vi.useFakeTimers();
+    // iOS 26: the page grew taller than the app, so iOS panned it 371 pt to bring a Workbench reply box into view.
+    const viewport = visualViewport(874);
+    const root = document.documentElement as unknown as { clientHeight: number };
+    root.clientHeight = 874;
+    followVisualViewport(viewport as unknown as VisualViewport);
+    const shown: unknown[] = [];
+    page.activeElement = Object.assign(new Field(), {
+      scrollIntoView: (how: unknown) => shown.push(how),
+    });
+    scrolledTo.length = 0;
+    (window as unknown as { scrollY: number }).scrollY = 371;
+    viewport.offsetTop = 371;
+    viewport.fire("scroll");
+    // Then the keyboard shrinks the web view, the pan still in place.
+    root.clientHeight = 546;
+    viewport.height = 546;
+    viewport.offsetTop = 0;
+    viewport.fire("resize");
+    expect(scrolledTo).toEqual([]);
+    vi.advanceTimersByTime(PAN_SETTLE_MS);
+    expect(scrolledTo).toEqual([[0, 0]]);
+    expect(shown).toEqual([{ block: "nearest" }]);
+  });
 });
 
 describe("drags while the keyboard is up", () => {
