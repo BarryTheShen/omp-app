@@ -11,6 +11,12 @@ export type AppStep = "connected" | "list" | "rows" | "chat_read";
 
 /** What a phase waits for before its line is sent; a step that never comes is sent missing after `GIVE_UP_MS`. */
 const LAST: Readonly<Record<Phase, AppStep>> = { launch: "rows", resume: "chat_read" };
+/**
+ * A return from the background is timed to the link connected again and the chat read again; other screens' steps after
+ * it (a chat opened later draws its rows) are not part of it. They were, and a resume read as 7 to 18 s on the test
+ * iPhone (2026-12-02) when it was a new chat opened that long after an instant one.
+ */
+const RESUME_STEPS: ReadonlySet<AppStep> = new Set(["connected", "chat_read"]);
 const GIVE_UP_MS = 20_000;
 
 type Phase = "launch" | "resume";
@@ -69,6 +75,7 @@ export function timeWith(next: AppClient): void {
 /** A step reached: kept the first time in a phase; the phase's last step sends its line. */
 export function stepDone(step: AppStep): void {
   if (run.sent) return;
+  if (run.phase === "resume" && !RESUME_STEPS.has(step)) return;
   const key = `${step}_ms`;
   if (run.marks[key] !== undefined) return;
   Object.assign(run.marks, stepMarks(run.from, { [step]: performance.now() }));
@@ -77,15 +84,17 @@ export function stepDone(step: AppStep): void {
 
 /**
  * The app came back from the background: a new phase starts (an unsent launch line is sent as it is). `still_open` says
- * whether the link outlived the background (then nothing reconnects and the line goes at the give-up time).
+ * whether the link outlived the background: then nothing reconnects or reads again, and the line goes at once.
  */
 export function resumed(): void {
   send();
+  const stillOpen = client?.connectionState === "open";
   run = {
     phase: "resume",
     from: performance.now(),
-    marks: { still_open: client?.connectionState === "open" ? 1 : 0 },
+    marks: { still_open: stillOpen ? 1 : 0 },
     sent: false,
   };
-  arm();
+  if (stillOpen) send();
+  else arm();
 }
