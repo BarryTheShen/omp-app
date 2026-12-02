@@ -5,7 +5,9 @@
  * desktop's parts (keys, workspaces, the desktop app's own update) are not here.
  */
 import type { AppClient } from "@omp-app/client";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import { Icon } from "../chrome";
 import { colors } from "../theme";
 import { DevicesPart } from "./app/DevicesPart";
 import { LookPart } from "./app/LookPart";
@@ -15,6 +17,7 @@ import { SearchPart } from "./app/SearchPart";
 import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/SmallParts";
 import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
+import { WhatsNewSheet } from "./WhatsNewSheet";
 
 export function AppScreen({
   client,
@@ -25,6 +28,7 @@ export function AppScreen({
   origin: string;
   onForget: () => void;
 }) {
+  const [whatsNew, setWhatsNew] = useState(false);
   return (
     <ScrollView
       style={styles.screen}
@@ -40,6 +44,16 @@ export function AppScreen({
         devices paired with it, and its debug log.
       </Text>
       <VersionPart client={client} />
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setWhatsNew(true)}
+        style={({ pressed }) => [styles.whatsNew, pressed && styles.pressed]}
+      >
+        <Icon name="sparkles" size={16} color={colors.muted} />
+        <Text style={styles.whatsNewText}>What's new</Text>
+        <Icon name="chevron.right" size={12} color={colors.muted} />
+      </Pressable>
+      <WhatsNewSheet open={whatsNew} onClose={() => setWhatsNew(false)} />
       <LookPart client={client} />
       <VoicePart client={client} />
       <QuickPromptsPart />
@@ -58,4 +72,17 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { gap: 6, padding: 16, paddingBottom: 48 },
   intro: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  whatsNew: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  whatsNewText: { flex: 1, color: colors.text, fontSize: 16 },
+  pressed: { opacity: 0.6 },
 });
