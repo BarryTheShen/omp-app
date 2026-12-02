@@ -238,6 +238,25 @@ export function ChatScreen({
   const dragging = useRef(false);
   /** The list's own height: rows shorter than it leave nothing to scroll (see `onContentSizeChange`). */
   const listHeight = useRef(0);
+  /** The rows' height, from FlashList's last content size. */
+  const contentHeight = useRef(0);
+  /**
+   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: earlier windows load until they
+   * fill it, or none are left. Checked when the content's size changes and again each time a load ends, since older
+   * steps that fold into a group already shown change no size (a chat of tool steps showed three rows under an empty
+   * screen, 2026-12-02).
+   */
+  const fillList = useCallback(() => {
+    if (
+      listHeight.current > 0 &&
+      contentHeight.current > 0 &&
+      contentHeight.current <= listHeight.current
+    )
+      void chat.loadOlder();
+  }, [chat]);
+  useEffect(() => {
+    if (snapshot.olderLoad === "idle") fillList();
+  }, [snapshot.olderLoad, fillList]);
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
   /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
@@ -404,15 +423,14 @@ export function ChatScreen({
                                 // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
                                 // spinner for every window (2026-12-02).
                                 onStartReachedThreshold={2}
-                                // Rows that don't fill the screen give nothing to scroll, so the top is never reached: a
-                                // chat of long tool steps showed its last few rows under an empty screen.
-                                // Earlier windows load until the rows fill it, or none are left.
+                                // Earlier windows load until the rows fill the list (`fillList`).
                                 onLayout={({ nativeEvent }) => {
                                   listHeight.current = nativeEvent.layout.height;
+                                  fillList();
                                 }}
                                 onContentSizeChange={(_width, height) => {
-                                  if (listHeight.current > 0 && height <= listHeight.current)
-                                    void chat.loadOlder();
+                                  contentHeight.current = height;
+                                  fillList();
                                 }}
                                 onScroll={({ nativeEvent }) => {
                                   metrics.current = {
