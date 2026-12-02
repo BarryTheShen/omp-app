@@ -527,6 +527,11 @@ await step(
   async () => flow("f14-settings"),
 );
 
+await step(
+  "F14: Settings → App: the server's version, quick prompts saved, omp's updates, a pairing code, the debug log",
+  async () => flow("f14-app"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

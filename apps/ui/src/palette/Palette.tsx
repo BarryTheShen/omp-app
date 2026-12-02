@@ -19,7 +19,8 @@ import { pauseAllChats } from "../chat/pauseAll";
 import type { ChatModel } from "../chat/store";
 import { mentionText } from "../chat/triggers";
 import { focusNewTodo, showTodoList } from "../dashboard/waiting";
-import { debugLogFailureText, saveDebugLog, savedDebugLogText } from "../debugLog";
+import { saveDebugLog, savedDebugLogText } from "../debugLog";
+import { debugLogFailureText } from "../debugLogWords";
 import {
   type Bridge,
   type DesktopServers,

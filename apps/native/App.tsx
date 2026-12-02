@@ -100,7 +100,15 @@ function Connected({
   useEffect(() => (client === null ? undefined : watchLink(client)), [client]);
 
   if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
-  return <Navigator client={client} state={state} problem={problem} onForget={askToForget} />;
+  return (
+    <Navigator
+      client={client}
+      state={state}
+      problem={problem}
+      origin={server.origin}
+      onForget={askToForget}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

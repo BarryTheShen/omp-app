@@ -34,6 +34,7 @@ import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { useInboxFeed } from "./inboxFeed";
 import { SettingsScreen } from "./SettingsScreen";
+import { AppScreen } from "./settings/AppScreen";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
@@ -56,6 +57,7 @@ type Screens = {
   Dashboard: undefined;
   Settings: undefined;
   SettingsTab: { readonly tabId: string; readonly title: string };
+  SettingsApp: undefined;
 };
 
 const Drawer = createDrawerNavigator();
@@ -111,11 +113,14 @@ export function Navigator({
   client,
   state,
   problem,
+  origin,
   onForget,
 }: {
   client: AppClient;
   state: ConnectionState;
   problem: string | null;
+  /** The paired server's address (Settings → App → Server). */
+  origin: string;
   onForget: () => void;
 }) {
   const list = useChatList(client);
@@ -436,9 +441,20 @@ export function Navigator({
                       client={client}
                       folder={list.folder}
                       onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
+                      onApp={() => navigation.push("SettingsApp")}
                     />,
                   )
                 }
+              </Stack.Screen>
+              <Stack.Screen
+                name="SettingsApp"
+                options={{
+                  title: "App",
+                  headerBackTitle: "Settings",
+                  fullScreenGestureEnabled: true,
+                }}
+              >
+                {() => strip(<AppScreen client={client} origin={origin} onForget={onForget} />)}
               </Stack.Screen>
               <Stack.Screen
                 name="SettingsTab"

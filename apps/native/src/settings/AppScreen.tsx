@@ -1,0 +1,48 @@
+/**
+ * Settings → App, as the web app's App page (`apps/ui/src/settings/AppPage.tsx`) on a phone: the omp-app the server
+ * runs and its updates, quick prompts, the server this iPhone is paired with, the omp the chats run on and its nightly
+ * updates, search by meaning, the paired devices, sharing, and the debug log. The desktop's parts (look, keys, voice,
+ * workspaces, the desktop app's own update) are not here.
+ */
+import type { AppClient } from "@omp-app/client";
+import { ScrollView, StyleSheet } from "react-native";
+import { colors } from "../theme";
+import { DevicesPart } from "./app/DevicesPart";
+import { OmpPart } from "./app/OmpPart";
+import { SearchPart } from "./app/SearchPart";
+import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/SmallParts";
+import { VersionPart } from "./app/VersionPart";
+
+export function AppScreen({
+  client,
+  origin,
+  onForget,
+}: {
+  client: AppClient;
+  origin: string;
+  onForget: () => void;
+}) {
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardDismissMode="interactive"
+      automaticallyAdjustKeyboardInsets
+    >
+      <VersionPart client={client} />
+      <QuickPromptsPart />
+      <ServerPart origin={origin} onForget={onForget} />
+      <OmpPart client={client} />
+      <SearchPart client={client} />
+      <DevicesPart client={client} />
+      <SharingPart client={client} />
+      <DebugPart client={client} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: 6, padding: 16, paddingBottom: 48 },
+});

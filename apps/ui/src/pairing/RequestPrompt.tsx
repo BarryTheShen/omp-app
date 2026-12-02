@@ -11,8 +11,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { notifyDesktop } from "../desktop/bridge";
-import { DEVICE_KIND_WORDS } from "./device-name";
-import { panelWarning } from "./framed-by";
+import { DEVICE_KIND_WORDS } from "./deviceKinds";
+import { panelWarning } from "./panelWords";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);

@@ -19,11 +19,13 @@ export function SettingsScreen({
   client,
   folder,
   onTab,
+  onApp,
 }: {
   client: AppClient;
   /** The chat list's folder: This folder's `.omp`. */
   folder: FolderPath | null;
   onTab: (tabId: string, label: string) => void;
+  onApp: () => void;
 }) {
   const settings = useSettings(client, folder);
   const [query, setQuery] = useState("");
@@ -59,6 +61,7 @@ export function SettingsScreen({
         <SearchResults settings={settings} needle={needle} query={query.trim()} />
       ) : (
         <View style={styles.list}>
+          <SectionRow label="App" onPress={onApp} />
           <Text style={styles.heading}>omp</Text>
           {(data?.tabs ?? []).map((tab) => {
             const changed = changedIn(tab.id);

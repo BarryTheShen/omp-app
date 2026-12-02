@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { framedByOf, frameOfThisPage, panelInside, panelWarning } from "./framed-by";
+import { framedByOf, frameOfThisPage } from "./framed-by";
+import { panelInside, panelWarning } from "./panelWords";
 
 afterEach(() => {
   vi.unstubAllGlobals();

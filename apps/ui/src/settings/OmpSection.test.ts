@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { dialHourWords } from "./HourDial";
-import { everyWords, menuChoices, NIGHT_PRESETS, nightsLabel, windowWords } from "./OmpSection";
+import { everyWords, menuChoices, NIGHT_PRESETS, nightsLabel, windowWords } from "./ompUpdates";
 
 describe("Settings → App → omp's words for the update schedule", () => {
   test("how often, as a person says it", () => {
