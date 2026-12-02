@@ -1435,7 +1435,19 @@ export const Composer = memo(function Composer({
                   }}
                 />
               )}
-              {phone && (micButton !== null && !typed && !working ? micButton : sendOrStop)}
+              {/* One key while idle (the mic for an empty box, else Send); while omp works with an empty box, the mic
+                beside Stop, so a message can be spoken while the reply runs (it queues, as a typed one does). */}
+              {phone &&
+                (typed || micButton === null ? (
+                  sendOrStop
+                ) : working ? (
+                  <>
+                    {micButton}
+                    {sendOrStop}
+                  </>
+                ) : (
+                  micButton
+                ))}
             </div>
             {!phone && (
               // One row at any width, Send at its end (#2845's narrow side panels): the row is a container, so when it

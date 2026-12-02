@@ -41,7 +41,6 @@ export interface VoiceSnapshot {
   /** Speech recorded so far, in ms, and when the current stretch of recording started (`performance.now()`). */
   readonly recordedMs: number;
   readonly since: number | null;
-  readonly level: number;
   /** Pieces cut so far, and those still on this device (not on the server yet). */
   readonly pieces: number;
   readonly unsent: number;
@@ -58,7 +57,6 @@ const IDLE: VoiceSnapshot = {
   owner: null,
   recordedMs: 0,
   since: null,
-  level: 0,
   pieces: 0,
   unsent: 0,
   recording: null,
@@ -170,7 +168,7 @@ export class VoiceSession {
     this.#capture = null;
     this.#stopTimers();
     if (rest !== undefined) this.#piece(id, rest);
-    this.#set({ phase: "paused", level: 0, ...this.#stretchEnded() });
+    this.#set({ phase: "paused", ...this.#stretchEnded() });
     void this.#wakeLock?.release().catch(() => undefined);
     this.#wakeLock = null;
   }
@@ -224,18 +222,24 @@ export class VoiceSession {
     this.#set({ recovered: [] });
   }
 
+  /** How loud the microphone hears it now, 0 to 1; 0 while it is off. Read every frame by the level line. */
+  levelNow(): number {
+    return this.#capture?.level() ?? 0;
+  }
+
   async #openMic(): Promise<void> {
     const id = this.#snapshot.recordingId;
     if (id === null) return;
     try {
       this.#capture = await startCapture({
         onPiece: (samples) => this.#piece(id, samples),
-        onLevel: (level) => this.#set({ level }),
+        // The level is read when drawn (`levelNow`), not heard: a level per frame through the snapshot would draw the
+        // whole bar each time.
         onStopped: (rest) => {
           this.#piece(id, rest);
           this.#capture = null;
           this.#stopTimers();
-          this.#set({ phase: "stopped", level: 0, ...this.#stretchEnded() });
+          this.#set({ phase: "stopped", ...this.#stretchEnded() });
         },
       });
     } catch (failure) {
@@ -270,7 +274,7 @@ export class VoiceSession {
     this.#capture = null;
     this.#stopTimers();
     if (rest !== undefined) this.#piece(id, rest);
-    this.#set({ level: 0, ...this.#stretchEnded() });
+    this.#set({ ...this.#stretchEnded() });
     void this.#wakeLock?.release().catch(() => undefined);
     this.#wakeLock = null;
     await this.#writes;

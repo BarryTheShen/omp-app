@@ -1,11 +1,16 @@
 import type { SpeechPiece } from "@omp-app/contracts";
 import { ArrowUp, Check, Loader2, Mic, Pause, RotateCcw, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { VoiceSession, VoiceSnapshot } from "./session";
 
-/** Bars in the level line: the last few seconds of loudness, newest on the right. */
-const BARS = 28;
+/** The level line's bars: their width and the space between, in CSS pixels, and how fast they slide left. */
+const BAR_PX = 2.5;
+const STEP_PX = 5;
+const SLIDE_PX_PER_S = 42;
+/** How fast a bar's height follows the voice: up at once, down slowly, as iOS's recording lines do (seconds). */
+const RISE_S = 0.03;
+const FALL_S = 0.16;
 
 function clock(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -23,14 +28,79 @@ function useElapsed(snapshot: VoiceSnapshot): number {
   return snapshot.recordedMs + (snapshot.since === null ? 0 : performance.now() - snapshot.since);
 }
 
-/** The level line: each loudness the microphone reports pushes a bar in from the right. */
-function useLevels(level: number, running: boolean): readonly number[] {
-  const [levels, setLevels] = useState<readonly number[]>(() => Array(BARS).fill(0));
+/**
+ * The level line, as iOS's own recording line: thin round bars that grow out of a middle line, newest at the right,
+ * sliding left without a step and fading out at the left edge. Drawn on a canvas every screen frame from the level the
+ * microphone hears now (`level`, an analyser ~20 ms behind the voice), never through a render; when the microphone is
+ * not running it holds still and greys.
+ */
+function LevelLine({ level, running }: { level: () => number; running: boolean }): ReactNode {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  // The heights drawn so far, kept across Pause and Resume.
+  const bars = useRef<number[]>([]);
   useEffect(() => {
-    if (!running) return;
-    setLevels((before) => [...before.slice(1), level]);
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (element === null || element === undefined || context === null || context === undefined)
+      return;
+    let envelope = 0;
+    let slid = 0;
+    let last = performance.now();
+    let frame = 0;
+    // Its colour is the class's (text-t1 running, text-t4 still), read once: a style read per frame costs a recalc.
+    const color = getComputedStyle(element).color;
+    const draw = (now: number): void => {
+      const seconds = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const ratio = window.devicePixelRatio || 1;
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      if (
+        element.width !== Math.round(width * ratio) ||
+        element.height !== Math.round(height * ratio)
+      ) {
+        element.width = Math.round(width * ratio);
+        element.height = Math.round(height * ratio);
+      }
+      const room = Math.ceil(width / STEP_PX) + 2;
+      if (running) {
+        const target = level();
+        const pace = target > envelope ? RISE_S : FALL_S;
+        envelope += (target - envelope) * (1 - Math.exp(-seconds / pace));
+        slid += SLIDE_PX_PER_S * seconds;
+        while (slid >= STEP_PX) {
+          slid -= STEP_PX;
+          bars.current.push(envelope);
+        }
+        if (bars.current.length > room) bars.current.splice(0, bars.current.length - room);
+      }
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width, height);
+      context.fillStyle = color;
+      // The newest bar grows in at the right edge as the line slides toward its place.
+      const heights = running ? [...bars.current, envelope] : bars.current;
+      for (let at = 0; at < heights.length; at++) {
+        const x = width - BAR_PX - (heights.length - 1 - at) * STEP_PX - (running ? slid : 0);
+        if (x < -BAR_PX) continue;
+        const h = Math.max(BAR_PX, (heights[at] ?? 0) * height * 0.94);
+        context.beginPath();
+        context.roundRect(x, (height - h) / 2, BAR_PX, h, BAR_PX / 2);
+        context.fill();
+      }
+      if (running) frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
   }, [level, running]);
-  return levels;
+  return (
+    <span aria-hidden="true" className="flex h-7 min-w-0 flex-1">
+      <canvas
+        ref={canvas}
+        data-level-line=""
+        className={`size-full [mask-image:linear-gradient(to_right,transparent,black_30%)] ${running ? "text-t1" : "text-t4"}`}
+      />
+    </span>
+  );
 }
 
 /** One piece in the text above the bar: its words, a placeholder while it is written, or a failure with Retry. */
@@ -88,7 +158,7 @@ export function RecordingBar({
 }): ReactNode {
   const elapsed = useElapsed(snapshot);
   const running = snapshot.phase === "recording";
-  const levels = useLevels(snapshot.level, running);
+  const levelNow = useCallback(() => session.levelNow(), [session]);
   const done = useRef<HTMLButtonElement>(null);
   const textEnd = useRef<HTMLDivElement>(null);
   const [sendAfter, setSendAfter] = useState(false);
@@ -246,21 +316,14 @@ export function RecordingBar({
               </Button>
             )
           ) : (
-            <div
-              aria-hidden="true"
-              className="flex h-7 min-w-0 flex-1 items-center gap-[3px] overflow-hidden"
-            >
-              {levels.map((value, place) => (
-                <span
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the bars are positions, not items.
-                  key={place}
-                  className={`w-[3px] shrink-0 rounded-full ${running ? "bg-primary" : "bg-l4"}`}
-                  style={{ height: `${Math.max(12, Math.round(value * 100))}%` }}
-                />
-              ))}
-            </div>
+            <LevelLine level={levelNow} running={running} />
           )}
-          <time className="shrink-0 text-xs text-t2 tabular-nums" title="Recorded">
+          <time
+            className="flex shrink-0 items-center gap-1.5 text-xs text-t2 tabular-nums"
+            title="Recorded"
+          >
+            {/* iOS's recording dot: red while the microphone is on. */}
+            {running && <span aria-hidden className="size-2 animate-pulse rounded-full bg-bad" />}
             {clock(elapsed)}
           </time>
           {!phone && (
