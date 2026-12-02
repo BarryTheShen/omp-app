@@ -300,30 +300,41 @@ export function Composer({
   );
   const typed = text.trim() !== "" || attached.length > 0;
 
-  /** Queue for later (#14), from a touch and hold on Send: the typed words become a task for this chat. */
+  /**
+   * A touch and hold on Send: while omp works, "After this reply" (omp's follow-up queue, the web's Ctrl+Enter); and
+   * queue for later (#14), the typed words as a task for this chat.
+   */
   function queueLater() {
     const value = text.trim();
-    if (value === "" || attached.length > 0) {
+    const afterReply = working ? ["After this reply"] : [];
+    const tasks: { label: string; when: TaskWhen }[] =
+      value === "" || attached.length > 0
+        ? []
+        : [
+            { label: "When this chat is free", when: { kind: "free" } },
+            { label: "After its usage window resets", when: { kind: "reset" } },
+            ...quickTimes(Date.now()).map((quick) => ({
+              label: quick.label,
+              when: { kind: "at", at: quick.at } as const,
+            })),
+          ];
+    if (afterReply.length === 0 && tasks.length === 0) {
       setProblem("Queue for later takes typed words alone.");
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const choices: { label: string; when: TaskWhen }[] = [
-      { label: "When this chat is free", when: { kind: "free" } },
-      { label: "After its usage window resets", when: { kind: "reset" } },
-      ...quickTimes(Date.now()).map((quick) => ({
-        label: quick.label,
-        when: { kind: "at", at: quick.at } as const,
-      })),
-    ];
     ActionSheetIOS.showActionSheetWithOptions(
       {
-        title: "Queue this message for later",
-        options: [...choices.map((choice) => choice.label), "Cancel"],
-        cancelButtonIndex: choices.length,
+        title: working ? "Send it later" : "Queue this message for later",
+        options: [...afterReply, ...tasks.map((choice) => choice.label), "Cancel"],
+        cancelButtonIndex: afterReply.length + tasks.length,
       },
       (index) => {
-        const choice = choices[index];
+        if (index < afterReply.length) {
+          void send("followUp");
+          return;
+        }
+        const choice = tasks[index - afterReply.length];
         if (choice === undefined) return;
         setProblem(null);
         chat.queueTask(value, choice.when).then(
@@ -538,10 +549,12 @@ export function Composer({
     }
   }
 
+  // As the web's box: Send while omp works steers it (omp takes it in without stopping); a touch and hold sends it
+  // after this reply instead (`queueLater`).
   const action = !working
     ? { label: "Send", run: () => void send("steer"), enabled: typed && !uploading }
     : typed
-      ? { label: "Queue", run: () => void send("followUp"), enabled: !uploading }
+      ? { label: "Send", run: () => void send("steer"), enabled: !uploading }
       : { label: "Stop", run: () => void stop(), enabled: true };
   const stopping = action.label === "Stop";
 
@@ -695,7 +708,13 @@ export function Composer({
             disabled={!action.enabled}
             onPress={action.run}
             onLongPress={stopping ? undefined : queueLater}
-            accessibilityHint={stopping ? undefined : "Touch and hold to queue it for later"}
+            accessibilityHint={
+              stopping
+                ? undefined
+                : working
+                  ? "Touch and hold to send it after this reply, or later"
+                  : "Touch and hold to queue it for later"
+            }
             hitSlop={8}
             style={({ pressed }) => [
               styles.button,
