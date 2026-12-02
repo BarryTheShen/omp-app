@@ -143,6 +143,12 @@ Open Settings → App → Notifications on that device and turn on **Notificatio
 
 **Undo:** turn it off on the device, or Remove it in the list.
 
+### Notifications through Bark
+
+An iPhone app that cannot get notifications of its own (the omp RN app, which a free Apple ID signs without push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in the omp RN app. **Send a test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
+
+**Undo:** **Remove** in the same place.
+
 ## How do I open another computer's server in the desktop window?
 
 The window normally opens the app on this computer's own server. It can open the server on another computer instead, at the address that computer serves the app at (as above):
