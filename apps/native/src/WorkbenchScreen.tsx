@@ -17,13 +17,14 @@ import { useMemo, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   emptyQuery,
   hasFilter,
@@ -50,6 +51,7 @@ import {
 import { KINDS, kindLabel, tagsInUse, titleOf } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
+import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
 import { ThreadBox } from "./ThreadBox";
@@ -86,6 +88,12 @@ export function WorkbenchScreen({
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
   const now = useMinute();
+  // The box rides the keyboard frame by frame, as the chat's and a thread's do: `KeyboardAvoidingView` moved it a whole
+  // keyboard's height in one frame (the box-jump detector's 357 pt, 2026-12-02). Only the keyboard over this view
+  // counts: in the details panel or on the dashboard its bottom is not the window's.
+  const insets = useSafeAreaInsets();
+  const room = useRoomBelow();
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 4, room.below);
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
@@ -206,7 +214,11 @@ export function WorkbenchScreen({
       </View>
     );
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={100}>
+    <Animated.View
+      ref={room.ref}
+      onLayout={room.onLayout}
+      style={[styles.screen, keyboardRoom.screenStyle]}
+    >
       <View style={styles.bar}>
         <View style={styles.search}>
           <Icon name="magnifyingglass" size={14} color={colors.muted} />
@@ -372,18 +384,20 @@ export function WorkbenchScreen({
       />
       {chatId === null ? null : (
         <>
-          <ThreadBox
-            client={client}
-            box="workbench"
-            label="Message the Workbench"
-            placeholder="Tell this chat what you want…"
-            sendLabel="Open a thread for it"
-            hint="Opens a thread"
-            kept={`compose:${chatId}`}
-            onSend={openFromMessage}
-            chat={mentionChat}
-            testID="workbench-message"
-          />
+          <Animated.View style={keyboardRoom.homeStyle}>
+            <ThreadBox
+              client={client}
+              box="workbench"
+              label="Message the Workbench"
+              placeholder="Tell this chat what you want…"
+              sendLabel="Open a thread for it"
+              hint="Opens a thread"
+              kept={`compose:${chatId}`}
+              onSend={openFromMessage}
+              chat={mentionChat}
+              testID="workbench-message"
+            />
+          </Animated.View>
           <NewThreadSheet
             client={client}
             chatId={chatId}
@@ -396,7 +410,7 @@ export function WorkbenchScreen({
           />
         </>
       )}
-    </KeyboardAvoidingView>
+    </Animated.View>
   );
 }
 
