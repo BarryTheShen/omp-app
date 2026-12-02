@@ -15,7 +15,9 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
+import { useNavigation } from "@react-navigation/native";
 import { FlashList, useRecyclingState } from "@shopify/flash-list";
+import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -58,6 +60,12 @@ export function ThreadScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const { summary, entries, reread, problem } = useThread(client, id);
+  // The top bar's title follows the thread's: a rename (here, on another device or by the chat) shows there too.
+  const navigation = useNavigation();
+  const title = summary?.title;
+  useEffect(() => {
+    if (title !== undefined) navigation.setOptions({ title });
+  }, [navigation, title]);
   const { list } = useWorkThreadList(client);
   const insets = useSafeAreaInsets();
   // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
