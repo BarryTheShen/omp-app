@@ -320,6 +320,7 @@ export class ChatController {
     // whose end was sent while the link was down showed as running until the page was reloaded.
     this.#stopResync = client.onResync((event) => {
       if (event.stream !== this.#subscription?.stream) return;
+      this.#catchUpLive();
       this.#refreshWindow();
       this.#refreshState().then(
         async () => {
@@ -572,6 +573,7 @@ export class ChatController {
     // once more for it. Turns the window held already need nothing (#2768). A long chat's history is gone from the
     // server's replay (it keeps the last events only): what was written between the window's read and this subscription
     // (a reply that ended just then) came neither in the window nor in a replay, so the window is read once more too.
+    if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
       this.#refreshWindow();
     await setup;
@@ -1857,6 +1859,21 @@ export class ChatController {
     // before it says nothing of its leaf.
     if (state.leafId !== undefined && state.leafAtEnd !== undefined && this.#liveTurns === turns)
       this.#followLeaf(state.leafId, state.leafAtEnd);
+  }
+
+  /**
+   * What omp has of a reply so far, when the server's replay no longer held its start (a long reply; a page that opened,
+   * or whose link came back, during it): its next updates add to it. Without it the reply showed nothing until it
+   * ended. A host from before it has nothing to give.
+   */
+  #catchUpLive(): void {
+    this.#request("live_events", {}).then(
+      ({ events }) => {
+        if (this.#disposed) return;
+        for (const event of events) this.store.apply({ kind: "event", event });
+      },
+      () => undefined,
+    );
   }
 
   /**
