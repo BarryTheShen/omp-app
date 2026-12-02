@@ -87,6 +87,11 @@ export function choicesOf(def: SettingDef): readonly Choice[] {
   return def.choices ?? (def.values ?? def.items ?? []).map((value) => ({ value, label: value }));
 }
 
+/** A choice shown as a segmented switch (a few short choices) rather than a menu, on the web and on the phone. */
+export function segmented(choices: readonly Choice[]): boolean {
+  return choices.length <= 3 && choices.every((choice) => choice.label.length <= 14);
+}
+
 /** A control that takes the row's width, under its words (lists and JSON). */
 export function wide(def: SettingDef): boolean {
   return !def.secret && (def.type === "array" || def.type === "record");

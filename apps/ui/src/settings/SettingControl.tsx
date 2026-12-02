@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isImeEnter } from "../keys/ime";
 import type { SettingDef } from "./data";
-import { type Choice, choicesOf } from "./model";
+import { type Choice, choicesOf, segmented } from "./model";
 
 /** Saves a value, or `"unset"` takes the setting out of the file (omp's default again). */
 type Write = (value: ConfigWriteValue | "unset") => void;
@@ -97,7 +97,7 @@ function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode
     if (next !== current)
       write({ secret: false, value: def.type === "number" ? Number(next) : next });
   };
-  if (choices.length <= 3 && choices.every((choice) => choice.label.length <= 14)) {
+  if (segmented(choices)) {
     return (
       <ToggleGroup
         aria-label={def.label}
