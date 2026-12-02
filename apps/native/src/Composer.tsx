@@ -636,7 +636,7 @@ export function Composer({
           onDismiss={menu.dismiss}
         />
       )}
-      <Animated.View ref={jumps.ref} style={styles.card}>
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
         {attached.length === 0 ? null : (
           <ScrollView
             horizontal

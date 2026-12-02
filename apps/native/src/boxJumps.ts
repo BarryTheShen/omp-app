@@ -5,11 +5,14 @@
  * moves it, by as much as the keyboard moves in that frame. A frame where the box's bottom edge moves more than
  * `JUMP_PT` differently from the keyboard is a jump, and so is a frame where its height changes by more than `GROW_PT`
  * (more than a line at once). Each report names the box, the edge, how far, what the keyboard did, and what happened on
- * the box just before (`tag`: a send, the ⚡ panel, the `@` menu).
+ * the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only while the box is laid out and its
+ * screen is in front: a box under another screen, or not yet laid out, has no place to measure (Reanimated warned on
+ * each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";
-import { useCallback, useMemo, useRef } from "react";
+import { NavigationContext } from "@react-navigation/native";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { View } from "react-native";
 import {
   measure,
@@ -34,6 +37,8 @@ const KEYBOARD_STATES = ["unknown", "opening", "open", "closing", "closed"] as c
 export interface BoxJumps {
   /** On the box's `Animated.View`. */
   readonly ref: ReturnType<typeof useAnimatedRef<View>>;
+  /** On the same view: watching starts once it is laid out. */
+  readonly onLayout: () => void;
   /** Something happened on the box (`send`, `quick-open`, `menu`): a jump just after it names it. */
   readonly tag: (what: string) => void;
 }
@@ -82,7 +87,7 @@ export function useBoxJumps(
     [client, box],
   );
 
-  useFrameCallback(() => {
+  const frames = useFrameCallback(() => {
     "worklet";
     const shape = measure(ref);
     if (shape === null) {
@@ -103,10 +108,31 @@ export function useBoxJumps(
       runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
     const grew = bottom - top - (was.bottom - was.top);
     if (Math.abs(grew) > GROW_PT) runOnJS(report)("height", -grew, 0, height, keyboard.state.value);
-  });
+  }, false);
+
+  // Watching only while the box is laid out and its screen is in front (a box outside any screen counts as in front).
+  const navigation = useContext(NavigationContext);
+  const [front, setFront] = useState(() => navigation?.isFocused() ?? true);
+  const [laidOut, setLaidOut] = useState(false);
+  useEffect(() => {
+    if (navigation === undefined) return;
+    const shown = navigation.addListener("focus", () => setFront(true));
+    const hidden = navigation.addListener("blur", () => setFront(false));
+    return () => {
+      shown();
+      hidden();
+    };
+  }, [navigation]);
+  const watching = front && laidOut;
+  useEffect(() => {
+    // Where the box is when watching starts again is not a jump from where it was before.
+    last.value = { top: -1, bottom: -1, keyboard: 0 };
+    frames.setActive(watching);
+  }, [watching, frames, last]);
 
   const tag = useCallback((what: string) => {
     recent.current.push({ what, at: Date.now() });
   }, []);
-  return useMemo(() => ({ ref, tag }), [ref, tag]);
+  const onLayout = useCallback(() => setLaidOut(true), []);
+  return useMemo(() => ({ ref, onLayout, tag }), [ref, onLayout, tag]);
 }

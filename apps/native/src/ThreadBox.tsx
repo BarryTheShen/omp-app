@@ -220,7 +220,7 @@ export function ThreadBox({
           ))}
         </ScrollView>
       )}
-      <Animated.View ref={jumps.ref} style={styles.box}>
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.box}>
         <TextInput
           ref={field}
           style={styles.input}
