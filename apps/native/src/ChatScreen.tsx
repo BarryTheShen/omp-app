@@ -41,7 +41,7 @@ import { finished } from "../../ui/src/todos/progress";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
-import { Glass, Icon, RoundButton } from "./chrome";
+import { Glass, Icon, RoundButton, TopFade } from "./chrome";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
@@ -368,8 +368,8 @@ export function ChatScreen({
                     </Pressable>
                   ) : null}
                   {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
-              frosted strip under the status bar keeps the clock readable over the transcript. */}
-                  <Glass style={[styles.statusBar, { height: insets.top }]}>{null}</Glass>
+              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
+                  <TopFade height={insets.top + 56} />
                   <View
                     style={[styles.top, { paddingTop: insets.top + 6 }]}
                     pointerEvents="box-none"
@@ -509,7 +509,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   bannerText: { color: colors.danger, fontSize: 13 },
-  statusBar: { position: "absolute", top: 0, left: 0, right: 0, borderWidth: 0 },
   top: {
     position: "absolute",
     top: 0,
