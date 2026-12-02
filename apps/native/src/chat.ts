@@ -25,6 +25,7 @@ import {
   McpCommandsPort,
   SessionFilePath,
   SessionFileStore,
+  SharesPort,
   type StatsChat,
   StatsPort,
   type SubagentReadResult,
@@ -66,6 +67,7 @@ import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
+import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 
 /** A thinking level omp takes: `off`, then the model's own. */
@@ -109,6 +111,9 @@ export class NativeChat {
   #stopContinue: () => void = () => {};
   /** Stops following this chat's usage pause. */
   #stopUsagePause: () => void = () => {};
+  /** Stops following the services this chat shared, and each one's link kept ready. */
+  #stopShares: () => void = () => {};
+  readonly #shareLinks = new Map<string, ReturnType<typeof keepShareLink>>();
   /** omp's `/` commands, read once, then kept current by omp's `available_commands`. */
   #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
@@ -252,6 +257,7 @@ export class NativeChat {
     this.#reportTimes();
     this.#followContinue();
     this.#followUsagePause();
+    this.#followShares();
     chat
       .openRequests({ threadId: opened.threadId })
       .then((open) => {
@@ -894,6 +900,40 @@ export class NativeChat {
   }
 
   /**
+   * A service this chat started is shared by itself, as the web's chat follows it (#2788): the chat gets a row that says
+   * so, with Open on a one-time link kept ready; when the shares change each link is made again, so a row whose share
+   * ended says so at once (#2836).
+   */
+  #followShares(): void {
+    this.#stopShares();
+    const stopShared = follow(this.client.subscribe(SharesPort, "sharedForChat"), (shared) => {
+      if (shared.threadId !== this.#threadId || this.#shareLinks.has(shared.share.id)) return;
+      this.store.addShareNotice(
+        `${shared.program ?? "A service"} is listening on port ${shared.share.port}. It opens on your paired devices.`,
+        shared.share.id,
+      );
+      this.#shareLinks.set(
+        shared.share.id,
+        keepShareLink(this.client, shared.share.id, (url, ended) =>
+          this.store.setShareLink(shared.share.id, url, ended),
+        ),
+      );
+    });
+    const stopChanged = follow(this.client.subscribe(SharesPort, "changed"), () => {
+      for (const link of this.#shareLinks.values()) link.refresh();
+    });
+    this.#stopShares = () => {
+      stopShared();
+      stopChanged();
+    };
+  }
+
+  /** A share's link in the chat was followed: its ticket is taken, so a new one is made. */
+  shareLinkUsed(shareId: string): void {
+    this.#shareLinks.get(shareId)?.used();
+  }
+
+  /**
    * This chat's usage pause (#2781): read once, then followed, as the continue above. A chat a usage rule or its own
    * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
    */
@@ -989,6 +1029,9 @@ export class NativeChat {
     this.#stopResync();
     this.#stopContinue();
     this.#stopUsagePause();
+    this.#stopShares();
+    for (const link of this.#shareLinks.values()) link.stop();
+    this.#shareLinks.clear();
     const subscription = this.#subscription;
     this.#subscription = null;
     await subscription?.unsubscribe().catch(() => undefined);

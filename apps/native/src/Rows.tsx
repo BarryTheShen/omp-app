@@ -9,11 +9,20 @@ import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { createContext, memo, useContext, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import { workingClock } from "../../ui/src/chat/pauseClock";
 import type { GroupItem, ShellRunView, TranscriptRow } from "../../ui/src/chat/rows";
-import type { ChatActivity } from "../../ui/src/chat/store";
+import type { ChatActivity, ChatNotice } from "../../ui/src/chat/store";
 import {
   contentText,
   deliveredText,
@@ -44,6 +53,12 @@ export const ShellStopContext = createContext<(() => void) | null>(null);
 
 /** What omp is doing now and since when (the store's `activity`): the working row shows it. */
 export const ActivityContext = createContext<ChatActivity | null>(null);
+
+/** What a notice row does: dismiss it (`store.dismissNotice`), and note a shared service's one-time link was followed. */
+export const NoticeActionsContext = createContext<{
+  readonly dismiss: (id: number) => void;
+  readonly shareUsed: (shareId: string) => void;
+} | null>(null);
 
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
@@ -657,7 +672,7 @@ export const RowView = memo(function RowView({
       body = <FailureStrip error={row.error} latest={row.latest} />;
       break;
     case "notice":
-      body = <Text style={styles.muted}>{row.notice.text}</Text>;
+      body = <NoticeLine notice={row.notice} />;
       break;
     case "shell":
       body = <ShellRow run={row.run} />;
@@ -665,6 +680,71 @@ export const RowView = memo(function RowView({
   }
   return <View style={styles.row}>{body}</View>;
 });
+
+/**
+ * What a built-in command printed, or omp's notification, as the web's notice row: in its level's colour, kept until ×
+ * dismisses it; omp's status lines stay one dim line. A service this chat shared has Open (a one-time link into it, in
+ * Safari), or says its share ended.
+ */
+function NoticeLine({ notice }: { notice: ChatNotice }) {
+  const actions = useContext(NoticeActionsContext);
+  if (notice.level === "status")
+    return (
+      <Text style={styles.muted} numberOfLines={1}>
+        {notice.text}
+      </Text>
+    );
+  const share = notice.share;
+  return (
+    <View
+      style={styles.noticeBox}
+      accessibilityRole={notice.level === "error" ? "alert" : "summary"}
+    >
+      <Text
+        selectable
+        style={[
+          styles.noticeText,
+          notice.level === "output" && styles.noticeOutput,
+          notice.level === "warning" && styles.noticeWarning,
+          notice.level === "error" && styles.failed,
+        ]}
+      >
+        {notice.text}
+      </Text>
+      {share === undefined ? null : share.ended ? (
+        <Text style={styles.noticeEnded}>The service stopped: share ended</Text>
+      ) : (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open the shared service"
+          disabled={share.url === null}
+          onPress={() => {
+            if (share.url === null) return;
+            void Linking.openURL(share.url);
+            actions?.shareUsed(share.id);
+          }}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.noticeOpen,
+            (pressed || share.url === null) && styles.dimmed,
+          ]}
+        >
+          <Text style={styles.noticeOpenText}>Open</Text>
+        </Pressable>
+      )}
+      {actions === null ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+          onPress={() => actions.dismiss(notice.id)}
+          hitSlop={10}
+        >
+          <Icon name="xmark" size={12} color={colors.muted} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 /** What omp is doing, as the web's working row says it: its step and how long it has been at it. */
 function WorkingLine() {
@@ -791,6 +871,30 @@ const styles = StyleSheet.create({
   thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
   failed: { color: colors.danger },
   divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
+  noticeBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  noticeText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 19 },
+  noticeOutput: { fontFamily: "Menlo", fontSize: 12, lineHeight: 17, color: colors.muted },
+  noticeWarning: { color: colors.warning },
+  noticeEnded: { color: colors.muted, fontSize: 12, alignSelf: "center" },
+  noticeOpen: {
+    alignSelf: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: colors.background,
+  },
+  noticeOpenText: { color: colors.accent, fontSize: 13, fontWeight: "600" },
+  dimmed: { opacity: 0.5 },
   shell: { backgroundColor: colors.surface, borderRadius: 8, padding: 10, gap: 6 },
   mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
   prompt: { color: colors.muted },
