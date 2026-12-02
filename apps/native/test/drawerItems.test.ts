@@ -1,7 +1,7 @@
 /** The drawer's sections: Needs you, Pinned, Running in other folders, Chats; a search narrows every section. */
 import { describe, expect, test } from "bun:test";
+import type { ChatRow } from "../src/chatRows";
 import { drawerItems } from "../src/drawerItems";
-import type { ChatRow } from "../src/useChatList";
 
 const row = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow => ({
   id: id as never,

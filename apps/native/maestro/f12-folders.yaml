@@ -1,0 +1,54 @@
+# The folder at the top of the drawer: "Open a folder…" takes a path (FOLDER, made by sim-check.ts), the list shows
+# that folder's chats (none yet) and New chat starts one there; "Folders with chats" lists it, and picking the server's
+# own folder (the launch folder, `workspace`) goes back to its chats.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Folder: .*"
+    timeout: 20000
+- tapOn: "Folder: .*"
+- extendedWaitUntil:
+    visible: "Folders with chats"
+    timeout: 10000
+- takeScreenshot: f12-sheet
+- tapOn: "Open a folder…"
+- extendedWaitUntil:
+    visible: "Open a folder"
+    timeout: 10000
+- inputText: ${FOLDER}
+- tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Folder: .*second"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "No chats in this folder yet."
+    timeout: 20000
+- takeScreenshot: f12-empty
+- tapOn: "Start a new chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello from the second folder"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "hello from the second folder.*"
+    timeout: 20000
+- tapOn: "Folder: .*"
+- extendedWaitUntil:
+    visible: "Folders with chats"
+    timeout: 10000
+- tapOn: ".*workspace"
+- extendedWaitUntil:
+    notVisible: "hello from the second folder.*"
+    timeout: 20000
+- assertNotVisible: "Folder: .*second"
+- takeScreenshot: f12-back

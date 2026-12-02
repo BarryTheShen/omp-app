@@ -1,5 +1,6 @@
 /** The drawer's sections, in the omp app's order: Needs you, Pinned, Running in other folders, Chats. */
-import type { ChatList, ChatRow } from "./useChatList";
+import type { ChatRow } from "./chatRows";
+import type { ChatList } from "./useChatList";
 
 export type DrawerItem =
   | { readonly kind: "header"; readonly key: string; readonly title: string }

@@ -20,9 +20,10 @@ import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
+import type { ChatRow } from "./chatRows";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
-import { type ChatRow, useChatList } from "./useChatList";
+import { useChatList } from "./useChatList";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 type Screens = {

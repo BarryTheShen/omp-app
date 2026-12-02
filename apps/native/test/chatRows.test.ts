@@ -1,7 +1,7 @@
 /** The chat list's rows: their marks, pinned first, and the chats running in other folders. */
 import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFile } from "@omp-app/contracts";
-import { chatRows } from "../src/useChatList";
+import { chatRows } from "../src/chatRows";
 
 const session = (id: string, title: string): SessionFile =>
   ({

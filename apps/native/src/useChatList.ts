@@ -1,9 +1,10 @@
 /**
- * The server's chats in its launch folder, kept current as the web app's list keeps them (`apps/ui/src/sidebar/
- * useChatList.ts`): read again a moment after a file or a turn changes, and after an outage; pinned chats first. With
- * the chats that run on the server from any folder (`A0.runningChats`): what each does now (working, waiting for you,
- * paused), and the ones running in other folders. A chat's menu acts through it: pin, rename, stop running, add to the
- * to-do list, delete.
+ * The server's chats in the folder chosen on this phone (else its launch folder), kept current as the web app's list
+ * keeps them (`apps/ui/src/sidebar/useChatList.ts`): read again a moment after a file or a turn changes, and after an
+ * outage; pinned chats first. With the chats that run on the server from any folder (`A0.runningChats`): what each does
+ * now (working, waiting for you, paused), and the ones running in other folders. A chat's menu acts through it: pin,
+ * rename, stop running, add to the to-do list, delete. The folder is chosen as on the web (`apps/ui/src/folders/
+ * useFolder.ts`): kept on the phone, and a kept folder the server can no longer open gives way to the launch folder.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -11,39 +12,25 @@ import {
   AppPort,
   ChatSessionPort,
   type FolderPath,
+  HostMetadataPort,
   type RunningChat,
   RunningChatsPort,
   type RunningSession,
   type SessionFile,
-  type SessionFilePath,
   SessionFileStore,
   SessionPinStore,
   type ThreadId,
   TodosPort,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
+import { type ChatRow, chatRows } from "./chatRows";
+import { keepFolder, keptFolder } from "./keptFolder";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;
 export const LIST_LIMIT = 50;
-
-/** What a chat does now, for its mark: omp waits for your answer, it is paused, or a turn runs. */
-export type ChatMark = "waiting" | "paused" | "running" | null;
-
-/** One row of the list: a chat with a file, or one whose first reply runs (omp writes its file after that reply). */
-export interface ChatRow {
-  readonly id: ThreadId;
-  readonly title: string;
-  readonly updatedAt: string | null;
-  readonly running: boolean;
-  readonly pinned: boolean;
-  readonly mark: ChatMark;
-  /** Its folder, when another than the list's (a chat running elsewhere). */
-  readonly elsewhere: FolderPath | null;
-  /** Its file, for Delete; null before omp wrote it. */
-  readonly file: { readonly folder: FolderPath; readonly sessionFile: SessionFilePath } | null;
-}
 
 export interface ChatList {
   readonly rows: readonly ChatRow[];
@@ -53,8 +40,18 @@ export interface ChatList {
   readonly loaded: boolean;
   readonly problem: string | null;
   readonly refresh: () => Promise<void>;
-  /** The server's launch folder, where the list's chats are and a new chat starts; null until the server says it. */
+  /** The folder whose chats the list shows and where a new chat starts: the one chosen, else the server's launch
+   * folder; null until the server says it (and nothing was chosen). */
   readonly folder: FolderPath | null;
+  /** The home folder on the server's computer, for `~`; null until known. */
+  readonly home: FolderPath | null;
+  /** Why the folder chosen before is not the one shown; null otherwise. */
+  readonly notice: string | null;
+  readonly chooseFolder: (folder: FolderPath) => void;
+  /** Chooses a folder by its path once the server has found it; rejects with why it could not. */
+  readonly openFolder: (folder: FolderPath) => Promise<void>;
+  /** The folders that have chats, the most recent first. */
+  readonly folders: () => Promise<readonly FolderPath[]>;
   readonly setPinned: (id: ThreadId, pinned: boolean) => Promise<void>;
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   readonly remove: (row: ChatRow) => Promise<void>;
@@ -63,83 +60,12 @@ export interface ChatList {
   readonly addTodo: (row: ChatRow) => Promise<void>;
 }
 
-/** A chat's name as the web list shows it: the name it was given, else its first message. */
-export const titleOf = (session: SessionFile): string =>
-  session.displayTitle ?? session.title ?? session.firstPrompt ?? "Untitled chat";
-
-/** A running chat's mark from its state; an idle one has none. */
-export function markOf(state: RunningChat["state"] | undefined, running: boolean): ChatMark {
-  if (state === "waiting") return "waiting";
-  if (state === "paused") return "paused";
-  if (state === "working" || running) return "running";
-  return null;
-}
-
-/**
- * The list's rows from what the server said: chats starting first (no file yet), then the saved ones, pinned first;
- * each with its mark. `elsewhere` holds the chats running in other folders.
- */
-export function chatRows(input: {
-  readonly folder: FolderPath | null;
-  readonly sessions: readonly SessionFile[];
-  readonly starting: readonly RunningSession[];
-  readonly running: ReadonlySet<ThreadId>;
-  readonly pinned: ReadonlySet<ThreadId>;
-  readonly runningChats: readonly RunningChat[];
-}): { rows: ChatRow[]; elsewhere: ChatRow[] } {
-  const states = new Map(input.runningChats.map((chat) => [chat.threadId, chat.state]));
-  const listedIds = new Set(input.sessions.map((session) => session.id));
-  const rows: ChatRow[] = [
-    ...input.starting
-      .filter((chat) => !listedIds.has(chat.id) && !chat.id.startsWith("provisional-"))
-      .map(
-        (chat): ChatRow => ({
-          id: chat.id,
-          title: "New chat",
-          updatedAt: null,
-          running: true,
-          pinned: false,
-          mark: markOf(states.get(chat.id), true),
-          elsewhere: null,
-          file: null,
-        }),
-      ),
-    ...input.sessions.map(
-      (session): ChatRow => ({
-        id: session.id,
-        title: titleOf(session),
-        updatedAt: session.updatedAt,
-        running: input.running.has(session.id) || states.has(session.id),
-        pinned: input.pinned.has(session.id),
-        mark: markOf(states.get(session.id), input.running.has(session.id)),
-        elsewhere: null,
-        file: { folder: session.cwd, sessionFile: session.sessionFile },
-      }),
-    ),
-  ];
-  // Pinned first, each part newest first as the server lists them.
-  rows.sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  const shown = new Set(rows.map((row) => row.id));
-  const elsewhere = input.runningChats
-    .filter((chat) => chat.folder !== input.folder && !shown.has(chat.threadId))
-    .map(
-      (chat): ChatRow => ({
-        id: chat.threadId,
-        title: chat.title ?? "New chat",
-        updatedAt: null,
-        running: true,
-        pinned: input.pinned.has(chat.threadId),
-        mark: markOf(chat.state, true),
-        elsewhere: chat.folder,
-        file:
-          chat.sessionFile === null ? null : { folder: chat.folder, sessionFile: chat.sessionFile },
-      }),
-    );
-  return { rows, elsewhere };
-}
-
 export function useChatList(client: AppClient): ChatList {
-  const [folder, setFolder] = useState<FolderPath | null>(null);
+  const [launchFolder, setLaunchFolder] = useState<FolderPath | null>(null);
+  const [chosen, setChosen] = useState<FolderPath | null>(() => keptFolder());
+  const [home, setHome] = useState<FolderPath | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const folder = chosen ?? launchFolder;
   const [sessions, setSessions] = useState<readonly SessionFile[]>([]);
   const [starting, setStarting] = useState<readonly RunningSession[]>([]);
   const [running, setRunning] = useState<ReadonlySet<ThreadId>>(new Set());
@@ -169,7 +95,12 @@ export function useChatList(client: AppClient): ChatList {
             if (!active) return;
             known = true;
             setProblem(null);
-            setFolder(info.launchFolder);
+            setLaunchFolder(info.launchFolder);
+            client
+              .port(HostMetadataPort)
+              .read({ folder: info.launchFolder })
+              .then((shown) => active && setHome(homeOf(info.launchFolder, shown.displayPath)))
+              .catch(() => undefined);
           },
           (error: unknown) =>
             active && setProblem(error instanceof Error ? error.message : String(error)),
@@ -189,6 +120,27 @@ export function useChatList(client: AppClient): ChatList {
       for (const stop of stops) stop();
     };
   }, [client]);
+
+  // A folder chosen before that the server can no longer open (moved, deleted) gives way to the launch folder. Only the
+  // server's answer counts: a link down at launch keeps the choice.
+  useEffect(() => {
+    if (chosen === null) return;
+    let active = true;
+    client
+      .port(HostMetadataPort)
+      .read({ folder: chosen })
+      .catch((failure: unknown) => {
+        if (!active || !(failure instanceof AppFailure)) return;
+        keepFolder(null);
+        setChosen(null);
+        setNotice(
+          `The folder chosen before, ${chosen}, could not be opened. This is the server's folder.`,
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, chosen]);
 
   // The chats running on the server, from every folder, with what each does.
   useEffect(() => {
@@ -223,6 +175,10 @@ export function useChatList(client: AppClient): ChatList {
 
   useEffect(() => {
     if (folder === null) return;
+    // Another folder's list starts empty, never with the last folder's chats.
+    setSessions([]);
+    setStarting([]);
+    setLoaded(false);
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (): Promise<void> => {
@@ -355,6 +311,24 @@ export function useChatList(client: AppClient): ChatList {
     problem,
     refresh: () => reread.current(),
     folder,
+    home,
+    notice,
+    chooseFolder: (next) => {
+      keepFolder(next);
+      setNotice(null);
+      setChosen(next);
+    },
+    openFolder: async (next) => {
+      await client.port(HostMetadataPort).read({ folder: next });
+      keepFolder(next);
+      setNotice(null);
+      setChosen(next);
+    },
+    folders: () =>
+      client
+        .port(SessionFileStore)
+        .listFolders({ limit: LIST_LIMIT })
+        .then((result) => result.folders),
     setPinned,
     rename,
     remove,

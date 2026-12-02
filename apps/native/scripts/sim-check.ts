@@ -478,6 +478,16 @@ await step(
   async () => flow("f10-workbench"),
 );
 
+await step(
+  "F12: the folder at the top of the drawer: open another by its path, start a chat there, and pick the first one back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const second = join(info.launchFolder, "second");
+    await mkdir(second, { recursive: true });
+    return flow("f12-folders", { FOLDER: second });
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

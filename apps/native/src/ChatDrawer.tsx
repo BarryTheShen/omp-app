@@ -1,8 +1,9 @@
 /**
  * The chats in a drawer from the left (☰ or the edge swipe), as the ChatGPT, Claude and Notion apps keep them, with the
- * omp app's sections and menu: a search field, New chat; "Needs you" (chats waiting for your answer), "Pinned",
- * "Running in other folders" and "Chats", each row marked by what its chat does now; a touch-and-hold opens a chat's
- * menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The server is at the bottom.
+ * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Needs
+ * you" (chats waiting for your answer), "Pinned", "Running in other folders" and "Chats", each row marked by what its
+ * chat does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The
+ * server is at the bottom.
  */
 
 import { useDrawerStatus } from "@react-navigation/drawer";
@@ -21,10 +22,12 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
+import { FolderPicker } from "./FolderPicker";
 import { colors } from "./theme";
-import type { ChatList, ChatMark, ChatRow } from "./useChatList";
+import type { ChatList } from "./useChatList";
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string | null, now = Date.now()): string {
@@ -171,6 +174,7 @@ export function ChatDrawer({
 
   return (
     <View style={[styles.drawer, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 4 }]}>
+      <FolderPicker list={list} />
       <View style={styles.search}>
         <Icon name="magnifyingglass" size={15} color={colors.muted} />
         <TextInput
