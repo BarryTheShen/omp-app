@@ -33,6 +33,7 @@ import {
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { baseName } from "../../ui/src/panels/files/names";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
@@ -208,6 +209,9 @@ export function Navigator({
 
   // The app opens into the newest chat, or a new one in a folder with none.
   const { loaded, rows, folder } = list;
+  useEffect(() => {
+    if (loaded) stepDone("list");
+  }, [loaded]);
   useEffect(() => {
     if (current !== null || !loaded) return;
     const row = newest(rows);

@@ -39,6 +39,7 @@ import {
 } from "../../ui/src/chat/rows";
 import { finished } from "../../ui/src/todos/progress";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { stepDone } from "./appTimes";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
@@ -328,7 +329,10 @@ export function ChatScreen({
                       }}
                       // After every layout FlashList commits (a row measured, the window read again): the end.
                       onCommitLayoutEffect={pinEnd}
-                      onLoad={pinEnd}
+                      onLoad={() => {
+                        stepDone("rows");
+                        pinEnd();
+                      }}
                       ListHeaderComponent={
                         <View style={{ paddingTop: topHeight }}>
                           {snapshot.olderLoad === "loading" ? (

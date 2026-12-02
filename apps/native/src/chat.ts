@@ -62,6 +62,7 @@ import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
+import { stepDone } from "./appTimes";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
@@ -122,7 +123,9 @@ export class NativeChat {
       if (!this.#live || this.#disposed || threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
       this.#refreshWindow();
-      this.#readState().catch(() => undefined);
+      this.#readState()
+        .then(() => stepDone("chat_read"))
+        .catch(() => undefined);
     });
   }
 

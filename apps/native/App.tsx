@@ -1,9 +1,10 @@
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet } from "react-native";
+import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { connect } from "./src/connection";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
@@ -76,6 +77,7 @@ function Connected({
 
   useEffect(() => {
     const next = connect(server);
+    timeWith(next);
     setClient(next);
     setState(next.connectionState);
     const stop = next.onConnectionState((event) => {
@@ -83,10 +85,21 @@ function Connected({
         onForget("This iPhone is no longer paired with the server. Pair it again.");
         return;
       }
+      if (event.state === "open") stepDone("connected");
       setState(event.state);
       setProblem(event.error?.message ?? null);
     });
+    // Each return from the background is timed as its own phase (`appTimes.ts`).
+    let away = false;
+    const watch = AppState.addEventListener("change", (now) => {
+      if (now === "background") away = true;
+      else if (now === "active" && away) {
+        away = false;
+        resumed();
+      }
+    });
     return () => {
+      watch.remove();
       stop();
       next.dispose();
     };
