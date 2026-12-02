@@ -17,10 +17,11 @@ import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { ChatsPart } from "./dashboard/ChatsPart";
 import { OverviewPart } from "./dashboard/OverviewPart";
 import { QuestionsPart } from "./dashboard/QuestionsPart";
+import { TasksPart } from "./dashboard/TasksPart";
 import { colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
-const PARTS = ["Overview", "Workbench", "Questions", "Chats"] as const;
+const PARTS = ["Overview", "Workbench", "Questions", "Chats", "Tasks"] as const;
 type Part = (typeof PARTS)[number];
 
 export function DashboardScreen({
@@ -83,6 +84,9 @@ export function DashboardScreen({
           ) : null}
           {part === "Chats" ? (
             <ChatsPart client={client} running={running} onOpenChat={onOpenChat} />
+          ) : null}
+          {part === "Tasks" ? (
+            <TasksPart client={client} running={running} onOpenChat={onOpenChat} />
           ) : null}
         </ScrollView>
       )}

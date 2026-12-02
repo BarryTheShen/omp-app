@@ -52,3 +52,22 @@ appId: app.ompapp.native
     visible: "(Pause|Continue|Open) .*|No chat is running now."
     timeout: 20000
 - takeScreenshot: f13-chats
+- tapOn: "Tasks"
+- extendedWaitUntil:
+    visible: "New task"
+    timeout: 20000
+- tapOn: "New task"
+- tapOn:
+    id: "task-message"
+- inputText: "Phone task for later"
+- tapOn: "At a time"
+- tapOn: "In an hour"
+- tapOn: "Queue it"
+- extendedWaitUntil:
+    visible: "Task: Phone task for later"
+    timeout: 20000
+- takeScreenshot: f13-tasks
+- tapOn: "Remove task"
+- extendedWaitUntil:
+    notVisible: "Task: Phone task for later"
+    timeout: 20000

@@ -2,16 +2,14 @@ import type { AppClient } from "@omp-app/client";
 import {
   type QueuedTask,
   type RunningChat,
-  splitAppNotice,
   TASK_TEXT_MAX,
-  TaskListResult,
   TasksPort,
   type TaskTarget,
   type TaskWhen,
   withAppNotice,
 } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp, Pencil, Plus, Send, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -25,26 +23,17 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ChatTarget } from "../chat/controller";
 import { fromLocalInput, inAnHour, localInput } from "../chat/taskTime";
 import { WhenPicker } from "../chat/WhenPicker";
-import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
 import { usePhone } from "../phone";
-import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
-
-/**
- * What a task's message reads as: a notice (`splitAppNotice`: a wake-up, a watcher, a script put it there) shows its
- * source's heading, as the chat does, and its text without the tag; the person's own message shows as written.
- */
-function taskWords(text: string): {
-  readonly heading: string | null;
-  readonly text: string;
-  readonly source: string | null;
-} {
-  const notice = splitAppNotice(text);
-  if (notice === null) return { heading: null, text, source: null };
-  const heading = describeNotice("app-notice", { source: notice.source }, notice.text).heading;
-  return { heading: heading ?? null, text: notice.text, source: notice.source };
-}
+import {
+  taskClock as clock,
+  TASKS_LATER as LATER,
+  targetChoices,
+  targetWords,
+  taskWords,
+  useTasks,
+  whenWords,
+} from "./tasks";
 
 /** A waiting task's message on its card: a notice's heading over its text. */
 function TaskCardText({ text }: { readonly text: string }): ReactNode {
@@ -66,110 +55,6 @@ function TaskLineText({ text }: { readonly text: string }): ReactNode {
       {words.text}
     </span>
   );
-}
-
-const LATER = "Tasks come with the next server update.";
-
-/** The list as this browser saw it last: shown at once, after a reload too, while it is read again. */
-const kept = lastSeen<TaskListResult>("tasks", (stored) => {
-  const parsed = TaskListResult.safeParse(stored);
-  return parsed.success ? parsed.data : undefined;
-});
-
-/** The queue, read again each time the server says it changed. */
-function useTasks(client: AppClient): {
-  readonly tasks: readonly QueuedTask[] | null;
-  readonly problem: string | null;
-} {
-  const [tasks, setTasks] = useState<readonly QueuedTask[] | null>(() => kept.get()?.tasks ?? null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const read = (): void => {
-      client
-        .port(TasksPort)
-        .list({})
-        .then(
-          (listed) => {
-            if (!active) return;
-            kept.set(listed);
-            setTasks(listed.tasks);
-            setProblem(null);
-          },
-          (failure: unknown) =>
-            active && setProblem(problemWords(failure, LATER, "read the tasks")),
-        );
-    };
-    read();
-    const stop = follow(client.subscribe(TasksPort, "changed"), read);
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [client]);
-  return { tasks, problem };
-}
-
-const clock = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const folderName = (folder: string): string =>
-  folder
-    .split("/")
-    .filter((part) => part !== "")
-    .at(-1) ?? folder;
-
-/** When a waiting task goes, in words: "As soon as its chat is free", "After its window resets, at Wed 14:05". */
-export function whenWords(task: Pick<QueuedTask, "when" | "after">): string {
-  switch (task.when.kind) {
-    case "free":
-      return "As soon as its chat is free";
-    case "reset":
-      return task.after === null
-        ? "After its window resets"
-        : `After its window resets, at ${clock.format(task.after)}`;
-    case "at":
-      return `At ${clock.format(task.when.at)}`;
-  }
-}
-
-/** A task's chat in words: its name when queued, else as the running chats list has it, or a new chat's folder. */
-function targetWords(task: QueuedTask, running: readonly RunningChat[]): string {
-  if (task.target.kind === "new") return `A new chat in ${folderName(task.target.folder)}`;
-  const { threadId } = task.target;
-  return (
-    task.label ??
-    running.find((chat) => chat.threadId === threadId)?.title ??
-    `A chat (${threadId.slice(0, 8)})`
-  );
-}
-
-interface TargetChoice {
-  readonly value: string;
-  readonly label: string;
-  readonly target: TaskTarget;
-  /** The name the task keeps for its chat. */
-  readonly name: string;
-}
-
-/** The chats a task can go to: each running chat, then a new chat in each of their folders. */
-function targetChoices(running: readonly RunningChat[]): readonly TargetChoice[] {
-  const chats = running.map((chat) => ({
-    value: `chat:${chat.threadId}`,
-    label: chat.title ?? "New chat",
-    target: { kind: "chat", threadId: chat.threadId } as const,
-    name: chat.title ?? "New chat",
-  }));
-  const folders = [...new Set(running.map((chat) => chat.folder))].map((folder) => ({
-    value: `new:${folder}`,
-    label: `A new chat in ${folderName(folder)}`,
-    target: { kind: "new", folder } as const,
-    name: folderName(folder),
-  }));
-  return [...chats, ...folders];
 }
 
 /** The form of a new task (its chat picked here) or of a waiting one (its message and when it goes). */
