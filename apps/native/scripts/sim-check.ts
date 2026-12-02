@@ -558,6 +558,11 @@ await step(
   async () => flow("f17-secrets-runs"),
 );
 
+await step(
+  "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
+  async () => flow("f18-banner"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

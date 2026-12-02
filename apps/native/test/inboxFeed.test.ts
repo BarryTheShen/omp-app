@@ -47,3 +47,35 @@ describe("the phone's inbox, from the running chats", () => {
     expect(run([[chat("a", "working")], [chat("a", "paused")]])).toEqual([]);
   });
 });
+
+/** The banner's news over the lists in turn, as "id:state". */
+function news(lists: readonly (readonly RunningChat[])[], currentId: string | null = null) {
+  const told: string[] = [];
+  let known: Known = new Map();
+  for (const list of lists)
+    known = feedInbox(new Inbox(), known, list, currentId as ThreadId | null, (item) =>
+      told.push(`${item.chat.threadId}:${item.state}`),
+    );
+  return told;
+}
+
+describe("the banner's news of other chats", () => {
+  test("a chat that starts waiting, or ends its turn, is news once", () => {
+    expect(news([[chat("a", "working")], [chat("a", "waiting")], [chat("a", "waiting")]])).toEqual([
+      "a:waiting",
+    ]);
+    expect(news([[chat("a", "working")], [chat("a", "idle")], [chat("a", "idle")]])).toEqual([
+      "a:done",
+    ]);
+  });
+
+  test("a chat seen first already waiting is news too", () => {
+    expect(news([[], [chat("a", "waiting")]])).toEqual(["a:waiting"]);
+  });
+
+  test("the chat on screen is no news", () => {
+    expect(
+      news([[chat("a", "working")], [chat("a", "waiting")], [chat("a", "idle")]], "a"),
+    ).toEqual([]);
+  });
+});

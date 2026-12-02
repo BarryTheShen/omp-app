@@ -14,6 +14,7 @@ import type {
 } from "@omp-app/contracts";
 import { createDrawerNavigator } from "@react-navigation/drawer";
 import {
+  createNavigationContainerRef,
   DarkTheme,
   DrawerActions,
   getFocusedRouteNameFromRoute,
@@ -32,6 +33,7 @@ import type { ChatRow } from "./chatRows";
 import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
+import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
@@ -127,8 +129,11 @@ export function Navigator({
   const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
   const [current, setCurrent] = useState<Current | null>(null);
-  // The inbox follows every running chat; the one on screen is the one being looked at.
-  useInboxFeed(useRunningChats(client), current?.threadId ?? null);
+  // The inbox follows every running chat; the one on screen is the one being looked at. Another chat that starts
+  // waiting for you, or ends its turn, also shows a banner while the app is open.
+  const banner = useBannerNews();
+  useInboxFeed(useRunningChats(client), current?.threadId ?? null, banner.tell);
+  const nav = useRef(createNavigationContainerRef()).current;
   const made = useRef(0);
   // What is typed in each chat's box, by the screen's key: kept while the person looks at other chats.
   const drafts = useRef(new Map<string, string>()).current;
@@ -209,276 +214,292 @@ export function Navigator({
   );
 
   return (
-    <NavigationContainer theme={theme}>
-      <Drawer.Navigator
-        drawerContent={({ navigation }) => (
-          <ChatDrawer
-            list={list}
-            currentId={current?.threadId ?? null}
-            onOpen={(row) => {
-              openRow(row);
-              navigation.navigate("Main", { screen: "Chat" });
-              navigation.closeDrawer();
-            }}
-            onNew={() => {
-              startNew();
-              navigation.navigate("Main", { screen: "Chat" });
-              navigation.closeDrawer();
-            }}
-            onServer={onForget}
-            waiting={waiting}
-            onDashboard={() => {
-              navigation.navigate("Main", { screen: "Dashboard" });
-              navigation.closeDrawer();
-            }}
-            onOpenChatId={(threadId) => {
-              openChat(threadId);
-              navigation.navigate("Main", { screen: "Chat" });
-              navigation.closeDrawer();
-            }}
-            onSettings={() => {
-              navigation.navigate("Main", { screen: "Settings" });
-              navigation.closeDrawer();
-            }}
-          />
-        )}
-        screenOptions={{
-          headerShown: false,
-          drawerType: "slide",
-          drawerStyle: { width: "84%", backgroundColor: colors.background },
-          overlayColor: "rgba(0,0,0,0.45)",
-          // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
-          swipeEdgeWidth: width,
-        }}
-      >
-        <Drawer.Screen
-          name="Main"
-          // A swipe right opens the drawer from the chat; over Workbench it goes back instead.
-          options={({ route }) => ({
-            swipeEnabled: (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
-          })}
-        >
-          {() => (
-            <Stack.Navigator>
-              <Stack.Screen name="Chat" options={{ headerShown: false }}>
-                {({ navigation }) =>
-                  current === null ? (
-                    <View style={[styles.app, styles.center]}>
-                      {list.problem === null ? (
-                        <ActivityIndicator color={colors.muted} />
-                      ) : (
-                        <Text style={styles.problem}>{list.problem}</Text>
-                      )}
-                    </View>
-                  ) : (
-                    <ChatScreen
-                      key={current.key}
-                      client={client}
-                      target={current.target}
-                      title={title}
-                      status={status}
-                      onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
-                      onNew={() => startNew()}
-                      onThread={(threadId) =>
-                        setCurrent((was) => (was?.key === current.key ? { ...was, threadId } : was))
-                      }
-                      onWorkbench={(chatId) =>
-                        navigation.push("Workbench", {
-                          chatId,
-                          folder: current.target.folder,
-                        })
-                      }
-                      onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
-                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                      onServer={onForget}
-                      draft={drafts.get(current.key) ?? ""}
-                      onDraft={(text) => {
-                        if (text === "") drafts.delete(current.key);
-                        else drafts.set(current.key, text);
-                      }}
-                      onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
-                    />
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="Workbench"
-                options={{
-                  title: "Workbench",
-                  headerBackTitle: "Chat",
-                  fullScreenGestureEnabled: true,
-                }}
-              >
-                {({ route, navigation }) =>
-                  strip(
-                    <WorkbenchScreen
-                      client={client}
-                      chatId={route.params.chatId}
-                      onOpen={(thread) =>
-                        navigation.push("Thread", {
-                          id: thread.id,
-                          title: thread.title,
-                          chatId: route.params.chatId,
-                          folder: route.params.folder,
-                        })
-                      }
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="Thread"
-                options={({ route }) => ({
-                  title: route.params.title,
-                  fullScreenGestureEnabled: true,
-                })}
-              >
-                {({ route, navigation }) =>
-                  strip(
-                    <ThreadScreen
-                      client={client}
-                      id={route.params.id}
-                      chatId={route.params.chatId}
-                      folder={route.params.folder}
-                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                      onOpenThread={(thread) =>
-                        navigation.push("Thread", {
-                          id: thread.id,
-                          title: thread.title,
-                          chatId: route.params.chatId,
-                          folder: route.params.folder,
-                        })
-                      }
-                      onOpenChat={(threadId) => {
-                        openChat(threadId);
-                        navigation.popToTop();
-                      }}
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="Files"
-                options={({ route }) => ({
-                  title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
-                  fullScreenGestureEnabled: true,
-                })}
-              >
-                {({ route, navigation }) =>
-                  strip(
-                    <FilesScreen
-                      client={client}
-                      folder={route.params.folder}
-                      dir={route.params.dir}
-                      onOpenFile={(path) =>
-                        navigation.push("File", { folder: route.params.folder, path })
-                      }
-                      onOpenDir={(dir) =>
-                        navigation.push("Files", { folder: route.params.folder, dir })
-                      }
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="File"
-                options={({ route }) => ({
-                  title: baseName(route.params.path),
-                  fullScreenGestureEnabled: true,
-                })}
-              >
-                {({ route, navigation }) =>
-                  strip(
-                    <FileScreen
-                      client={client}
-                      folder={route.params.folder}
-                      path={route.params.path}
-                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="Dashboard"
-                options={{
-                  title: "Dashboard",
-                  headerBackTitle: "Chat",
-                  fullScreenGestureEnabled: true,
-                }}
-              >
-                {({ navigation }) =>
-                  strip(
-                    <DashboardScreen
-                      client={client}
-                      onOpenChat={(threadId, folder) => {
-                        openChat(threadId, folder);
-                        navigation.popToTop();
-                      }}
-                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                      onOpenThread={(thread, folder) =>
-                        navigation.push("Thread", {
-                          id: thread.id,
-                          title: thread.title,
-                          chatId: null,
-                          folder,
-                        })
-                      }
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="Settings"
-                options={{
-                  title: "Settings",
-                  headerBackTitle: "Chat",
-                  fullScreenGestureEnabled: true,
-                }}
-              >
-                {({ navigation }) =>
-                  strip(
-                    <SettingsScreen
-                      client={client}
-                      folder={list.folder}
-                      onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
-                      onApp={() => navigation.push("SettingsApp")}
-                    />,
-                  )
-                }
-              </Stack.Screen>
-              <Stack.Screen
-                name="SettingsApp"
-                options={{
-                  title: "App",
-                  headerBackTitle: "Settings",
-                  fullScreenGestureEnabled: true,
-                }}
-              >
-                {() => strip(<AppScreen client={client} origin={origin} onForget={onForget} />)}
-              </Stack.Screen>
-              <Stack.Screen
-                name="SettingsTab"
-                options={({ route }) => ({
-                  title: route.params.title,
-                  headerBackTitle: "Settings",
-                  fullScreenGestureEnabled: true,
-                })}
-              >
-                {({ route }) =>
-                  strip(
-                    <SettingsTabScreen
-                      client={client}
-                      folder={list.folder}
-                      tabId={route.params.tabId}
-                    />,
-                  )
-                }
-              </Stack.Screen>
-            </Stack.Navigator>
+    <View style={styles.app}>
+      <NavigationContainer ref={nav} theme={theme}>
+        <Drawer.Navigator
+          drawerContent={({ navigation }) => (
+            <ChatDrawer
+              list={list}
+              currentId={current?.threadId ?? null}
+              onOpen={(row) => {
+                openRow(row);
+                navigation.navigate("Main", { screen: "Chat" });
+                navigation.closeDrawer();
+              }}
+              onNew={() => {
+                startNew();
+                navigation.navigate("Main", { screen: "Chat" });
+                navigation.closeDrawer();
+              }}
+              onServer={onForget}
+              waiting={waiting}
+              onDashboard={() => {
+                navigation.navigate("Main", { screen: "Dashboard" });
+                navigation.closeDrawer();
+              }}
+              onOpenChatId={(threadId) => {
+                openChat(threadId);
+                navigation.navigate("Main", { screen: "Chat" });
+                navigation.closeDrawer();
+              }}
+              onSettings={() => {
+                navigation.navigate("Main", { screen: "Settings" });
+                navigation.closeDrawer();
+              }}
+            />
           )}
-        </Drawer.Screen>
-      </Drawer.Navigator>
-    </NavigationContainer>
+          screenOptions={{
+            headerShown: false,
+            drawerType: "slide",
+            drawerStyle: { width: "84%", backgroundColor: colors.background },
+            overlayColor: "rgba(0,0,0,0.45)",
+            // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
+            swipeEdgeWidth: width,
+          }}
+        >
+          <Drawer.Screen
+            name="Main"
+            // A swipe right opens the drawer from the chat; over Workbench it goes back instead.
+            options={({ route }) => ({
+              swipeEnabled: (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
+            })}
+          >
+            {() => (
+              <Stack.Navigator>
+                <Stack.Screen name="Chat" options={{ headerShown: false }}>
+                  {({ navigation }) =>
+                    current === null ? (
+                      <View style={[styles.app, styles.center]}>
+                        {list.problem === null ? (
+                          <ActivityIndicator color={colors.muted} />
+                        ) : (
+                          <Text style={styles.problem}>{list.problem}</Text>
+                        )}
+                      </View>
+                    ) : (
+                      <ChatScreen
+                        key={current.key}
+                        client={client}
+                        target={current.target}
+                        title={title}
+                        status={status}
+                        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+                        onNew={() => startNew()}
+                        onThread={(threadId) =>
+                          setCurrent((was) =>
+                            was?.key === current.key ? { ...was, threadId } : was,
+                          )
+                        }
+                        onWorkbench={(chatId) =>
+                          navigation.push("Workbench", {
+                            chatId,
+                            folder: current.target.folder,
+                          })
+                        }
+                        onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
+                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                        onServer={onForget}
+                        draft={drafts.get(current.key) ?? ""}
+                        onDraft={(text) => {
+                          if (text === "") drafts.delete(current.key);
+                          else drafts.set(current.key, text);
+                        }}
+                        onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
+                      />
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="Workbench"
+                  options={{
+                    title: "Workbench",
+                    headerBackTitle: "Chat",
+                    fullScreenGestureEnabled: true,
+                  }}
+                >
+                  {({ route, navigation }) =>
+                    strip(
+                      <WorkbenchScreen
+                        client={client}
+                        chatId={route.params.chatId}
+                        onOpen={(thread) =>
+                          navigation.push("Thread", {
+                            id: thread.id,
+                            title: thread.title,
+                            chatId: route.params.chatId,
+                            folder: route.params.folder,
+                          })
+                        }
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="Thread"
+                  options={({ route }) => ({
+                    title: route.params.title,
+                    fullScreenGestureEnabled: true,
+                  })}
+                >
+                  {({ route, navigation }) =>
+                    strip(
+                      <ThreadScreen
+                        client={client}
+                        id={route.params.id}
+                        chatId={route.params.chatId}
+                        folder={route.params.folder}
+                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                        onOpenThread={(thread) =>
+                          navigation.push("Thread", {
+                            id: thread.id,
+                            title: thread.title,
+                            chatId: route.params.chatId,
+                            folder: route.params.folder,
+                          })
+                        }
+                        onOpenChat={(threadId) => {
+                          openChat(threadId);
+                          navigation.popToTop();
+                        }}
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="Files"
+                  options={({ route }) => ({
+                    title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
+                    fullScreenGestureEnabled: true,
+                  })}
+                >
+                  {({ route, navigation }) =>
+                    strip(
+                      <FilesScreen
+                        client={client}
+                        folder={route.params.folder}
+                        dir={route.params.dir}
+                        onOpenFile={(path) =>
+                          navigation.push("File", { folder: route.params.folder, path })
+                        }
+                        onOpenDir={(dir) =>
+                          navigation.push("Files", { folder: route.params.folder, dir })
+                        }
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="File"
+                  options={({ route }) => ({
+                    title: baseName(route.params.path),
+                    fullScreenGestureEnabled: true,
+                  })}
+                >
+                  {({ route, navigation }) =>
+                    strip(
+                      <FileScreen
+                        client={client}
+                        folder={route.params.folder}
+                        path={route.params.path}
+                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="Dashboard"
+                  options={{
+                    title: "Dashboard",
+                    headerBackTitle: "Chat",
+                    fullScreenGestureEnabled: true,
+                  }}
+                >
+                  {({ navigation }) =>
+                    strip(
+                      <DashboardScreen
+                        client={client}
+                        onOpenChat={(threadId, folder) => {
+                          openChat(threadId, folder);
+                          navigation.popToTop();
+                        }}
+                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                        onOpenThread={(thread, folder) =>
+                          navigation.push("Thread", {
+                            id: thread.id,
+                            title: thread.title,
+                            chatId: null,
+                            folder,
+                          })
+                        }
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="Settings"
+                  options={{
+                    title: "Settings",
+                    headerBackTitle: "Chat",
+                    fullScreenGestureEnabled: true,
+                  }}
+                >
+                  {({ navigation }) =>
+                    strip(
+                      <SettingsScreen
+                        client={client}
+                        folder={list.folder}
+                        onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
+                        onApp={() => navigation.push("SettingsApp")}
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="SettingsApp"
+                  options={{
+                    title: "App",
+                    headerBackTitle: "Settings",
+                    fullScreenGestureEnabled: true,
+                  }}
+                >
+                  {() => strip(<AppScreen client={client} origin={origin} onForget={onForget} />)}
+                </Stack.Screen>
+                <Stack.Screen
+                  name="SettingsTab"
+                  options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackTitle: "Settings",
+                    fullScreenGestureEnabled: true,
+                  })}
+                >
+                  {({ route }) =>
+                    strip(
+                      <SettingsTabScreen
+                        client={client}
+                        folder={list.folder}
+                        tabId={route.params.tabId}
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+              </Stack.Navigator>
+            )}
+          </Drawer.Screen>
+        </Drawer.Navigator>
+      </NavigationContainer>
+      <InboxBanner
+        news={banner.news}
+        onClose={banner.clear}
+        onOpen={(news) => {
+          banner.clear();
+          openChat(news.chat.threadId);
+          if (nav.isReady()) {
+            nav.dispatch(DrawerActions.closeDrawer());
+            (nav.navigate as (route: string, params: object) => void)("Main", { screen: "Chat" });
+          }
+        }}
+      />
+    </View>
   );
 }
 
