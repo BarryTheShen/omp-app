@@ -261,6 +261,8 @@ export function WorkbenchScreen({
       </View>
       <FlashList<Item>
         data={items}
+        // Read from the top: a thread added above shows, rather than the threads on screen held in place.
+        maintainVisibleContentPosition={{ disabled: true }}
         keyExtractor={(item) =>
           item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
         }

@@ -19,6 +19,7 @@ import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -52,8 +53,9 @@ import { EditContext, RowView, SelectTextContext, ShellStopContext } from "./Row
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 
-/** Within a tenth of the screen of the end, new output keeps the end in view. */
+/** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
+const FOLLOW_AT_LEAST = 120;
 
 export function ChatScreen({
   client,
@@ -196,24 +198,34 @@ export function ChatScreen({
   const [away, setAway] = useState(false);
   /**
    * Whether the reader is at the end: then whatever the chat grows by (a reply streaming, one that ended while the app
-   * was in the background, a window read again) keeps the end in view. Only the reader's own scrolling and "jump to
-   * latest" change it, never the content growing (a reply that grew by many screens at once left the view at its top).
+   * was in the background, a window read again) keeps the end in view, once FlashList has laid it out. Only the reader's
+   * own scrolling and "jump to latest" change it: never the content growing, nor a scroll the app made itself.
    */
   const following = useRef(true);
+  /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
-  const settledAt = (event: {
-    nativeEvent: {
-      contentSize: { height: number };
-      contentOffset: { y: number };
-      layoutMeasurement: { height: number };
-    };
+  const settledAt = (nativeEvent: {
+    contentSize: { height: number };
+    contentOffset: { y: number };
+    layoutMeasurement: { height: number };
   }) => {
-    const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
+    const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
     dragging.current = false;
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
-      layoutMeasurement.height * FOLLOW_WITHIN;
+      Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
   };
+  /** The end in view, while the reader follows it. */
+  const pinEnd = useCallback(() => {
+    if (following.current && !dragging.current) list.current?.scrollToEnd({ animated: false });
+  }, []);
+  // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
+  useEffect(() => {
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state === "active") setTimeout(pinEnd, 300);
+    });
+    return () => watch.remove();
+  }, [pinEnd]);
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
@@ -307,12 +319,16 @@ export function ChatScreen({
                       onScrollBeginDrag={() => {
                         dragging.current = true;
                       }}
-                      onScrollEndDrag={settledAt}
-                      onMomentumScrollEnd={settledAt}
-                      onContentSizeChange={() => {
-                        if (following.current && !dragging.current)
-                          list.current?.scrollToEnd({ animated: false });
+                      // A drag let go without a flick rests here; a flick rests at its momentum's end.
+                      onScrollEndDrag={({ nativeEvent }) => {
+                        if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) settledAt(nativeEvent);
                       }}
+                      onMomentumScrollEnd={({ nativeEvent }) => {
+                        if (dragging.current) settledAt(nativeEvent);
+                      }}
+                      // After every layout FlashList commits (a row measured, the window read again): the end.
+                      onCommitLayoutEffect={pinEnd}
+                      onLoad={pinEnd}
                       ListHeaderComponent={
                         <View style={{ paddingTop: topHeight }}>
                           {snapshot.olderLoad === "loading" ? (

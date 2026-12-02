@@ -416,6 +416,8 @@ export function FilesScreen({
       ) : (
         <FlashList
           data={entries}
+          // Read from the top: a file added above shows, rather than the rows on screen held in place.
+          maintainVisibleContentPosition={{ disabled: true }}
           keyExtractor={(entry) => entry.name}
           refreshControl={
             <RefreshControl

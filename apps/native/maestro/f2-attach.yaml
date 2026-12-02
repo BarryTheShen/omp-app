@@ -31,6 +31,13 @@ appId: app.ompapp.native
 - tapOn:
     text: "Add"
     optional: true
+# iOS 26's picker confirms with a ✓ at its top right, which has no name Maestro reads.
+- runFlow:
+    when:
+      visible: "Collections"
+    commands:
+      - tapOn:
+          point: "90%,12%"
 - extendedWaitUntil:
     visible: "Image 1"
     timeout: 15000

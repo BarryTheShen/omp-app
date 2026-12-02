@@ -231,6 +231,9 @@ export function ChatDrawer({
         ) : (
           <FlashList
             data={items}
+            // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the
+            // view down, as FlashList's default keeps the rows on screen in place.
+            maintainVisibleContentPosition={{ disabled: true }}
             keyExtractor={(item) => item.key}
             getItemType={(item) => item.kind}
             keyboardShouldPersistTaps="handled"

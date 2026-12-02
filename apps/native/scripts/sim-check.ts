@@ -255,7 +255,23 @@ function connectServerClient() {
   });
 }
 let serverClient = connectServerClient();
-const port = (name: string): Port => serverClient.port(contracts[name]);
+/**
+ * A port of the check's own client to the server. A call made while that client's link was dropped (it reconnects by
+ * itself; a long flow can outlast the link) is tried once more, two seconds later.
+ */
+const port = (name: string): Port =>
+  new Proxy({} as Port, {
+    get: (_target, method: string) => async (args: unknown) => {
+      const call = () => serverClient.port(contracts[name])[method]?.(args);
+      try {
+        return await call();
+      } catch (failure) {
+        if (!String(failure).includes("Connection to the app server closed")) throw failure;
+        await new Promise((done) => setTimeout(done, 2000));
+        return await call();
+      }
+    },
+  });
 
 /** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
 async function restartServer(): Promise<void> {
