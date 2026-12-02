@@ -147,7 +147,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `server-browser/profile/` | The profile of the app's own browser, with the sign-ins and cookies you made in it. |
 | `omp-app-usage-reset-policy.yml` | A small omp settings file the app adds to every chat it runs (see below). |
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
-| `push.json` | This server's notification keys and the devices that turned notifications on: readable by your account only. |
+| `push.json` | This server's notification keys, the devices that turned notifications on and the Bark server notifications also go to, with its keys: readable by your account only. |
 | `updates/`, `update-hold.json` | Releases downloaded by Update server, checked before they install; what an omp update holds back meanwhile. |
 | `omp-update.json`, `omp-update-settings.json`, `omp-update-request.json` | The state, settings and requests of omp's own update job, where one runs. |
 | `usage-shares.json`, `usage-pause-extras.json` | Each chat's estimated part of its provider's usage window, and the chats' budgets and the usage rules' scopes. |

@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { desktopBridge } from "../desktop/bridge";
+import { BarkSection } from "./BarkSection";
 import {
   currentSubscription,
   disablePush,
@@ -141,6 +142,7 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
           {problem}
         </p>
       )}
+      <BarkSection client={client} />
     </section>
   );
 }
