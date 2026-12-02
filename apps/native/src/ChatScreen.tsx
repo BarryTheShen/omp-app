@@ -16,7 +16,6 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   AppState,
@@ -50,6 +49,7 @@ import { setFocusedChat } from "./focusedChat";
 import { LinkPlace } from "./links";
 import { useMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
+import { PopMenu, type PopMenuItem } from "./PopMenu";
 import { QuestionCard } from "./Questions";
 import { RightPanel, useRightPanel } from "./RightPanel";
 import { EditContext, RowView, SelectTextContext, ShellStopContext } from "./Rows";
@@ -255,26 +255,39 @@ export function ChatScreen({
   const [boxHeight, setBoxHeight] = useState(96);
   const topHeight = insets.top + 58;
 
-  function openChatMenu(): void {
-    const id = chat.threadId;
-    const folder = target.folder;
-    const options = [
-      "Details",
-      ...(id === null ? [] : ["Workbench"]),
-      ...(folder === null ? [] : ["Files"]),
-      "Forget server…",
-      "Cancel",
-    ];
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title, options, cancelButtonIndex: options.length - 1 },
-      (index) => {
-        if (options[index] === "Details") setDetails("progress");
-        else if (options[index] === "Workbench" && id !== null) onWorkbench(id);
-        else if (options[index] === "Files" && folder !== null) onFiles(folder);
-        else if (options[index] === "Forget server…") onServer();
-      },
-    );
-  }
+  // The chat-name menu: the app's own (`PopMenu`), under the title.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuItems: PopMenuItem[] = [
+    { icon: "sidebar.right", label: "Details", onPress: () => setDetails(firstTab) },
+    ...(chat.threadId === null
+      ? []
+      : [
+          {
+            icon: "tray.full" as const,
+            label: "Workbench",
+            onPress: () => {
+              if (chat.threadId !== null) onWorkbench(chat.threadId);
+            },
+          },
+        ]),
+    ...(target.folder === null
+      ? []
+      : [
+          {
+            icon: "folder" as const,
+            label: "Files",
+            onPress: () => {
+              if (target.folder !== null) onFiles(target.folder);
+            },
+          },
+        ]),
+    {
+      icon: "rectangle.portrait.and.arrow.right",
+      label: "Forget server…",
+      onPress: onServer,
+      destructive: true,
+    },
+  ];
   const stopShell = (): void => {
     chat.stopShell().catch(() => undefined);
   };
@@ -396,7 +409,7 @@ export function ChatScreen({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${status ?? title}, chat menu`}
-                      onPress={openChatMenu}
+                      onPress={() => setMenuOpen(true)}
                       style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
                     >
                       <Glass style={styles.chip}>
@@ -497,6 +510,13 @@ export function ChatScreen({
             onClose={() => setDetails(null)}
           />
         </RightPanel>
+        <PopMenu
+          open={menuOpen}
+          top={insets.top + 54}
+          title={title}
+          items={menuItems}
+          onClose={() => setMenuOpen(false)}
+        />
         {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
         <Modal
           visible={selecting !== null}
