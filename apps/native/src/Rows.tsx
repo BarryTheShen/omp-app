@@ -84,30 +84,94 @@ export function Md({ text, streaming = false }: { text: string; streaming?: bool
   );
 }
 
-/** One line for a tool call: its name and what it is for; a cross when its result failed, a spinner while it runs. */
+/** How much of a call's arguments or result its row shows open; the whole of each stays in the session file. */
+const CALL_TEXT_MAX = 2_000;
+
+/** A call's arguments as words: one text argument (a command, a path, a query) as itself, else as JSON. */
+function callArgsText(args: unknown): string {
+  if (args === null || args === undefined) return "";
+  if (typeof args === "object" && !Array.isArray(args)) {
+    const values = Object.values(args);
+    if (values.length === 1 && typeof values[0] === "string") return values[0];
+  }
+  return JSON.stringify(args, null, 2) ?? "";
+}
+
+/** What a call said back: its text, a picture as a word. */
+function callResultText(result: ToolResultMessage): string {
+  return result.content.map((part) => (part.type === "text" ? part.text : "[picture]")).join("\n");
+}
+
+function cutCallText(text: string): string {
+  return text.length > CALL_TEXT_MAX ? `${text.slice(0, CALL_TEXT_MAX)}\n…` : text;
+}
+
+/**
+ * One line for a tool call: its name and what it is for; a cross when its result failed, a spinner while it runs. A tap
+ * opens it on what it was asked and what it said back, as the web app's tool card does.
+ */
 function CallLine({
+  id,
   name,
   intent,
+  args,
+  result,
   running,
   failed,
 }: {
+  id: string;
   name: string;
   intent?: string;
+  args: unknown;
+  result: ToolResultMessage | undefined;
   running: boolean;
   failed: boolean;
 }) {
+  const [open, setOpen] = useRecyclingState(false, [id]);
+  const toggled = useContext(ReaderToggleContext);
+  const asked = open ? cutCallText(callArgsText(args)) : "";
+  const answer = open && result !== undefined ? cutCallText(callResultText(result)) : "";
   return (
-    <View style={styles.callLine}>
-      {running ? (
-        <ActivityIndicator size="small" color={colors.muted} />
-      ) : (
-        <Text style={[styles.callMark, failed && styles.failed]}>{failed ? "✕" : "›"}</Text>
-      )}
-      <Text style={styles.callText} numberOfLines={1}>
-        <Text style={styles.callName}>{name}</Text>
-        {intent === undefined ? "" : `  ${intent}`}
-      </Text>
-    </View>
+    <Pressable
+      onPress={() => {
+        toggled();
+        setOpen(!open);
+      }}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open, busy: running }}
+    >
+      <View style={styles.callLine}>
+        {running ? (
+          <ActivityIndicator size="small" color={colors.muted} />
+        ) : (
+          <Text style={[styles.callMark, failed && styles.failed]}>
+            {failed ? "✕" : open ? "▾" : "›"}
+          </Text>
+        )}
+        <Text style={styles.callText} numberOfLines={1}>
+          <Text style={styles.callName}>{name}</Text>
+          {intent === undefined ? "" : `  ${intent}`}
+        </Text>
+      </View>
+      {open ? (
+        <View style={styles.callDetails}>
+          {asked === "" ? null : (
+            <Text style={styles.callCode} selectable>
+              {asked}
+            </Text>
+          )}
+          {result === undefined ? (
+            <Text style={styles.muted}>{running ? "Running…" : "No result"}</Text>
+          ) : answer === "" ? (
+            <Text style={styles.muted}>No output</Text>
+          ) : (
+            <Text style={[styles.callCode, failed && styles.failed]} selectable>
+              {answer}
+            </Text>
+          )}
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -168,8 +232,11 @@ function Reply({
             return (
               <CallLine
                 key={key}
+                id={block.id}
                 name={block.name}
                 {...(block.intent === undefined ? {} : { intent: block.intent })}
+                args={block.arguments}
+                result={result}
                 running={result === undefined && streaming}
                 failed={result?.isError === true}
               />
@@ -406,8 +473,11 @@ function Group({
             item.kind === "call" ? (
               <CallLine
                 key={item.id}
+                id={item.id}
                 name={item.name}
                 {...(item.intent === undefined ? {} : { intent: item.intent })}
+                args={item.args}
+                result={results.get(item.id)}
                 running={item.pending && !results.has(item.id)}
                 failed={results.get(item.id)?.isError === true}
               />
@@ -445,8 +515,11 @@ export const RowView = memo(function RowView({
           {row.tools.map((tool) => (
             <CallLine
               key={tool.toolCallId}
+              id={tool.toolCallId}
               name={tool.toolName}
               {...(tool.intent === undefined ? {} : { intent: tool.intent })}
+              args={tool.args}
+              result={undefined}
               running
               failed={false}
             />
@@ -559,6 +632,16 @@ const styles = StyleSheet.create({
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
+  callDetails: {
+    marginLeft: 28,
+    marginTop: 4,
+    marginBottom: 6,
+    padding: 8,
+    gap: 6,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+  },
+  callCode: { color: colors.text, fontFamily: "Menlo", fontSize: 12, lineHeight: 17 },
   group: { gap: 2 },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
   muted: { color: colors.muted, fontSize: 14 },
