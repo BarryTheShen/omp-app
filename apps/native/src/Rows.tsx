@@ -31,6 +31,12 @@ export const EditContext = createContext<((entryId: string) => void) | null>(nul
 /** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
 export const ShellStopContext = createContext<(() => void) | null>(null);
 
+/**
+ * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
+ * chat screen keeps the list where it is for it rather than following the end.
+ */
+export const ReaderToggleContext = createContext<() => void>(() => {});
+
 /** A message's menu opens after a hold this long: iOS's own context-menu hold, so a slow drag scrolls instead. */
 const LONG_PRESS_MS = 500;
 
@@ -107,9 +113,16 @@ function CallLine({
 
 function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
   const [open, setOpen] = useRecyclingState(false, [text]);
+  const toggled = useContext(ReaderToggleContext);
   if (redacted) return <Text style={styles.muted}>Thinking (hidden)</Text>;
   return (
-    <Pressable onPress={() => setOpen(!open)} accessibilityRole="button">
+    <Pressable
+      onPress={() => {
+        toggled();
+        setOpen(!open);
+      }}
+      accessibilityRole="button"
+    >
       <Text style={styles.muted}>{open ? "▾ Thinking" : "▸ Thinking"}</Text>
       {open ? <Text style={styles.thinking}>{text}</Text> : null}
     </Pressable>
@@ -353,6 +366,7 @@ function Group({
   const [open, setOpen] = useRecyclingState(false, [
     items[0]?.kind === "call" ? items[0].id : items.length,
   ]);
+  const toggled = useContext(ReaderToggleContext);
   const calls = items.filter((item) => item.kind === "call");
   const running = calls.some((call) => call.pending && !results.has(call.id)) || busy;
   const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
@@ -366,7 +380,10 @@ function Group({
         : (lastCall.intent ?? lastCall.name);
   return (
     <Pressable
-      onPress={() => setOpen(!open)}
+      onPress={() => {
+        toggled();
+        setOpen(!open);
+      }}
       accessibilityRole="button"
       accessibilityLabel={`${calls.length} steps${failed > 0 ? `, ${failed} failed` : ""}`}
       accessibilityState={{ expanded: open, busy: running }}
