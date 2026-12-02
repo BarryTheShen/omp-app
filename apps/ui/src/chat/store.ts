@@ -417,6 +417,15 @@ function messageKey(entry: SessionEntry): string | null {
   return message.timestamp === undefined ? null : `${message.role}:${message.timestamp}`;
 }
 
+/** The start of the id of a message shown from its events, before the file's window holds it. */
+const LIVE_ID = "live-";
+
+/** A message's time, as omp stamped it. */
+function timeOf(entry: SessionEntry): number | undefined {
+  if (entry.type !== "message") return undefined;
+  return (entry.message as { readonly timestamp?: number }).timestamp;
+}
+
 function scheduleFrame(callback: () => void): () => void {
   if (typeof requestAnimationFrame === "function") {
     const id = requestAnimationFrame(callback);
@@ -526,12 +535,17 @@ export class ChatStore {
    * shown already in front of its first entry stay in front of it: a window read again after a turn ended keeps what the
    * reader loaded above it, and nothing is read twice (#2768). The entries in front of a shown entry are its ancestors
    * in the file, so they stay true whichever branch is read.
+   *
+   * `keepLive`, for the newest window (not a branch's): messages that came by events, newer than every message the
+   * window holds and not in it, stay after it. omp writes the file after its events: a turn's end read back at once, or a
+   * new chat's file not written yet, would otherwise take a reply already shown off the screen until the next read.
    */
-  setWindow(entries: readonly SessionEntry[], hasOlder: boolean): void {
+  setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
+    const live = keepLive ? this.#liveAfter(entries) : [];
     const first = entries[0]?.id;
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
     const kept = at > 0 ? this.#entries.slice(0, at) : [];
-    this.#entries = kept.length > 0 ? [...kept, ...entries] : entries;
+    this.#entries = [...kept, ...entries, ...live];
     // A plan waiting for review is in the file too, which a page opened after the server restarted has to go by.
     if (this.#proposal === null) {
       const waiting = waitingProposal(this.#entries);
@@ -544,10 +558,25 @@ export class ChatStore {
     this.#hasOlder = kept.length > 0 ? this.#hasOlder : hasOlder;
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
-    this.#beyondWindow = false;
+    this.#beyondWindow = live.length > 0;
     // A reply that the file now holds is shown from the file.
     if (this.#stream !== null && this.#streamDone) this.#stream = null;
     this.#publish();
+  }
+
+  /** The messages shown that came by events, newer than every message of `window` and not in it, oldest first. */
+  #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
+    const held = new Set(window.map(messageKey).filter((key) => key !== null));
+    const newest = Math.max(-Infinity, ...window.map((entry) => timeOf(entry) ?? -Infinity));
+    return this.#entries.filter((entry) => {
+      const key = messageKey(entry);
+      return (
+        entry.id.startsWith(LIVE_ID) &&
+        key !== null &&
+        !held.has(key) &&
+        (timeOf(entry) ?? -Infinity) > newest
+      );
+    });
   }
 
   /**
@@ -1186,7 +1215,7 @@ export class ChatStore {
   #append(message: SessionMessage, messageId: string): void {
     const entry = {
       type: "message",
-      id: `live-${messageId}-${message.timestamp ?? Date.now()}`,
+      id: `${LIVE_ID}${messageId}-${message.timestamp ?? Date.now()}`,
       parentId: this.#entries.at(-1)?.id ?? null,
       timestamp: new Date(message.timestamp ?? Date.now()).toISOString(),
       message,

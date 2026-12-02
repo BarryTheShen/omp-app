@@ -138,6 +138,39 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["u1"]);
   });
 
+  test("a turn's end read back before omp wrote the reply keeps the reply shown; the file's copy takes its place", () => {
+    const store = new ChatStore();
+    const ids = () => store.getSnapshot().entries.map((entry) => entry.id);
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T + 1 };
+    store.setWindow([fileEntry("u1", user)], false);
+    store.apply(event({ type: "message_end", messageId: "msg-2", message: assistant([], T + 2) }));
+    // The window read at the turn's end: the file has the question but not the reply yet.
+    store.setWindow([fileEntry("u1", user)], false, true);
+    expect(ids()).toEqual(["u1", `live-msg-2-${T + 2}`]);
+    expect(store.beyondWindow).toBe(true);
+    // Read again once omp wrote it: the file's copy, once.
+    store.setWindow(
+      [fileEntry("u1", user), fileEntry("a2", { ...assistant([], T + 2) })],
+      false,
+      true,
+    );
+    expect(ids()).toEqual(["u1", "a2"]);
+    expect(store.beyondWindow).toBe(false);
+  });
+
+  test("a new chat whose file omp has not written keeps what came by events; a branch's window drops it", () => {
+    const store = new ChatStore();
+    const ids = () => store.getSnapshot().entries.map((entry) => entry.id);
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T + 1 };
+    store.apply(event({ type: "message_end", messageId: "msg-1", message: user }));
+    store.apply(event({ type: "message_end", messageId: "msg-2", message: assistant([], T + 2) }));
+    store.setWindow([], false, true);
+    expect(ids()).toEqual([`live-msg-1-${T + 1}`, `live-msg-2-${T + 2}`]);
+    // An Edit went back to before both: its branch's window is all that shows.
+    store.setWindow([fileEntry("u0", { role: "user", content: "a", timestamp: T })], false);
+    expect(ids()).toEqual(["u0"]);
+  });
+
   test("a message that starts a turn shows at once and the chat works; omp's copy takes its place (#2828)", () => {
     const store = new ChatStore();
     store.sendStarted("hi", []);
