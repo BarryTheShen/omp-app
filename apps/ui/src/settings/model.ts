@@ -31,9 +31,16 @@ const CONDITIONS: Readonly<Record<string, (read: Read, entries: Entries) => bool
   usageAwareFallbackEnabled: (read) => read("retry.usageAwareFallback") === true,
   planModeEnabled: (read) => read("plan.enabled") === true,
   planAutosaveEnabled: (read) => read("plan.enabled") === true && read("plan.autosave") === true,
-  // omp edits this list in the global file only: a folder's own list is not offered there.
+  composerPredictionsEnabled: (read) => read("composer.predictions") === true,
+  // omp edits these lists in the global file only: a folder's own list is not offered there.
   contextFilesExtraNotProject: (_read, entries) =>
     entries.get("contextFiles.extra")?.source !== "project",
+  restrictedFoldersNotProject: (_read, entries) =>
+    entries.get("tools.restrictedFolders")?.source !== "project",
+  perCallModelAllowNotProject: (_read, entries) =>
+    entries.get("task.perCallModelAllow")?.source !== "project",
+  unpausedProvidersNotProject: (_read, entries) =>
+    entries.get("auth.unpausedProviders")?.source !== "project",
 };
 
 /** Whether omp would show the setting now; a condition this copy does not know shows it. */
