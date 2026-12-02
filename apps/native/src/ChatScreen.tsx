@@ -85,6 +85,7 @@ export function ChatScreen({
   draft,
   onDraft,
   onGone,
+  onDetails,
 }: {
   client: AppClient;
   target: ChatTarget;
@@ -110,6 +111,11 @@ export function ChatScreen({
   onDraft: (text: string) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place, `unsent` in its box. */
   onGone: (unsent: string | null) => void;
+  /**
+   * Whether the details panel is open (or being swiped in): the chats drawer's swipe is off meanwhile, so a swipe right
+   * on the dimmed strip beside the panel closes the panel instead of opening the chats (test iPhone, 2026-12-02).
+   */
+  onDetails: (open: boolean) => void;
 }) {
   const chat = useMemo(() => new NativeChat(client, target), [client, target]);
   // Settings signs in and runs MCP commands through the chat on screen.
@@ -278,6 +284,10 @@ export function ChatScreen({
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
+  useEffect(() => {
+    onDetails(details !== null);
+  }, [details, onDetails]);
+  useEffect(() => () => onDetails(false), [onDetails]);
   // While omp keeps a todo list or the chat has agents, a pill under the top bar says how far and how many (as the omp
   // app's phone details button), and opens the details there.
   const tasks = snapshot.todos.flatMap((phase) => phase.tasks);

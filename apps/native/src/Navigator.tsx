@@ -150,6 +150,8 @@ export function Navigator({
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it).
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The chat's details panel is open: its own swipe right shuts it, and the chats list's swipe waits (`ChatScreen`).
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const rightwardOnly = useCallback(
     (gesture: DrawerPan) => (drawerOpen ? gesture : gesture.activeOffsetX(5).failOffsetX(-5)),
     [drawerOpen],
@@ -365,9 +367,11 @@ export function Navigator({
         >
           <Drawer.Screen
             name="Main"
-            // A swipe right opens the drawer from the chat; over Workbench it goes back instead.
+            // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
+            // details panel it shuts the panel.
             options={({ route }) => ({
-              swipeEnabled: (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
+              swipeEnabled:
+                (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" && !detailsOpen,
             })}
           >
             {() => (
@@ -420,6 +424,7 @@ export function Navigator({
                           else drafts.set(current.key, text);
                         }}
                         onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
+                        onDetails={setDetailsOpen}
                       />
                     )
                   }
