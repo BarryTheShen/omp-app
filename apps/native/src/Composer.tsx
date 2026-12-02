@@ -10,6 +10,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  AppFailure,
   type FolderPath,
   type TaskWhen,
   WorkspaceFilesPort,
@@ -43,6 +44,7 @@ import { chooseRow, type MenuRow } from "./boxMenu";
 import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { crumb } from "./diagnostics";
 import { useKeyboardUp } from "./keyboard";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
@@ -55,6 +57,26 @@ const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 /** `next` before `current` in the box, a blank line between. */
 const joined = (next: string, current: string): string =>
   current === "" ? next : `${next}\n\n${current}`;
+
+/**
+ * Sends through `chat`, with the flight recorder's lines for it (never the words): whether it starts a turn or goes
+ * into one the app thinks runs, and how it ended. Messages sent after a server restart once went nowhere with nothing to
+ * tell which (test iPhone, 2026-12-02).
+ */
+async function recordedSend(
+  chat: NativeChat,
+  mode: "steer" | "followUp",
+  send: () => Promise<void>,
+): Promise<void> {
+  crumb(`send ${chat.store.getSnapshot().working ? mode : "new turn"}`);
+  try {
+    await send();
+    crumb("send ok");
+  } catch (error) {
+    crumb(`send failed ${error instanceof AppFailure ? error.appError.code : "error"}`);
+    throw error;
+  }
+}
 
 interface AttachedFile {
   readonly kind: "file";
@@ -166,11 +188,9 @@ export function Composer({
   function sendQuick(prompt: string) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setProblem(null);
-    chat
-      .send(prompt, "steer")
-      .catch((error: unknown) =>
-        setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
-      );
+    recordedSend(chat, "steer", () => chat.send(prompt, "steer")).catch((error: unknown) =>
+      setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
+    );
   }
   /** A prompt or an earlier message, put in the box to change before sending. */
   function putQuick(words: string) {
@@ -402,7 +422,7 @@ export function Composer({
     }
     const message = withAttached(value, files);
     try {
-      await chat.send(message, mode, images);
+      await recordedSend(chat, mode, () => chat.send(message, mode, images));
       // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
       if (pausedAt !== null) chat.store.holdMessage(message);
     } catch (error) {
