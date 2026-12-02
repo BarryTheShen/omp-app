@@ -1,62 +1,11 @@
 /**
- * Workbench (`A0.threads`), kept current: the threads (updated in place from each `changed` event's summary) and one
- * thread's timeline (read again when its entries grew).
+ * One Workbench thread's timeline (`A0.threads`), kept current: read again when its entries grew. The list is the web
+ * app's shared one (`useWorkThreadList`); the web app's thread hook times its reads with browser-only figures.
  */
 import type { AppClient } from "@omp-app/client";
 import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { follow } from "../../ui/src/follow";
-
-export function useThreadList(client: AppClient): {
-  readonly threads: readonly WorkThreadSummary[];
-  readonly loaded: boolean;
-  /** Why the list could not be read, until a read works; `retry` reads it again. */
-  readonly problem: string | null;
-  readonly retry: () => void;
-} {
-  const [threads, setThreads] = useState<readonly WorkThreadSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((count) => count + 1), []);
-  useEffect(() => {
-    void attempt;
-    let active = true;
-    const read = () =>
-      client
-        .port(WorkThreadsPort)
-        .list({})
-        .then((list) => {
-          if (!active) return;
-          setThreads(list.threads);
-          setLoaded(true);
-          setProblem(null);
-        })
-        .catch((error: unknown) => {
-          if (active) setProblem(error instanceof Error ? error.message : String(error));
-        });
-    void read();
-    const stops = [
-      client.onOutage(() => void read()),
-      follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
-        const summary = change.summary;
-        if (summary === undefined) {
-          void read();
-          return;
-        }
-        setThreads((current) => {
-          const others = current.filter((thread) => thread.id !== summary.id);
-          return [summary, ...others].sort((a, b) => b.updatedAt - a.updatedAt);
-        });
-      }),
-    ];
-    return () => {
-      active = false;
-      for (const stop of stops) stop();
-    };
-  }, [client, attempt]);
-  return { threads, loaded, problem, retry };
-}
 
 export function useThread(
   client: AppClient,

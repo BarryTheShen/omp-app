@@ -2,7 +2,8 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkThreadId } from "@omp-app/contracts";
 import type { ReactNode } from "react";
 import { useWorkThread } from "./threads";
-import { AskCard, asksIn } from "./WorkbenchPanel";
+import { AskCard } from "./WorkbenchPanel";
+import { asksIn } from "./words";
 
 /**
  * A thread's asks with a question still open, under the thread's title, answered in place as in Workbench: the lite

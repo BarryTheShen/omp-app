@@ -473,6 +473,11 @@ await step(
   async () => flow("f9-details"),
 );
 
+await step(
+  "F10: Workbench in full: New thread, its kind, a tag, Close, the Closed tab, a thread from the box, and the search",
+  async () => flow("f10-workbench"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

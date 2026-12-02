@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { hasFilter, toggleFilter } from "./search";
-import { tagsInUse } from "./ThreadTags";
+import { tagsInUse } from "./words";
 
 const KINDS = [
   ["bug", "Bug"],

@@ -28,7 +28,11 @@ import { WorkbenchScreen } from "./WorkbenchScreen";
 type Screens = {
   Chat: undefined;
   Workbench: { readonly chatId: ThreadId };
-  Thread: { readonly id: WorkThreadSummary["id"]; readonly title: string };
+  Thread: {
+    readonly id: WorkThreadSummary["id"];
+    readonly title: string;
+    readonly chatId: ThreadId;
+  };
 };
 
 const Drawer = createDrawerNavigator();
@@ -102,6 +106,21 @@ export function Navigator({
 
   function openRow(row: ChatRow): void {
     setCurrent((was) => (was?.threadId === row.id ? was : existing(row, list.folder)));
+  }
+  /** A chat by its id (a thread's chat, a link to one): its row when the list has it, else in the list's folder. */
+  function openChat(threadId: ThreadId): void {
+    const row = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
+    setCurrent((was) =>
+      was?.threadId === threadId
+        ? was
+        : row !== undefined
+          ? existing(row, list.folder)
+          : {
+              key: threadId,
+              target: { kind: "existing", threadId, folder: list.folder },
+              threadId,
+            },
+    );
   }
   /** A new chat in the list's folder, its box holding `text`. */
   function startNew(text = ""): void {
@@ -241,7 +260,11 @@ export function Navigator({
                       client={client}
                       chatId={route.params.chatId}
                       onOpen={(thread) =>
-                        navigation.push("Thread", { id: thread.id, title: thread.title })
+                        navigation.push("Thread", {
+                          id: thread.id,
+                          title: thread.title,
+                          chatId: route.params.chatId,
+                        })
                       }
                     />,
                   )
@@ -254,7 +277,26 @@ export function Navigator({
                   fullScreenGestureEnabled: true,
                 })}
               >
-                {({ route }) => strip(<ThreadScreen client={client} id={route.params.id} />)}
+                {({ route, navigation }) =>
+                  strip(
+                    <ThreadScreen
+                      client={client}
+                      id={route.params.id}
+                      chatId={route.params.chatId}
+                      onOpenThread={(thread) =>
+                        navigation.push("Thread", {
+                          id: thread.id,
+                          title: thread.title,
+                          chatId: route.params.chatId,
+                        })
+                      }
+                      onOpenChat={(threadId) => {
+                        openChat(threadId);
+                        navigation.popToTop();
+                      }}
+                    />,
+                  )
+                }
               </Stack.Screen>
             </Stack.Navigator>
           )}

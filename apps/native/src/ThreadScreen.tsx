@@ -1,10 +1,12 @@
 /**
- * One Workbench thread: its timeline (the chat's updates as Markdown, progress, links, what the person wrote), its
- * questions answered in place one by one (the answers go to the chat once each has one), and a reply box over the
- * keyboard. What the person writes or answers goes to the chat that owns the thread.
+ * One Workbench thread, as the omp app shows it: its head (state, kind, tags, steps, links, the thread it is part of and
+ * its sub-threads, Close or Reopen), its timeline (the chat's updates as Markdown with their pictures, every event in a
+ * line, what the person wrote), its questions answered in place (the answers go to the chat once each has one, or
+ * sooner with Send now), and a box for words and pictures over the keyboard. It goes to the chat that owns the thread.
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  type ThreadId,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadQuestion,
@@ -13,33 +15,56 @@ import {
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { FlashList, useRecyclingState } from "@shopify/flash-list";
-import { useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
+import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { ago } from "./ChatDrawer";
+import { EntryImages } from "./EntryImages";
 import { useKeyboardUp } from "./keyboard";
+import { ThreadBox } from "./ThreadBox";
+import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 
-const who = (entry: WorkThreadEntry): string =>
-  entry.by.kind === "person"
-    ? "You"
-    : entry.by.kind === "chat"
-      ? (entry.by.title ?? "Chat")
-      : "omp app";
-
-export function ThreadScreen({ client, id }: { client: AppClient; id: WorkThreadSummary["id"] }) {
+export function ThreadScreen({
+  client,
+  id,
+  chatId,
+  onOpenThread,
+  onOpenChat,
+}: {
+  client: AppClient;
+  id: WorkThreadSummary["id"];
+  /** The chat the Workbench was opened from. */
+  chatId: ThreadId;
+  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenChat: (threadId: ThreadId) => void;
+}) {
   const { summary, entries, reread, problem } = useThread(client, id);
+  const { list } = useWorkThreadList(client);
   const headerHeight = useHeaderHeight();
-  // The latest answer to each question of each ask, by `ask:questionId`.
+  const insets = useSafeAreaInsets();
+  const keyboardUp = useKeyboardUp();
+  // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
   const answers = new Map<string, AnswerEntry>();
   for (const entry of entries)
     if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
+  const asks = asksIn(entries);
   const shown = entries.filter((entry) => entry.type !== "answer");
+  const owner = summary?.owner ?? null;
+  const send = async (
+    text: string,
+    images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
+  ) => {
+    await client
+      .port(WorkThreadsPort)
+      .message({ id, text, ...(images.length === 0 ? {} : { images }) });
+  };
 
   return (
     <KeyboardAvoidingView
@@ -71,27 +96,39 @@ export function ThreadScreen({ client, id }: { client: AppClient; id: WorkThread
               </Pressable>
             )
           ) : (
-            <View style={styles.head}>
-              <Text style={styles.title}>{summary.title}</Text>
-              <Text style={styles.meta}>
-                {[
-                  summary.kind,
-                  summary.state,
-                  summary.progress === null
-                    ? null
-                    : `${summary.progress.done}/${summary.progress.total}`,
-                ]
-                  .filter((part) => part !== null)
-                  .join(" · ")}
-              </Text>
-            </View>
+            <ThreadHead
+              client={client}
+              summary={summary}
+              entries={entries}
+              threads={list?.threads ?? []}
+              chatId={chatId}
+              onOpenThread={onOpenThread}
+              onOpenChat={onOpenChat}
+            />
           )
         }
         renderItem={({ item }) => (
-          <EntryView client={client} threadId={id} entry={item} answers={answers} />
+          <EntryView
+            client={client}
+            threadId={id}
+            owner={owner}
+            entry={item}
+            answers={answers}
+            sent={asks.get(item.id)?.sent ?? null}
+            onOpenChat={onOpenChat}
+          />
         )}
       />
-      <ReplyBox client={client} id={id} />
+      <View style={{ paddingBottom: keyboardUp ? 4 : insets.bottom }}>
+        <ThreadBox
+          label="Write in the thread"
+          placeholder="Reply in the thread…"
+          sendLabel="Send reply"
+          hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
+          onSend={send}
+          testID="thread-reply"
+        />
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -99,25 +136,43 @@ export function ThreadScreen({ client, id }: { client: AppClient; id: WorkThread
 function EntryView({
   client,
   threadId,
+  owner,
   entry,
   answers,
+  sent,
+  onOpenChat,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
+  owner: ThreadId | null;
   entry: WorkThreadEntry;
   answers: ReadonlyMap<string, AnswerEntry>;
+  /** For an ask: the questions already sent to the chat. */
+  sent: ReadonlySet<string> | null;
+  onOpenChat: (threadId: ThreadId) => void;
 }) {
   const head = (
     <Text style={styles.by}>
-      {who(entry)} · {ago(new Date(entry.at).toISOString())}
+      {authorName(entry.by, owner)} · {ago(new Date(entry.at).toISOString())}
+    </Text>
+  );
+  /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */
+  const event = (words: string) => (
+    <Text style={styles.line}>
+      {authorName(entry.by, owner)} {words}
     </Text>
   );
   switch (entry.type) {
     case "created":
-      return (
+      return entry.text.trim() === "" && (entry.images?.length ?? 0) === 0 ? (
+        event("opened it")
+      ) : (
         <View style={styles.entry}>
           {head}
           {entry.text.trim() === "" ? null : <Md text={entry.text} />}
+          {(entry.images?.length ?? 0) === 0 ? null : (
+            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+          )}
         </View>
       );
     case "update":
@@ -127,31 +182,49 @@ function EntryView({
           <Md text={entry.text} />
           {entry.progress === undefined ? null : (
             <Text style={styles.meta}>
-              Progress {entry.progress.done}/{entry.progress.total}
+              {entry.progress.done} of {entry.progress.total} steps done
             </Text>
           )}
         </View>
       );
     case "progress":
-      return (
-        <Text style={styles.line}>
-          Progress {entry.progress.done}/{entry.progress.total}
-          {entry.progress.steps?.[entry.progress.done - 1] === undefined
-            ? ""
-            : ` · ${entry.progress.steps[entry.progress.done - 1]} done`}
-        </Text>
+      return event(
+        `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       );
     case "message":
-      return (
+      return entry.by.kind === "person" ? (
         <View style={styles.mineWrap}>
           <View style={styles.mine}>
-            <Text style={styles.mineText} selectable>
-              {entry.text}
-            </Text>
+            {entry.text === "" ? null : (
+              <Text style={styles.mineText} selectable>
+                {entry.text}
+              </Text>
+            )}
+            {(entry.images?.length ?? 0) === 0 ? null : (
+              <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+            )}
           </View>
         </View>
+      ) : (
+        <View style={styles.entry}>
+          {head}
+          <Md text={entry.text} />
+          {(entry.images?.length ?? 0) === 0 ? null : (
+            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+          )}
+        </View>
       );
-    case "question":
+    case "question": {
+      const waiting = entry.questions.filter(
+        (question) =>
+          !(sent?.has(question.id) ?? false) &&
+          answers.get(`${entry.id}:${question.id}`) === undefined,
+      ).length;
+      const ready = entry.questions.filter(
+        (question) =>
+          !(sent?.has(question.id) ?? false) &&
+          answers.get(`${entry.id}:${question.id}`) !== undefined,
+      ).length;
       return (
         <View style={styles.entry}>
           {head}
@@ -165,29 +238,81 @@ function EntryView({
               answered={answers.get(`${entry.id}:${question.id}`)?.answer ?? null}
             />
           ))}
+          {waiting > 0 && ready > 0 ? (
+            <SendNow
+              client={client}
+              threadId={threadId}
+              ask={entry.id}
+              ready={ready}
+              total={entry.questions.length}
+            />
+          ) : null}
         </View>
       );
+    }
     case "sent":
       return <Text style={styles.line}>Answers sent to the chat</Text>;
-    case "link": {
-      const link = entry.link;
-      const words =
-        link.kind === "commit"
-          ? `Commit ${link.sha.slice(0, 9)}`
-          : link.kind === "release"
-            ? `Release ${link.version}`
-            : link.kind === "chat"
-              ? `Chat ${link.title ?? ""}`
-              : (link.title ?? link.url);
-      return <Text style={styles.line}>🔗 {words}</Text>;
-    }
+    case "link":
+      return (
+        <View style={styles.linkLine}>
+          <Text style={styles.lineText}>{authorName(entry.by, owner)} linked </Text>
+          <LinkLine link={entry.link} onOpenChat={onOpenChat} />
+        </View>
+      );
     case "state":
-      return <Text style={styles.line}>{entry.state === "closed" ? "Closed" : "Reopened"}</Text>;
+      return event(entry.state === "open" ? "reopened it" : "closed it");
     case "kind":
-      return <Text style={styles.line}>Marked as {entry.kind}</Text>;
+      return event(`made it a ${kindLabel(entry.kind)}`);
+    case "owner":
+      return event(entry.owner === null ? "left it to no chat" : "handed it to a chat");
+    case "tags":
+      return event(
+        entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
+      );
     default:
       return null;
   }
+}
+
+/** Some of an ask's questions answered, others not: what is answered can go to the chat now. */
+function SendNow({
+  client,
+  threadId,
+  ask,
+  ready,
+  total,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: string;
+  ready: number;
+  total: number;
+}) {
+  const [problem, setProblem] = useRecyclingState<string | null>(null, [ask]);
+  return (
+    <View style={styles.sendNow}>
+      <Text style={styles.meta}>
+        {ready} of {total} answered
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() =>
+          client
+            .port(WorkThreadsPort)
+            .sendAnswers({ id: threadId, ask })
+            .catch((failure: unknown) =>
+              setProblem(failure instanceof Error ? failure.message : String(failure)),
+            )
+        }
+        style={({ pressed }) => [styles.button, styles.primary, pressed && styles.dim]}
+      >
+        <Text style={styles.primaryLabel}>
+          Send {ready} {ready === 1 ? "answer" : "answers"} now
+        </Text>
+      </Pressable>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </View>
+  );
 }
 
 /** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
@@ -322,56 +447,6 @@ function QuestionView({
   );
 }
 
-function ReplyBox({ client, id }: { client: AppClient; id: WorkThreadSummary["id"] }) {
-  const [text, setText] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  // Above the home indicator while the keyboard is down, as the chat's message box.
-  const insets = useSafeAreaInsets();
-  const keyboardUp = useKeyboardUp();
-  const send = async () => {
-    const value = text.trim();
-    if (value === "") return;
-    setText("");
-    setProblem(null);
-    try {
-      await client.port(WorkThreadsPort).message({ id, text: value, images: [] });
-    } catch (error) {
-      setText(value);
-      setProblem(error instanceof Error ? error.message : String(error));
-    }
-  };
-  return (
-    <View style={[styles.reply, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 8) }]}>
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-      <View style={styles.replyRow}>
-        <TextInput
-          style={[styles.input, styles.replyInput]}
-          value={text}
-          onChangeText={setText}
-          placeholder="Reply in this thread"
-          placeholderTextColor={colors.muted}
-          multiline
-          accessibilityLabel="Reply in this thread"
-          testID="thread-reply"
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Send reply"
-          disabled={text.trim() === ""}
-          onPress={() => void send()}
-          style={({ pressed }) => [
-            styles.button,
-            styles.primary,
-            (pressed || text.trim() === "") && styles.dim,
-          ]}
-        >
-          <Text style={styles.primaryLabel}>Send</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 function Md({ text }: { text: string }) {
   return (
     <EnrichedMarkdownText
@@ -463,14 +538,19 @@ const styles = StyleSheet.create({
   primaryLabel: { color: colors.onAccent, fontSize: 16, fontWeight: "600" },
   quietLabel: { color: colors.accent, fontSize: 16 },
   problem: { color: colors.danger, fontSize: 13 },
-  reply: {
-    paddingHorizontal: 12,
-    paddingTop: 6,
-    paddingBottom: 8,
-    gap: 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+  linkLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    paddingHorizontal: 16,
+    paddingVertical: 5,
   },
-  replyRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  replyInput: { flex: 1, borderRadius: 20, backgroundColor: colors.surface },
+  lineText: { color: colors.muted, fontSize: 13 },
+  sendNow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    gap: 10,
+  },
 });

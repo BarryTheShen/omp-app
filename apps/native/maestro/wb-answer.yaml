@@ -25,9 +25,9 @@ appId: app.ompapp.native
 - tapOn: ".*, chat menu"
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "Native check"
+    visible: "Native check.*"
     timeout: 20000
-- tapOn: "Native check"
+- tapOn: "Native check.*"
 - extendedWaitUntil:
     visible: "Which way?"
     timeout: 20000
