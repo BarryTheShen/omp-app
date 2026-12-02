@@ -490,7 +490,18 @@ await step(
     };
     const thread = list.threads.find((each) => each.title === "Native check");
     if (thread === undefined) throw new Error("the chat's thread was not opened");
-    const hungAnswer = flow("wb-answer", { THREAD_ID: thread.id });
+    const ask = {
+      id: thread.id,
+      questions: [
+        {
+          id: "way",
+          question: "Which way?",
+          options: [{ label: "Left" }, { label: "Right" }],
+          multi: false,
+        },
+      ],
+    };
+    const hungAnswer = flow("wb-answer", { ASK: `call_tool thread_ask ${JSON.stringify(ask)}` });
     const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
       entries: { type: string; text?: string; answer?: { picked: string[] } }[];
     };

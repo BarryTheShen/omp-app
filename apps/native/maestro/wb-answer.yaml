@@ -1,5 +1,6 @@
-# The chat asks in its thread (thread_ask, THREAD_ID from sim-check.ts); in the chat's Workbench the thread shows the
-# question; the answer goes, and a reply typed over the keyboard shows in the thread.
+# The chat asks in its thread (thread_ask; ASK, the fake model's whole command, comes from sim-check.ts: Maestro reads
+# `${…}` as script, and the command's own braces cut it short); in the chat's Workbench the thread shows the question;
+# the answer goes, and a reply typed over the keyboard shows in the thread.
 appId: app.ompapp.native
 ---
 # Each flow starts from a fresh launch: the app opens into its newest chat.
@@ -12,7 +13,7 @@ appId: app.ompapp.native
 - tapOn: "call_tool thread_open.*"
 - tapOn:
     id: "message-box"
-- inputText: 'call_tool thread_ask {"id":"${THREAD_ID}","questions":[{"id":"way","question":"Which way?","options":[{"label":"Left"},{"label":"Right"}],"multi":false}]}'
+- inputText: ${ASK}
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Stop"
