@@ -1,5 +1,5 @@
 import type { FileSearchCandidate } from "@omp-app/contracts";
-import type { ChatHostCommand, ExtensionCompletion } from "@omp-app/contracts/chat-host";
+import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
 import { lastSeen } from "../lastSeen";
 import type { MenuItem } from "./ComposerMenu";
@@ -7,11 +7,12 @@ import type { ChatController } from "./controller";
 import {
   askedAs,
   type BoxState,
+  type ExtensionAnswer,
   findTrigger,
   folderMention,
   matchCommands,
   mentionText,
-  rebaseRow,
+  offeredRows,
   replaceTrigger,
 } from "./triggers";
 
@@ -36,41 +37,6 @@ interface FileAnswer {
   readonly start: number;
   readonly query: string;
   readonly found: readonly FileSearchCandidate[];
-}
-
-/** omp's extensions' rows for a mention: where it starts, the box they were asked about, and the box then. */
-interface ExtensionAnswer {
-  readonly start: number;
-  readonly asked: BoxState;
-  readonly box: BoxState;
-  readonly rows: readonly ExtensionCompletion[];
-}
-
-/** An extension's row as the menu lists it: the box once it is taken. */
-interface OfferedRow {
-  readonly label: string;
-  readonly detail: string | undefined;
-  readonly result: BoxState;
-}
-
-/**
- * The extension rows to show for the box now: the answer for this text and caret as it came, or the latest answer for
- * the same mention put on the box as it is now, so rows stay until the new answer arrives (#2846). A row that cannot be
- * put on it waits for the new answer.
- */
-function offeredRows(
-  answer: ExtensionAnswer | null,
-  start: number,
-  box: BoxState,
-): readonly OfferedRow[] {
-  if (answer === null || answer.start !== start) return [];
-  const current = answer.box.text === box.text && answer.box.caret === box.caret;
-  return answer.rows.flatMap((row) => {
-    const result = current
-      ? { text: row.text, caret: row.caret }
-      : rebaseRow(row, answer.asked, start, box);
-    return result === null ? [] : [{ label: row.label, detail: row.detail, result }];
-  });
 }
 
 /**

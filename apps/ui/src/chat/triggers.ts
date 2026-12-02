@@ -1,5 +1,5 @@
 import { startsWithSecretPlaceholder } from "@omp-app/contracts";
-import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
+import type { ChatHostCommand, ExtensionCompletion } from "@omp-app/contracts/chat-host";
 
 /**
  * How an `@` mention is typed: one word (`@src/pa`), a name in quotes as omp's terminal takes one (`@"lecture 3`, open
@@ -148,6 +148,41 @@ export function rebaseRow(
   const inserted = row.text.slice(start, row.text.length - tail.length);
   const text = now.text.slice(0, start) + inserted + now.text.slice(now.caret);
   return { text, caret: Math.min(row.caret, text.length) };
+}
+
+/** omp's extensions' rows for a mention: where it starts, the box they were asked about, and the box then. */
+export interface ExtensionAnswer {
+  readonly start: number;
+  readonly asked: BoxState;
+  readonly box: BoxState;
+  readonly rows: readonly ExtensionCompletion[];
+}
+
+/** An extension's row as the menu lists it: the box once it is taken. */
+export interface OfferedRow {
+  readonly label: string;
+  readonly detail: string | undefined;
+  readonly result: BoxState;
+}
+
+/**
+ * The extension rows to show for the box now: the answer for this text and caret as it came, or the latest answer for
+ * the same mention put on the box as it is now, so rows stay until the new answer arrives (#2846). A row that cannot be
+ * put on it waits for the new answer.
+ */
+export function offeredRows(
+  answer: ExtensionAnswer | null,
+  start: number,
+  box: BoxState,
+): readonly OfferedRow[] {
+  if (answer === null || answer.start !== start) return [];
+  const current = answer.box.text === box.text && answer.box.caret === box.caret;
+  return answer.rows.flatMap((row) => {
+    const result = current
+      ? { text: row.text, caret: row.caret }
+      : rebaseRow(row, answer.asked, start, box);
+    return result === null ? [] : [{ label: row.label, detail: row.detail, result }];
+  });
 }
 
 /** The text with a trigger's span replaced, and where the caret goes. */
