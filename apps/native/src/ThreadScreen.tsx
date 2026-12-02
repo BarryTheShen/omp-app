@@ -15,16 +15,16 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useHeaderHeight } from "@react-navigation/elements";
 import { FlashList, useRecyclingState } from "@shopify/flash-list";
-import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
-import { useKeyboardUp } from "./keyboard";
+import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace } from "./links";
 import { Md } from "./Rows";
 import { ThreadBox } from "./ThreadBox";
@@ -59,9 +59,9 @@ export function ThreadScreen({
 }) {
   const { summary, entries, reread, problem } = useThread(client, id);
   const { list } = useWorkThreadList(client);
-  const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
-  const keyboardUp = useKeyboardUp();
+  // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
+  const room = useKeyboardRoom(insets.bottom, 4);
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
   const answers = new Map<string, AnswerEntry>();
   for (const entry of entries)
@@ -83,11 +83,7 @@ export function ThreadScreen({
 
   return (
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
-      <KeyboardAvoidingView
-        style={styles.screen}
-        behavior="padding"
-        keyboardVerticalOffset={headerHeight}
-      >
+      <Animated.View style={[styles.screen, room.screenStyle]}>
         <FlashList<WorkThreadEntry>
           data={shown}
           keyExtractor={(entry) => entry.id}
@@ -135,7 +131,7 @@ export function ThreadScreen({
             />
           )}
         />
-        <View style={{ paddingBottom: keyboardUp ? 4 : insets.bottom }}>
+        <Animated.View style={room.homeStyle}>
           <ThreadBox
             client={client}
             box="thread"
@@ -147,8 +143,8 @@ export function ThreadScreen({
             chat={mentionChat}
             testID="thread-reply"
           />
-        </View>
-      </KeyboardAvoidingView>
+        </Animated.View>
+      </Animated.View>
     </LinkPlace>
   );
 }

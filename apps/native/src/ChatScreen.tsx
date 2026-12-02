@@ -21,7 +21,6 @@ import {
   Alert,
   AppState,
   Keyboard,
-  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -30,6 +29,7 @@ import {
   View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   buildRows,
@@ -47,6 +47,7 @@ import { DetailsPanel, type DetailsTab } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
+import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace } from "./links";
 import { useMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
@@ -123,6 +124,8 @@ export function ChatScreen({
     return () => setFocusedChat(null, chat);
   }, [chat]);
   const insets = useSafeAreaInsets();
+  // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
   const [problem, setProblem] = useState<string | null>(null);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
   const [attempt, setAttempt] = useState(0);
@@ -352,7 +355,7 @@ export function ChatScreen({
             <ShellStopContext.Provider value={stopShell}>
               <ReaderToggleContext.Provider value={readerToggled}>
                 {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                <KeyboardAvoidingView style={styles.screen} behavior="padding">
+                <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
                   <View style={styles.listArea}>
                     <GestureDetector gesture={panel.openSwipe}>
                       <View style={styles.swipeArea}>
@@ -551,7 +554,7 @@ export function ChatScreen({
                       />
                     </View>
                   </View>
-                </KeyboardAvoidingView>
+                </Animated.View>
               </ReaderToggleContext.Provider>
             </ShellStopContext.Provider>
           </FailureContext.Provider>

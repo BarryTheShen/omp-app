@@ -32,7 +32,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
@@ -56,7 +56,7 @@ import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
-import { useKeyboardUp } from "./keyboard";
+import { useKeyboardRoom } from "./keyboard";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
 import { colors } from "./theme";
@@ -190,8 +190,10 @@ export function Composer({
     setPlaceCaret({ start: next.caret, end: next.caret });
   }
   const [problem, setProblem] = useState<string | null>(null);
-  // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
+  // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes. While the keyboard
+  // comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move (`panelStyle`).
   const [quick, setQuick] = useState(false);
+  const [closing, setClosing] = useState(false);
   const box = useRef<TextInputInstance>(null);
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   const jumps = useBoxJumps(client, "chat");
@@ -199,11 +201,17 @@ export function Composer({
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");
   }, [menuOpen, jumps]);
+  /** The ⚡ panel goes; the keyboard is coming (the box was focused), and takes its place. */
+  function closeQuick() {
+    if (!quick) return;
+    setClosing(true);
+    setQuick(false);
+  }
   function toggleQuick() {
     void Haptics.selectionAsync();
     jumps.tag(quick ? "quick-close" : "quick-open");
     if (quick) {
-      setQuick(false);
+      closeQuick();
       box.current?.focus();
       return;
     }
@@ -221,7 +229,7 @@ export function Composer({
   /** A prompt or an earlier message, put in the box to change before sending. */
   function putQuick(words: string) {
     setText((current) => (current.trim() === "" ? words : `${current.trimEnd()} ${words}`));
-    setQuick(false);
+    closeQuick();
     box.current?.focus();
   }
   const [attached, setAttached] = useState<readonly Attached[]>([]);
@@ -250,7 +258,36 @@ export function Composer({
     );
   }, [refill]);
   const insets = useSafeAreaInsets();
-  const keyboardUp = useKeyboardUp();
+  // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
+  // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
+  const room = useKeyboardRoom(insets.bottom, 8);
+  /** How far the ⚡ panel is open: it opens quickly when no keyboard leaves room for it, and closes after. */
+  const panelOpen = useSharedValue(0);
+  useEffect(() => {
+    if (quick) panelOpen.value = withTiming(1, { duration: 160 });
+  }, [quick, panelOpen]);
+  useEffect(() => {
+    if (!closing) return;
+    // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
+    const done = () => {
+      setClosing(false);
+      panelOpen.value = withTiming(0, { duration: 160 });
+    };
+    const shown = Keyboard.addListener("keyboardDidShow", done);
+    const later = setTimeout(done, 700);
+    return () => {
+      shown.remove();
+      clearTimeout(later);
+    };
+  }, [closing, panelOpen]);
+  const bottomInset = insets.bottom;
+  // The panel takes the room the keyboard leaves, so the box stays where it is: the keyboard's full height less where
+  // it is now and less the home indicator's room the box keeps below.
+  const panelStyle = useAnimatedStyle(() => {
+    const keyboard = room.height.value;
+    const left = Math.max(0, room.full.value - keyboard - Math.max(bottomInset - keyboard, 0));
+    return { height: Math.min(left, (room.full.value - bottomInset) * panelOpen.value) };
+  });
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
@@ -502,10 +539,7 @@ export function Composer({
   const stopping = action.label === "Stop";
 
   return (
-    <View
-      style={[styles.wrap, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 8) }]}
-      pointerEvents="box-none"
-    >
+    <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
       {pausedAt === null ? null : (
         <PausedRow pausedAt={pausedAt} held={held} onResume={pauseOrResume} />
       )}
@@ -567,7 +601,7 @@ export function Composer({
         )}
         <TextInput
           ref={box}
-          onFocus={() => setQuick(false)}
+          onFocus={closeQuick}
           style={styles.input}
           value={text}
           onChangeText={(next) => {
@@ -655,8 +689,10 @@ export function Composer({
           </Pressable>
         </View>
       </Animated.View>
-      {quick ? (
-        <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+      {quick || closing ? (
+        <Animated.View style={panelStyle}>
+          <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+        </Animated.View>
       ) : null}
       <ChatSheet
         chat={chat}
@@ -684,7 +720,7 @@ export function Composer({
           if (saved.placeholder !== null) insertAtCaret(saved.placeholder);
         }}
       />
-    </View>
+    </Animated.View>
   );
 }
 

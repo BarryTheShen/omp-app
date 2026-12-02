@@ -1,10 +1,10 @@
 /**
  * The quick panel, in the keyboard's place (the omp app's phone ⚡, as Termius's side panel): this phone's prompts, sent
  * with one tap or put in the box with a touch and hold to be changed first, and the messages sent before in this chat,
- * put in the box with a tap.
+ * put in the box with a tap. It fills the room the message box gives it (as tall as the keyboard it stands in for).
  */
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuickPrompts } from "./quickPrompts";
 import { colors } from "./theme";
 
@@ -25,12 +25,8 @@ export function QuickPanel({
 }) {
   const [tab, setTab] = useState<"prompts" | "sent">("prompts");
   const prompts = useQuickPrompts();
-  const { height } = useWindowDimensions();
   return (
-    <View
-      style={[styles.panel, { height: Math.min(height * 0.42, 320) }]}
-      accessibilityLabel="Quick prompts"
-    >
+    <View style={styles.panel} accessibilityLabel="Quick prompts">
       <View style={styles.tabs} accessibilityRole="tablist">
         {(["prompts", "sent"] as const).map((name) => (
           <Pressable
@@ -98,7 +94,13 @@ export function QuickPanel({
 }
 
 const styles = StyleSheet.create({
-  panel: { marginTop: 6, borderRadius: 16, backgroundColor: colors.surface, overflow: "hidden" },
+  panel: {
+    flex: 1,
+    marginTop: 6,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    overflow: "hidden",
+  },
   tabs: {
     flexDirection: "row",
     gap: 4,
