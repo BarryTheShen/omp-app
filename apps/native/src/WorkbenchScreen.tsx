@@ -49,6 +49,7 @@ import {
 } from "../../ui/src/panels/workbench/threads";
 import { KINDS, kindLabel, tagsInUse, titleOf } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
+import { useFocusedChat } from "./focusedChat";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
 import { ThreadBox } from "./ThreadBox";
@@ -81,6 +82,9 @@ export function WorkbenchScreen({
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
   const { list, missing } = useWorkThreadList(client);
+  // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
+  const focused = useFocusedChat();
+  const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
   const now = useMinute();
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
@@ -374,6 +378,7 @@ export function WorkbenchScreen({
             sendLabel="Open a thread for it"
             hint="Opens a thread"
             onSend={openFromMessage}
+            chat={mentionChat}
             testID="workbench-message"
           />
           <NewThreadSheet

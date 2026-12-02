@@ -3,7 +3,8 @@
  * all), sent together; each picture is named in the text at the caret by its marker (`[Image #N, WxH]`), as the web's
  * box does: deleting the marker leaves the picture out, the others go numbered 1..K again. The pictures go as they are
  * (base64), as the server keeps them beside the thread. Used for a thread's reply and for the list's "Message the
- * Workbench" (which opens a thread).
+ * Workbench" (which opens a thread). With `chat` (the chat the box's thread goes to, while its screen is open), `@`
+ * opens the chat box's menu of its files and omp's extensions' rows; a link's label goes out as its link.
  */
 import type { WorkThreadImageUpload } from "@omp-app/contracts";
 import { useRef, useState } from "react";
@@ -18,9 +19,14 @@ import {
   View,
 } from "react-native";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
+import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
+import { BoxMenuPanel } from "./BoxMenuPanel";
+import { chooseRow, type MenuRow } from "./boxMenu";
+import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
+import { useBoxMenu } from "./useBoxMenu";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
 const MOST_IMAGES = 8;
@@ -38,6 +44,7 @@ export function ThreadBox({
   sendLabel,
   hint,
   onSend,
+  chat = null,
   testID,
 }: {
   label: string;
@@ -47,6 +54,8 @@ export function ThreadBox({
   hint: string;
   /** Sends the words and pictures; the box empties once it resolves. */
   onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<void>;
+  /** The chat whose files and extensions `@` offers; none: no menu. */
+  chat?: NativeChat | null;
   /** The box's test id, for the simulator checks. */
   testID?: string;
 }) {
@@ -59,6 +68,19 @@ export function ThreadBox({
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const empty = text.trim() === "" && pictures.length === 0;
+  /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
+  const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const menu = useBoxMenu(chat, text, caret, taken, true);
+  const choose = (row: MenuRow) => {
+    if (menu.trigger === null) return;
+    const chosen = chooseRow(text, menu.trigger, row);
+    const kept = new Map(taken);
+    const next = shortenMentions(chosen.text, chosen.caret, kept);
+    if (next.text !== chosen.text) setTaken(kept);
+    setText(next.text);
+    setCaret(next.caret);
+    setPlaceCaret({ start: next.caret, end: next.caret });
+  };
 
   const add = () => {
     setProblem(null);
@@ -108,7 +130,7 @@ export function ThreadBox({
     field.current?.blur();
     const typed = text;
     const compacted = compactImageMarkers(typed, pictures.length);
-    const words = compacted.text;
+    const words = expandMentions(compacted.text, taken);
     const images = compacted.keep.flatMap((place) => {
       const one = pictures[place];
       return one === undefined
@@ -134,6 +156,15 @@ export function ThreadBox({
 
   return (
     <View style={styles.wrap}>
+      {menu.trigger === null ? null : (
+        <BoxMenuPanel
+          trigger={menu.trigger}
+          rows={menu.rows}
+          loading={menu.loading}
+          onChoose={choose}
+          onDismiss={menu.dismiss}
+        />
+      )}
       {pictures.length === 0 ? null : (
         <ScrollView
           horizontal

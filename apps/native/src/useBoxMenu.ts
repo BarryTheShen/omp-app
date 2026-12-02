@@ -2,7 +2,8 @@
  * The `/` and `@` menu for the box's text and caret, as the web app's `useComposerMenu`: omp's commands (read when a
  * `/` first asks for them), or for a mention the chat folder's files and then omp's extensions' rows (a note app's
  * pages, say), both asked once typing pauses. A mention of words with spaces (`@lecture 3`) stays open while rows match
- * and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger.
+ * and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger. Without a chat it
+ * never opens; with `mentionsOnly` (a Workbench box, whose text is not run as a command) only `@` opens it.
  */
 import type { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
@@ -26,13 +27,18 @@ export interface BoxMenu {
 const CLOSED: BoxMenu = { trigger: null, rows: [], loading: false, dismiss: () => {} };
 
 export function useBoxMenu(
-  chat: NativeChat,
+  chat: NativeChat | null,
   text: string,
   caret: number,
   /** The labels of the mentions the box holds already (`shortenMentions`): finished, never searched again. */
   taken: ReadonlyMap<string, string>,
+  mentionsOnly = false,
 ): BoxMenu {
-  const found = useMemo(() => triggerAt(text, caret, taken.keys()), [text, caret, taken]);
+  const found = useMemo(() => {
+    if (chat === null) return null;
+    const at = triggerAt(text, caret, taken.keys());
+    return mentionsOnly && at?.kind === "command" ? null : at;
+  }, [chat, text, caret, taken, mentionsOnly]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -60,7 +66,7 @@ export function useBoxMenu(
 
   const wantsCommands = trigger?.kind === "command" && commands === null;
   useEffect(() => {
-    if (!wantsCommands) return;
+    if (!wantsCommands || chat === null) return;
     let alive = true;
     chat.commands().then(
       (list) => alive && setCommands(list),
@@ -76,7 +82,7 @@ export function useBoxMenu(
   /** What the folder is searched for: the mention's query without the spaces around it. */
   const fileQuery = mention === null ? null : mention.query.trim();
   useEffect(() => {
-    if (fileQuery === null || mentionStart === null) return;
+    if (fileQuery === null || mentionStart === null || chat === null) return;
     let alive = true;
     const soon = setTimeout(() => {
       chat.searchFiles(fileQuery).then(
@@ -95,7 +101,7 @@ export function useBoxMenu(
   const askedText = asked?.text ?? null;
   const askedCaret = asked?.caret ?? null;
   useEffect(() => {
-    if (askedText === null || askedCaret === null || mentionStart === null) return;
+    if (askedText === null || askedCaret === null || mentionStart === null || chat === null) return;
     let alive = true;
     const box = { text, caret };
     const soon = setTimeout(() => {

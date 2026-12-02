@@ -23,6 +23,7 @@ import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
+import { useFocusedChat } from "./focusedChat";
 import { useKeyboardUp } from "./keyboard";
 import { LinkPlace } from "./links";
 import { Md } from "./Rows";
@@ -68,6 +69,9 @@ export function ThreadScreen({
   const asks = asksIn(entries);
   const shown = entries.filter((entry) => entry.type !== "answer");
   const owner = summary?.owner ?? null;
+  // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
+  const focused = useFocusedChat();
+  const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
   const send = async (
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
@@ -138,6 +142,7 @@ export function ThreadScreen({
             sendLabel="Send reply"
             hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
             onSend={send}
+            chat={mentionChat}
             testID="thread-reply"
           />
         </View>
