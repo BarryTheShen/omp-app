@@ -36,8 +36,15 @@ export interface RightPanelState {
   readonly openSwipe: ReturnType<typeof Gesture.Pan>;
 }
 
-const settle = (to: number, ms: number) =>
-  withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
+/**
+ * The panel's slide to `to`. A worklet: the swipes' `onEnd` calls it on the UI thread, where a plain function is only
+ * a guard that throws ("Tried to synchronously call a Remote Function"), which ended the app at the end of every
+ * swipe (test iPhone, 2026-12-02, cycles 1 and 3); the button's path calls it from React and never did.
+ */
+const settle = (to: number, ms: number) => {
+  "worklet";
+  return withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
+};
 
 /**
  * A function for a gesture's worklets that calls the newest `callback`: the gesture keeps one function, so a re-render
@@ -51,9 +58,8 @@ function useLatest(callback: () => void): () => void {
 
 /**
  * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
- * `onClose` when a swipe ends short of opening it. The swipe is made once per width: made again on each render, the
- * re-render its own start caused gave the gesture under the finger new worklets, and its end crashed the app (three of
- * three swipes on the test iPhone, 2026-12-02; the panel's button never did).
+ * `onClose` when a swipe ends short of opening it. The swipe is made once per width, so a re-render never hands a
+ * running gesture new worklets.
  */
 export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
   const { width: screen } = useWindowDimensions();
