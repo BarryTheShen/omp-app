@@ -342,8 +342,36 @@ function flow(name: string, env: Record<string, string> = {}): string {
   }
 }
 
+/**
+ * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (about 25
+ * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
+ * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
+ * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070.
+ */
+const PART_STARTS = [
+  "pairs with a one-time code",
+  "F6: ",
+  "F16: ",
+  "the server restarts mid-reply",
+];
+const part = (() => {
+  const asked = process.env.SIM_PART;
+  if (asked === undefined || asked === "") return null;
+  const [mine, of] = asked.split("/").map(Number);
+  if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
+    console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
+    process.exit(2);
+  }
+  return mine;
+})();
+let block = 1;
+
 const results: { name: string; ok: boolean; note: string }[] = [];
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
+  const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
+  if (starts > 0) block = starts + 1;
+  // Pairing comes first in every block: each runs on its own server and simulator.
+  if (part !== null && starts !== 0 && block !== part) return;
   log("STEP", name);
   try {
     const note = (await run()) ?? "";
@@ -680,8 +708,7 @@ await step("goes back to pairing when the server removes this iPhone", async () 
 serverClient.dispose();
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
-// The server's own log (it writes to its log folder, not to its output), for a step that failed on its side.
-spawnSync("cp", ["-R", dirs.logs, join(OUT, "server-logs")]);
+// The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.
 // Maestro's own debug output (its view hierarchy and driver log for each flow), for a flow that hung or failed.
 spawnSync("cp", ["-R", join(homedir(), ".maestro/tests"), join(OUT, "maestro-debug")]);
 // The simulator's crash reports for the app (a crash during a check), if any.
@@ -690,7 +717,7 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  "# React Native app in the simulator",
+  `# React Native app in the simulator${part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
