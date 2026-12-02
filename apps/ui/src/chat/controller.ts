@@ -1868,9 +1868,9 @@ export class ChatController {
    */
   #catchUpLive(): void {
     this.#request("live_events", {}).then(
-      ({ events }) => {
+      (answer) => {
         if (this.#disposed) return;
-        for (const event of events) this.store.apply({ kind: "event", event });
+        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
       },
       () => undefined,
     );
