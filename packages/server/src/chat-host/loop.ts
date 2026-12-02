@@ -164,6 +164,8 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "btw_cancel",
   // A server that attached is shown what is live at once, not after a long command (D2).
   "replay_live",
+  // A page that opened during a long reply asks for it so far while the reply runs, not after it.
+  "live_events",
   // The Jobs tab reads the jobs while long commands run, and a cancel must not wait behind one.
   "get_jobs",
   "inspect_job",
@@ -922,6 +924,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       requests.resend();
       return {};
     },
+    live_events: async () => ({ events: events.live() }),
     get_subagent_messages: async (selector) =>
       readSubagentTranscript(subagents.transcriptFile(selector), selector.fromByte),
     cancel_subagent: async ({ subagentId }) => ({

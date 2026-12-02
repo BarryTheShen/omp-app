@@ -123,6 +123,7 @@ export class NativeChat {
       const threadId = this.#threadId;
       if (!this.#live || this.#disposed || threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
+      this.#catchUpLive();
       this.#refreshWindow();
       this.#readState()
         .then(() => stepDone("chat_read"))
@@ -224,7 +225,9 @@ export class NativeChat {
     this.#live = true;
     this.#mark("subscribed_ms");
     // What came neither in the window nor in the replay (a turn that ended between them, or a history the server no
-    // longer holds) is read from the file once more.
+    // longer holds) is read from the file once more; a reply still running whose start the server let go comes as
+    // omp has it so far.
+    if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
       this.#refreshWindow();
     await setup;
@@ -951,6 +954,21 @@ export class NativeChat {
     // An Edit made before this chat opened (or in another window) still decides where the chat continues.
     if (state.leafId !== undefined && state.leafAtEnd !== undefined)
       this.#followLeaf(state.leafId, state.leafAtEnd);
+  }
+
+  /**
+   * What omp has of a reply so far, when the server's replay no longer held its start (a long reply; the app opened, or
+   * its link came back, during it): its next updates add to it. Without it the reply showed nothing until it ended. A
+   * host from before it has nothing to give.
+   */
+  #catchUpLive(): void {
+    this.#request("live_events", {}).then(
+      (answer) => {
+        if (this.#disposed) return;
+        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
+      },
+      () => undefined,
+    );
   }
 
   /** Shows the chat from where omp continues: the file's last entry, or the entry an Edit moved back to. */

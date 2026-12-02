@@ -1275,6 +1275,15 @@ export interface ChatHostMethodMap {
    * own id.
    */
   readonly replay_live: { readonly params: EmptyParams; readonly result: EmptyParams };
+  /**
+   * What is live now, in the answer to the asker only: each unfinished message as a `message_start` holding what it has
+   * so far, and each running tool's start. A page whose subscription began after the server's replay let the message's
+   * start go (a long reply) draws the reply so far from it; later updates add to it.
+   */
+  readonly live_events: {
+    readonly params: EmptyParams;
+    readonly result: { readonly events: readonly ChatEvent[] };
+  };
   readonly get_subagent_messages: {
     readonly params: SubagentMessagesParams;
     readonly result: SubagentTranscript;
@@ -1472,6 +1481,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   get_subagents: EmptyParams,
   hand_back: EmptyParams,
   replay_live: EmptyParams,
+  live_events: EmptyParams,
   get_subagent_messages: SubagentMessagesParams,
   cancel_subagent: SubagentIdParams,
   steer_subagent: SteerSubagentParams,

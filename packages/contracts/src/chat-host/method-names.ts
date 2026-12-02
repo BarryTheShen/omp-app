@@ -70,6 +70,7 @@ export const CHAT_HOST_METHOD_NAMES = [
   "get_subagents",
   "hand_back",
   "replay_live",
+  "live_events",
   "get_subagent_messages",
   "cancel_subagent",
   "steer_subagent",
