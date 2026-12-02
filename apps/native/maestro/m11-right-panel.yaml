@@ -1,0 +1,51 @@
+# The chat's details slide in from the right: a swipe left on the chat and the top-right button open them; a swipe
+# right and ✕ close them; a swipe right on the chat still opens the chats list.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: message-box
+- inputText: "hello"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "pong"
+    timeout: 60000
+- hideKeyboard
+- swipe:
+    start: "85%,45%"
+    end: "15%,45%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- assertVisible: "Usage"
+- takeScreenshot: m11-panel-swiped
+- swipe:
+    start: "30%,45%"
+    end: "95%,45%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- takeScreenshot: m11-panel-button
+- tapOn: "Close the details"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- swipe:
+    start: "15%,45%"
+    end: "85%,45%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000
+- takeScreenshot: m11-drawer-still

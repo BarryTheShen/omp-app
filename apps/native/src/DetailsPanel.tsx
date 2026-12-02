@@ -1,10 +1,11 @@
 /**
  * The chat's details, as the omp app's phone shows them (ⓘ): its progress (goal, omp's todo list, plan mode), its agents,
- * and the panels after them, on tabs, in a sheet over the chat (pull it down to close).
+ * and the panels after them, on tabs, in the panel that slides in from the right over the chat (`RightPanel`).
  */
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AgentView, agentName, isRunning } from "./AgentView";
@@ -27,86 +28,78 @@ const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
   { id: "questions", title: "Questions" },
 ];
 
-export function DetailsSheet({
+export function DetailsPanel({
   chat,
   tab,
   onTab,
   onClose,
 }: {
   chat: NativeChat;
-  /** The tab shown; null when the sheet is closed. */
-  tab: DetailsTab | null;
+  tab: DetailsTab;
   onTab: (tab: DetailsTab) => void;
   onClose: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   // The agent the Agents tab shows in full (its Agent Hub view), by id; null for the list.
   const [agentId, setAgentId] = useState<string | null>(null);
   const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
   return (
-    <Modal
-      visible={tab !== null}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <Text style={styles.title}>Details</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close the details"
-            onPress={onClose}
-            hitSlop={10}
-          >
-            <Text style={styles.done}>Done</Text>
-          </Pressable>
-        </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabs}
-          accessibilityRole="tablist"
+    <View style={[styles.panel, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={styles.head}>
+        <Text style={styles.title}>Details</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close the details"
+          onPress={onClose}
+          hitSlop={10}
+          style={({ pressed }) => pressed && styles.pressed}
         >
-          {TABS.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: item.id === tab }}
-              onPress={() => onTab(item.id)}
-              style={[styles.tab, item.id === tab && styles.tabOn]}
-            >
-              <Text style={[styles.tabText, item.id === tab && styles.tabTextOn]}>
-                {item.title}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        {agent !== undefined ? (
-          <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
-        ) : (
-          <ScrollView contentContainerStyle={styles.body}>
-            {tab === "progress" ? (
-              <Progress chat={chat} />
-            ) : tab === "agents" ? (
-              <Agents agents={agents} onOpen={setAgentId} />
-            ) : tab === "jobs" ? (
-              <JobsTab
-                chat={chat}
-                onAgent={(id) => {
-                  setAgentId(id);
-                  onTab("agents");
-                }}
-              />
-            ) : tab === "questions" ? (
-              <QuestionsTab chat={chat} />
-            ) : tab === "usage" ? (
-              <UsageTab chat={chat} />
-            ) : null}
-          </ScrollView>
-        )}
+          <Icon name="xmark" size={16} color={colors.muted} />
+        </Pressable>
       </View>
-    </Modal>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabs}
+        accessibilityRole="tablist"
+      >
+        {TABS.map((item) => (
+          <Pressable
+            key={item.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: item.id === tab }}
+            onPress={() => onTab(item.id)}
+            style={[styles.tab, item.id === tab && styles.tabOn]}
+          >
+            <Text style={[styles.tabText, item.id === tab && styles.tabTextOn]}>{item.title}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {agent !== undefined ? (
+        <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
+      ) : (
+        <ScrollView contentContainerStyle={styles.body}>
+          {tab === "progress" ? (
+            <Progress chat={chat} />
+          ) : tab === "agents" ? (
+            <Agents agents={agents} onOpen={setAgentId} />
+          ) : tab === "jobs" ? (
+            <JobsTab
+              chat={chat}
+              onAgent={(id) => {
+                setAgentId(id);
+                onTab("agents");
+              }}
+            />
+          ) : tab === "questions" ? (
+            <QuestionsTab chat={chat} />
+          ) : tab === "usage" ? (
+            <UsageTab chat={chat} />
+          ) : null}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -272,17 +265,16 @@ function Agents({
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background },
+  panel: { flex: 1 },
   head: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingTop: 12,
     paddingBottom: 8,
   },
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   tabs: { gap: 6, paddingHorizontal: 12, paddingBottom: 8 },
   tab: { minHeight: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18 },
   tabOn: { backgroundColor: colors.surface },

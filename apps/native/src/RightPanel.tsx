@@ -1,0 +1,145 @@
+/**
+ * A panel that slides in from the right edge over the screen, the mirror of the chats list on the left (the chat's
+ * details): a swipe left anywhere on the chat pulls it in under the finger (`useRightPanel`'s `openSwipe`), as does its
+ * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
+ * and settles open or shut by how far and how fast the swipe went, as the drawer does.
+ */
+import { type ReactNode, useEffect } from "react";
+import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  Easing,
+  runOnJS,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { colors } from "./theme";
+
+/** How far (points) or how fast (points a second) a swipe goes before it opens or shuts the panel. */
+const SWIPE_DISTANCE = 0.33;
+const SWIPE_SPEED = 500;
+/** A move this far sideways starts the swipe; this far up or down first leaves it to the list's scrolling. */
+const ACTIVE_X = 12;
+const FAIL_Y = 14;
+const OPEN_MS = 260;
+const SHUT_MS = 220;
+
+export interface RightPanelState {
+  /** The panel's offset from open: 0 open, its width shut. */
+  readonly x: SharedValue<number>;
+  readonly width: number;
+  /** Set while a finger moves it, so `open` changing then does not animate over the finger. */
+  readonly dragging: SharedValue<boolean>;
+  /** The swipe left on the chat that pulls the panel in. */
+  readonly openSwipe: ReturnType<typeof Gesture.Pan>;
+}
+
+const settle = (to: number, ms: number) =>
+  withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
+
+/**
+ * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
+ * `onClose` when a swipe ends short of opening it.
+ */
+export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
+  const { width: screen } = useWindowDimensions();
+  const width = Math.min(Math.round(screen * 0.88), 440);
+  const x = useSharedValue(width);
+  const dragging = useSharedValue(false);
+  const openSwipe = Gesture.Pan()
+    .activeOffsetX(-ACTIVE_X)
+    .failOffsetY([-FAIL_Y, FAIL_Y])
+    .onStart(() => {
+      dragging.value = true;
+      runOnJS(onOpen)();
+    })
+    .onChange((event) => {
+      x.value = Math.min(width, Math.max(0, width + event.translationX));
+    })
+    .onEnd((event) => {
+      const opened = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
+      x.value = settle(opened ? 0 : width, opened ? OPEN_MS : SHUT_MS);
+      dragging.value = false;
+      if (!opened) runOnJS(onClose)();
+    });
+  return { x, width, dragging, openSwipe };
+}
+
+export function RightPanel({
+  state,
+  open,
+  onClose,
+  closeLabel,
+  children,
+}: {
+  state: RightPanelState;
+  open: boolean;
+  onClose: () => void;
+  /** What a screen reader says for the dimmed chat behind it. */
+  closeLabel: string;
+  /** Drawn while the panel is open or being pulled in. */
+  children: ReactNode;
+}) {
+  const { x, width, dragging } = state;
+  useEffect(() => {
+    if (dragging.value) return;
+    x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+  }, [open, width, x, dragging]);
+  const shutSwipe = Gesture.Pan()
+    .activeOffsetX(ACTIVE_X)
+    .failOffsetY([-FAIL_Y, FAIL_Y])
+    .onStart(() => {
+      dragging.value = true;
+    })
+    .onChange((event) => {
+      x.value = Math.min(width, Math.max(0, event.translationX));
+    })
+    .onEnd((event) => {
+      const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
+      x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS);
+      dragging.value = false;
+      if (shut) runOnJS(onClose)();
+    });
+  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
+  return (
+    <>
+      <Animated.View
+        style={[styles.dim, dimStyle]}
+        pointerEvents={open ? "auto" : "none"}
+        accessibilityElementsHidden={!open}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+          onPress={onClose}
+        />
+      </Animated.View>
+      <GestureDetector gesture={shutSwipe}>
+        <Animated.View
+          style={[styles.panel, { width }, panelStyle]}
+          pointerEvents={open ? "auto" : "none"}
+          accessibilityViewIsModal={open}
+        >
+          {open ? children : null}
+        </Animated.View>
+      </GestureDetector>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
+  panel: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    right: 0,
+    backgroundColor: colors.background,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.border,
+  },
+});

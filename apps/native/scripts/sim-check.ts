@@ -490,6 +490,11 @@ await step(
 );
 
 await step(
+  "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
+  async () => flow("m11-right-panel"),
+);
+
+await step(
   "F10: Workbench in full: New thread, its kind, a tag, Close, the Closed tab, a thread from the box, and the search",
   async () => flow("f10-workbench"),
 );

@@ -12,7 +12,7 @@ import type {
   WorkspaceRelativePath,
   WorkThreadSummary,
 } from "@omp-app/contracts";
-import { createDrawerNavigator } from "@react-navigation/drawer";
+import { createDrawerNavigator, type DrawerNavigationOptions } from "@react-navigation/drawer";
 import {
   createNavigationContainerRef,
   DarkTheme,
@@ -21,7 +21,7 @@ import {
   NavigationContainer,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -75,6 +75,9 @@ type Screens = {
   SettingsRoles: undefined;
   SettingsRole: { readonly roleId: string; readonly title: string };
 };
+
+/** The drawer's swipe, as its `configureGestureHandler` takes it. */
+type DrawerPan = Parameters<NonNullable<DrawerNavigationOptions["configureGestureHandler"]>>[0];
 
 const Drawer = createDrawerNavigator();
 const Stack = createNativeStackNavigator<Screens>();
@@ -142,6 +145,13 @@ export function Navigator({
   const list = useChatList(client);
   const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
+  // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
+  // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it).
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const rightwardOnly = useCallback(
+    (gesture: DrawerPan) => (drawerOpen ? gesture : gesture.activeOffsetX(5).failOffsetX(-5)),
+    [drawerOpen],
+  );
   const [current, setCurrent] = useState<Current | null>(null);
   // The inbox follows every running chat; the one on screen is the one being looked at. Another chat that starts
   // waiting for you, or ends its turn, also shows a banner while the app is open.
@@ -254,7 +264,23 @@ export function Navigator({
 
   return (
     <View style={styles.app}>
-      <NavigationContainer ref={nav} theme={theme}>
+      <NavigationContainer
+        ref={nav}
+        theme={theme}
+        onStateChange={(state) =>
+          setDrawerOpen(
+            (state?.history ?? []).some(
+              (entry) =>
+                typeof entry === "object" &&
+                entry !== null &&
+                "type" in entry &&
+                entry.type === "drawer" &&
+                "status" in entry &&
+                entry.status === "open",
+            ),
+          )
+        }
+      >
         <Drawer.Navigator
           drawerContent={({ navigation }) => (
             <ChatDrawer
@@ -294,6 +320,7 @@ export function Navigator({
             overlayColor: "rgba(0,0,0,0.45)",
             // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
             swipeEdgeWidth: width,
+            configureGestureHandler: rightwardOnly,
           }}
         >
           <Drawer.Screen
