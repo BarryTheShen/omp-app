@@ -58,10 +58,12 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
+import { useLookPrefs } from "./lookPrefs";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
 import { WorkingLine } from "./Rows";
 import { spokenAt } from "./spoken";
+import { styleLook } from "./styleLook";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
 import { MicButton, RecordingRow } from "./VoiceControls";
@@ -231,6 +233,8 @@ export function Composer({
   const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   const jumps = useBoxJumps(client, "chat");
+  // The look's style shapes the box (`styleLook.ts`: corners, shadow, blocks' mono words).
+  const look = styleLook(useLookPrefs().style);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");
@@ -645,7 +649,7 @@ export function Composer({
           onDismiss={menu.dismiss}
         />
       )}
-      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={[styles.card, look.box]}>
         {attached.length === 0 ? null : (
           <ScrollView
             horizontal
@@ -695,7 +699,7 @@ export function Composer({
           <TextInput
             ref={box}
             onFocus={closeQuick}
-            style={[styles.input, styles.inputFill]}
+            style={[styles.input, styles.inputFill, look.boxText]}
             value={text}
             onChangeText={(next) => {
               setProblem(null);
