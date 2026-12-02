@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 
 /**
@@ -106,13 +107,16 @@ realTest.describe("Workbench", () => {
       // The chat gets both answers together, as a notice from Workbench, never as the person's message.
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
       // A notice starts folded to its heading and one line: the thread's title and the start of what was written.
-      const answers = transcript(page).getByRole("button", { name: /^From Workbench/ }).last();
-      await expect(answers).toContainText('"Slow new chat"');
-      await answers.click();
-      await expect(transcript(page)).toContainText(
+      await expect(
+        transcript(page)
+          .getByRole("button", { name: /^From Workbench.*Slow new chat/ })
+          .last(),
+      ).toHaveAttribute("aria-expanded", "false");
+      await expectInNotices(
+        transcript(page),
         `Thread ${id} "Slow new chat": the person's answers to your questions:`,
       );
-      await expect(transcript(page)).toContainText("Keep it small");
+      await expectInNotices(transcript(page), "Keep it small");
       const answered = thread.getByRole("region", { name: "Answered questions" });
       await expect(answered).toContainText("Answered");
       await expect(answered).toContainText("Order: After");
@@ -163,8 +167,8 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: Relay test" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
-      await transcript(page).getByRole("button", { name: /^From Workbench/ }).last().click();
-      await expect(transcript(page)).toContainText(
+      await expectInNotices(
+        transcript(page),
         '"Relay test" (feature), opened by the person for this chat:',
       );
 
@@ -189,9 +193,7 @@ realTest.describe("Workbench", () => {
       await expect(otherThread.getByRole("list", { name: "Timeline" })).toContainText("Any news?", {
         timeout: 10_000,
       });
-      await expect(transcript(page)).toContainText('"Relay test": the person wrote:', {
-        timeout: 60_000,
-      });
+      await expectInNotices(transcript(page), '"Relay test": the person wrote:');
       // Closing it on one page closes it on the other.
       await otherThread.getByRole("button", { name: "Close thread" }).click();
       await expect(thread.getByRole("button", { name: "Reopen" })).toBeVisible({
@@ -242,11 +244,12 @@ realTest.describe("Workbench", () => {
       await expect(thread).toBeVisible();
       // Not necessarily a question: it opens unsorted, titled with the message, and the chat is asked to give it its
       // kind and a name first.
-      await expect(transcript(page)).toContainText(
+      await expectInNotices(
+        transcript(page),
         '"When is the job app done?" (no kind yet), opened by the person for this chat; the title is the whole message',
-        { timeout: 60_000 },
       );
-      await expect(transcript(page)).toContainText(
+      await expectInNotices(
+        transcript(page),
         "still has no kind, and its title is the start of the user's message",
       );
       const id = /Thread (\w+) "When is the job app done\?"/.exec(
@@ -268,9 +271,9 @@ realTest.describe("Workbench", () => {
       await field.press("Enter");
       const renamed = panel.getByRole("region", { name: "Thread: When the job app ships" });
       await expect(renamed).toBeVisible();
-      await expect(transcript(page)).toContainText(
+      await expectInNotices(
+        transcript(page),
         'the person renamed it "When the job app ships". Keep that name',
-        { timeout: 60_000 },
       );
       await send(page, `call_tool thread_update {"id":"${id}","title":"Something else"}`);
       await expect(transcript(page)).toContainText(
@@ -346,12 +349,9 @@ realTest.describe("Workbench", () => {
       const panel = workbench(page);
       await panel.getByRole("textbox", { name: "Message the Workbench" }).fill("Release status?");
       await panel.getByRole("textbox", { name: "Message the Workbench" }).press("Enter");
-      const notice = transcript(page)
-        .getByText(/Thread [a-z0-9]+ "Release status\?"/)
-        .first();
-      await expect(notice).toBeVisible({ timeout: 60_000 });
+      await expectInNotices(transcript(page), '"Release status?"');
       const id = /Thread ([a-z0-9]+) "Release status\?"/.exec(
-        (await notice.textContent()) ?? "",
+        (await transcript(page).textContent()) ?? "",
       )?.[1];
       expect(id).toBeTruthy();
       await panel
@@ -457,8 +457,7 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
-      await transcript(page).getByRole("button", { name: /^From Workbench/ }).last().click();
-      await expect(transcript(page)).toContainText("The person sent an image with it");
+      await expectInNotices(transcript(page), "The person sent an image with it");
       const timeline = thread.getByRole("list", { name: "Timeline" });
       // Each image is a button that opens it full size (the picture inside is the button's content, not a role of its own).
       const shown = timeline.getByRole("button", { name: "Open image 1 of 1 full size" });
@@ -480,7 +479,7 @@ realTest.describe("Workbench", () => {
       await reply.click();
       await expect(shown).toHaveCount(2, { timeout: 10_000 });
       await expect(thread.getByRole("list", { name: "Images to send" })).toHaveCount(0);
-      await expect(transcript(page)).toContainText(": the person wrote:", { timeout: 60_000 });
+      await expectInNotices(transcript(page), ": the person wrote:");
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-images-dark.png") });
       expect(realApp.problems).toEqual([]);

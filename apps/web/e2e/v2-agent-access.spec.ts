@@ -6,6 +6,7 @@ import {
   DEVICE_ACCESS_PATHS,
 } from "@omp-app/contracts";
 import type { Locator, Page } from "@playwright/test";
+import { expectInNotices } from "./notices";
 import { expect, realTest } from "./real-omp";
 
 /**
@@ -300,11 +301,11 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
             timeout: 60_000,
           });
           computer.sendGrants(["01a11111-0000-7000-8000-000000000001"]);
-          const notice = transcript.getByText(
+          await expectInNotices(
+            transcript,
             "laptop's owner allowed this chat to reach that computer",
-            { exact: false },
+            90_000,
           );
-          await expect(notice).toBeVisible({ timeout: 90_000 });
           await expect(transcript.getByText("Agent access", { exact: true })).toBeVisible();
           // A notice, never a message bubble of the person's.
           await expect(
