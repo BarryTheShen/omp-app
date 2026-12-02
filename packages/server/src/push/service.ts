@@ -6,9 +6,17 @@
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { AppFailure, type PushDevices, PushPort, type PushSubscribeArgs } from "@omp-app/contracts";
+import {
+  AppFailure,
+  type BarkSetArgs,
+  type BarkSettings,
+  type PushDevices,
+  PushPort,
+  type PushSubscribeArgs,
+} from "@omp-app/contracts";
 import { z } from "zod";
 import type { PortHandlerContext, PortRegistration } from "../registry/ports";
+import { barkRequest } from "./bark";
 import { newVapidKeys, type PushTarget, pushRequest, type VapidKeys } from "./web-push";
 
 /** Who the push services may contact about this server's pushes (VAPID's `sub`: a URL or a mailto). */
@@ -25,6 +33,16 @@ const StoreFile = z.object({
       since: z.string().min(1),
     }),
   ),
+  /** The Bark server notifications also go to (an app with no pushes of its own); its keys never leave this file. */
+  bark: z
+    .object({
+      server: z.string().min(1),
+      deviceKey: z.string().min(1),
+      encryptionKey: z.string().min(1).nullable(),
+      since: z.string().min(1),
+    })
+    .nullable()
+    .optional(),
 });
 type Store = z.infer<typeof StoreFile>;
 
@@ -98,6 +116,41 @@ export class PushService {
     };
   }
 
+  static #barkOf(store: Store): BarkSettings {
+    const bark = store.bark ?? null;
+    return bark === null
+      ? null
+      : { server: bark.server, encrypted: bark.encryptionKey !== null, since: bark.since };
+  }
+
+  bark(): Promise<BarkSettings> {
+    return this.#change((store) => PushService.#barkOf(store));
+  }
+
+  setBark(settings: BarkSetArgs): Promise<BarkSettings> {
+    return this.#change(async (store) => {
+      const next: Store = {
+        ...store,
+        bark: {
+          server: settings.server,
+          deviceKey: settings.deviceKey,
+          encryptionKey: settings.encryptionKey ?? null,
+          since: this.#now().toISOString(),
+        },
+      };
+      await this.#write(next);
+      return PushService.#barkOf(next);
+    });
+  }
+
+  removeBark(): Promise<BarkSettings> {
+    return this.#change(async (store) => {
+      if ((store.bark ?? null) === null) return null;
+      await this.#write({ ...store, bark: null });
+      return null;
+    });
+  }
+
   async publicKey(): Promise<string> {
     return (await this.#change((store) => store)).vapid.publicKey;
   }
@@ -131,10 +184,14 @@ export class PushService {
     });
   }
 
-  /** Sends `message` to every device (or the one at `endpoint`); returns how many took it and how many did not. */
+  /**
+   * Sends `message` to every device and to Bark (or to the one device at `endpoint` alone); returns how many took it
+   * and how many did not.
+   */
   async send(message: PushMessage, only?: string): Promise<{ sent: number; failed: number }> {
     const store = await this.#change((current) => current);
     const targets = store.devices.filter((each) => only === undefined || each.endpoint === only);
+    const bark = only === undefined ? (store.bark ?? null) : null;
     const payload = JSON.stringify({
       title: message.title,
       body: message.body,
@@ -144,14 +201,23 @@ export class PushService {
     });
     const gone: string[] = [];
     let sent = 0;
-    await Promise.all(
-      targets.map(async (target) => {
+    await Promise.all([
+      ...targets.map(async (target) => {
         const status = await this.#deliver(target, payload, store.vapid, message.tag);
         if (status >= 200 && status < 300) sent += 1;
         else if (status === 404 || status === 410) gone.push(target.endpoint);
         this.#options.log?.("push.sent", { device: target.device, status });
       }),
-    );
+      ...(bark === null
+        ? []
+        : [
+            (async () => {
+              const status = await this.#deliverBark(bark, message);
+              if (status >= 200 && status < 300) sent += 1;
+              this.#options.log?.("push.sent", { device: "Bark", status });
+            })(),
+          ]),
+    ]);
     if (gone.length > 0) {
       await this.#change(async (current) => {
         await this.#write({
@@ -160,7 +226,30 @@ export class PushService {
         });
       });
     }
-    return { sent, failed: targets.length - sent };
+    return { sent, failed: targets.length + (bark === null ? 0 : 1) - sent };
+  }
+
+  /** Bark's answer: its HTTP status, or 0 when it could not be reached or said no (`code` other than 200). */
+  async #deliverBark(bark: NonNullable<Store["bark"]>, message: PushMessage): Promise<number> {
+    try {
+      const request = barkRequest(bark, {
+        title: message.title,
+        body: message.body,
+        ...(message.chat === undefined ? {} : { chat: message.chat }),
+        ...(message.tag === undefined ? {} : { tag: message.tag }),
+      });
+      const answer = await this.#fetch(request.url, {
+        method: "POST",
+        headers: request.headers,
+        body: request.body,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!answer.ok) return answer.status;
+      const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
+      return said?.code === 200 ? answer.status : 0;
+    } catch {
+      return 0;
+    }
   }
 
   async #deliver(
@@ -198,6 +287,9 @@ export function createPushRegistration(push: PushService): PortRegistration {
     devices: (_args: unknown, _call: PortHandlerContext) => push.devices(),
     subscribe: (args: unknown, _call: PortHandlerContext) =>
       push.subscribe(args as PushSubscribeArgs),
+    bark: (_args: unknown, _call: PortHandlerContext) => push.bark(),
+    setBark: (args: unknown, _call: PortHandlerContext) => push.setBark(args as BarkSetArgs),
+    removeBark: (_args: unknown, _call: PortHandlerContext) => push.removeBark(),
     unsubscribe: (args: unknown, _call: PortHandlerContext) =>
       push.unsubscribe(args as { endpoint: string } | { id: string }),
     test: async (args: unknown, _call: PortHandlerContext) => {

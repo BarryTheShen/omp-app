@@ -36,6 +36,36 @@ export type PushDevice = z.infer<typeof PushDevice>;
 export const PushDevices = z.strictObject({ devices: z.array(PushDevice) });
 export type PushDevices = z.infer<typeof PushDevices>;
 
+/**
+ * Bark (an iPhone app that takes pushes from a server: https://github.com/Finb/Bark), for an app that cannot get pushes
+ * of its own (one signed with a free Apple ID, as the omp RN iPhone app): every notification the app sends also goes
+ * to this Bark server for this device key. With an encryption key (Bark's AES-CBC, 16, 24 or 32 characters, as set in
+ * the Bark app) its words travel encrypted end to end. Tapping it opens the chat in the omp RN app.
+ */
+export const BarkSetArgs = z.strictObject({
+  server: z
+    .string()
+    .max(400)
+    .regex(/^https?:\/\/[^\s/]+(\/\S*)?$/, "A Bark server is an http or https address."),
+  deviceKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{8,64}$/, "A Bark device key is 8 to 64 letters, digits, '-' or '_'."),
+  encryptionKey: z
+    .string()
+    .regex(
+      /^[\x21-\x7e]{16}$|^[\x21-\x7e]{24}$|^[\x21-\x7e]{32}$/,
+      "A Bark encryption key is 16, 24 or 32 characters, as set in the Bark app.",
+    )
+    .optional(),
+});
+export type BarkSetArgs = z.infer<typeof BarkSetArgs>;
+
+/** The Bark server set, without its device or encryption key; null when none is. */
+export const BarkSettings = z
+  .strictObject({ server: z.string().min(1), encrypted: z.boolean(), since: z.string().min(1) })
+  .nullable();
+export type BarkSettings = z.infer<typeof BarkSettings>;
+
 export const PushPort = definePort({
   name: "A0.push",
   methods: {
@@ -51,11 +81,17 @@ export const PushPort = definePort({
       ]),
       result: PushDevices,
     },
-    /** A test notification to every device, or to the one with this endpoint. */
+    /** A test notification to every device and Bark, or to the one device with this endpoint. */
     test: {
       args: z.strictObject({ endpoint: Endpoint.optional() }),
       result: z.strictObject({ sent: z.number().int(), failed: z.number().int() }),
     },
+    /** The Bark server notifications also go to. */
+    bark: { args: z.strictObject({}), result: BarkSettings },
+    /** Sets it, replacing the one before. */
+    setBark: { args: BarkSetArgs, result: BarkSettings },
+    /** Notifications stop going to Bark. */
+    removeBark: { args: z.strictObject({}), result: BarkSettings },
     /**
      * A notification to every device, from a program on the server's side (an agent's message to its person):
      * tapping it opens the chat named, else the app.
