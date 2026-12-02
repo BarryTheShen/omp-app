@@ -59,6 +59,7 @@ export function ChatDrawer({
   waiting,
   onDashboard,
   onOpenChatId,
+  onSettings,
 }: {
   list: ChatList;
   currentId: string | null;
@@ -70,6 +71,7 @@ export function ChatDrawer({
   onDashboard: () => void;
   /** A chat by its id: an inbox row. */
   onOpenChatId: (threadId: ThreadId) => void;
+  onSettings: () => void;
 }) {
   const insets = useSafeAreaInsets();
   // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
@@ -320,6 +322,14 @@ export function ChatDrawer({
               <Text style={styles.badgeText}>{inboxRows.length}</Text>
             </View>
           ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
+          onPress={onSettings}
+          style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
+        >
+          <Icon name="gearshape" size={16} color={colors.muted} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

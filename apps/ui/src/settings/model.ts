@@ -69,3 +69,18 @@ export function sections(
     .map((group) => ({ group, defs: defs.filter((def) => def.group === group) }))
     .filter((section) => section.defs.length > 0);
 }
+
+export interface Choice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
+export function choicesOf(def: SettingDef): readonly Choice[] {
+  return def.choices ?? (def.values ?? def.items ?? []).map((value) => ({ value, label: value }));
+}
+
+/** A control that takes the row's width, under its words (lists and JSON). */
+export function wide(def: SettingDef): boolean {
+  return !def.secret && (def.type === "array" || def.type === "record");
+}

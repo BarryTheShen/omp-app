@@ -33,6 +33,8 @@ import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { useInboxFeed } from "./inboxFeed";
+import { SettingsScreen } from "./SettingsScreen";
+import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
@@ -52,6 +54,8 @@ type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: undefined;
+  Settings: undefined;
+  SettingsTab: { readonly tabId: string; readonly title: string };
 };
 
 const Drawer = createDrawerNavigator();
@@ -225,6 +229,10 @@ export function Navigator({
             onOpenChatId={(threadId) => {
               openChat(threadId);
               navigation.navigate("Main", { screen: "Chat" });
+              navigation.closeDrawer();
+            }}
+            onSettings={() => {
+              navigation.navigate("Main", { screen: "Settings" });
               navigation.closeDrawer();
             }}
           />
@@ -410,6 +418,42 @@ export function Navigator({
                           folder,
                         })
                       }
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="Settings"
+                options={{
+                  title: "Settings",
+                  headerBackTitle: "Chat",
+                  fullScreenGestureEnabled: true,
+                }}
+              >
+                {({ navigation }) =>
+                  strip(
+                    <SettingsScreen
+                      client={client}
+                      folder={list.folder}
+                      onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="SettingsTab"
+                options={({ route }) => ({
+                  title: route.params.title,
+                  headerBackTitle: "Settings",
+                  fullScreenGestureEnabled: true,
+                })}
+              >
+                {({ route }) =>
+                  strip(
+                    <SettingsTabScreen
+                      client={client}
+                      folder={list.folder}
+                      tabId={route.params.tabId}
                     />,
                   )
                 }

@@ -522,6 +522,11 @@ await step(
   async () => flow("f16-plan"),
 );
 
+await step(
+  "F14: Settings: omp's tabs, a switch changed shows its Reset, Reset takes it back, the search finds a setting",
+  async () => flow("f14-settings"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
