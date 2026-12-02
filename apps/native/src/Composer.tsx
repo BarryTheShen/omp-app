@@ -68,6 +68,10 @@ import { MicButton, RecordingRow } from "./VoiceControls";
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
 const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 
+/** The input's height: one line at least, about seven at most (then it scrolls). */
+const INPUT_MIN = 24;
+const INPUT_MAX = 160;
+
 /** `next` before `current` in the box, a blank line between. */
 const joined = (next: string, current: string): string =>
   current === "" ? next : `${next}\n\n${current}`;
@@ -206,6 +210,18 @@ export function Composer({
   const [quick, setQuick] = useState(false);
   const [closing, setClosing] = useState(false);
   const box = useRef<TextInputInstance>(null);
+  // The input's height: its text's (24 to 160 pt), eased over 160 ms after the first measure. A box that dropped four
+  // lines in one frame after a send was a box-jump report (57 pt, 2026-12-02).
+  const inputHeight = useSharedValue(INPUT_MIN);
+  const measured = useRef(false);
+  const fitInput = (content: number) => {
+    const next = Math.min(Math.max(content, INPUT_MIN), INPUT_MAX);
+    if (!measured.current) {
+      measured.current = true;
+      inputHeight.value = next;
+    } else inputHeight.value = withTiming(next, { duration: 160 });
+  };
+  const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   const jumps = useBoxJumps(client, "chat");
   const menuOpen = menu.trigger !== null;
@@ -665,28 +681,34 @@ export function Composer({
             ))}
           </ScrollView>
         )}
-        <TextInput
-          ref={box}
-          onFocus={closeQuick}
-          style={styles.input}
-          value={text}
-          onChangeText={(next) => {
-            setText(next);
-            setProblem(null);
-          }}
-          selection={placeCaret ?? undefined}
-          onSelectionChange={({ nativeEvent }) => {
-            setCaret(nativeEvent.selection.end);
-            if (placeCaret !== null) setPlaceCaret(null);
-          }}
-          placeholder={
-            model === null ? "Ask omp" : `${model.name}${thinking === null ? "" : ` · ${thinking}`}`
-          }
-          placeholderTextColor={colors.muted}
-          multiline
-          accessibilityLabel="Message"
-          testID="message-box"
-        />
+        {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
+        <Animated.View style={inputHeightStyle}>
+          <TextInput
+            ref={box}
+            onFocus={closeQuick}
+            style={[styles.input, styles.inputFill]}
+            value={text}
+            onChangeText={(next) => {
+              setText(next);
+              setProblem(null);
+            }}
+            onContentSizeChange={({ nativeEvent }) => fitInput(nativeEvent.contentSize.height)}
+            selection={placeCaret ?? undefined}
+            onSelectionChange={({ nativeEvent }) => {
+              setCaret(nativeEvent.selection.end);
+              if (placeCaret !== null) setPlaceCaret(null);
+            }}
+            placeholder={
+              model === null
+                ? "Ask omp"
+                : `${model.name}${thinking === null ? "" : ` · ${thinking}`}`
+            }
+            placeholderTextColor={colors.muted}
+            multiline
+            accessibilityLabel="Message"
+            testID="message-box"
+          />
+        </Animated.View>
         <RecordingRow client={client} owner="chat" />
         <View style={styles.bar}>
           <Pressable
@@ -832,7 +854,8 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
   },
-  input: { maxHeight: 160, minHeight: 24, color: colors.text, fontSize: 17, paddingTop: 0 },
+  input: { color: colors.text, fontSize: 17, paddingTop: 0 },
+  inputFill: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
   grow: { flex: 1 },
   plus: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
