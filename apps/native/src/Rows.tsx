@@ -423,12 +423,39 @@ function UserMessage({
   );
 }
 
-const mark = (tone: string): string => (tone === "err" ? "✕" : "✓");
+/** One row of a notice, as the web's `tr-job-row`: a mark in its tone, omp's words, a dim tag, the id, a dim note. */
+interface NoticeRowView {
+  readonly tone: "ok" | "err" | "muted";
+  readonly text: string;
+  readonly tag?: string;
+  readonly id: string;
+  readonly note?: string;
+}
+
+function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
+  const tone =
+    row.tone === "err"
+      ? webColor("--err", colors.danger)
+      : row.tone === "ok"
+        ? webColor("--ok", "#6fbf86")
+        : colors.muted;
+  return (
+    <Text style={styles.noticeRow}>
+      {lead === undefined ? null : <Text style={styles.noticeChev}>{lead}</Text>}
+      <Text style={{ color: tone }}>{row.tone === "err" ? "✕ " : "✓ "}</Text>
+      <Text style={row.tone === "err" ? { color: tone } : undefined}>{row.text}</Text>
+      {row.tag === undefined ? null : <Text style={styles.noticeDim}>{` ${row.tag}`}</Text>}
+      <Text style={styles.noticeId}>{` ${row.id}`}</Text>
+      {row.note === undefined ? null : <Text style={styles.noticeDim}>{` (${row.note})`}</Text>}
+    </Text>
+  );
+}
 
 /**
  * One of omp's messages, or a notice something other than the person put into the chat, as the web draws it
- * (`Transcript.tsx` `Note`, `JobNotice`): under its heading, folded to one line when longer (`noticeFolds`), a tap opens
- * the rest; a finished background job as its rows, what it delivered folded under them.
+ * (`Transcript.tsx` `Note`, `JobNotice`, transcript.css `tr-custom`): under its heading in the text's colour, folded to
+ * one line when longer (`noticeFolds`), a tap opens the rest; a finished background job as its rows (a ✓ or ✕ in the
+ * theme's ok or error colour, the job's type dim, its id in the accent), what it delivered folded under them.
  */
 function Notice({
   customType,
@@ -443,30 +470,38 @@ function Notice({
   const note: NoticeView = job
     ? { known: true, rows: [], body: deliveredText(content) }
     : describeNotice(customType, details, contentText(content));
-  const rows = job
-    ? jobRows(details).map(
-        (row) =>
-          `${mark(row.tone)} ${row.text} [${row.type}] ${row.jobId}${row.duration === undefined ? "" : ` (${row.duration})`}`,
-      )
-    : note.rows.map(
-        (row) =>
-          `${mark(row.tone)} ${row.text} ${row.name}${row.exit === undefined ? "" : ` (exit ${row.exit})`}${row.duration === undefined ? "" : ` (${row.duration})`}`,
-      );
+  const rows: NoticeRowView[] = job
+    ? jobRows(details).map((row) => ({
+        tone: row.tone,
+        text: row.text,
+        tag: `[${row.type}]`,
+        id: row.jobId,
+        ...(row.duration === undefined ? {} : { note: row.duration }),
+      }))
+    : note.rows.map((row) => ({
+        tone: row.tone,
+        text: row.text,
+        id: row.name,
+        ...(row.exit === undefined && row.duration === undefined
+          ? {}
+          : {
+              note: [row.exit === undefined ? null : `exit ${row.exit}`, row.duration ?? null]
+                .filter((part) => part !== null)
+                .join(", "),
+            }),
+      }));
   const heading = note.heading ?? (note.known ? undefined : customType);
   const folds = job ? note.body.trim() !== "" : noticeFolds(note);
   const [open, setOpen] = useRecyclingState(false, [note.body]);
   const toggled = useContext(ReaderToggleContext);
+  const chevron = open ? "⌄ " : "› ";
   const body =
     note.body.trim() === "" || (folds && !open) ? null : job ? (
       <Text style={styles.callCode}>{note.body}</Text>
     ) : (
       <Md text={note.body} />
     );
-  const rowLines = rows.map((line) => (
-    <Text key={line} style={styles.noticeRow}>
-      {line}
-    </Text>
-  ));
+  const rowLines = rows.map((row) => <NoticeRowLine key={`${row.id}:${row.text}`} row={row} />);
   if (!folds)
     return (
       <View style={styles.notice}>
@@ -489,16 +524,17 @@ function Notice({
       >
         {heading === undefined ? (
           <View style={styles.noticeRows}>
-            {rows.map((line, index) => (
-              <Text key={line} style={styles.noticeRow}>
-                {index === 0 ? (open ? "▾ " : "▸ ") : "   "}
-                {line}
-              </Text>
+            {rows.map((row, index) => (
+              <NoticeRowLine
+                key={`${row.id}:${row.text}`}
+                row={row}
+                lead={index === 0 ? chevron : "   "}
+              />
             ))}
           </View>
         ) : (
           <Text style={styles.noticeHead} numberOfLines={open ? undefined : 1}>
-            {open ? "▾ " : "▸ "}
+            <Text style={styles.noticeChev}>{chevron}</Text>
             {heading}
             {open ? null : <Text style={styles.noticeStart}>{`  ${noticeStart(note.body)}`}</Text>}
           </Text>
@@ -883,17 +919,16 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
   tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
   file: { color: colors.muted, fontSize: 14 },
-  notice: {
-    borderLeftWidth: 3,
-    borderLeftColor: colors.border,
-    paddingLeft: 10,
-    gap: 2,
-  },
-  noticeHead: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  // As the web's `tr-custom` (transcript.css): no frame or bar, the heading in the text's colour.
+  notice: { gap: 4 },
+  noticeHead: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  noticeChev: { color: colors.muted, fontWeight: "400" },
   noticeToggle: { minHeight: 32, justifyContent: "center" },
   noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   noticeRows: { gap: 2 },
-  noticeRow: { color: colors.muted, fontSize: 13 },
+  noticeRow: { color: colors.text, fontSize: 13 },
+  noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
+  noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
   // Above the box it floats over the list's last rows: on the paused row's surface, so neither reads through the other.
   aboveBox: {
