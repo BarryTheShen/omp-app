@@ -1,5 +1,6 @@
-# The chat's details: the chat menu opens them; each tab shows (Usage, Agents, Progress, Jobs, Questions); /btw in the
-# box asks a side question and opens it there.
+# The chat's details: the chat menu opens them; each tab shows (Usage, Agents, Progress, Jobs, Workbench, Questions,
+# Files, Ports, Browser, Agent access; the tab bar brings each one chosen to its start, and the next ones into view);
+# /btw in the box asks a side question and opens it there.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -41,11 +42,36 @@ appId: app.ompapp.native
     visible: "No background jobs"
     timeout: 10000
 - assertVisible: "Pause all chats"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "No open thread in this chat."
+    timeout: 15000
+- takeScreenshot: f9-workbench
 - tapOn: "Questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 15000
 - takeScreenshot: f9-questions
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "New file"
+    timeout: 15000
+- takeScreenshot: f9-files
+- tapOn: "Ports"
+- extendedWaitUntil:
+    visible: "(Started by your chats, or shared|This server can't share pages yet.*)"
+    timeout: 15000
+- takeScreenshot: f9-ports
+- tapOn: "Browser"
+- extendedWaitUntil:
+    visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
+    timeout: 15000
+- takeScreenshot: f9-browser
+- tapOn: "Agent access"
+- extendedWaitUntil:
+    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    timeout: 15000
+- takeScreenshot: f9-access
 - tapOn: "Close the details"
 - tapOn:
     id: "message-box"

@@ -11,6 +11,7 @@ import {
   splitHostContext,
   type ThreadId,
   type WorkspaceRelativePath,
+  type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -71,6 +72,8 @@ export function ChatScreen({
   onWorkbench,
   onFiles,
   onOpenFile,
+  onOpenThread,
+  onOpenChat,
   onServer,
   draft,
   onDraft,
@@ -90,6 +93,10 @@ export function ChatScreen({
   onFiles: (folder: FolderPath) => void;
   /** A link in the chat to one of its folder's files. */
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** A Workbench thread (from the details' Workbench tab). */
+  onOpenThread: (thread: WorkThreadSummary) => void;
+  /** Another chat (from the details' Agent access tab). */
+  onOpenChat: (threadId: ThreadId) => void;
   onServer: () => void;
   /** What was typed in this chat before, and where what is typed now is kept. */
   draft: string;
@@ -518,10 +525,15 @@ export function ChatScreen({
           closeLabel="Back to the chat"
         >
           <DetailsPanel
+            client={client}
             chat={chat}
+            folder={target.folder}
             tab={details ?? firstTab}
             onTab={setDetails}
             onClose={() => setDetails(null)}
+            onOpenThread={onOpenThread}
+            onOpenFile={onOpenFile}
+            onOpenChat={onOpenChat}
           />
         </RightPanel>
         <PopMenu

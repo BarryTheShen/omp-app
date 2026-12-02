@@ -1,23 +1,53 @@
 /**
  * The chat's details, as the omp app's phone shows them (ⓘ): its progress (goal, omp's todo list, plan mode), its agents,
- * and the panels after them, on tabs, in the panel that slides in from the right over the chat (`RightPanel`).
+ * and the omp app's other panels after them (Workbench, Files, Ports, Browser, Agent access), on tabs, in the panel that
+ * slides in from the right over the chat (`RightPanel`).
  */
+import type { AppClient } from "@omp-app/client";
+import type {
+  FolderPath,
+  ThreadId,
+  WorkspaceRelativePath,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
+import { AccessTab } from "./AccessTab";
 import { AgentView, agentName, isRunning } from "./AgentView";
+import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
+import { FilesScreen } from "./FilesScreen";
 import { GoalCard } from "./GoalCard";
 import { JobsTab } from "./JobsTab";
+import { PortsTab } from "./PortsTab";
 import { QuestionsTab } from "./QuestionsTab";
 import { colors } from "./theme";
 import { UsageTab } from "./UsageTab";
+import { WorkbenchScreen } from "./WorkbenchScreen";
 
-export type DetailsTab = "usage" | "agents" | "progress" | "jobs" | "questions";
+export type DetailsTab =
+  | "usage"
+  | "agents"
+  | "progress"
+  | "jobs"
+  | "workbench"
+  | "questions"
+  | "files"
+  | "ports"
+  | "browser"
+  | "access";
 
 /** In the omp app's order. */
 const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
@@ -25,25 +55,53 @@ const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
   { id: "agents", title: "Agents" },
   { id: "progress", title: "Progress" },
   { id: "jobs", title: "Jobs" },
+  { id: "workbench", title: "Workbench" },
   { id: "questions", title: "Questions" },
+  { id: "files", title: "Files" },
+  { id: "ports", title: "Ports" },
+  { id: "browser", title: "Browser" },
+  { id: "access", title: "Agent access" },
 ];
 
 export function DetailsPanel({
+  client,
   chat,
+  folder,
   tab,
   onTab,
   onClose,
+  onOpenThread,
+  onOpenFile,
+  onOpenChat,
 }: {
+  client: AppClient;
   chat: NativeChat;
+  /** The chat's folder: the Files tab's. */
+  folder: FolderPath | null;
   tab: DetailsTab;
   onTab: (tab: DetailsTab) => void;
   onClose: () => void;
+  /** A Workbench thread, opened over the chat. */
+  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** Another chat (one an agent-access command ran from). */
+  onOpenChat: (threadId: ThreadId) => void;
 }) {
   const insets = useSafeAreaInsets();
   // The agent the Agents tab shows in full (its Agent Hub view), by id; null for the list.
   const [agentId, setAgentId] = useState<string | null>(null);
+  // The folder the Files tab shows, in the chat's folder ("" for the folder itself).
+  const [dir, setDir] = useState("");
   const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
+  const threadId = chat.threadId;
+  // Ten tabs are wider than a phone: the bar brings the chosen one to its start, and the ones after it into view.
+  const bar = useRef<ScrollViewInstance>(null);
+  const tabAt = useRef(new Map<DetailsTab, number>()).current;
+  useEffect(() => {
+    const x = tabAt.get(tab);
+    if (x !== undefined) bar.current?.scrollTo({ x: Math.max(0, x - 24), animated: true });
+  }, [tab, tabAt]);
   return (
     <View style={[styles.panel, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.head}>
@@ -59,6 +117,8 @@ export function DetailsPanel({
         </Pressable>
       </View>
       <ScrollView
+        ref={bar}
+        testID="details-tabs"
         horizontal
         showsHorizontalScrollIndicator={false}
         // Its own height only: in the right panel's column a horizontal list otherwise grows to fill it, and its tabs
@@ -70,6 +130,7 @@ export function DetailsPanel({
         {TABS.map((item) => (
           <Pressable
             key={item.id}
+            onLayout={(event) => tabAt.set(item.id, event.nativeEvent.layout.x)}
             accessibilityRole="tab"
             accessibilityState={{ selected: item.id === tab }}
             onPress={() => onTab(item.id)}
@@ -81,6 +142,44 @@ export function DetailsPanel({
       </ScrollView>
       {agent !== undefined ? (
         <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
+      ) : tab === "workbench" ? (
+        threadId === null ? (
+          <Text style={[styles.empty, styles.pad]}>
+            This chat's Workbench opens once it has its first reply.
+          </Text>
+        ) : (
+          <WorkbenchScreen client={client} chatId={threadId} onOpen={onOpenThread} />
+        )
+      ) : tab === "files" ? (
+        folder === null ? (
+          <Text style={[styles.empty, styles.pad]}>This chat has no folder.</Text>
+        ) : (
+          <View style={styles.fill}>
+            {dir === "" ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Up one folder"
+                onPress={() => setDir(dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "")}
+                style={({ pressed }) => [styles.up, pressed && styles.pressed]}
+              >
+                <Icon name="chevron.left" size={13} color={colors.accent} />
+                <Text style={styles.upText} numberOfLines={1}>
+                  {dir}
+                </Text>
+              </Pressable>
+            )}
+            <FilesScreen
+              key={dir}
+              client={client}
+              folder={folder}
+              dir={dir}
+              onOpenFile={(path) => onOpenFile(folder, path)}
+              onOpenDir={setDir}
+            />
+          </View>
+        )
+      ) : tab === "browser" ? (
+        <BrowserTab client={client} />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           {tab === "progress" ? (
@@ -99,6 +198,14 @@ export function DetailsPanel({
             <QuestionsTab chat={chat} />
           ) : tab === "usage" ? (
             <UsageTab chat={chat} />
+          ) : tab === "ports" ? (
+            <View style={[styles.pad, styles.padTop]}>
+              <PortsTab client={client} />
+            </View>
+          ) : tab === "access" ? (
+            <View style={[styles.pad, styles.padTop]}>
+              <AccessTab client={client} onOpenChat={onOpenChat} />
+            </View>
           ) : null}
         </ScrollView>
       )}
@@ -285,6 +392,18 @@ const styles = StyleSheet.create({
   tabText: { color: colors.muted, fontSize: 15 },
   tabTextOn: { color: colors.text, fontWeight: "600" },
   body: { paddingBottom: 40 },
+  fill: { flex: 1 },
+  pad: { paddingHorizontal: 16 },
+  padTop: { paddingTop: 12 },
+  empty: { color: colors.muted, fontSize: 14, lineHeight: 20, paddingTop: 14 },
+  up: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 16,
+    minHeight: 36,
+  },
+  upText: { flex: 1, color: colors.accent, fontSize: 14 },
   section: {
     gap: 10,
     paddingHorizontal: 16,

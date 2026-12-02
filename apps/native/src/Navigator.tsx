@@ -404,6 +404,15 @@ export function Navigator({
                         }
                         onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
                         onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                        onOpenThread={(thread) =>
+                          navigation.push("Thread", {
+                            id: thread.id,
+                            title: thread.title,
+                            chatId: current.threadId,
+                            folder: current.target.folder,
+                          })
+                        }
+                        onOpenChat={showChat}
                         onServer={onForget}
                         draft={drafts.get(current.key) ?? ""}
                         onDraft={(text) => {

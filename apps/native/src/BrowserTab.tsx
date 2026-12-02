@@ -1,0 +1,507 @@
+/**
+ * The app's own browser, as the omp app's Browser panel shows it: which browser chats use, the pages of the Chrome on
+ * the server's machine, an address bar, and the page in front, live. A tap on the page is a click there, a drag scrolls
+ * it, and the field under it types into it.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  type BrowserFrame,
+  type BrowserGo,
+  type BrowserInput,
+  BrowserPort,
+  type BrowserStatus,
+  type BrowserTarget,
+} from "@omp-app/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Image,
+  type LayoutChangeEvent,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Icon, type IconName } from "./chrome";
+import { Button, kit } from "./dashboard/kit";
+import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
+import { colors } from "./theme";
+
+const TARGETS: readonly {
+  readonly id: BrowserTarget;
+  readonly title: string;
+  readonly said: string;
+}[] = [
+  {
+    id: "off",
+    title: "omp's hidden one",
+    said: "A browser omp runs out of sight on the app's computer, signed in to nothing.",
+  },
+  {
+    id: "app",
+    title: "The one shown here",
+    said: "The browser below, on the app's computer: sign in to sites in it, and watch chats use it or take over.",
+  },
+  {
+    id: "edge",
+    title: "Your own browser",
+    said: "The browser on your own computer: Chrome, Edge or another Chromium browser with omp's relay extension, signed in as you.",
+  },
+];
+
+export function BrowserTab({ client }: { client: AppClient }) {
+  const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState<BrowserTarget | null>(null);
+  const [starting, setStarting] = useState(false);
+  // Reads may answer out of order: only the newest asked shows.
+  const asked = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++asked.current;
+    client
+      .port(BrowserPort)
+      .status({})
+      .then(
+        (next) => {
+          if (mine !== asked.current) return;
+          setStatus(next);
+          setProblem(null);
+        },
+        (failure: unknown) => {
+          if (mine !== asked.current) return;
+          setProblem(
+            isUnknownPort(failure)
+              ? "This server has no browser yet: it needs the app's next update."
+              : `Could not reach the app's browser: ${sayFailure(failure)}`,
+          );
+        },
+      );
+  }, [client]);
+  useReadOnChange(client, BrowserPort, read);
+  const fail = useCallback((failure: unknown) => setProblem(sayFailure(failure)), []);
+  const choose = (target: BrowserTarget): void => {
+    setChoosing(target);
+    asked.current += 1;
+    client
+      .port(BrowserPort)
+      .setTarget({ target })
+      .then(setStatus, fail)
+      .finally(() => setChoosing(null));
+  };
+
+  if (status === null)
+    return (
+      <Text style={[kit.muted, styles.pad]}>{problem ?? "Looking for the app's browser…"}</Text>
+    );
+  const { app, edge } = status;
+  const target = choosing ?? status.target;
+  // The page in front is the one that draws and takes input; none known: the first.
+  const shown = app.tabs.find((each) => each.id === app.front) ?? app.tabs[0] ?? null;
+  return (
+    <View style={styles.tab}>
+      <View style={styles.pad}>
+        {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+        <Text style={kit.note}>Chats use</Text>
+        <View style={styles.segments} accessibilityRole="radiogroup">
+          {TARGETS.map((each) => (
+            <Pressable
+              key={each.id}
+              accessibilityRole="radio"
+              accessibilityState={{
+                selected: each.id === target,
+                disabled: each.id === "app" && !app.available,
+              }}
+              disabled={each.id === "app" && !app.available}
+              onPress={() => each.id !== target && choose(each.id)}
+              style={[styles.segment, each.id === target && styles.segmentOn]}
+            >
+              <Text style={[styles.segmentText, each.id === target && styles.segmentTextOn]}>
+                {each.title}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={kit.note}>{TARGETS.find((each) => each.id === target)?.said}</Text>
+        {target === "edge" || edge.problem !== null ? (
+          <Text style={edge.problem === null ? kit.note : kit.problem}>
+            {edge.problem ??
+              (edge.connected
+                ? `Your browser is connected${edge.browser === null ? "" : ` (${edge.browser})`}: ${edge.tabs.length} tab${edge.tabs.length === 1 ? "" : "s"}.`
+                : edge.carried
+                  ? "Waiting for the browser's relay extension to connect."
+                  : "Waiting for your computer: its desktop app carries its browser here, or run omp-app relay with this server's address there.")}
+          </Text>
+        ) : null}
+      </View>
+      {!app.running ? (
+        <View style={styles.pad}>
+          <Text style={kit.muted}>
+            {app.available
+              ? "The app's own browser runs on the server's machine: you sign in to your sites in it, and your chats can use it."
+              : (app.problem ?? "The app's browser is not available here.")}
+          </Text>
+          {app.available ? (
+            <View style={kit.row}>
+              <Button
+                label={starting ? "Starting…" : "Start the browser"}
+                primary
+                disabled={starting}
+                onPress={() => {
+                  setStarting(true);
+                  client
+                    .port(BrowserPort)
+                    .start({})
+                    .then(setStatus, fail)
+                    .finally(() => setStarting(false));
+                }}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.pagesBar}
+            contentContainerStyle={styles.pages}
+            accessibilityRole="tablist"
+            accessibilityLabel="Pages"
+          >
+            {app.tabs.map((page) => (
+              <View key={page.id} style={[styles.page, page.id === shown?.id && styles.pageOn]}>
+                <Pressable
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: page.id === shown?.id }}
+                  onPress={() =>
+                    void client.port(BrowserPort).show({ id: page.id }).then(read, fail)
+                  }
+                >
+                  <Text style={styles.pageText} numberOfLines={1}>
+                    {page.title || page.url || "New page"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Close ${page.title || "the page"}`}
+                  hitSlop={6}
+                  onPress={() => void client.port(BrowserPort).close({ id: page.id }).catch(fail)}
+                >
+                  <Icon name="xmark" size={10} color={colors.muted} />
+                </Pressable>
+              </View>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="New page"
+              hitSlop={6}
+              onPress={() => void client.port(BrowserPort).open({ url: "" }).then(read, fail)}
+              style={styles.newPage}
+            >
+              <Icon name="plus" size={14} color={colors.text} />
+            </Pressable>
+          </ScrollView>
+          <AddressBar client={client} id={shown?.id ?? null} url={shown?.url ?? ""} onFail={fail} />
+          {shown === null ? (
+            <Text style={[kit.muted, styles.pad]}>No page is open.</Text>
+          ) : (
+            <LiveView
+              key={shown.id}
+              client={client}
+              id={shown.id}
+              title={shown.title}
+              onFail={fail}
+            />
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+function AddressBar({
+  client,
+  id,
+  url,
+  onFail,
+}: {
+  client: AppClient;
+  /** The page shown; null when none is open, and an address entered then opens one. */
+  id: string | null;
+  url: string;
+  onFail: (failure: unknown) => void;
+}) {
+  const [typed, setTyped] = useState(url);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) setTyped(url === "about:blank" ? "" : url);
+  }, [url, editing]);
+  const go = (to: BrowserGo): void => {
+    if (id !== null) void client.port(BrowserPort).go({ id, to }).catch(onFail);
+  };
+  const enter = (): void => {
+    const address = typed.trim();
+    if (address === "") return;
+    if (id === null) void client.port(BrowserPort).open({ url: address }).catch(onFail);
+    else go({ kind: "url", url: address });
+  };
+  const arrow = (icon: IconName, label: string, to: BrowserGo) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: id === null }}
+      disabled={id === null}
+      hitSlop={6}
+      onPress={() => go(to)}
+      style={({ pressed }) => [styles.arrow, (pressed || id === null) && styles.dim]}
+    >
+      <Icon name={icon} size={15} color={colors.text} />
+    </Pressable>
+  );
+  return (
+    <View style={styles.address}>
+      {arrow("chevron.left", "Back", { kind: "back" })}
+      {arrow("chevron.right", "Forward", { kind: "forward" })}
+      {arrow("arrow.clockwise", "Reload", { kind: "reload" })}
+      <TextInput
+        accessibilityLabel="Address"
+        value={typed}
+        placeholder="Type an address"
+        placeholderTextColor={colors.muted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="go"
+        selectTextOnFocus
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
+        onChangeText={setTyped}
+        onSubmitEditing={enter}
+        style={styles.field}
+      />
+    </View>
+  );
+}
+
+/** A point of a view `box` big in the page's pixels, as `drawn` was drawn. */
+function pageAt(
+  drawn: BrowserFrame | null,
+  box: { readonly width: number; readonly height: number },
+  x: number,
+  y: number,
+): { x: number; y: number } {
+  if (drawn === null || box.width === 0 || box.height === 0) return { x: 0, y: 0 };
+  return { x: (x / box.width) * drawn.width, y: (y / box.height) * drawn.height };
+}
+
+const ENTER_DOWN: BrowserInput = {
+  kind: "key",
+  type: "keyDown",
+  key: "Enter",
+  code: "Enter",
+  keyCode: 13,
+  text: "\r",
+  modifiers: 0,
+};
+const ENTER_UP: BrowserInput = {
+  kind: "key",
+  type: "keyUp",
+  key: "Enter",
+  code: "Enter",
+  keyCode: 13,
+  modifiers: 0,
+};
+
+/** The page in front, live: drawn at the tab's size, a tap clicks it, a drag scrolls it, the field types into it. */
+function LiveView({
+  client,
+  id,
+  title,
+  onFail,
+}: {
+  client: AppClient;
+  id: string;
+  title: string;
+  onFail: (failure: unknown) => void;
+}) {
+  const [frame, setFrame] = useState<BrowserFrame | null>(null);
+  const [typing, setTyping] = useState("");
+  const box = useRef({ width: 0, height: 0 });
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  const send = useCallback(
+    (input: BrowserInput) => void client.port(BrowserPort).input({ id, input }).catch(onFail),
+    [client, id, onFail],
+  );
+  // Its frames, while the tab shows it.
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | null = null;
+    client
+      .subscribe(BrowserPort, "frame", { scope: id, onEvent: (next) => live && setFrame(next) })
+      .then((subscription) => {
+        stop = () => void subscription.unsubscribe();
+        if (!live) stop();
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [client, id]);
+  // The page is drawn at the view's size (the server takes 200 points at least).
+  const sizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(sizeTimer.current), []);
+  const onLayout = (event: LayoutChangeEvent): void => {
+    const { width, height } = event.nativeEvent.layout;
+    box.current = { width, height };
+    clearTimeout(sizeTimer.current);
+    sizeTimer.current = setTimeout(() => {
+      void client
+        .port(BrowserPort)
+        .view({
+          id,
+          width: Math.max(200, Math.round(width)),
+          height: Math.max(200, Math.round(height)),
+        })
+        .catch(() => undefined);
+    }, 150);
+  };
+  const last = useRef({ x: 0, y: 0 });
+  const gestures = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        // The page keeps the gesture: the panel's scroll and swipe do not take it over.
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (event) => {
+          last.current = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+        },
+        onPanResponderMove: (event, state) => {
+          if (Math.hypot(state.dx, state.dy) < 8) return;
+          const { locationX, locationY } = event.nativeEvent;
+          const deltaX = last.current.x - locationX;
+          const deltaY = last.current.y - locationY;
+          last.current = { x: locationX, y: locationY };
+          const at = pageAt(frameRef.current, box.current, locationX, locationY);
+          send({ kind: "wheel", ...at, deltaX, deltaY, modifiers: 0 });
+        },
+        onPanResponderRelease: (event, state) => {
+          if (Math.hypot(state.dx, state.dy) >= 8) return;
+          const { locationX, locationY } = event.nativeEvent;
+          const at = pageAt(frameRef.current, box.current, locationX, locationY);
+          const click = { button: "left", clickCount: 1, modifiers: 0, ...at } as const;
+          send({ kind: "mouse", type: "mousePressed", ...click });
+          send({ kind: "mouse", type: "mouseReleased", ...click });
+        },
+      }),
+    [send],
+  );
+  return (
+    <View style={styles.live}>
+      <View
+        style={styles.screen}
+        onLayout={onLayout}
+        accessibilityLabel={`Page: ${title || "new page"}`}
+        {...gestures.panHandlers}
+      >
+        {frame === null ? (
+          <Text style={[kit.note, styles.pad]}>Drawing the page…</Text>
+        ) : (
+          <Image
+            source={{ uri: `data:image/jpeg;base64,${frame.data}` }}
+            style={styles.picture}
+            resizeMode="stretch"
+            fadeDuration={0}
+          />
+        )}
+      </View>
+      <TextInput
+        accessibilityLabel="Type into the page"
+        value={typing}
+        placeholder="Type into the page, then Return"
+        placeholderTextColor={colors.muted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="send"
+        onChangeText={setTyping}
+        onSubmitEditing={() => {
+          if (typing !== "") send({ kind: "text", text: typing });
+          send(ENTER_DOWN);
+          send(ENTER_UP);
+          setTyping("");
+        }}
+        style={[styles.field, styles.typeField]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tab: { flex: 1, gap: 8 },
+  pad: { paddingHorizontal: 16, gap: 8 },
+  segments: {
+    flexDirection: "row",
+    gap: 2,
+    padding: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 34,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segmentOn: { backgroundColor: colors.surface },
+  segmentText: { color: colors.muted, fontSize: 12, textAlign: "center" },
+  segmentTextOn: { color: colors.text, fontWeight: "600" },
+  pagesBar: { flexGrow: 0, flexShrink: 0 },
+  pages: { gap: 6, paddingHorizontal: 16, alignItems: "center" },
+  page: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: 180,
+    paddingHorizontal: 10,
+    minHeight: 30,
+    borderRadius: 8,
+  },
+  pageOn: { backgroundColor: colors.surface },
+  pageText: { color: colors.text, fontSize: 12, maxWidth: 140 },
+  newPage: { padding: 6 },
+  address: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+  },
+  arrow: { padding: 6 },
+  dim: { opacity: 0.4 },
+  field: {
+    flex: 1,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.text,
+    fontSize: 13,
+  },
+  live: { flex: 1, gap: 6, paddingBottom: 8 },
+  screen: {
+    flex: 1,
+    marginHorizontal: 12,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: "#ffffff",
+  },
+  picture: { width: "100%", height: "100%" },
+  typeField: { flex: 0, marginHorizontal: 12 },
+});
