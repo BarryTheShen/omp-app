@@ -286,13 +286,30 @@ describe("Workbench's tools, as the server answers them", () => {
 
     // A title the person typed when opening it is theirs from the start: no nag.
     const typed = await store.open(
-      { title: "Rename threads", kind: "new", text: "", owner: OWNER.threadId },
+      { title: "Rename threads", kind: "new", text: "", owner: OWNER.threadId, fromMessage: false },
       { kind: "person" },
     );
     expect(typed.named).toBe("person");
     expect(
       words(await call(OWNER, "thread_update", { id: typed.id, text: "On it." })),
     ).not.toContain("its title is the start");
+
+    // A thread from before the box said so: titled by how its message starts and opened with no kind, it is the box's;
+    // one with a kind or a title of its own is the person's name.
+    const older = (title: string, kind: "new" | "bug", text: string) =>
+      store.open({ title, kind, text, owner: OWNER.threadId }, { kind: "person" });
+    expect(
+      (
+        await older(
+          "For workbenches, make it so…",
+          "new",
+          "For workbenches, make it so that you can rename",
+        )
+      ).named,
+    ).toBe("first-words");
+    expect((await older("When is the job app done?", "new", "")).named).toBe("first-words");
+    expect((await older("Slow list", "new", "The chat list takes 30 s")).named).toBe("person");
+    expect((await older("Slow list…", "bug", "Slow list takes 30 s")).named).toBe("person");
   });
 
   test("a question a later step made moot is withdrawn: it waits on nobody and never reads as the person's answer", async () => {

@@ -334,7 +334,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (to.kind === "main" && owner === null)
           throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
         const summary = await store.open(
-          { title, kind, text, owner, ...(fromMessage === true ? { fromMessage } : {}) },
+          // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
+          { title, kind, text, owner, fromMessage: fromMessage === true },
           PERSON,
           images,
         );
