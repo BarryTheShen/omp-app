@@ -431,6 +431,7 @@ export function Navigator({
                         target={current.target}
                         title={title}
                         status={status}
+                        onReconnect={state === "reconnecting" ? () => client.reconnectNow() : null}
                         onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
                         onNew={() => startNew()}
                         onThread={(threadId) =>

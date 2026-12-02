@@ -77,6 +77,7 @@ export function ChatScreen({
   target,
   title,
   status,
+  onReconnect,
   onMenu,
   onNew,
   onThread,
@@ -97,6 +98,11 @@ export function ChatScreen({
   title: string;
   /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
   status: string | null;
+  /**
+   * While the link is reconnecting: tries again at once (the web banner's Reconnect now). The name's chip then does
+   * that instead of opening the chat's menu, and says so.
+   */
+  onReconnect: (() => void) | null;
   onMenu: () => void;
   onNew: () => void;
   /** The chat's id once the server gave it (a new chat gets one when it opens). */
@@ -556,8 +562,12 @@ export function ChatScreen({
                             <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
                             <Pressable
                               accessibilityRole="button"
-                              accessibilityLabel={`${status ?? title}, chat menu`}
-                              onPress={() => setMenuOpen(true)}
+                              accessibilityLabel={
+                                onReconnect !== null
+                                  ? `${status ?? title}, tap to reconnect now`
+                                  : `${status ?? title}, chat menu`
+                              }
+                              onPress={onReconnect ?? (() => setMenuOpen(true))}
                               style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
                             >
                               <Glass style={styles.chip}>
@@ -565,9 +575,15 @@ export function ChatScreen({
                                   numberOfLines={1}
                                   style={[styles.chipText, status !== null && styles.chipStatus]}
                                 >
-                                  {status ?? title}
+                                  {onReconnect !== null
+                                    ? `${status ?? ""} Tap to retry`
+                                    : (status ?? title)}
                                 </Text>
-                                <Icon name="chevron.down" size={10} color={colors.muted} />
+                                {onReconnect !== null ? (
+                                  <Icon name="arrow.clockwise" size={10} color={colors.muted} />
+                                ) : (
+                                  <Icon name="chevron.down" size={10} color={colors.muted} />
+                                )}
                               </Glass>
                             </Pressable>
                             <View style={styles.topRight}>
