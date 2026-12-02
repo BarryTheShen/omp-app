@@ -56,6 +56,7 @@ import { QuestionCard } from "./Questions";
 import { RightPanel, useRightPanel } from "./RightPanel";
 import {
   ActivityContext,
+  AgentsContext,
   EditContext,
   NoticeActionsContext,
   ReaderToggleContext,
@@ -312,6 +313,10 @@ export function ChatScreen({
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
+  // A subagent a tool step's row asked to show: the details panel opens on Agents with it.
+  const [agentAsk, setAgentAsk] = useState<{ readonly id: string; readonly at: number } | null>(
+    null,
+  );
   useEffect(() => {
     onDetails(details !== null);
   }, [details, onDetails]);
@@ -367,6 +372,17 @@ export function ChatScreen({
       destructive: true,
     },
   ];
+  const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
+  const agentLinks = useMemo(
+    () => ({
+      ids: agentIds,
+      open: (id: string) => {
+        setDetails("agents");
+        setAgentAsk({ id, at: Date.now() });
+      },
+    }),
+    [agentIds],
+  );
   const noticeActions = useMemo(
     () => ({
       dismiss: (id: number) => chat.store.dismissNotice(id),
@@ -386,220 +402,230 @@ export function ChatScreen({
             <ShellStopContext.Provider value={stopShell}>
               <ActivityContext.Provider value={snapshot.activity}>
                 <NoticeActionsContext.Provider value={noticeActions}>
-                  <ReaderToggleContext.Provider value={readerToggled}>
-                    {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                    <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
-                      <View style={styles.listArea}>
-                        <GestureDetector gesture={panel.openSwipe}>
-                          <View style={styles.swipeArea}>
-                            {problem !== null && rows.length === 0 ? (
-                              <View style={[styles.center, { paddingTop: topHeight }]}>
-                                <Text style={styles.problem}>{problem}</Text>
-                                <Pressable accessibilityRole="button" onPress={retry} hitSlop={10}>
-                                  <Text style={styles.retry}>Retry</Text>
-                                </Pressable>
-                              </View>
-                            ) : snapshot.phase === "connecting" &&
-                              rows.length === 0 &&
-                              target.kind === "existing" ? (
-                              <View style={[styles.center, { paddingTop: topHeight }]}>
-                                <ActivityIndicator color={colors.muted} />
-                              </View>
-                            ) : rows.length === 0 && target.kind === "new" ? (
-                              <View style={[styles.center, { paddingTop: topHeight }]}>
-                                <Text style={styles.hello}>What should omp do?</Text>
-                              </View>
-                            ) : (
-                              <FlashList<TranscriptRow>
-                                ref={list}
-                                data={rows}
-                                keyExtractor={(row) => row.key}
-                                getItemType={(row) => row.kind}
-                                renderItem={({ item }) => <RowView row={item} results={results} />}
-                                initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
-                                maintainVisibleContentPosition={{ startRenderingFromBottom: true }}
-                                onStartReached={() => void chat.loadOlder()}
-                                // Older messages load while the reader is still two screens below the top, so they are in
-                                // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
-                                // spinner for every window (2026-12-02).
-                                onStartReachedThreshold={2}
-                                // Earlier windows load until the rows fill the list (`fillList`).
-                                onLayout={({ nativeEvent }) => {
-                                  listHeight.current = nativeEvent.layout.height;
-                                  fillList();
-                                }}
-                                onContentSizeChange={(_width, height) => {
-                                  contentHeight.current = height;
-                                  fillList();
-                                }}
-                                onScroll={({ nativeEvent }) => {
-                                  metrics.current = {
-                                    offset: nativeEvent.contentOffset.y,
-                                    content: nativeEvent.contentSize.height,
-                                    view: nativeEvent.layoutMeasurement.height,
-                                  };
-                                  const below =
-                                    nativeEvent.contentSize.height -
-                                    (nativeEvent.contentOffset.y +
-                                      nativeEvent.layoutMeasurement.height);
-                                  setAway(below > nativeEvent.layoutMeasurement.height);
-                                }}
-                                // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
-                                scrollEventThrottle={16}
-                                onScrollBeginDrag={() => {
-                                  dragging.current = true;
-                                }}
-                                // A drag let go without a flick rests here; a flick rests at its momentum's end.
-                                onScrollEndDrag={({ nativeEvent }) => {
-                                  if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01)
-                                    settledAt(nativeEvent);
-                                }}
-                                onMomentumScrollEnd={({ nativeEvent }) => {
-                                  if (dragging.current) settledAt(nativeEvent);
-                                }}
-                                // After every layout FlashList commits (a row measured, the window read again): the end.
-                                onCommitLayoutEffect={pinEnd}
-                                onLoad={() => {
-                                  stepDone("rows");
-                                  pinEnd();
-                                }}
-                                ListHeaderComponent={
-                                  <View style={{ paddingTop: topHeight }}>
-                                    {snapshot.olderLoad === "loading" ? (
-                                      <ActivityIndicator
-                                        style={styles.older}
-                                        color={colors.muted}
-                                      />
-                                    ) : snapshot.olderLoad === "failed" ? (
-                                      <Pressable
-                                        accessibilityRole="button"
-                                        onPress={() => void chat.loadOlder()}
-                                        style={styles.older}
-                                      >
-                                        <Text style={styles.problem}>
-                                          Older messages did not load. Tap to try again.
-                                        </Text>
-                                      </Pressable>
-                                    ) : null}
-                                  </View>
-                                }
-                                ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
-                                keyboardDismissMode="interactive"
-                                keyboardShouldPersistTaps="handled"
-                              />
-                            )}
-                          </View>
-                        </GestureDetector>
-                        {away ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Jump to latest"
-                            onPress={() => {
-                              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                              following.current = true;
-                              list.current?.scrollToEnd({ animated: true });
-                            }}
-                            style={[styles.jump, { bottom: boxHeight + 10 }]}
-                          >
-                            <Glass style={styles.jumpGlass}>
-                              <Icon name="arrow.down" size={16} />
-                            </Glass>
-                          </Pressable>
-                        ) : null}
-                        {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
-              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
-                        <TopFade height={insets.top + 56} />
-                        <View
-                          style={[styles.top, { paddingTop: insets.top + 6 }]}
-                          pointerEvents="box-none"
-                        >
-                          <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${status ?? title}, chat menu`}
-                            onPress={() => setMenuOpen(true)}
-                            style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
-                          >
-                            <Glass style={styles.chip}>
-                              <Text
-                                numberOfLines={1}
-                                style={[styles.chipText, status !== null && styles.chipStatus]}
-                              >
-                                {status ?? title}
-                              </Text>
-                              <Icon name="chevron.down" size={10} color={colors.muted} />
-                            </Glass>
-                          </Pressable>
-                          <View style={styles.topRight}>
-                            <RoundButton
-                              icon="sidebar.right"
-                              label="Details"
-                              onPress={() => setDetails(firstTab)}
-                            />
-                            <RoundButton
-                              icon="square.and.pencil"
-                              label="New chat"
-                              onPress={onNew}
-                            />
-                          </View>
-                        </View>
-                        <View
-                          style={styles.bottom}
-                          pointerEvents="box-none"
-                          onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
-                        >
-                          {snapshot.toast === null ? null : (
-                            <ToastLine
-                              toast={snapshot.toast}
-                              onDone={(id) => chat.store.dismissToast(id)}
-                            />
-                          )}
-                          {snapshot.proposal !== null ? (
-                            <PlanCard
-                              key={snapshot.proposal.planFilePath}
-                              chat={chat}
-                              proposal={snapshot.proposal}
-                            />
-                          ) : snapshot.requests[0] === undefined ? null : (
-                            <QuestionCard
-                              key={snapshot.requests[0].id}
-                              onAnswer={(id, answer) => chat.answer(id, answer)}
-                              request={snapshot.requests[0]}
-                            />
-                          )}
-                          {problem !== null && rows.length > 0 ? (
+                  <AgentsContext.Provider value={agentLinks}>
+                    <ReaderToggleContext.Provider value={readerToggled}>
+                      {/* The list and the box move up with the keyboard; the box stays right above it. */}
+                      <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
+                        <View style={styles.listArea}>
+                          <GestureDetector gesture={panel.openSwipe}>
+                            <View style={styles.swipeArea}>
+                              {problem !== null && rows.length === 0 ? (
+                                <View style={[styles.center, { paddingTop: topHeight }]}>
+                                  <Text style={styles.problem}>{problem}</Text>
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    onPress={retry}
+                                    hitSlop={10}
+                                  >
+                                    <Text style={styles.retry}>Retry</Text>
+                                  </Pressable>
+                                </View>
+                              ) : snapshot.phase === "connecting" &&
+                                rows.length === 0 &&
+                                target.kind === "existing" ? (
+                                <View style={[styles.center, { paddingTop: topHeight }]}>
+                                  <ActivityIndicator color={colors.muted} />
+                                </View>
+                              ) : rows.length === 0 && target.kind === "new" ? (
+                                <View style={[styles.center, { paddingTop: topHeight }]}>
+                                  <Text style={styles.hello}>What should omp do?</Text>
+                                </View>
+                              ) : (
+                                <FlashList<TranscriptRow>
+                                  ref={list}
+                                  data={rows}
+                                  keyExtractor={(row) => row.key}
+                                  getItemType={(row) => row.kind}
+                                  renderItem={({ item }) => (
+                                    <RowView row={item} results={results} />
+                                  )}
+                                  initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
+                                  maintainVisibleContentPosition={{
+                                    startRenderingFromBottom: true,
+                                  }}
+                                  onStartReached={() => void chat.loadOlder()}
+                                  // Older messages load while the reader is still two screens below the top, so they are in
+                                  // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
+                                  // spinner for every window (2026-12-02).
+                                  onStartReachedThreshold={2}
+                                  // Earlier windows load until the rows fill the list (`fillList`).
+                                  onLayout={({ nativeEvent }) => {
+                                    listHeight.current = nativeEvent.layout.height;
+                                    fillList();
+                                  }}
+                                  onContentSizeChange={(_width, height) => {
+                                    contentHeight.current = height;
+                                    fillList();
+                                  }}
+                                  onScroll={({ nativeEvent }) => {
+                                    metrics.current = {
+                                      offset: nativeEvent.contentOffset.y,
+                                      content: nativeEvent.contentSize.height,
+                                      view: nativeEvent.layoutMeasurement.height,
+                                    };
+                                    const below =
+                                      nativeEvent.contentSize.height -
+                                      (nativeEvent.contentOffset.y +
+                                        nativeEvent.layoutMeasurement.height);
+                                    setAway(below > nativeEvent.layoutMeasurement.height);
+                                  }}
+                                  // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
+                                  scrollEventThrottle={16}
+                                  onScrollBeginDrag={() => {
+                                    dragging.current = true;
+                                  }}
+                                  // A drag let go without a flick rests here; a flick rests at its momentum's end.
+                                  onScrollEndDrag={({ nativeEvent }) => {
+                                    if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01)
+                                      settledAt(nativeEvent);
+                                  }}
+                                  onMomentumScrollEnd={({ nativeEvent }) => {
+                                    if (dragging.current) settledAt(nativeEvent);
+                                  }}
+                                  // After every layout FlashList commits (a row measured, the window read again): the end.
+                                  onCommitLayoutEffect={pinEnd}
+                                  onLoad={() => {
+                                    stepDone("rows");
+                                    pinEnd();
+                                  }}
+                                  ListHeaderComponent={
+                                    <View style={{ paddingTop: topHeight }}>
+                                      {snapshot.olderLoad === "loading" ? (
+                                        <ActivityIndicator
+                                          style={styles.older}
+                                          color={colors.muted}
+                                        />
+                                      ) : snapshot.olderLoad === "failed" ? (
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          onPress={() => void chat.loadOlder()}
+                                          style={styles.older}
+                                        >
+                                          <Text style={styles.problem}>
+                                            Older messages did not load. Tap to try again.
+                                          </Text>
+                                        </Pressable>
+                                      ) : null}
+                                    </View>
+                                  }
+                                  ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
+                                  keyboardDismissMode="interactive"
+                                  keyboardShouldPersistTaps="handled"
+                                />
+                              )}
+                            </View>
+                          </GestureDetector>
+                          {away ? (
                             <Pressable
                               accessibilityRole="button"
-                              onPress={retry}
-                              style={styles.banner}
+                              accessibilityLabel="Jump to latest"
+                              onPress={() => {
+                                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                following.current = true;
+                                list.current?.scrollToEnd({ animated: true });
+                              }}
+                              style={[styles.jump, { bottom: boxHeight + 10 }]}
                             >
-                              <Text style={styles.bannerText} numberOfLines={2}>
-                                {problem} Tap to retry.
-                              </Text>
+                              <Glass style={styles.jumpGlass}>
+                                <Icon name="arrow.down" size={16} />
+                              </Glass>
                             </Pressable>
                           ) : null}
-                          <Composer
-                            client={client}
-                            chat={chat}
-                            working={snapshot.working}
-                            queue={snapshot.queue}
-                            draft={draft}
-                            onDraft={onDraft}
-                            model={snapshot.model}
-                            thinking={snapshot.thinkingLevel}
-                            planMode={snapshot.planMode}
-                            refill={refill}
-                            sheetAsked={sheetAsked}
-                            pausedAt={snapshot.pausedAt}
-                            held={snapshot.held}
-                            sent={sent}
-                            onBtw={() => setDetails("questions")}
-                            onRoles={onRoles}
-                          />
+                          {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
+                          <TopFade height={insets.top + 56} />
+                          <View
+                            style={[styles.top, { paddingTop: insets.top + 6 }]}
+                            pointerEvents="box-none"
+                          >
+                            <RoundButton icon="line.3.horizontal" label="Chats" onPress={onMenu} />
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`${status ?? title}, chat menu`}
+                              onPress={() => setMenuOpen(true)}
+                              style={({ pressed }) => [styles.chipPress, pressed && styles.pressed]}
+                            >
+                              <Glass style={styles.chip}>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.chipText, status !== null && styles.chipStatus]}
+                                >
+                                  {status ?? title}
+                                </Text>
+                                <Icon name="chevron.down" size={10} color={colors.muted} />
+                              </Glass>
+                            </Pressable>
+                            <View style={styles.topRight}>
+                              <RoundButton
+                                icon="sidebar.right"
+                                label="Details"
+                                onPress={() => setDetails(firstTab)}
+                              />
+                              <RoundButton
+                                icon="square.and.pencil"
+                                label="New chat"
+                                onPress={onNew}
+                              />
+                            </View>
+                          </View>
+                          <View
+                            style={styles.bottom}
+                            pointerEvents="box-none"
+                            onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+                          >
+                            {snapshot.toast === null ? null : (
+                              <ToastLine
+                                toast={snapshot.toast}
+                                onDone={(id) => chat.store.dismissToast(id)}
+                              />
+                            )}
+                            {snapshot.proposal !== null ? (
+                              <PlanCard
+                                key={snapshot.proposal.planFilePath}
+                                chat={chat}
+                                proposal={snapshot.proposal}
+                              />
+                            ) : snapshot.requests[0] === undefined ? null : (
+                              <QuestionCard
+                                key={snapshot.requests[0].id}
+                                onAnswer={(id, answer) => chat.answer(id, answer)}
+                                request={snapshot.requests[0]}
+                              />
+                            )}
+                            {problem !== null && rows.length > 0 ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={retry}
+                                style={styles.banner}
+                              >
+                                <Text style={styles.bannerText} numberOfLines={2}>
+                                  {problem} Tap to retry.
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            <Composer
+                              client={client}
+                              chat={chat}
+                              working={snapshot.working}
+                              queue={snapshot.queue}
+                              draft={draft}
+                              onDraft={onDraft}
+                              model={snapshot.model}
+                              thinking={snapshot.thinkingLevel}
+                              planMode={snapshot.planMode}
+                              refill={refill}
+                              sheetAsked={sheetAsked}
+                              pausedAt={snapshot.pausedAt}
+                              held={snapshot.held}
+                              sent={sent}
+                              onBtw={() => setDetails("questions")}
+                              onRoles={onRoles}
+                            />
+                          </View>
                         </View>
-                      </View>
-                    </Animated.View>
-                  </ReaderToggleContext.Provider>
+                      </Animated.View>
+                    </ReaderToggleContext.Provider>
+                  </AgentsContext.Provider>
                 </NoticeActionsContext.Provider>
               </ActivityContext.Provider>
             </ShellStopContext.Provider>
@@ -621,6 +647,7 @@ export function ChatScreen({
             onOpenThread={onOpenThread}
             onOpenFile={onOpenFile}
             onOpenChat={onOpenChat}
+            agentAsk={agentAsk}
           />
         </RightPanel>
         <PopMenu

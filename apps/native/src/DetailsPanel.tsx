@@ -78,6 +78,7 @@ export function DetailsPanel({
   onOpenThread,
   onOpenFile,
   onOpenChat,
+  agentAsk = null,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -91,10 +92,15 @@ export function DetailsPanel({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** Another chat (one an agent-access command ran from). */
   onOpenChat: (threadId: ThreadId) => void;
+  /** A subagent asked to show (a tool step's row): its view opens, once per ask. */
+  agentAsk?: { readonly id: string; readonly at: number } | null;
 }) {
   const insets = useSafeAreaInsets();
   // The agent the Agents tab shows in full (its Agent Hub view), by id; null for the list.
   const [agentId, setAgentId] = useState<string | null>(null);
+  useEffect(() => {
+    if (agentAsk !== null) setAgentId(agentAsk.id);
+  }, [agentAsk]);
   // The folder the Files tab shows, in the chat's folder ("" for the folder itself).
   const [dir, setDir] = useState("");
   const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);

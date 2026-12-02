@@ -21,6 +21,8 @@ export default function ToolBody({
   running,
   look,
   onHeight,
+  agentIds,
+  onOpenAgent,
 }: {
   name: string;
   args: unknown;
@@ -30,6 +32,10 @@ export default function ToolBody({
   look: Readonly<Record<string, string>>;
   /** The view's height in points, each time it changes. */
   onHeight: (height: number) => Promise<void>;
+  /** The chat's subagents the phone can show: a step's subagent row links to its view, as the web's to the Agent Hub. */
+  agentIds: readonly string[];
+  /** Opens a subagent's view (the details panel's Agents tab). A function can only be a top-level prop here. */
+  onOpenAgent: (id: string) => Promise<void>;
   dom?: DOMProps;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -56,7 +62,17 @@ export default function ToolBody({
   }, []);
   return (
     <div ref={box} className="tool-body">
-      <ToolView name={name} args={args} result={result} running={running} defaultOpen />
+      <ToolView
+        name={name}
+        args={args}
+        result={result}
+        running={running}
+        defaultOpen
+        host={{
+          hasAgent: (id) => agentIds.includes(id),
+          openAgent: (id) => void onOpenAgent(id),
+        }}
+      />
     </div>
   );
 }

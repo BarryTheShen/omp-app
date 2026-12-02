@@ -61,6 +61,12 @@ export const NoticeActionsContext = createContext<{
   readonly shareUsed: (shareId: string) => void;
 } | null>(null);
 
+/** The chat's subagents for a tool step's links: their ids, and opening one's view. */
+export const AgentsContext = createContext<{
+  readonly ids: readonly string[];
+  readonly open: (id: string) => void;
+} | null>(null);
+
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
  * chat screen keeps the list where it is for it rather than following the end.
@@ -182,6 +188,7 @@ function CallLine({
   // The opened view's height, as it reports it; none until it has drawn.
   const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
   const toggled = useContext(ReaderToggleContext);
+  const agents = useContext(AgentsContext);
   return (
     <View>
       <Pressable
@@ -217,6 +224,8 @@ function CallLine({
             running={running}
             look={webLook()}
             onHeight={async (next) => setHeight(next)}
+            agentIds={agents?.ids ?? []}
+            onOpenAgent={async (agentId) => agents?.open(agentId)}
             dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
           />
         </View>
