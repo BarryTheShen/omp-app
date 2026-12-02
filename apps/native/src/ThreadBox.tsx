@@ -35,6 +35,7 @@ import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
 import { MicButton, RecordingRow } from "./VoiceControls";
+import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
 const MOST_IMAGES = 8;
@@ -109,6 +110,10 @@ export function ThreadBox({
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
   };
+  // Pointers stay one piece (`wholePointers.ts`), as in the chat's box.
+  const latestText = useRef(text);
+  latestText.current = text;
+  const lastCaret = useRef<number | null>(null);
 
   const add = () => {
     setProblem(null);
@@ -225,11 +230,32 @@ export function ThreadBox({
           ref={field}
           style={styles.input}
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => {
+            const kept = keptEdit(latestText.current, next, taken.keys());
+            if (kept === null) {
+              latestText.current = next;
+              setText(next);
+              return;
+            }
+            latestText.current = kept.text;
+            setText(kept.text);
+            setCaret(kept.caret);
+            setPlaceCaret({ start: kept.caret, end: kept.caret });
+          }}
           selection={placeCaret ?? undefined}
           onSelectionChange={({ nativeEvent }) => {
-            setCaret(nativeEvent.selection.end);
-            if (placeCaret !== null) setPlaceCaret(null);
+            const { start, end } = nativeEvent.selection;
+            const snapped = snappedSelection(
+              start,
+              end,
+              latestText.current,
+              taken.keys(),
+              lastCaret.current,
+            );
+            lastCaret.current = snapped.end;
+            setCaret(snapped.end);
+            if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+            else if (placeCaret !== null) setPlaceCaret(null);
           }}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}

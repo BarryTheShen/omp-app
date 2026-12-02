@@ -65,6 +65,7 @@ import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
 import { MicButton, RecordingRow } from "./VoiceControls";
+import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
 const PAUSE_TEXT = /^\/pause(?:\s|$)/;
@@ -205,6 +206,11 @@ export function Composer({
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
   }
+  // Pointers stay one piece (`wholePointers.ts`): the latest text (a selection event can come before the box draws it)
+  // and where the caret was last, so an arrow steps over a pointer rather than into it.
+  const latestText = useRef(text);
+  latestText.current = text;
+  const lastCaret = useRef<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes. While the keyboard
   // comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move (`panelStyle`).
@@ -692,14 +698,33 @@ export function Composer({
             style={[styles.input, styles.inputFill]}
             value={text}
             onChangeText={(next) => {
-              setText(next);
               setProblem(null);
+              const kept = keptEdit(latestText.current, next, taken.keys());
+              if (kept === null) {
+                latestText.current = next;
+                setText(next);
+                return;
+              }
+              latestText.current = kept.text;
+              setText(kept.text);
+              setCaret(kept.caret);
+              setPlaceCaret({ start: kept.caret, end: kept.caret });
             }}
             onContentSizeChange={({ nativeEvent }) => fitInput(nativeEvent.contentSize.height)}
             selection={placeCaret ?? undefined}
             onSelectionChange={({ nativeEvent }) => {
-              setCaret(nativeEvent.selection.end);
-              if (placeCaret !== null) setPlaceCaret(null);
+              const { start, end } = nativeEvent.selection;
+              const snapped = snappedSelection(
+                start,
+                end,
+                latestText.current,
+                taken.keys(),
+                lastCaret.current,
+              );
+              lastCaret.current = snapped.end;
+              setCaret(snapped.end);
+              if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+              else if (placeCaret !== null) setPlaceCaret(null);
             }}
             placeholder={
               model === null
