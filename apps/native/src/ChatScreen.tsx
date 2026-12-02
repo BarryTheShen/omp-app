@@ -73,6 +73,8 @@ import { colors } from "./theme";
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
 const FOLLOW_AT_LEAST = 120;
+/** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
+const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 
 export function ChatScreen({
   client,
@@ -246,23 +248,17 @@ export function ChatScreen({
   const following = useRef(true);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
-  /** The list's own height: rows shorter than it leave nothing to scroll (see `onContentSizeChange`). */
-  const listHeight = useRef(0);
-  /** The rows' height, from FlashList's last content size. */
-  const contentHeight = useRef(0);
+  /** Whether the list's first row is on screen (FlashList's viewability, `FIRST_ROW_SEEN`). */
+  const firstShown = useRef(false);
   /**
-   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: earlier windows load until they
-   * fill it, or none are left. Checked when the content's size changes and again each time a load ends, since older
-   * steps that fold into a group already shown change no size (a chat of tool steps showed three rows under an empty
-   * screen, 2026-12-02).
+   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: while the first row is on
+   * screen and the file has more, earlier windows load, until rows fill the screen above it or none are left. Checked
+   * when the rows on screen change and again each time a load ends, since older steps that fold into a group already
+   * shown change no row. (Comparing the content's height with the list's never fired: rows drawn from the bottom pad
+   * the content to the list's height, and a chat of tool steps stayed at a few rows under an empty screen, 2026-12-02.)
    */
   const fillList = useCallback(() => {
-    if (
-      listHeight.current > 0 &&
-      contentHeight.current > 0 &&
-      contentHeight.current <= listHeight.current
-    )
-      void chat.loadOlder(FILL_WINDOW_BYTES);
+    if (firstShown.current) void chat.loadOlder(FILL_WINDOW_BYTES);
   }, [chat]);
   useEffect(() => {
     if (snapshot.olderLoad === "idle") fillList();
@@ -506,19 +502,22 @@ export function ChatScreen({
                                   // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
                                   // spinner for every window (2026-12-02).
                                   onStartReachedThreshold={2}
-                                  // Earlier windows load until the rows fill the list (`fillList`); a list laid out at
-                                  // another width than the window's is logged (`checkWidths`).
-                                  onLayout={({ nativeEvent }) => {
-                                    listHeight.current = nativeEvent.layout.height;
-                                    widths.current.list = nativeEvent.layout.width;
-                                    checkWidths("layout");
+                                  // Earlier windows load while the first row is on screen (`fillList`); a list laid out
+                                  // at another width than the window's is logged (`checkWidths`).
+                                  viewabilityConfig={FIRST_ROW_SEEN}
+                                  onViewableItemsChanged={({ viewableItems }) => {
+                                    firstShown.current = viewableItems.some(
+                                      (item) => item.index === 0,
+                                    );
                                     fillList();
                                   }}
-                                  onContentSizeChange={(width, height) => {
-                                    contentHeight.current = height;
+                                  onLayout={({ nativeEvent }) => {
+                                    widths.current.list = nativeEvent.layout.width;
+                                    checkWidths("layout");
+                                  }}
+                                  onContentSizeChange={(width) => {
                                     widths.current.content = width;
                                     checkWidths("content");
-                                    fillList();
                                   }}
                                   onScroll={({ nativeEvent }) => {
                                     metrics.current = {
