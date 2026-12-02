@@ -61,6 +61,9 @@ export function DetailsPanel({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        // Its own height only: in the right panel's column a horizontal list otherwise grows to fill it, and its tabs
+        // stretched into tall blocks.
+        style={styles.tabBar}
         contentContainerStyle={styles.tabs}
         accessibilityRole="tablist"
       >
@@ -275,7 +278,8 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  tabs: { gap: 6, paddingHorizontal: 12, paddingBottom: 8 },
+  tabBar: { flexGrow: 0, flexShrink: 0 },
+  tabs: { gap: 6, paddingHorizontal: 12, paddingBottom: 8, alignItems: "center" },
   tab: { minHeight: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18 },
   tabOn: { backgroundColor: colors.surface },
   tabText: { color: colors.muted, fontSize: 15 },
