@@ -21,10 +21,13 @@ export function BoxMenuPanel({
   onDismiss: () => void;
 }) {
   const commands = trigger.kind === "command";
+  const more = rows.some((row) => row.kind === "extension");
   return (
     <Glass style={styles.panel}>
       <View style={styles.head}>
-        <Text style={styles.title}>{commands ? "Commands" : "Files"}</Text>
+        <Text style={styles.title}>
+          {commands ? "Commands" : more ? "Files and more" : "Files"}
+        </Text>
         {loading ? <ActivityIndicator size="small" color={colors.muted} /> : null}
         <View style={styles.spacer} />
         <Pressable
@@ -44,7 +47,13 @@ export function BoxMenuPanel({
             <Pressable
               key={row.key}
               accessibilityRole="button"
-              accessibilityLabel={row.kind === "command" ? `/${row.command.name}` : row.path}
+              accessibilityLabel={
+                row.kind === "command"
+                  ? `/${row.command.name}`
+                  : row.kind === "file"
+                    ? row.path
+                    : row.label
+              }
               onPress={() => onChoose(row)}
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
@@ -60,13 +69,27 @@ export function BoxMenuPanel({
                     </Text>
                   )}
                 </>
-              ) : (
+              ) : row.kind === "file" ? (
                 <View style={styles.file}>
                   <Icon name={row.folder ? "folder" : "doc"} size={14} color={colors.muted} />
                   <Text style={styles.name} numberOfLines={1} ellipsizeMode="head">
                     {row.path}
                   </Text>
                 </View>
+              ) : (
+                <>
+                  <View style={styles.file}>
+                    <Icon name="at" size={14} color={colors.muted} />
+                    <Text style={styles.name} numberOfLines={1}>
+                      {row.label}
+                    </Text>
+                  </View>
+                  {row.detail === undefined ? null : (
+                    <Text style={styles.about} numberOfLines={1}>
+                      {row.detail}
+                    </Text>
+                  )}
+                </>
               )}
             </Pressable>
           ))}

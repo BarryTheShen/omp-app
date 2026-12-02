@@ -35,6 +35,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
+import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
@@ -169,11 +170,19 @@ export function Composer({
     setCaret(at + inserted.length);
     setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
   }
-  const menu = useBoxMenu(chat, text, caret);
+  /**
+   * The mention links an extension's row put in, as the box shows them (`@Label`) and what each stands for: the message
+   * goes out with the links back in place (`mentionLabels.ts`, as the web's box).
+   */
+  const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const menu = useBoxMenu(chat, text, caret, taken);
   function choose(row: MenuRow) {
     if (menu.trigger === null) return;
     void Haptics.selectionAsync();
-    const next = chooseRow(text, menu.trigger, row);
+    const chosen = chooseRow(text, menu.trigger, row);
+    const kept = new Map(taken);
+    const next = shortenMentions(chosen.text, chosen.caret, kept);
+    if (next.text !== chosen.text) setTaken(kept);
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
@@ -450,7 +459,8 @@ export function Composer({
       }
       return;
     }
-    const message = withAttached(compacted.text, files);
+    // The labels the box showed go out as their links again, which the extension reads.
+    const message = withAttached(expandMentions(compacted.text, taken), files);
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
       // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.

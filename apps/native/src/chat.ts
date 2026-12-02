@@ -43,6 +43,7 @@ import {
   type ChatHostMethod,
   type ChatHostMethodMap,
   type ClearModelRoleParams,
+  type ExtensionCompletion,
   type HostDialogAnswer,
   isHostDialogRequest,
   type JobDetail,
@@ -782,6 +783,19 @@ export class NativeChat {
     if (folder === null) return [];
     const found = await this.client.port(FileSearchPort).search({ folder, query, limit: 30 });
     return found.results;
+  }
+
+  /**
+   * omp's extensions' rows for an `@` mention at the caret (a note app's pages, say), as the web app asks them; none
+   * before the chat exists or when omp cannot answer.
+   */
+  async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
+    if (this.#threadId === null) return [];
+    try {
+      return (await this.#request("extension_completions", { text, caret })).items;
+    } catch {
+      return [];
+    }
   }
 
   /** Retry on a failed request: omp's own `/retry`, the last failed turn again (as the web app's). */

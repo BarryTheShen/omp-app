@@ -1,15 +1,17 @@
 /**
- * The `/` and `@` menu for the box's text and caret: omp's commands (read when a `/` first asks for them) or the chat
- * folder's files (searched once typing pauses, as the web app's `useComposerMenu`). A dismissed menu stays closed while
- * the caret stays in that trigger.
+ * The `/` and `@` menu for the box's text and caret, as the web app's `useComposerMenu`: omp's commands (read when a
+ * `/` first asks for them), or for a mention the chat folder's files and then omp's extensions' rows (a note app's
+ * pages, say), both asked once typing pauses. A mention of words with spaces (`@lecture 3`) stays open while rows match
+ * and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger.
  */
 import type { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
+import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
 import { type MenuRow, menuRows, type Trigger, triggerAt } from "./boxMenu";
 import type { NativeChat } from "./chat";
 
-/** How long typing pauses before an `@` mention searches the folder. */
+/** How long typing pauses before an `@` mention searches the folder and asks the extensions. */
 const SEARCH_PAUSE_MS = 120;
 
 export interface BoxMenu {
@@ -21,18 +23,40 @@ export interface BoxMenu {
   readonly dismiss: () => void;
 }
 
-export function useBoxMenu(chat: NativeChat, text: string, caret: number): BoxMenu {
-  const found = useMemo(() => triggerAt(text, caret), [text, caret]);
-  const triggerId = found === null ? null : `${found.kind}:${found.start}`;
+const CLOSED: BoxMenu = { trigger: null, rows: [], loading: false, dismiss: () => {} };
+
+export function useBoxMenu(
+  chat: NativeChat,
+  text: string,
+  caret: number,
+  /** The labels of the mentions the box holds already (`shortenMentions`): finished, never searched again. */
+  taken: ReadonlyMap<string, string>,
+): BoxMenu {
+  const found = useMemo(() => triggerAt(text, caret, taken.keys()), [text, caret, taken]);
+  /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
+  const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
+    null,
+  );
+  const spaced = found?.kind === "file" && found.form === "spaced" ? found : null;
+  const stillEnded =
+    ended !== null &&
+    spaced !== null &&
+    spaced.start === ended.start &&
+    spaced.query.startsWith(ended.query);
+  if (ended !== null && !stillEnded) setEnded(null);
+  const live = stillEnded ? null : found;
+  const triggerId = live === null ? null : `${live.kind}:${live.start}`;
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (dismissed !== null && triggerId !== dismissed) setDismissed(null);
-  const trigger = found !== null && triggerId !== dismissed ? found : null;
+  const trigger = live !== null && triggerId !== dismissed ? live : null;
 
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(null);
   const [files, setFiles] = useState<{
+    readonly start: number;
     readonly query: string;
     readonly found: readonly FileSearchCandidate[];
   } | null>(null);
+  const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
 
   const wantsCommands = trigger?.kind === "command" && commands === null;
   useEffect(() => {
@@ -47,26 +71,82 @@ export function useBoxMenu(chat: NativeChat, text: string, caret: number): BoxMe
     };
   }, [chat, wantsCommands]);
 
-  const fileQuery = trigger?.kind === "file" ? trigger.query : null;
+  const mention = trigger?.kind === "file" ? trigger : null;
+  const mentionStart = mention?.start ?? null;
+  /** What the folder is searched for: the mention's query without the spaces around it. */
+  const fileQuery = mention === null ? null : mention.query.trim();
   useEffect(() => {
-    if (fileQuery === null) return;
+    if (fileQuery === null || mentionStart === null) return;
     let alive = true;
     const soon = setTimeout(() => {
       chat.searchFiles(fileQuery).then(
-        (results) => alive && setFiles({ query: fileQuery, found: results }),
-        () => alive && setFiles({ query: fileQuery, found: [] }),
+        (results) => alive && setFiles({ start: mentionStart, query: fileQuery, found: results }),
+        () => alive && setFiles({ start: mentionStart, query: fileQuery, found: [] }),
       );
     }, SEARCH_PAUSE_MS);
     return () => {
       alive = false;
       clearTimeout(soon);
     };
-  }, [chat, fileQuery]);
+  }, [chat, fileQuery, mentionStart]);
 
-  if (trigger === null) return { trigger: null, rows: [], loading: false, dismiss: () => {} };
-  const dismiss = () => setDismissed(triggerId);
-  // The files found last stay until the answer for what is typed now arrives, so the menu does not flicker.
-  const rows = menuRows(trigger, commands ?? [], files?.found ?? []);
+  // Extensions are asked about words with spaces in their quoted form, as omp's terminal asks them.
+  const asked = mention === null ? null : askedAs(text, caret, mention);
+  const askedText = asked?.text ?? null;
+  const askedCaret = asked?.caret ?? null;
+  useEffect(() => {
+    if (askedText === null || askedCaret === null || mentionStart === null) return;
+    let alive = true;
+    const box = { text, caret };
+    const soon = setTimeout(() => {
+      chat.extensionCompletions(askedText, askedCaret).then(
+        (rows) =>
+          alive &&
+          setExtension({
+            start: mentionStart,
+            asked: { text: askedText, caret: askedCaret },
+            box,
+            rows,
+          }),
+      );
+    }, SEARCH_PAUSE_MS);
+    return () => {
+      alive = false;
+      clearTimeout(soon);
+    };
+  }, [chat, askedText, askedCaret, mentionStart, text, caret]);
+
+  // Words with spaces list only their own mention's files; a word or a name in quotes, the latest found.
+  const ownFiles =
+    mention !== null && (mention.form !== "spaced" || files?.start === mention.start)
+      ? (files?.found ?? [])
+      : [];
+  const rows =
+    trigger === null
+      ? []
+      : menuRows(
+          trigger,
+          commands ?? [],
+          ownFiles,
+          offeredRows(extension, trigger.start, { text, caret }),
+        );
+  /** Both answers for this mention as typed now are in. */
+  const answered =
+    mention !== null &&
+    files !== null &&
+    files.start === mention.start &&
+    files.query === fileQuery &&
+    extension !== null &&
+    extension.start === mention.start &&
+    extension.box.text === text &&
+    extension.box.caret === caret;
+  const nothingMatches = mention !== null && mention.form === "spaced" && rows.length === 0;
+  useEffect(() => {
+    if (nothingMatches && answered && mention !== null)
+      setEnded({ start: mention.start, query: mention.query });
+  }, [nothingMatches, answered, mention]);
+
+  if (trigger === null || nothingMatches) return CLOSED;
   const loading = trigger.kind === "command" ? commands === null : files?.query !== fileQuery;
-  return { trigger, rows, loading, dismiss };
+  return { trigger, rows, loading, dismiss: () => setDismissed(triggerId) };
 }
