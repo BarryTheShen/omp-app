@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Keyboard, Switch, Text, TextInput, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
+import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { shareBytes } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
@@ -139,6 +140,7 @@ type Saving =
 /** The app's debug log as one file, handed to iOS's share sheet (Save to Files, Mail, AirDrop…). */
 export function DebugPart({ client }: { client: AppClient }) {
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
+  const jumps = useBoxJumpsOn();
   const share = (): void => {
     setSaving({ kind: "saving" });
     client
@@ -168,6 +170,16 @@ export function DebugPart({ client }: { client: AppClient }) {
           onPress={share}
         />
       </View>
+      <Line
+        title="Watch the message box for jumps"
+        detail="Each time a message box moves by itself (not with the keyboard), a line goes to the server's log. For finding layout bugs; leave it off otherwise."
+      >
+        <Switch
+          accessibilityLabel="Watch the message box for jumps"
+          value={jumps}
+          onValueChange={setBoxJumpsOn}
+        />
+      </Line>
       {saving.kind === "failed" ? <Text style={kit.problem}>{saving.text}</Text> : null}
     </Section>
   );

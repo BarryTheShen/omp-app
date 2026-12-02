@@ -5,9 +5,9 @@
  * moves it, by as much as the keyboard moves in that frame. A frame where the box's bottom edge moves more than
  * `JUMP_PT` differently from the keyboard is a jump, and so is a frame where its height changes by more than `GROW_PT`
  * (more than a line at once). Each report names the box, the edge, how far, what the keyboard did, and what happened on
- * the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only while the box is laid out and its
- * screen is in front: a box under another screen, or not yet laid out, has no place to measure (Reanimated warned on
- * each such frame, `LayoutMetrics`, 2026-12-02).
+ * the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only when turned on (Settings → App →
+ * Debug log, `boxJumpsSwitch.ts`), while the box is laid out and its screen is in front: a box under another screen,
+ * or not yet laid out, has no place to measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";
@@ -22,6 +22,7 @@ import {
   useFrameCallback,
   useSharedValue,
 } from "react-native-reanimated";
+import { useBoxJumpsOn } from "./boxJumpsSwitch";
 
 /** A move of the bottom edge this much off the keyboard's in one frame is a jump. */
 const JUMP_PT = 12;
@@ -110,7 +111,9 @@ export function useBoxJumps(
     if (Math.abs(grew) > GROW_PT) runOnJS(report)("height", -grew, 0, height, keyboard.state.value);
   }, false);
 
-  // Watching only while the box is laid out and its screen is in front (a box outside any screen counts as in front).
+  // Watching only when turned on, while the box is laid out and its screen is in front (a box outside any screen
+  // counts as in front).
+  const on = useBoxJumpsOn();
   const navigation = useContext(NavigationContext);
   const [front, setFront] = useState(() => navigation?.isFocused() ?? true);
   const [laidOut, setLaidOut] = useState(false);
@@ -123,7 +126,7 @@ export function useBoxJumps(
       hidden();
     };
   }, [navigation]);
-  const watching = front && laidOut;
+  const watching = on && front && laidOut;
   useEffect(() => {
     // Where the box is when watching starts again is not a jump from where it was before.
     last.value = { top: -1, bottom: -1, keyboard: 0 };

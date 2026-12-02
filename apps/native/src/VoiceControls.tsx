@@ -31,8 +31,8 @@ export function VoiceHost({ client }: { client: AppClient }) {
   return null;
 }
 
-/** Voice input's settings, followed. */
-function useSpeechSettings(client: AppClient): SpeechSettingsRead | null {
+/** Voice input's settings, followed (the mic, and Settings → App → Voice input). */
+export function useSpeechSettings(client: AppClient): SpeechSettingsRead | null {
   const [read, setRead] = useState<SpeechSettingsRead | null>(null);
   useEffect(() => {
     const stop = follow(client.subscribe(SpeechToTextPort, "settingsChanged"), setRead);
