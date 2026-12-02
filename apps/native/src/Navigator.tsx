@@ -48,6 +48,7 @@ import { FilesScreen } from "./FilesScreen";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { lastChat, rememberChat } from "./lastChat";
+import { PairPrompt } from "./PairPrompt";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
@@ -335,6 +336,7 @@ export function Navigator({
   return (
     <View style={styles.app}>
       <VoiceHost client={client} />
+      <PairPrompt client={client} />
       <NavigationContainer
         ref={nav}
         theme={theme}
