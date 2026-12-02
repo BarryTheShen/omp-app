@@ -15,7 +15,11 @@ import { pastesCopiedFiles } from "../../chat/attachedFiles";
 import { type Attachment, IMAGE_TYPES, MAX_IMAGE_BYTES, readImages } from "../../chat/attachments";
 import { marked } from "../../chat/boxMarks";
 import { keepWhole, snapSelection, tokensIn } from "../../chat/boxTokens";
+import { ComposerMenu } from "../../chat/ComposerMenu";
+import type { ChatController } from "../../chat/controller";
 import { compactImageMarkers, imageMarker, renumberImageMarkers } from "../../chat/imageMarkers";
+import { expandMentions, shortenMentions } from "../../chat/mentionLabels";
+import { useComposerMenu } from "../../chat/useComposerMenu";
 import {
   desktopBridge,
   readDesktopClipboardFiles,
@@ -36,7 +40,9 @@ import { useVoiceInput, withSpoken } from "../../voice/useVoice";
  * recording bar takes the box's place; right-click the mic for recent recordings). With `images`, pictures come in too
  * (pasted, dropped, or **Add images**), each named in the text at the caret by its marker (`[Image #N, WxH]`), shown as
  * a chip and kept whole, as the chat's message box does with the same engine (`imageMarkers.ts`, `boxTokens.ts`,
- * `boxMarks.tsx`); a picture whose marker was deleted is not sent, the others are numbered 1..K again. `onSend` gets
+ * `boxMarks.tsx`); a picture whose marker was deleted is not sent, the others are numbered 1..K again. With `mentions`,
+ * `@` opens the chat box's menu of that chat's files and its extensions' rows (a note app's pages), and what it puts
+ * in is a chip kept whole, a link's label going out as its link (`useComposerMenu`, `mentionLabels.ts`). `onSend` gets
  * the text and pictures to send and the text as typed (a recording's Send sends its words at once).
  */
 export function WorkbenchBox({
@@ -51,6 +57,7 @@ export function WorkbenchBox({
   hint = "",
   autoFocus = false,
   images,
+  mentions = null,
 }: {
   readonly client: AppClient;
   readonly label: string;
@@ -70,6 +77,8 @@ export function WorkbenchBox({
     readonly list: readonly Attachment[];
     readonly set: (next: readonly Attachment[]) => void;
   };
+  /** The chat whose files and extensions `@` offers (the Workbench's chat); none: no menu. */
+  readonly mentions?: ChatController | null;
 }): ReactNode {
   const voice = useVoiceInput(client);
   const [recentOpen, setRecentOpen] = useState(false);
@@ -88,6 +97,14 @@ export function WorkbenchBox({
   /** The text the box shows now: a picture read later puts its marker into what was typed meanwhile. */
   const shown = useRef(text);
   shown.current = text;
+  /** Where the caret is, for the `@` menu. */
+  const [caret, setCaret] = useState(0);
+  /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
+  const mentionLinks = useRef(new Map<string, string>());
+  /** The files' mentions the menu put in: references, kept whole like the labels (`boxTokens.ts`). */
+  const fileMentions = useRef(new Set<string>());
+  const knownMentions = (): string[] => [...mentionLinks.current.keys(), ...fileMentions.current];
+  const menu = useComposerMenu(mentions, text, caret, mentionLinks.current, true);
   /** Puts the caret at `at` once the box shows `next` (the text is the parent's: it comes back in a later render). */
   const caretLater = (next: string, at: number): void => {
     requestAnimationFrame(() => {
@@ -99,11 +116,11 @@ export function WorkbenchBox({
   const send = (value: string): void => {
     if (busy) return;
     // As the chat's message box sends (omp's rule): a picture whose marker was deleted stays behind, the others go
-    // numbered 1..K in the text.
+    // numbered 1..K in the text; a mention's label goes out as its link again.
     const compacted = compactImageMarkers(value, picked.length);
     const going = compacted.keep.flatMap((place) => picked[place] ?? []);
     if (compacted.text.trim() === "" && going.length === 0) return;
-    onSend(compacted.text, going, value);
+    onSend(expandMentions(compacted.text, mentionLinks.current), going, value);
     // On a computer the box keeps the focus for the next words; a phone's keyboard goes down after a send.
     if (!phone) box.current?.focus({ preventScroll: true });
   };
@@ -140,7 +157,31 @@ export function WorkbenchBox({
     const gone = place + 1;
     setText(renumberImageMarkers(text, (n) => (n === gone ? null : n > gone ? n - 1 : n)));
   };
-  const marks = tokensIn(text, []);
+  const marks = tokensIn(text, knownMentions());
+  /** Puts the menu's row into the text, as the chat's box does; a row still being answered goes in once it is. */
+  const takeRow = (index: number): void => {
+    const next = menu.pick(index);
+    if (next === null) return;
+    const put = (row: {
+      readonly text: string;
+      readonly caret: number;
+      readonly mention?: string;
+    }) => {
+      if (row.mention !== undefined) fileMentions.current.add(row.mention);
+      const short = shortenMentions(row.text, row.caret, mentionLinks.current);
+      setText(short.text);
+      setCaret(short.caret);
+      caretLater(short.text, short.caret);
+    };
+    if (next instanceof Promise) {
+      const typed = shown.current;
+      void next.then((later) => {
+        if (later !== null && shown.current === typed) put(later);
+      });
+      return;
+    }
+    put(next);
+  };
   // The text's font and padding, the same for the box and the chips drawn behind it.
   const field = phone
     ? "px-2.5 pt-2.5 pb-1 text-base leading-snug"
@@ -206,6 +247,24 @@ export function WorkbenchBox({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing || isImeEnter(event)) return;
+    if (menu.menu !== null) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        menu.move(event.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      const takes = (event.key === "Enter" || event.key === "Tab") && !event.shiftKey;
+      if (takes && menu.menu.items.length > 0) {
+        event.preventDefault();
+        takeRow(menu.menu.active);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        menu.dismiss();
+        return;
+      }
+    }
     if (voice.available && matchesHotkey(event.nativeEvent, KEYS.voice.hotkey)) {
       event.preventDefault();
       voice.start();
@@ -243,6 +302,16 @@ export function WorkbenchBox({
           }}
           onDrop={onDrop}
         >
+          {menu.menu !== null && (
+            <ComposerMenu
+              kind={menu.menu.kind}
+              label={menu.menu.label}
+              items={menu.menu.items}
+              active={menu.menu.active}
+              empty={menu.menu.empty}
+              onPick={takeRow}
+            />
+          )}
           {/* The markers as chips behind the text, as in the chat's message box: the same text, font, padding and
             wrapping, its letters clear; it scrolls with the box. */}
           <div className={oneRow ? "relative min-w-0 flex-1 self-center" : "relative"}>
@@ -272,9 +341,11 @@ export function WorkbenchBox({
                   : keepWhole(text, area.value, area.selectionStart, marks);
                 if (kept === null) {
                   setText(area.value);
+                  setCaret(area.selectionStart);
                   return;
                 }
                 setText(kept.text);
+                setCaret(kept.caret);
                 caretLater(kept.text, kept.caret);
               }}
               onSelect={(event) => {
@@ -284,13 +355,14 @@ export function WorkbenchBox({
                 const snapped = snapSelection(
                   start,
                   end,
-                  tokensIn(area.value, []),
+                  tokensIn(area.value, knownMentions()),
                   lastCaret.current,
                 );
                 if (snapped.start !== start || snapped.end !== end)
                   area.setSelectionRange(snapped.start, snapped.end, area.selectionDirection);
                 lastCaret.current =
                   area.selectionDirection === "backward" ? snapped.start : snapped.end;
+                setCaret(snapped.end);
               }}
               onScroll={(event) => {
                 if (marksRef.current !== null)

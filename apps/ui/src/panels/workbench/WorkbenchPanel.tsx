@@ -378,7 +378,7 @@ export function WorkbenchPanel({
           </ul>
         )}
       </div>
-      <WorkbenchMessage client={client} here={here} onOpened={opened} />
+      <WorkbenchMessage client={client} here={here} chat={chat} onOpened={opened} />
     </div>
   );
 }
@@ -390,10 +390,13 @@ export function WorkbenchPanel({
 function WorkbenchMessage({
   client,
   here,
+  chat,
   onOpened,
 }: {
   readonly client: AppClient;
   readonly here: ThreadId;
+  /** The chat whose Workbench it is: `@` offers its files and its extensions' rows. */
+  readonly chat: ChatController | null;
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
   const [text, setText] = useKeptText(client, `compose:${here}`);
@@ -452,6 +455,7 @@ function WorkbenchMessage({
         sendLabel="Open a thread for it"
         hint={busy ? "Opening a thread…" : "Opens a thread"}
         images={{ list: images, set: setImages }}
+        mentions={chat}
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -1134,6 +1138,8 @@ export function ThreadView({
                 : "Its chat gets it"
           }
           images={{ list: replyImages, set: setReplyImages }}
+          // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
+          mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
