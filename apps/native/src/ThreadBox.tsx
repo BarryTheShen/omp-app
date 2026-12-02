@@ -6,8 +6,9 @@
  * Workbench" (which opens a thread). With `chat` (the chat the box's thread goes to, while its screen is open), `@`
  * opens the chat box's menu of its files and omp's extensions' rows; a link's label goes out as its link.
  */
+import type { AppClient } from "@omp-app/client";
 import type { WorkThreadImageUpload } from "@omp-app/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Image,
   Pressable,
@@ -18,10 +19,12 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
+import Animated from "react-native-reanimated";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
+import { useBoxJumps } from "./boxJumps";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -39,6 +42,8 @@ const say = (failure: unknown): string =>
 const bytesOf = (data: string): number => Math.floor((data.length * 3) / 4);
 
 export function ThreadBox({
+  client,
+  box,
   label,
   placeholder,
   sendLabel,
@@ -47,6 +52,10 @@ export function ThreadBox({
   chat = null,
   testID,
 }: {
+  /** For the box's jump reports (`boxJumps.ts`). */
+  client: AppClient;
+  /** Which box it is, in those reports. */
+  box: "workbench" | "thread";
   label: string;
   placeholder: string;
   sendLabel: string;
@@ -71,6 +80,12 @@ export function ThreadBox({
   /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
   const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
   const menu = useBoxMenu(chat, text, caret, taken, true);
+  // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
+  const jumps = useBoxJumps(client, box);
+  const menuOpen = menu.trigger !== null;
+  useEffect(() => {
+    if (menuOpen) jumps.tag("menu");
+  }, [menuOpen, jumps]);
   const choose = (row: MenuRow) => {
     if (menu.trigger === null) return;
     const chosen = chooseRow(text, menu.trigger, row);
@@ -125,6 +140,7 @@ export function ThreadBox({
     if (empty || sending) return;
     setSending(true);
     setProblem(null);
+    jumps.tag("send");
     // A phone's keyboard goes down on a send, as the web's box does: a box left focused got the keyboard back when the
     // reader swiped back to it from the thread it opened, and the thread jumped up for it mid-swipe.
     field.current?.blur();
@@ -191,7 +207,7 @@ export function ThreadBox({
           ))}
         </ScrollView>
       )}
-      <View style={styles.box}>
+      <Animated.View ref={jumps.ref} style={styles.box}>
         <TextInput
           ref={field}
           style={styles.input}
@@ -229,7 +245,7 @@ export function ThreadBox({
             <Icon name="arrow.up" size={15} color={colors.onAccent} />
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
       <Text style={problem === null ? styles.hint : styles.problem}>
         {problem ?? (sending ? "Sending…" : hint)}
       </Text>

@@ -32,6 +32,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
@@ -49,6 +50,7 @@ import {
   uploadFile,
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
+import { useBoxJumps } from "./boxJumps";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
@@ -191,8 +193,15 @@ export function Composer({
   // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
   const [quick, setQuick] = useState(false);
   const box = useRef<TextInputInstance>(null);
+  // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
+  const jumps = useBoxJumps(client, "chat");
+  const menuOpen = menu.trigger !== null;
+  useEffect(() => {
+    if (menuOpen) jumps.tag("menu");
+  }, [menuOpen, jumps]);
   function toggleQuick() {
     void Haptics.selectionAsync();
+    jumps.tag(quick ? "quick-close" : "quick-open");
     if (quick) {
       setQuick(false);
       box.current?.focus();
@@ -413,6 +422,7 @@ export function Composer({
 
   async function send(mode: "steer" | "followUp") {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    jumps.tag("send");
     const value = text;
     const items = attached;
     // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
@@ -510,7 +520,7 @@ export function Composer({
           onDismiss={menu.dismiss}
         />
       )}
-      <View style={styles.card}>
+      <Animated.View ref={jumps.ref} style={styles.card}>
         {attached.length === 0 ? null : (
           <ScrollView
             horizontal
@@ -644,7 +654,7 @@ export function Composer({
             />
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
       {quick ? (
         <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
       ) : null}

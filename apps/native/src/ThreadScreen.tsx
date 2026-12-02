@@ -137,6 +137,8 @@ export function ThreadScreen({
         />
         <View style={{ paddingBottom: keyboardUp ? 4 : insets.bottom }}>
           <ThreadBox
+            client={client}
+            box="thread"
             label="Write in the thread"
             placeholder="Reply in the thread…"
             sendLabel="Send reply"

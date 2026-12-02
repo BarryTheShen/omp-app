@@ -1,0 +1,112 @@
+/**
+ * Watches a message box on screen, every frame on the UI thread, and reports each jump to the server's log (a
+ * `box-jump` trace), so a box that moves by itself is seen in real use, not only when someone notices it (2026-12-02:
+ * "a detector that just looks at when the text bar teleport around"). The rule: the box stays put; only the keyboard
+ * moves it, by as much as the keyboard moves in that frame. A frame where the box's bottom edge moves more than
+ * `JUMP_PT` differently from the keyboard is a jump, and so is a frame where its height changes by more than `GROW_PT`
+ * (more than a line at once). Each report names the box, the edge, how far, what the keyboard did, and what happened on
+ * the box just before (`tag`: a send, the ⚡ panel, the `@` menu).
+ */
+import type { AppClient } from "@omp-app/client";
+import { AppPort } from "@omp-app/contracts";
+import { useCallback, useMemo, useRef } from "react";
+import type { View } from "react-native";
+import {
+  measure,
+  runOnJS,
+  useAnimatedKeyboard,
+  useAnimatedRef,
+  useFrameCallback,
+  useSharedValue,
+} from "react-native-reanimated";
+
+/** A move of the bottom edge this much off the keyboard's in one frame is a jump. */
+const JUMP_PT = 12;
+/** A change of height this much in one frame is a jump too (a line is about 22 pt). */
+const GROW_PT = 30;
+/** What happened on the box this recently goes with a jump's report. */
+const RECENT_MS = 600;
+/** At most this many reports a minute: a box flying about for long says enough in twenty. */
+const MOST_PER_MINUTE = 20;
+/** Reanimated's keyboard states, by number (`KeyboardState`). */
+const KEYBOARD_STATES = ["unknown", "opening", "open", "closing", "closed"] as const;
+
+export interface BoxJumps {
+  /** On the box's `Animated.View`. */
+  readonly ref: ReturnType<typeof useAnimatedRef<View>>;
+  /** Something happened on the box (`send`, `quick-open`, `menu`): a jump just after it names it. */
+  readonly tag: (what: string) => void;
+}
+
+export function useBoxJumps(
+  client: AppClient | null,
+  box: "chat" | "workbench" | "thread",
+): BoxJumps {
+  const ref = useAnimatedRef<View>();
+  const keyboard = useAnimatedKeyboard();
+  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0 });
+  const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
+  const reported = useRef<number[]>([]);
+
+  const report = useCallback(
+    (edge: "bottom" | "height", moved: number, expected: number, height: number, state: number) => {
+      if (client === null) return;
+      const now = Date.now();
+      reported.current = reported.current.filter((at) => now - at < 60_000);
+      if (reported.current.length >= MOST_PER_MINUTE) return;
+      reported.current.push(now);
+      recent.current = recent.current.filter((each) => now - each.at < RECENT_MS);
+      const tags = [...new Set(recent.current.map((each) => each.what))];
+      void client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            moved_pt: Math.round(Math.abs(moved)),
+            expected_pt: Math.round(Math.abs(expected)),
+            off_pt: Math.round(Math.abs(moved - expected)),
+            keyboard_pt: Math.round(height),
+          },
+          gaps: [],
+          supported: [
+            "box-jump",
+            "native",
+            `box-${box}`,
+            `edge-${edge}`,
+            moved < 0 ? "moved-up" : "moved-down",
+            `keyboard-${KEYBOARD_STATES[state] ?? "unknown"}`,
+            ...tags.map((what) => `after-${what}`),
+          ],
+        })
+        .catch(() => undefined);
+    },
+    [client, box],
+  );
+
+  useFrameCallback(() => {
+    "worklet";
+    const shape = measure(ref);
+    if (shape === null) {
+      // Off screen or gone: where it shows again is not a jump.
+      last.value = { top: -1, bottom: -1, keyboard: 0 };
+      return;
+    }
+    const top = shape.pageY;
+    const bottom = shape.pageY + shape.height;
+    const height = keyboard.height.value;
+    const was = last.value;
+    last.value = { top, bottom, keyboard: height };
+    if (was.bottom < 0) return;
+    // The keyboard rising by k should lift the box's bottom by k (up is negative on screen).
+    const expected = -(height - was.keyboard);
+    const moved = bottom - was.bottom;
+    if (Math.abs(moved - expected) > JUMP_PT)
+      runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
+    const grew = bottom - top - (was.bottom - was.top);
+    if (Math.abs(grew) > GROW_PT) runOnJS(report)("height", -grew, 0, height, keyboard.state.value);
+  });
+
+  const tag = useCallback((what: string) => {
+    recent.current.push({ what, at: Date.now() });
+  }, []);
+  return useMemo(() => ({ ref, tag }), [ref, tag]);
+}
