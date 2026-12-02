@@ -20,6 +20,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -267,7 +268,12 @@ export function ChatScreen({
     const watch = AppState.addEventListener("change", (state) => {
       if (state === "active") setTimeout(pinEnd, 300);
     });
-    return () => watch.remove();
+    // The keyboard put away (a drag down) gives the list room the rows were not drawn in: the end again draws them.
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setTimeout(pinEnd, 50));
+    return () => {
+      watch.remove();
+      hidden.remove();
+    };
   }, [pinEnd]);
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
