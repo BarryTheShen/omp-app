@@ -1,81 +1,16 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  ChatSessionPort,
-  type RunningChat,
-  type ThreadId,
-  UsageLimitStore,
-  type UsageSharesResult,
-} from "@omp-app/contracts";
+import { ChatSessionPort, type RunningChat, type ThreadId } from "@omp-app/contracts";
 import { Pause, Play } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
-import { follow } from "../follow";
 import { partWords, spendWords } from "../panels/usage/usage-words";
+import { useModels, useShares } from "./chatsUsage";
 import { STATE_DOT } from "./palette";
 import { problemWords } from "./problems";
 import { STATE_WORDS } from "./words";
 
 const LATER = "The chats' models come with the next server update.";
-
-/** Each running chat's model, read again as the running chats change. */
-function useModels(
-  client: AppClient,
-  running: readonly RunningChat[],
-): ReadonlyMap<ThreadId, { readonly name: string; readonly provider: string }> {
-  const [models, setModels] = useState<
-    ReadonlyMap<ThreadId, { readonly name: string; readonly provider: string }>
-  >(new Map());
-  const ids = running.map((chat) => chat.threadId).join(" ");
-  useEffect(() => {
-    if (ids === "") return;
-    let alive = true;
-    client
-      .port(ChatSessionPort)
-      .runningModels({})
-      .then(
-        (read) =>
-          alive &&
-          setModels(
-            new Map(
-              read.chats.map((chat) => [
-                chat.threadId,
-                { name: chat.name, provider: chat.provider },
-              ]),
-            ),
-          ),
-        () => undefined,
-      );
-    return () => {
-      alive = false;
-    };
-  }, [client, ids]);
-  return models;
-}
-
-/** Each provider's 5-hour window split among the chats, read again at each fresh reading of the limits. */
-export function useShares(client: AppClient): UsageSharesResult | null {
-  const [shares, setShares] = useState<UsageSharesResult | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const read = (): void => {
-      client
-        .port(ChatSessionPort)
-        .usageShares({})
-        .then(
-          (found) => alive && setShares(found),
-          () => undefined,
-        );
-    };
-    read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
-  return shares;
-}
 
 /**
  * Every chat running now (#15): what it does, the model it answers with, its part of its provider's 5-hour window and

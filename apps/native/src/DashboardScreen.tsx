@@ -19,10 +19,11 @@ import { OverviewPart } from "./dashboard/OverviewPart";
 import { QuestionsPart } from "./dashboard/QuestionsPart";
 import { TasksPart } from "./dashboard/TasksPart";
 import { TodoPart } from "./dashboard/TodoPart";
+import { UsagePart } from "./dashboard/UsagePart";
 import { colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
-const PARTS = ["Overview", "Workbench", "Questions", "Chats", "Tasks", "To do"] as const;
+const PARTS = ["Overview", "Workbench", "Questions", "Chats", "Tasks", "To do", "Usage"] as const;
 type Part = (typeof PARTS)[number];
 
 export function DashboardScreen({
@@ -90,6 +91,7 @@ export function DashboardScreen({
             <TasksPart client={client} running={running} onOpenChat={onOpenChat} />
           ) : null}
           {part === "To do" ? <TodoPart client={client} onOpenChat={onOpenChat} /> : null}
+          {part === "Usage" ? <UsagePart client={client} running={running} /> : null}
         </ScrollView>
       )}
     </View>

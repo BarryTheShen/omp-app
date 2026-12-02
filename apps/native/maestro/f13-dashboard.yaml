@@ -1,6 +1,7 @@
 # The dashboard, from the gauge at the foot of the chat list: Overview (spending, chats by what they do, Statistics),
 # every chat's Workbench (the briefing, threads under their chat's name; a thread opens over it), Questions from every
-# chat, and the running chats with Pause or Continue and Open.
+# chat, the running chats, Tasks (one queued and removed), the to-do list (added, ticked, undone, removed) and Usage
+# (a rule made and removed).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -94,4 +95,25 @@ appId: app.ompapp.native
 - tapOn: "Remove"
 - extendedWaitUntil:
     notVisible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "Usage"
+- extendedWaitUntil:
+    visible: "Usage windows"
+    timeout: 20000
+- takeScreenshot: f13-usage
+- scrollUntilVisible:
+    element: "New rule"
+    direction: DOWN
+- tapOn: "New rule"
+- scrollUntilVisible:
+    element: "Save rule"
+    direction: DOWN
+- tapOn: "Save rule"
+- extendedWaitUntil:
+    visible: "Day hours on"
+    timeout: 20000
+- takeScreenshot: f13-rule
+- tapOn: "Remove Day hours"
+- extendedWaitUntil:
+    notVisible: "Day hours on"
     timeout: 20000

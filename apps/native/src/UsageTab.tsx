@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { percentOf } from "../../ui/src/dashboard/usageControl";
 import { follow } from "../../ui/src/follow";
 import {
   barPercent,
@@ -45,11 +46,6 @@ const say = (failure: unknown): string =>
 const count = (value: number): string => value.toLocaleString();
 /** A big number in brief: 545.6K, 14.6M. */
 const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-/** A limit as typed: a whole percent from 1 to 100, or null. */
-function percentOf(text: string): number | null {
-  const value = Number(text.trim());
-  return Number.isInteger(value) && value >= 1 && value <= 100 ? value : null;
-}
 
 type ChatUsage = Awaited<ReturnType<NativeChat["usage"]>>;
 

@@ -9,79 +9,16 @@ import {
   type FolderPath,
   type RunningChat,
   type ThreadId,
-  UsageLimitStore,
-  type UsageSharesResult,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
+import { useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import { STATE_WORDS } from "../../../ui/src/dashboard/words";
-import { follow } from "../../../ui/src/follow";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { Button, Dot, kit, STATE_COLOR } from "./kit";
 
 const LATER = "The chats' models come with the next server update.";
-
-/** Each running chat's model, read again as the running chats change. */
-function useModels(
-  client: AppClient,
-  running: readonly RunningChat[],
-): ReadonlyMap<ThreadId, { name: string; provider: string }> {
-  const [models, setModels] = useState<ReadonlyMap<ThreadId, { name: string; provider: string }>>(
-    new Map(),
-  );
-  const ids = running.map((chat) => chat.threadId).join(",");
-  useEffect(() => {
-    let active = true;
-    if (ids === "") {
-      setModels(new Map());
-      return;
-    }
-    client
-      .port(ChatSessionPort)
-      .runningModels({})
-      .then(
-        (read) =>
-          active &&
-          setModels(
-            new Map(
-              read.chats.map((chat) => [
-                chat.threadId,
-                { name: chat.name, provider: chat.provider },
-              ]),
-            ),
-          ),
-        () => undefined,
-      );
-    return () => {
-      active = false;
-    };
-  }, [client, ids]);
-  return models;
-}
-
-/** Each provider's 5-hour window split among the chats, read again with each new reading of the limits. */
-export function useShares(client: AppClient): UsageSharesResult | null {
-  const [shares, setShares] = useState<UsageSharesResult | null>(null);
-  useEffect(() => {
-    let active = true;
-    const read = () =>
-      client
-        .port(ChatSessionPort)
-        .usageShares({})
-        .then(
-          (found) => active && setShares(found),
-          () => undefined,
-        );
-    void read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), () => void read());
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [client]);
-  return shares;
-}
 
 export function ChatsPart({
   client,
