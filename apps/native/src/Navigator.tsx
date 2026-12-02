@@ -22,11 +22,13 @@ import {
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { baseName } from "../../ui/src/panels/files/names";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
 import type { ChatRow } from "./chatRows";
+import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { ThreadScreen } from "./ThreadScreen";
@@ -46,6 +48,7 @@ type Screens = {
   };
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
+  Dashboard: undefined;
 };
 
 const Drawer = createDrawerNavigator();
@@ -109,6 +112,7 @@ export function Navigator({
   onForget: () => void;
 }) {
   const list = useChatList(client);
+  const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
   const [current, setCurrent] = useState<Current | null>(null);
   const made = useRef(0);
@@ -120,8 +124,11 @@ export function Navigator({
   function openRow(row: ChatRow): void {
     setCurrent((was) => (was?.threadId === row.id ? was : existing(row, list.folder)));
   }
-  /** A chat by its id (a thread's chat, a link to one): its row when the list has it, else in the list's folder. */
-  function openChat(threadId: ThreadId): void {
+  /**
+   * A chat by its id (a thread's chat, a link to one, the dashboard's): its row when the list has it, else in `folder`
+   * when known, else the list's.
+   */
+  function openChat(threadId: ThreadId, folder: FolderPath | null = null): void {
     const row = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
     setCurrent((was) =>
       was?.threadId === threadId
@@ -130,7 +137,7 @@ export function Navigator({
           ? existing(row, list.folder)
           : {
               key: threadId,
-              target: { kind: "existing", threadId, folder: list.folder },
+              target: { kind: "existing", threadId, folder: folder ?? list.folder },
               threadId,
             },
     );
@@ -205,6 +212,11 @@ export function Navigator({
               navigation.closeDrawer();
             }}
             onServer={onForget}
+            waiting={waiting}
+            onDashboard={() => {
+              navigation.navigate("Main", { screen: "Dashboard" });
+              navigation.closeDrawer();
+            }}
           />
         )}
         screenOptions={{
@@ -358,6 +370,27 @@ export function Navigator({
                       client={client}
                       folder={route.params.folder}
                       path={route.params.path}
+                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="Dashboard"
+                options={{
+                  title: "Dashboard",
+                  headerBackTitle: "Chat",
+                  fullScreenGestureEnabled: true,
+                }}
+              >
+                {({ navigation }) =>
+                  strip(
+                    <DashboardScreen
+                      client={client}
+                      onOpenChat={(threadId, folder) => {
+                        openChat(threadId, folder);
+                        navigation.popToTop();
+                      }}
                       onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
                     />,
                   )

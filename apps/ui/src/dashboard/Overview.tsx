@@ -13,18 +13,7 @@ import { ChartContainer } from "@/components/ui/chart";
 import { follow } from "../follow";
 import { combinedShare, limitTone, resetsInWords } from "../panels/usage/usage-words";
 import { STATE_DOT, toneColor } from "./palette";
-
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 2,
-});
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat("en-US");
-const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
-
-const requestWords = (count: number): string =>
-  count === 1 ? "1 request" : `${whole.format(count)} requests`;
+import { compact, dollars, percent, requestWords, whole } from "./words";
 
 /** omp's statistics for `range`, read once the dashboard shows (its first read can take omp a minute). */
 function useStats(client: AppClient, range: StatsRange): StatsSummary | null {

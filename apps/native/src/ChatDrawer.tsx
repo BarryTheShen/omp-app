@@ -22,6 +22,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
@@ -52,12 +53,17 @@ export function ChatDrawer({
   onOpen,
   onNew,
   onServer,
+  waiting,
+  onDashboard,
 }: {
   list: ChatList;
   currentId: string | null;
   onOpen: (row: ChatRow) => void;
   onNew: () => void;
   onServer: () => void;
+  /** What waits for you on the dashboard: questions, threads asking you, to-dos due. */
+  waiting: number;
+  onDashboard: () => void;
 }) {
   const insets = useSafeAreaInsets();
   // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
@@ -270,15 +276,36 @@ export function ChatDrawer({
           />
         )}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Forget server"
-        onPress={onServer}
-        style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
-      >
-        <Icon name="server.rack" size={16} color={colors.muted} />
-        <Text style={styles.footText}>Forget server…</Text>
-      </Pressable>
+      <View style={styles.footRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={dashboardLabel(waiting)}
+          onPress={onDashboard}
+          style={({ pressed }) => [
+            styles.item,
+            styles.foot,
+            styles.grow,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
+          <Text style={styles.footText}>Dashboard</Text>
+          {waiting > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{waiting}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Forget server"
+          onPress={onServer}
+          style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
+        >
+          <Icon name="server.rack" size={16} color={colors.muted} />
+          <Text style={styles.footText}>Forget server…</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -341,10 +368,25 @@ const styles = StyleSheet.create({
   folder: { color: colors.muted, fontSize: 12 },
   when: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  foot: {
+  footRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    borderRadius: 0,
   },
+  foot: { borderRadius: 10 },
+  grow: { flex: 1 },
   footText: { color: colors.muted, fontSize: 15 },
+  badge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.warning,
+  },
+  badgeText: { color: colors.onAccent, fontSize: 12, fontWeight: "700" },
 });

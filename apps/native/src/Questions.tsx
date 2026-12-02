@@ -1,7 +1,7 @@
 /**
- * What omp waits on in a chat, the oldest first, as a card over the message box: its question form (`ui.form`, its
- * `ask` tool), the older one-question-at-a-time ask, a choice, a yes or no, a text, or a tool's approval. The answer
- * goes to omp (`NativeChat.answer`); Skip closes it without one.
+ * What omp waits on in a chat, the oldest first, as a card over the message box (or on the dashboard, for any chat):
+ * its question form (`ui.form`, its `ask` tool), the older one-question-at-a-time ask, a choice, a yes or no, a text,
+ * or a tool's approval. The answer goes to omp (`onAnswer`); Skip closes it without one.
  */
 import type {
   FormChoiceField,
@@ -21,12 +21,18 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import type { NativeChat } from "./chat";
 import { colors } from "./theme";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
 
-export function QuestionCard({ chat, request }: { chat: NativeChat; request: HostDialogRequest }) {
+export function QuestionCard({
+  request,
+  onAnswer,
+}: {
+  request: HostDialogRequest;
+  /** Sends the answer to the chat's omp. */
+  onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   const { height } = useWindowDimensions();
   const [sending, setSending] = useState(false);
@@ -34,7 +40,7 @@ export function QuestionCard({ chat, request }: { chat: NativeChat; request: Hos
     setSending(true);
     setProblem(null);
     try {
-      await chat.answer(request.id, value);
+      await onAnswer(request.id, value);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));

@@ -389,7 +389,7 @@ export function ChatScreen({
                   {snapshot.requests[0] === undefined ? null : (
                     <QuestionCard
                       key={snapshot.requests[0].id}
-                      chat={chat}
+                      onAnswer={(id, answer) => chat.answer(id, answer)}
                       request={snapshot.requests[0]}
                     />
                   )}

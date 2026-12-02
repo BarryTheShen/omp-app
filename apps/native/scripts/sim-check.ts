@@ -507,6 +507,11 @@ await step(
   },
 );
 
+await step(
+  "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
+  async () => flow("f13-dashboard"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

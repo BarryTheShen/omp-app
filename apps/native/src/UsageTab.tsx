@@ -1,12 +1,16 @@
 /**
  * The chat's usage, as the omp app's Usage tab shows it: this chat's numbers (how full its context is, the whole chat
  * from omp's statistics, what is in its context now, its tokens, the last reply's speed), its usage pause and its own
- * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats).
+ * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats; the dashboard shows
+ * them too).
  */
+import type { AppClient } from "@omp-app/client";
 import {
+  ChatSessionPort,
   type StatsChat,
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
+  UsageLimitStore,
   type UsageLimitsResult,
   type UsageLimitWindow,
   type UsageSharesResult,
@@ -14,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { follow } from "../../ui/src/follow";
 import {
   barPercent,
   combinedShare,
@@ -61,13 +66,13 @@ export function UsageTab({ chat }: { chat: NativeChat }) {
         <UsageBudgetSection chat={chat} />
       </Section>
       <Section title="Your accounts">
-        <AccountsSection chat={chat} />
+        <AccountsSection client={chat.client} />
       </Section>
     </>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -102,7 +107,7 @@ function Numbers({
   );
 }
 
-function Bar({ percent, tone }: { percent: number; tone: "normal" | "warning" | "danger" }) {
+export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warning" | "danger" }) {
   const color =
     tone === "danger" ? colors.danger : tone === "warning" ? colors.warning : colors.accent;
   return (
@@ -515,7 +520,15 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   );
 }
 
-function AccountsSection({ chat }: { chat: NativeChat }) {
+/**
+ * Your accounts' usage limits, followed as omp reads them again; `now` moves every minute, so "resets in" words stay
+ * true.
+ */
+export function useLimits(client: AppClient): {
+  result: UsageLimitsResult | null;
+  problem: string | null;
+  now: Date;
+} {
   const [result, setResult] = useState<UsageLimitsResult | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -527,9 +540,10 @@ function AccountsSection({ chat }: { chat: NativeChat }) {
       setProblem(null);
       setNow(new Date());
     };
-    const stop = chat.followLimits(show);
-    chat
-      .readLimits()
+    const stop = follow(client.subscribe(UsageLimitStore, "changed"), show);
+    client
+      .port(UsageLimitStore)
+      .read({})
       .then(show)
       .catch(
         (failure: unknown) =>
@@ -541,7 +555,13 @@ function AccountsSection({ chat }: { chat: NativeChat }) {
       stop();
       clearInterval(timer);
     };
-  }, [chat]);
+  }, [client]);
+  return { result, problem, now };
+}
+
+/** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
+export function AccountsSection({ client }: { client: AppClient }) {
+  const { result, problem, now } = useLimits(client);
   if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
   const fetched = new Date(result.fetchedAt);
@@ -551,7 +571,7 @@ function AccountsSection({ chat }: { chat: NativeChat }) {
         <Text style={styles.muted}>omp reports no usage limits for your accounts.</Text>
       ) : null}
       {result.providers.map((provider) => (
-        <ProviderLimits key={provider.providerId} chat={chat} provider={provider} now={now} />
+        <ProviderLimits key={provider.providerId} client={client} provider={provider} now={now} />
       ))}
       {Number.isNaN(fetched.getTime()) ? null : (
         <Text style={styles.note}>
@@ -564,11 +584,11 @@ function AccountsSection({ chat }: { chat: NativeChat }) {
 }
 
 function ProviderLimits({
-  chat,
+  client,
   provider,
   now,
 }: {
-  chat: NativeChat;
+  client: AppClient;
   provider: UsageLimitProvider;
   now: Date;
 }) {
@@ -579,10 +599,11 @@ function ProviderLimits({
   const pause = (paused: boolean) => {
     setPausing(true);
     setSaid(null);
-    chat
-      .pauseProvider(provider.providerId, paused)
+    client
+      .port(ChatSessionPort)
+      .pauseProvider({ providerId: provider.providerId, paused })
       .then(
-        (chats) =>
+        ({ chats }) =>
           setSaid(
             chats === 0
               ? `No chat runs on ${provider.providerId} now.`

@@ -90,7 +90,7 @@ export class NativeChat {
   readonly #marks: Record<string, number> = {};
 
   constructor(
-    private readonly client: AppClient,
+    readonly client: AppClient,
     private readonly target: ChatTarget,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
@@ -690,19 +690,9 @@ export class NativeChat {
     await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
   }
 
-  /** The signed-in accounts' usage limits, as omp reports them. */
-  readLimits(): Promise<UsageLimitsResult> {
-    return this.client.port(UsageLimitStore).read({});
-  }
-
   /** Hears each new reading of the accounts' limits; returns the stop. */
   followLimits(listener: (limits: UsageLimitsResult) => void): () => void {
     return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
-  }
-
-  /** Pauses or continues every running chat on one provider by hand; how many took it. */
-  async pauseProvider(providerId: string, paused: boolean): Promise<number> {
-    return (await this.client.port(ChatSessionPort).pauseProvider({ providerId, paused })).chats;
   }
 
   async dispose(): Promise<void> {

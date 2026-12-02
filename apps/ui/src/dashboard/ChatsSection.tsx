@@ -14,15 +14,9 @@ import { follow } from "../follow";
 import { partWords, spendWords } from "../panels/usage/usage-words";
 import { STATE_DOT } from "./palette";
 import { problemWords } from "./problems";
+import { STATE_WORDS } from "./words";
 
 const LATER = "The chats' models come with the next server update.";
-
-const STATE_WORDS: Record<RunningChat["state"], string> = {
-  working: "Working",
-  waiting: "Waits for you",
-  paused: "Paused",
-  idle: "Idle",
-};
 
 /** Each running chat's model, read again as the running chats change. */
 function useModels(

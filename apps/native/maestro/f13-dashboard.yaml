@@ -1,0 +1,34 @@
+# The dashboard, from the gauge at the foot of the chat list: Overview (spending, chats by what they do, Statistics),
+# Questions from every chat, and the running chats with Pause or Continue and Open.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- assertVisible: "Chats by what they do"
+- scrollUntilVisible:
+    element: "Statistics"
+    direction: DOWN
+- takeScreenshot: f13-overview
+- tapOn: "Questions"
+- extendedWaitUntil:
+    visible: "No chat is stopped waiting for you.*|Questions from .*"
+    timeout: 20000
+- takeScreenshot: f13-questions
+- tapOn:
+    text: "Chats"
+    index: 0
+- extendedWaitUntil:
+    visible: "(Pause|Continue|Open) .*|No chat is running now."
+    timeout: 20000
+- takeScreenshot: f13-chats

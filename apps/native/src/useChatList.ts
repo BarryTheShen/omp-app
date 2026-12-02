@@ -13,7 +13,6 @@ import {
   ChatSessionPort,
   type FolderPath,
   HostMetadataPort,
-  type RunningChat,
   RunningChatsPort,
   type RunningSession,
   type SessionFile,
@@ -25,6 +24,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
+import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { type ChatRow, chatRows } from "./chatRows";
 import { keepFolder, keptFolder } from "./keptFolder";
 
@@ -76,7 +76,8 @@ export function useChatList(client: AppClient): ChatList {
   });
   const pinsNow = useRef(pins);
   pinsNow.current = pins;
-  const [runningChats, setRunningChats] = useState<readonly RunningChat[]>([]);
+  // The chats running on the server, from every folder, with what each does (the web app's own list).
+  const runningChats = useRunningChats(client);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const reread = useRef<() => Promise<void>>(async () => undefined);
@@ -141,26 +142,6 @@ export function useChatList(client: AppClient): ChatList {
       active = false;
     };
   }, [client, chosen]);
-
-  // The chats running on the server, from every folder, with what each does.
-  useEffect(() => {
-    let active = true;
-    const read = () =>
-      client
-        .port(RunningChatsPort)
-        .list({})
-        .then((list) => active && setRunningChats(list.chats))
-        .catch(() => undefined);
-    void read();
-    const stops = [
-      client.onOutage(() => void read()),
-      follow(client.subscribe(RunningChatsPort, "changed"), () => void read()),
-    ];
-    return () => {
-      active = false;
-      for (const stop of stops) stop();
-    };
-  }, [client]);
 
   const readPins = useCallback(async (): Promise<void> => {
     const listed = await client.port(SessionPinStore).list({});
