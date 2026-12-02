@@ -12,7 +12,15 @@ import { createContext, memo, useContext, useEffect } from "react";
 import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, ShellRunView, TranscriptRow } from "../../ui/src/chat/rows";
-import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import {
+  contentText,
+  deliveredText,
+  describeNotice,
+  jobRows,
+  type NoticeView,
+  noticeFolds,
+  noticeStart,
+} from "../../ui/src/vendor/collab-web/lib/notices";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
 import { useFollowLink } from "./links";
@@ -345,10 +353,7 @@ function UserMessage({
   const notice = splitAppNotice(content);
   if (notice !== null)
     return (
-      <View style={styles.notice}>
-        <Text style={styles.noticeHead}>From {notice.source}</Text>
-        <Md text={notice.text} />
-      </View>
+      <Notice customType="app-notice" details={{ source: notice.source }} content={notice.text} />
     );
   const { text: withoutContext, context } = splitHostContext(content);
   const { text, files } = splitAttached(withoutContext);
@@ -391,6 +396,93 @@ function UserMessage({
   );
 }
 
+const mark = (tone: string): string => (tone === "err" ? "✕" : "✓");
+
+/**
+ * One of omp's messages, or a notice something other than the person put into the chat, as the web draws it
+ * (`Transcript.tsx` `Note`, `JobNotice`): under its heading, folded to one line when longer (`noticeFolds`), a tap opens
+ * the rest; a finished background job as its rows, what it delivered folded under them.
+ */
+function Notice({
+  customType,
+  details,
+  content,
+}: {
+  customType: string;
+  details: unknown;
+  content: unknown;
+}) {
+  const job = customType === "async-result";
+  const note: NoticeView = job
+    ? { known: true, rows: [], body: deliveredText(content) }
+    : describeNotice(customType, details, contentText(content));
+  const rows = job
+    ? jobRows(details).map(
+        (row) =>
+          `${mark(row.tone)} ${row.text} [${row.type}] ${row.jobId}${row.duration === undefined ? "" : ` (${row.duration})`}`,
+      )
+    : note.rows.map(
+        (row) =>
+          `${mark(row.tone)} ${row.text} ${row.name}${row.exit === undefined ? "" : ` (exit ${row.exit})`}${row.duration === undefined ? "" : ` (${row.duration})`}`,
+      );
+  const heading = note.heading ?? (note.known ? undefined : customType);
+  const folds = job ? note.body.trim() !== "" : noticeFolds(note);
+  const [open, setOpen] = useRecyclingState(false, [note.body]);
+  const toggled = useContext(ReaderToggleContext);
+  const body =
+    note.body.trim() === "" || (folds && !open) ? null : job ? (
+      <Text style={styles.callCode}>{note.body}</Text>
+    ) : (
+      <Md text={note.body} />
+    );
+  const rowLines = rows.map((line) => (
+    <Text key={line} style={styles.noticeRow}>
+      {line}
+    </Text>
+  ));
+  if (!folds)
+    return (
+      <View style={styles.notice}>
+        {heading === undefined ? null : <Text style={styles.noticeHead}>{heading}</Text>}
+        {rowLines}
+        {body}
+      </View>
+    );
+  return (
+    <View style={styles.notice}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        hitSlop={6}
+        style={styles.noticeToggle}
+      >
+        {heading === undefined ? (
+          <View style={styles.noticeRows}>
+            {rows.map((line, index) => (
+              <Text key={line} style={styles.noticeRow}>
+                {index === 0 ? (open ? "▾ " : "▸ ") : "   "}
+                {line}
+              </Text>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.noticeHead} numberOfLines={open ? undefined : 1}>
+            {open ? "▾ " : "▸ "}
+            {heading}
+            {open ? null : <Text style={styles.noticeStart}>{`  ${noticeStart(note.body)}`}</Text>}
+          </Text>
+        )}
+      </Pressable>
+      {heading === undefined ? null : rowLines}
+      {body}
+    </View>
+  );
+}
+
 function Entry({
   entry,
   results,
@@ -414,22 +506,24 @@ function Entry({
           <Reply message={entry.message as AssistantMessage} results={results} streaming={false} />
         );
       if (role === "custom") {
-        const custom = entry.message as unknown as { customType: string; content: unknown };
+        const custom = entry.message as unknown as {
+          customType: string;
+          details?: unknown;
+          content: unknown;
+        };
         return (
-          <View style={styles.notice}>
-            <Text style={styles.noticeHead}>{custom.customType}</Text>
-            <Md text={contentText(custom.content)} />
-          </View>
+          <Notice
+            customType={custom.customType}
+            details={custom.details}
+            content={custom.content}
+          />
         );
       }
       return null;
     }
     case "custom_message":
       return (
-        <View style={styles.notice}>
-          <Text style={styles.noticeHead}>{entry.customType}</Text>
-          <Md text={contentText(entry.content)} />
-        </View>
+        <Notice customType={entry.customType} details={entry.details} content={entry.content} />
       );
     case "compaction":
       return <Text style={styles.divider}>Context compacted</Text>;
@@ -652,6 +746,10 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   noticeHead: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  noticeToggle: { minHeight: 32, justifyContent: "center" },
+  noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
+  noticeRows: { gap: 2 },
+  noticeRow: { color: colors.muted, fontSize: 13 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
