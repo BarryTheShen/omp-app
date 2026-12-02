@@ -66,7 +66,31 @@ const markdownStyle: MarkdownStyle = {
     marginBottom: 8,
   },
   link: { color: colors.accent, underline: false },
-  blockquote: { borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
+  blockquote: { color: colors.muted, borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
+  // Tables in the theme's colours (the library's own are light: white cells on a dark chat, 2026-12-02); a wide one
+  // scrolls sideways in its box.
+  table: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 21,
+    headerTextColor: colors.text,
+    headerBackgroundColor: colors.surface,
+    rowEvenBackgroundColor: colors.background,
+    rowOddBackgroundColor: colors.background,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    cellPaddingHorizontal: 10,
+    cellPaddingVertical: 6,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  thematicBreak: { color: colors.border, height: 1, marginTop: 8, marginBottom: 8 },
+  taskList: {
+    borderColor: colors.muted,
+    checkedColor: colors.accent,
+    checkmarkColor: colors.onAccent,
+  },
 } as MarkdownStyle;
 
 /** Markdown as the transcript draws it (also a side question's answer); a tapped link follows `LinkPlace`'s rules. */
