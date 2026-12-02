@@ -1,5 +1,7 @@
 import { registerRootComponent } from "expo";
 
+// Errors and crashes are recorded and reported first of all, so nothing that fails while the app starts goes unseen.
+import "./src/diagnostics";
 // The background check's task is defined before anything else runs: iOS may start the app for it alone.
 import "./src/backgroundCheck";
 // The theme kept on the phone, in place before any screen makes its styles.

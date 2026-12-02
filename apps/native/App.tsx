@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { connect } from "./src/connection";
+import { crumb, reportWith } from "./src/diagnostics";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
@@ -79,6 +80,7 @@ function Connected({
   useEffect(() => {
     const next = connect(server);
     timeWith(next);
+    reportWith(next);
     setClient(next);
     setState(next.connectionState);
     const stop = next.onConnectionState((event) => {
@@ -87,6 +89,7 @@ function Connected({
         return;
       }
       if (event.state === "open") stepDone("connected");
+      crumb(`link ${event.state}${event.error ? `: ${event.error.message.slice(0, 80)}` : ""}`);
       setState(event.state);
       setProblem(event.error?.message ?? null);
     });

@@ -41,6 +41,7 @@ import type { ChatTarget } from "./chat";
 import { chatOfLink } from "./chatLink";
 import type { ChatRow } from "./chatRows";
 import { DashboardScreen } from "./DashboardScreen";
+import { crumb } from "./diagnostics";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
@@ -267,19 +268,21 @@ export function Navigator({
       <NavigationContainer
         ref={nav}
         theme={theme}
-        onStateChange={(state) =>
-          setDrawerOpen(
-            (state?.history ?? []).some(
-              (entry) =>
-                typeof entry === "object" &&
-                entry !== null &&
-                "type" in entry &&
-                entry.type === "drawer" &&
-                "status" in entry &&
-                entry.status === "open",
-            ),
-          )
-        }
+        onStateChange={(state) => {
+          const drawerOpen = (state?.history ?? []).some(
+            (entry) =>
+              typeof entry === "object" &&
+              entry !== null &&
+              "type" in entry &&
+              entry.type === "drawer" &&
+              "status" in entry &&
+              entry.status === "open",
+          );
+          setDrawerOpen(drawerOpen);
+          // The flight recorder's line: where the app is (a crash report says what it was doing last).
+          const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
+          crumb(`screen ${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`);
+        }}
       >
         <Drawer.Navigator
           drawerContent={({ navigation }) => (
