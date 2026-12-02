@@ -80,6 +80,14 @@ jobs:
           zip -qr omp-native.ipa Payload
           ls -l omp-native.ipa
 
+      # The .ipa on its own, as soon as it is built: downloadable while the simulator checks still run (an hour), so the
+      # real-phone test of the same build can start meanwhile.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omp-native-ipa
+          path: apps/native/ios/omp-native.ipa
+          if-no-files-found: error
+
       # Signed ad hoc for the simulator: an unsigned app has no Keychain there, which pairing will need.
       - name: Launch the app in the iPhone simulator
         working-directory: apps/native/ios
@@ -143,7 +151,6 @@ jobs:
         with:
           name: omp-native-ios
           path: |
-            apps/native/ios/omp-native.ipa
             apps/native/ios/first-screen.png
             apps/native/sim-check
             apps/native/maestro/*.png
