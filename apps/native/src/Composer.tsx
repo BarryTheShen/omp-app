@@ -60,6 +60,7 @@ import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
+import { WorkingLine } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
@@ -622,7 +623,9 @@ export function Composer({
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
-      {pausedAt === null ? null : (
+      {pausedAt === null ? (
+        <WorkingLine />
+      ) : (
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       <QueueRows queue={queue} onEdit={takeBack} />

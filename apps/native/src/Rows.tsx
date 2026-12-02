@@ -676,7 +676,12 @@ export const RowView = memo(function RowView({
       body = <Group items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
-      body = <WorkingLine />;
+      // What omp is doing is said above the box (`WorkingLine`, as the web's working row); here only that it works.
+      body = (
+        <View style={styles.callLine} accessibilityLabel="Working">
+          <ActivityIndicator size="small" color={colors.muted} />
+        </View>
+      );
       break;
     case "failure":
       body = <FailureStrip error={row.error} latest={row.latest} />;
@@ -756,23 +761,27 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
   );
 }
 
-/** What omp is doing, as the web's working row says it: its step and how long it has been at it. */
-function WorkingLine() {
+/**
+ * What omp is doing, above the box while it works, as the web's working row says it: its step and how long it has
+ * been at it. Nothing while omp is idle.
+ */
+export function WorkingLine() {
   const activity = useContext(ActivityContext);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (activity === null) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [activity]);
+  if (activity === null) return null;
   return (
-    <View style={styles.callLine} accessibilityRole="summary">
+    <View style={[styles.callLine, styles.aboveBox]} accessibilityRole="summary">
       <ActivityIndicator size="small" color={colors.muted} />
       <Text style={styles.working} numberOfLines={1}>
-        {activity?.label ?? "Working"}
+        {activity.label}
       </Text>
-      {activity === null ? null : (
-        <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
-      )}
+      <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
     </View>
   );
 }
@@ -865,6 +874,7 @@ const styles = StyleSheet.create({
   noticeRows: { gap: 2 },
   noticeRow: { color: colors.muted, fontSize: 13 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
+  aboveBox: { paddingHorizontal: 12 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
