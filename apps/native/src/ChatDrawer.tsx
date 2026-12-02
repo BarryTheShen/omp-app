@@ -12,7 +12,7 @@ import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -24,6 +24,9 @@ import {
   TextInput,
   View,
 } from "react-native";
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
@@ -111,14 +114,25 @@ export function ChatDrawer({
     );
   };
 
+  /** Pin or unpin: the menu's first item, and a row's swipe action. */
+  const togglePin = (row: ChatRow) =>
+    run("Could not pin it", () => list.setPinned(row.id, !row.pinned));
+  /** Delete, after asking: the menu's last item, and a row's swipe action. */
+  const askDelete = (row: ChatRow) =>
+    Alert.alert("Delete this chat?", row.title, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => run("Could not delete it", () => list.remove(row)),
+      },
+    ]);
+
   /** A chat's menu, as the omp app's touch-and-hold on a phone. */
   const openMenu = (row: ChatRow) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const options: { label: string; act: () => void; destructive?: boolean }[] = [
-      {
-        label: row.pinned ? "Unpin" : "Pin",
-        act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
-      },
+      { label: row.pinned ? "Unpin" : "Pin", act: () => togglePin(row) },
       {
         label: "Rename",
         act: () =>
@@ -172,21 +186,7 @@ export function ChatDrawer({
       },
       ...(row.file === null
         ? []
-        : [
-            {
-              label: "Delete…",
-              destructive: true,
-              act: () =>
-                Alert.alert("Delete this chat?", row.title, [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: () => run("Could not delete it", () => list.remove(row)),
-                  },
-                ]),
-            },
-          ]),
+        : [{ label: "Delete…", destructive: true, act: () => askDelete(row) }]),
     ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
@@ -300,32 +300,42 @@ export function ChatDrawer({
               const row = item.row;
               const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
               return (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${row.title}, ${state}`}
-                  accessibilityHint="Touch and hold for the chat's menu"
-                  onPress={() => onOpen(row)}
-                  onLongPress={() => openMenu(row)}
-                  delayLongPress={350}
-                  style={({ pressed }) => [
-                    styles.row,
-                    row.id === currentId && styles.current,
-                    pressed && styles.pressed,
-                  ]}
+                <SwipeRow
+                  key={row.id}
+                  pinned={row.pinned}
+                  deletable={row.file !== null}
+                  onPin={() => togglePin(row)}
+                  onDelete={() => askDelete(row)}
                 >
-                  <View style={styles.rowText}>
-                    <Text style={styles.title} numberOfLines={1}>
-                      {row.title}
-                    </Text>
-                    {row.elsewhere === null ? null : (
-                      <Text style={styles.folder} numberOfLines={1}>
-                        {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${row.title}, ${state}`}
+                    accessibilityHint="Swipe left for Pin and Delete; touch and hold for the chat's menu"
+                    onPress={() => onOpen(row)}
+                    onLongPress={() => openMenu(row)}
+                    delayLongPress={350}
+                    style={({ pressed }) => [
+                      styles.row,
+                      row.id === currentId && styles.current,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.rowText}>
+                      <Text style={styles.title} numberOfLines={1}>
+                        {row.title}
                       </Text>
-                    )}
-                  </View>
-                  <Mark mark={row.mark} />
-                  {row.mark === null ? <Text style={styles.when}>{ago(row.updatedAt)}</Text> : null}
-                </Pressable>
+                      {row.elsewhere === null ? null : (
+                        <Text style={styles.folder} numberOfLines={1}>
+                          {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+                        </Text>
+                      )}
+                    </View>
+                    <Mark mark={row.mark} />
+                    {row.mark === null ? (
+                      <Text style={styles.when}>{ago(row.updatedAt)}</Text>
+                    ) : null}
+                  </Pressable>
+                </SwipeRow>
               );
             }}
           />
@@ -457,6 +467,63 @@ function ByMeaning({
 }
 
 /**
+ * A row that swipes left to show Pin (or Unpin) and Delete, as iOS's Mail rows do; a tap on one closes the row and
+ * does it (Delete asks first). The chats list's own swipe to close waits a little longer, so a row's swipe comes first.
+ */
+function SwipeRow({
+  pinned,
+  deletable,
+  onPin,
+  onDelete,
+  children,
+}: {
+  pinned: boolean;
+  deletable: boolean;
+  onPin: () => void;
+  onDelete: () => void;
+  children: ReactNode;
+}) {
+  const swipe = useRef<SwipeableMethods>(null);
+  const act = (then: () => void) => () => {
+    swipe.current?.close();
+    then();
+  };
+  return (
+    <ReanimatedSwipeable
+      ref={swipe}
+      friction={1.5}
+      rightThreshold={40}
+      overshootRight={false}
+      onSwipeableWillOpen={() => void Haptics.selectionAsync()}
+      renderRightActions={() => (
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={act(onPin)}
+            style={[styles.action, styles.actionPin]}
+          >
+            <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
+            <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
+          </Pressable>
+          {deletable ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={act(onDelete)}
+              style={[styles.action, styles.actionDelete]}
+            >
+              <Icon name="trash" size={16} color={colors.onAccent} />
+              <Text style={styles.actionText}>Delete</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+    >
+      {children}
+    </ReanimatedSwipeable>
+  );
+}
+
+/**
  * A row's mark: amber when the chat waits for you, a pause sign when paused, the accent dot while it works, a clock
  * when the app continues it after its usage limit.
  */
@@ -471,6 +538,18 @@ function Mark({ mark }: { mark: ChatMark }) {
 
 const styles = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 10 },
+  actions: { flexDirection: "row", alignItems: "stretch", marginLeft: 8 },
+  action: {
+    width: 72,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    borderRadius: 10,
+    marginLeft: 4,
+  },
+  actionPin: { backgroundColor: colors.accent },
+  actionDelete: { backgroundColor: colors.danger },
+  actionText: { color: colors.onAccent, fontSize: 12, fontWeight: "600" },
   search: {
     flexDirection: "row",
     alignItems: "center",
