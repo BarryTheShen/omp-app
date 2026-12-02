@@ -29,7 +29,9 @@ export function AppScreen({
       style={styles.screen}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="interactive"
+      // Any drag puts the keyboard away, as in Settings' other pages: scrolling up from a field to the parts below it
+      // left the keyboard over them.
+      keyboardDismissMode="on-drag"
       automaticallyAdjustKeyboardInsets
     >
       <VersionPart client={client} />
