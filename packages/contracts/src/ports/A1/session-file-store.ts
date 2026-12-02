@@ -122,21 +122,34 @@ export const SessionSubagentsResult = z.strictObject({
 });
 export type SessionSubagentsResult = z.infer<typeof SessionSubagentsResult>;
 
-/** Arguments of `readSubagent`: one transcript the session's listing names, read from a byte cursor. */
-export const SubagentReadArgs = z.strictObject({
-  sessionFile: SessionFilePath,
-  fromByte: z.int().nonnegative().optional(),
-});
+/**
+ * Arguments of `readSubagent`: one transcript the session's listing names. Either forward from a byte cursor (the next
+ * page, or what was written since), or backward: the complete lines in the `maxBytes` before `before`, or before the
+ * end of the last complete line when `before` is left out (the newest part first, as a long log opens).
+ */
+export const SubagentReadArgs = z.union([
+  z.strictObject({
+    sessionFile: SessionFilePath,
+    fromByte: z.int().nonnegative().optional(),
+  }),
+  z.strictObject({
+    sessionFile: SessionFilePath,
+    before: z.int().nonnegative().optional(),
+    maxBytes: z.int().positive(),
+  }),
+]);
 export type SubagentReadArgs = z.infer<typeof SubagentReadArgs>;
 
-/** One page of a subagent transcript, shaped like omp's `get_subagent_messages` result. */
+/**
+ * One part of a subagent transcript: its entries, from `fromByte` (the start of its first line) to `nextByte` (where a
+ * forward read goes on). `reset` when a forward cursor was past the end, so the read started again at 0.
+ */
 export const SubagentReadResult = z.strictObject({
   sessionFile: SessionFilePath,
   fromByte: z.int().nonnegative(),
   nextByte: z.int().nonnegative(),
   reset: z.boolean(),
   entries: z.array(z.record(z.string(), z.unknown())),
-  messages: z.array(z.record(z.string(), z.unknown())),
 });
 export type SubagentReadResult = z.infer<typeof SubagentReadResult>;
 /** The newest entries of one branch, read from the session file (omp's stream sends all of them). */

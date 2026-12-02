@@ -6,9 +6,17 @@ import type {
 } from "@oh-my-pi/pi-wire";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { OctagonX, SendHorizontal, X } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ChatController } from "../chat/controller";
-import { transcriptOnly } from "../chat/store";
+import { type OlderLoad, transcriptOnly } from "../chat/store";
 import { type RowActions, TranscriptList } from "../chat/TranscriptList";
 import { AgentsPanel } from "../vendor/collab-web/components/agents/AgentsPanel";
 import { fmtCost, fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
@@ -16,6 +24,12 @@ import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
 /** How often a running subagent's transcript is read again. */
 const POLL_MS = 1200;
+/**
+ * How much of a log one read takes when it opens, and again each time older lines are wanted: its newest part first.
+ * A phone tester's log runs to megabytes; read whole, it came as one 4 MB message that froze the desktop window for a
+ * second as it opened.
+ */
+const LOG_PAGE_BYTES = 256 * 1024;
 const NO_LIFECYCLE: ReadonlyMap<string, SubagentLifecyclePayload> = new Map();
 /** A subagent's log only shows: nothing in it can be retried, edited or stopped from here. */
 const READ_ONLY: RowActions = {
@@ -157,11 +171,15 @@ function AgentLog({
   readonly agent: SubagentSnapshot;
 }): ReactNode {
   const running = isRunning(agent);
-  const { entries, error } = useAgentTranscript(controller, agent.sessionFile, running);
+  const log = useAgentTranscript(controller, agent.sessionFile, running);
+  const { entries, error } = log;
   const runTime = useRunTime(agent.progress?.durationMs, running);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const snapshot = useMemo(() => transcriptOnly(entries, running), [entries, running]);
+  const snapshot = useMemo(
+    () => transcriptOnly(entries, running, { hasOlder: log.hasOlder, olderLoad: log.olderLoad }),
+    [entries, running, log.hasOlder, log.olderLoad],
+  );
   const section = useRef<HTMLElement | null>(null);
   // Kill and the message box go away with the run; the focus they had stays in the Hub, so Esc and Alt+A still work.
   useLayoutEffect(() => {
@@ -254,10 +272,12 @@ function AgentLog({
         ) : (
           <TranscriptList
             snapshot={snapshot}
-            onNearTop={NOTHING}
+            onNearTop={log.loadOlder}
             actions={READ_ONLY}
             welcome={null}
             label={`${nameOf(agent)}'s log`}
+            edge
+            beginning="Beginning of its log"
           />
         )}
         {error !== null && (
@@ -322,8 +342,6 @@ function useRunTime(reported: number | undefined, running: boolean): number | un
   return runTimeAt(mark, now, running);
 }
 
-const NOTHING = (): void => undefined;
-
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -370,55 +388,124 @@ function ModelChip({
   );
 }
 
+/** What the Hub shows of a log: the entries read, whether older ones are left, and the read of them. */
+interface AgentLogRead {
+  readonly entries: readonly SessionEntry[];
+  readonly hasOlder: boolean;
+  readonly olderLoad: OlderLoad;
+  readonly error: string | null;
+  /** Reads the next older part (the transcript asks near its top, and its Try again). */
+  readonly loadOlder: () => void;
+}
+
+/** The part of a log the Hub holds: its file, where the part starts and ends, and its entries. */
+interface LogPosition {
+  readonly file: string;
+  readonly start: number;
+  readonly nextByte: number;
+  readonly entries: readonly SessionEntry[];
+}
+
 /**
- * A subagent's transcript as its file grows: read from where the last read ended, page after page while pages bring
- * more, again every {@link POLL_MS} while it runs, and once more when it has stopped. A file that was replaced is read
- * again from its start.
+ * A subagent's transcript, newest part first: it opens on the last {@link LOG_PAGE_BYTES} of the file, follows what is
+ * written after (again every {@link POLL_MS} while it runs, and once more when it has stopped), and reads older parts as
+ * the reader comes near the top. One read at a time, in order. A file that was replaced opens again on its newest part.
  */
 function useAgentTranscript(
   controller: ChatController,
   file: string | undefined,
   running: boolean,
-): { readonly entries: readonly SessionEntry[]; readonly error: string | null } {
-  const [entries, setEntries] = useState<readonly SessionEntry[]>([]);
+): AgentLogRead {
+  const [shown, setShown] = useState<{
+    readonly entries: readonly SessionEntry[];
+    readonly hasOlder: boolean;
+    readonly olderLoad: OlderLoad;
+  }>({ entries: [], hasOlder: false, olderLoad: "idle" });
   const [error, setError] = useState<string | null>(null);
-  const read = useRef({ nextByte: 0, entries: [] as readonly SessionEntry[] });
+  /** Where the lines read start (older reads end there) and end (new ones start there); null before the first read. */
+  const read = useRef<LogPosition | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const publish = useCallback((): void => {
+    const at = read.current;
+    if (at !== null) setShown({ entries: at.entries, hasOlder: at.start > 0, olderLoad: "idle" });
+  }, []);
+
   useEffect(() => {
     if (file === undefined) return;
     let stopped = false;
-    let reading = false;
-    const poll = async (): Promise<void> => {
-      if (reading) return;
-      reading = true;
-      try {
-        for (;;) {
-          const next = await controller.agentTranscript(file, read.current.nextByte);
-          if (stopped) return;
-          const fresh = next.entries as unknown as readonly SessionEntry[];
-          const before = next.reset ? [] : read.current.entries;
-          read.current = { nextByte: next.nextByte, entries: [...before, ...fresh] };
-          if (next.reset || fresh.length > 0) setEntries(read.current.entries);
-          setError(null);
-          // A long transcript comes in pages: the last one brings no more bytes.
-          if (next.nextByte <= next.fromByte) break;
-        }
-      } catch (failure) {
-        if (!stopped) setError(errorText(failure));
-      } finally {
-        reading = false;
+    const open = async (): Promise<void> => {
+      const page = await controller.agentTranscript(file, { maxBytes: LOG_PAGE_BYTES });
+      if (stopped) return;
+      read.current = {
+        file,
+        start: page.fromByte,
+        nextByte: page.nextByte,
+        entries: page.entries as unknown as readonly SessionEntry[],
+      };
+      setError(null);
+      publish();
+    };
+    const follow = async (): Promise<void> => {
+      for (;;) {
+        const at: LogPosition | null = read.current;
+        if (at === null || at.file !== file) return open();
+        const next = await controller.agentTranscript(file, { fromByte: at.nextByte });
+        if (stopped) return;
+        if (next.reset) return open();
+        const fresh = next.entries as unknown as readonly SessionEntry[];
+        read.current = {
+          ...at,
+          nextByte: next.nextByte,
+          entries: fresh.length > 0 ? [...at.entries, ...fresh] : at.entries,
+        };
+        if (fresh.length > 0) publish();
+        setError(null);
+        // What was written since comes in pages: the last one brings no more bytes.
+        if (next.nextByte <= next.fromByte) return;
       }
     };
-    void poll();
+    const run = (): void => {
+      queue.current = queue.current
+        .then(() => (stopped ? undefined : follow()))
+        .catch((failure: unknown) => {
+          if (!stopped) setError(errorText(failure));
+        });
+    };
+    run();
     if (!running) {
       return () => {
         stopped = true;
       };
     }
-    const timer = setInterval(() => void poll(), POLL_MS);
+    const timer = setInterval(run, POLL_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [controller, file, running]);
-  return { entries, error };
+  }, [controller, file, running, publish]);
+
+  const loadOlder = useCallback((): void => {
+    if (file === undefined || read.current === null || read.current.start === 0) return;
+    setShown((now) => ({ ...now, olderLoad: "loading" }));
+    queue.current = queue.current
+      .then(async () => {
+        const at = read.current;
+        if (at === null || at.file !== file || at.start === 0) return;
+        const page = await controller.agentTranscript(file, {
+          before: at.start,
+          maxBytes: LOG_PAGE_BYTES,
+        });
+        const latest = read.current;
+        if (latest === null || latest.file !== file) return;
+        read.current = {
+          ...latest,
+          start: page.fromByte,
+          entries: [...(page.entries as unknown as readonly SessionEntry[]), ...latest.entries],
+        };
+        publish();
+      })
+      .catch(() => setShown((now) => ({ ...now, olderLoad: "failed" })));
+  }, [controller, file, publish]);
+
+  return { ...shown, error, loadOlder };
 }

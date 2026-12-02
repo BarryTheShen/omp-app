@@ -4,14 +4,13 @@ import { AppFailure } from "@omp-app/contracts";
 import { isJsonObject } from "./parser";
 import { isCollectedTranscriptName } from "./subagents";
 
-/** One page of a worker transcript, shaped like omp's `get_subagent_messages` result. */
+/** One part of a worker transcript: its entries, from `fromByte` (its first line's start) to `nextByte`. */
 export interface SubagentPage {
   readonly sessionFile: string;
   readonly fromByte: number;
   readonly nextByte: number;
   readonly reset: boolean;
   readonly entries: Record<string, unknown>[];
-  readonly messages: Record<string, unknown>[];
 }
 
 const NOT_FOUND = "No subagent transcript is at that path.";
@@ -144,6 +143,27 @@ async function firstNewline(
 }
 
 /**
+ * The position of the last newline before `to`, or -1 when the file starts first. An entry with no newline in `limit`
+ * bytes before `to` is refused: no page could hold it.
+ */
+async function lastNewlineBefore(
+  handle: fs.FileHandle,
+  to: number,
+  limit: number,
+): Promise<number> {
+  let end = to;
+  while (end > 0) {
+    if (to - end >= limit) throw refuse("internal", ENTRY_TOO_LARGE);
+    const from = Math.max(0, end - READ_CHUNK_BYTES);
+    const chunk = await readRange(handle, from, end);
+    const index = chunk.lastIndexOf(0x0a);
+    if (index >= 0) return from + index;
+    end = from;
+  }
+  return -1;
+}
+
+/**
  * One page from a byte cursor: the complete lines from `fromByte`, parsed the way omp's reader parses them. A page is
  * at most `SUBAGENT_PAGE_BYTES`, unless its one entry is larger. A cursor past the end starts again at 0 and says so
  * with `reset`. A last line with no newline yet is left for the next page. The file is only ever read.
@@ -166,17 +186,54 @@ export async function readSubagentPage(file: string, fromByte: number): Promise<
       }
     }
     const complete = lastNewline < 0 ? Buffer.alloc(0) : bytes.subarray(0, lastNewline + 1);
-    const entries = parseEntries(complete.toString("utf8"));
     return {
       sessionFile: file,
       fromByte: start,
       nextByte: start + complete.length,
       reset,
-      entries,
-      messages: entries.flatMap((entry) => {
-        const message = entry.message;
-        return entry.type === "message" && isJsonObject(message) ? [message] : [];
-      }),
+      entries: parseEntries(complete.toString("utf8")),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * One page read backward: the complete lines in the `maxBytes` (at most `SUBAGENT_PAGE_BYTES`) before `before`, or
+ * before the end of the last complete line when `before` is left out, so a long log opens on its newest part. The page
+ * starts at a line: a line cut by the window's start is left for the next older page, and an entry larger than the
+ * window comes back whole and alone. `fromByte` is where the next older page ends; `nextByte` where a forward read
+ * goes on. The file is only ever read.
+ */
+export async function readSubagentBefore(
+  file: string,
+  before: number | undefined,
+  maxBytes: number,
+): Promise<SubagentPage> {
+  const handle = await fs.open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    const end =
+      before === undefined
+        ? (await lastNewlineBefore(handle, size, SUBAGENT_ENTRY_MAX_BYTES)) + 1
+        : Math.min(before, size);
+    let start = Math.max(0, end - Math.min(maxBytes, SUBAGENT_PAGE_BYTES));
+    if (start > 0) {
+      // From the byte before the window: a newline there or inside starts the first whole line.
+      const head = await readRange(handle, start - 1, end);
+      const newline = head.indexOf(0x0a);
+      start =
+        newline >= 0 && start - 1 + newline < end - 1
+          ? start + newline
+          : (await lastNewlineBefore(handle, end - 1, SUBAGENT_ENTRY_MAX_BYTES)) + 1;
+    }
+    const bytes = await readRange(handle, start, end);
+    return {
+      sessionFile: file,
+      fromByte: start,
+      nextByte: end,
+      reset: false,
+      entries: parseEntries(bytes.toString("utf8")),
     };
   } finally {
     await handle.close();
