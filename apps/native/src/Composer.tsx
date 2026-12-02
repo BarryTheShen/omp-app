@@ -35,6 +35,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
+import { shellRun } from "../../ui/src/chat/triggers";
+import { AddSecretSheet } from "./AddSecretSheet";
 import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { chooseRow, type MenuRow } from "./boxMenu";
@@ -129,6 +131,14 @@ export function Composer({
   // Where the caret is (the `/` and `@` menu reads it), and where a chosen row puts it, held for one change.
   const [caret, setCaret] = useState(draft.length);
   const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
+  const [secret, setSecret] = useState(false);
+  /** A saved secret's placeholder, in the box where the caret is. */
+  function insertAtCaret(inserted: string) {
+    const at = Math.min(caret, text.length);
+    setText(text.slice(0, at) + inserted + text.slice(at));
+    setCaret(at + inserted.length);
+    setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
+  }
   const menu = useBoxMenu(chat, text, caret);
   function choose(row: MenuRow) {
     if (menu.trigger === null) return;
@@ -379,6 +389,17 @@ export function Composer({
       }
       return;
     }
+    // omp's `!` (bash) and `$` (Python) runs, recorded in the chat; doubled, kept out of the model's context.
+    const run = items.length === 0 ? shellRun(value) : null;
+    if (run !== null && run.input !== "") {
+      try {
+        await chat.runShell(run);
+      } catch (error) {
+        setText((current) => joined(value, current));
+        setProblem(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
     const message = withAttached(value, files);
     try {
       await chat.send(message, mode, images);
@@ -576,9 +597,22 @@ export function Composer({
           // The picker shows once the sheet has gone (one presented screen at a time on iOS).
           setTimeout(() => void attach(from), 450);
         }}
+        onSecret={() => {
+          setSheet(false);
+          setTimeout(() => setSecret(true), 450);
+        }}
         model={model}
         thinking={thinking}
         planMode={planMode}
+      />
+      <AddSecretSheet
+        client={client}
+        visible={secret}
+        onClose={() => setSecret(false)}
+        intro="Its placeholder goes into your message where the cursor is."
+        onSaved={(saved) => {
+          if (saved.placeholder !== null) insertAtCaret(saved.placeholder);
+        }}
       />
     </View>
   );

@@ -28,6 +28,7 @@ export function ChatSheet({
   visible,
   onClose,
   onAttach,
+  onSecret,
   model,
   thinking,
   planMode,
@@ -37,6 +38,8 @@ export function ChatSheet({
   onClose: () => void;
   /** Photo or file: the box takes what is picked once the sheet has gone. */
   onAttach: (from: "library" | "camera" | "files") => void;
+  /** Add a secret: its sheet opens once this one has gone, and its placeholder goes in at the caret. */
+  onSecret: () => void;
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
@@ -108,6 +111,7 @@ export function ChatSheet({
             <Row label="Photo library" value="" onPress={() => onAttach("library")} />
             <Row label="Take a photo" value="" onPress={() => onAttach("camera")} />
             <Row label="File" value="" onPress={() => onAttach("files")} />
+            <Row label="Add a secret" value="" onPress={onSecret} />
             <Text style={styles.group}>This chat</Text>
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
             <Row

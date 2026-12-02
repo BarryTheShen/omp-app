@@ -10,6 +10,7 @@ import { sections } from "../../../ui/src/settings/model";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
 import { McpPart } from "./McpPart";
+import { SecretsPart } from "./SecretsPart";
 import { SettingRow } from "./SettingRow";
 import { SignInPart } from "./SignInPart";
 import { useSettings } from "./useSettings";
@@ -47,6 +48,7 @@ export function SettingsTabScreen({
                 Keys for omp's web search engines (TinyFish, Brave, Jina and the others) are set in
                 the desktop or web app: Models → Web search.
               </Text>
+              <SecretsPart client={client} />
             </View>
           ) : tab.id === "tools" && folder !== null ? (
             <View style={styles.part}>

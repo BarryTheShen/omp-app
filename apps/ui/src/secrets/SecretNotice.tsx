@@ -4,7 +4,8 @@ import { KeyRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { follow } from "../follow";
-import { copySecret, wasSavedHere } from "./secrets";
+import { copySecret } from "./secrets";
+import { wasSavedHere } from "./useSecrets";
 
 /** Under the connection banner's place, so both can show at once. */
 const PLACE =

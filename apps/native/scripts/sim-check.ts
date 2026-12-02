@@ -537,6 +537,11 @@ await step(
   async () => flow("f14-tools"),
 );
 
+await step(
+  "F17: `!` runs in the chat with its output and exit; a secret from the ＋ sheet; Providers lists it and removes it",
+  async () => flow("f17-secrets-runs"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

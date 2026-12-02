@@ -54,6 +54,7 @@ import {
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
+import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
 
 /** A thinking level omp takes: `off`, then the model's own. */
@@ -428,6 +429,20 @@ export class NativeChat {
   /** Sends a message to a running subagent; resolves once omp has taken it. */
   async steerSubagent(subagentId: string, message: string): Promise<void> {
     await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** A `!` or `$` run: omp runs it and records it in the chat; its start and end, with omp's result, come as events. */
+  async runShell(run: ShellRun): Promise<void> {
+    await this.#whenOpen();
+    this.store.expectShell(run.input, run.excludeFromContext);
+    const excluded = run.excludeFromContext ? { excludeFromContext: true } : {};
+    if (run.method === "bash") await this.#request("bash", { command: run.input, ...excluded });
+    else await this.#request("python", { code: run.input, ...excluded });
+  }
+
+  /** Stops the running `!` command; omp records it as cancelled. */
+  async stopShell(): Promise<void> {
+    await this.#request("abort_bash", {});
   }
 
   /** omp's sign-in providers, and whether each has a sign-in stored. */

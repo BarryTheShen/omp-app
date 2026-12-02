@@ -11,7 +11,7 @@ import * as Haptics from "expo-haptics";
 import { createContext, memo, useContext, useEffect } from "react";
 import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
-import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
+import type { GroupItem, ShellRunView, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
@@ -27,6 +27,9 @@ export const SelectTextContext = createContext<(text: string) => void>(() => {})
  * live; null otherwise, and the menu has no Edit.
  */
 export const EditContext = createContext<((entryId: string) => void) | null>(null);
+
+/** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
+export const ShellStopContext = createContext<(() => void) | null>(null);
 
 const markdownStyle: MarkdownStyle = {
   paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
@@ -449,23 +452,61 @@ export const RowView = memo(function RowView({
       body = <Text style={styles.muted}>{row.notice.text}</Text>;
       break;
     case "shell":
-      body = (
-        <View style={styles.shell}>
-          <Text style={styles.mono}>
-            {row.run.method === "python" ? "$ " : "! "}
-            {row.run.input}
-          </Text>
-          {row.run.output === "" ? null : (
-            <Text style={styles.mono} numberOfLines={12}>
-              {row.run.output}
-            </Text>
-          )}
-        </View>
-      );
+      body = <ShellRow run={row.run} />;
       break;
   }
   return <View style={styles.row}>{body}</View>;
 });
+
+// Terminal colour and cursor codes; the row shows the text without them.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the escape character is the point
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+
+/** A `!` or `$` run, as the web app's run box: the command, what it printed, how it ended; a running command has Stop. */
+function ShellRow({ run }: { run: ShellRunView }) {
+  const stop = useContext(ShellStopContext);
+  const output = run.output.replace(ANSI, "").trimEnd();
+  const ending = run.running
+    ? "running…"
+    : run.cancelled
+      ? "cancelled"
+      : run.exitCode === undefined
+        ? "ended"
+        : `exit ${run.exitCode}`;
+  const failed = !run.running && !run.cancelled && run.exitCode !== undefined && run.exitCode !== 0;
+  return (
+    <View
+      style={styles.shell}
+      accessibilityLabel={`${run.method === "bash" ? "Shell" : "Python"} run: ${run.input}`}
+    >
+      <Text style={styles.mono} selectable>
+        <Text style={styles.prompt}>{run.method === "bash" ? "$ " : ">>> "}</Text>
+        {run.input}
+      </Text>
+      {output === "" ? null : (
+        <Text style={styles.mono} numberOfLines={12} selectable>
+          {output}
+        </Text>
+      )}
+      <View style={styles.shellFoot}>
+        <Text style={[styles.shellEnd, failed && styles.failed]}>
+          {ending}
+          {run.truncated ? " · output cut short" : ""}
+        </Text>
+        {run.running && run.method === "bash" && stop !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop the command"
+            onPress={stop}
+            hitSlop={8}
+          >
+            <Text style={styles.shellStop}>Stop</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: 16, paddingVertical: 6 },
@@ -506,4 +547,8 @@ const styles = StyleSheet.create({
   divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
   shell: { backgroundColor: colors.surface, borderRadius: 8, padding: 10, gap: 6 },
   mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
+  prompt: { color: colors.muted },
+  shellFoot: { flexDirection: "row", alignItems: "center", gap: 10 },
+  shellEnd: { flex: 1, color: colors.muted, fontSize: 12 },
+  shellStop: { color: colors.accent, fontSize: 13, fontWeight: "600" },
 });
