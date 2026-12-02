@@ -544,6 +544,11 @@ await step(
 );
 
 await step(
+  "F14: Roles and models: a role takes a model from its list; the web search role shows its order and engines",
+  async () => flow("f14-roles"),
+);
+
+await step(
   "F14: Settings → App: the server's version, quick prompts saved, omp's updates, a pairing code, the debug log",
   async () => flow("f14-app"),
 );

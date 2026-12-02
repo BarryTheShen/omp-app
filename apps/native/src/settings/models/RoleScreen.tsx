@@ -1,0 +1,205 @@
+/**
+ * One of omp's roles, as its page in omp's model hub: the model it resolves to, its thinking level (from the levels the
+ * model takes), where its setting is kept and Clear; its fallbacks (↑ ↓, remove, add one from the list); the models it
+ * takes, searchable, a tap giving it that model at the level omp's hub would keep (`assignLevel`). The web search role
+ * also shows its engines (`SearchEnginesPart`).
+ */
+import type { AssignModelRoleParams, HubModel } from "@omp-app/contracts/chat-host";
+import { useState } from "react";
+import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { assignLevel, modelsFor, roleValueText, windowText } from "../../../../ui/src/models/hub";
+import { Icon } from "../../chrome";
+import { Button, kit } from "../../dashboard/kit";
+import { colors } from "../../theme";
+import { Section } from "../../UsageTab";
+import { Field } from "../app/kit";
+import { SearchEnginesPart } from "./SearchEnginesPart";
+import { useHub } from "./useHub";
+
+/** A long list draws its first rows; the search narrows it. */
+const SHOWN = 80;
+
+const selectorOf = (model: HubModel): string => `${model.provider}/${model.modelId}`;
+
+export function RoleScreen({ roleId }: { roleId: string }) {
+  const { chat, hub, problem, said, change, busy } = useHub();
+  const [query, setQuery] = useState("");
+  /** Picking from the list adds a fallback instead of giving the role the model. */
+  const [addingFallback, setAddingFallback] = useState(false);
+  const role = hub?.roles.find((each) => each.role === roleId);
+  if (chat === null || hub === null || role === undefined)
+    return (
+      <View style={styles.screen}>
+        <Text style={[kit.muted, styles.pad]}>
+          {chat === null ? "Open a chat to set omp's roles." : (problem ?? "Reading omp's models…")}
+        </Text>
+      </View>
+    );
+  const current =
+    role.model === null
+      ? undefined
+      : hub.models.find(
+          (model) =>
+            model.provider === role.model?.provider && model.modelId === role.model?.modelId,
+        );
+  const assign = (model: HubModel, thinkingLevel: string): void =>
+    change(
+      async (each) =>
+        (
+          await each.assignRole({
+            provider: model.provider,
+            modelId: model.modelId,
+            role: role.role,
+            // omp's hub offers only the levels the model takes (`thinkingLevels`), all of them omp's own.
+            thinkingLevel: thinkingLevel as AssignModelRoleParams["thinkingLevel"],
+          })
+        ).status,
+    );
+  const setFallbacks = (chain: readonly string[]): void =>
+    change((each) => each.setRoleFallbacks(role.role, chain));
+  const pickLevel = (): void => {
+    if (current === undefined) return;
+    const levels = current.thinkingLevels;
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: "Thinking level", options: [...levels, "Cancel"], cancelButtonIndex: levels.length },
+      (index) => {
+        const level = levels[index];
+        if (level !== undefined) assign(current, level);
+      },
+    );
+  };
+  const listed = modelsFor(hub, role.role, query);
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
+      <Section title={role.name}>
+        <Text style={kit.text}>{roleValueText(role)}</Text>
+        <Text style={kit.note}>
+          {role.value === null ? "No setting of its own" : `Set in ${role.provenance}`}
+          {role.autoSelected ? " · omp's own pick" : ""}
+        </Text>
+        <View style={[kit.row, { flexWrap: "wrap" }]}>
+          {current !== undefined && current.thinkingLevels.length > 0 ? (
+            <Button
+              label={`Thinking: ${role.thinkingLevel ?? "inherit"}`}
+              disabled={busy}
+              onPress={pickLevel}
+            />
+          ) : null}
+          {role.value === null ? null : (
+            <Button
+              label="Clear"
+              accessibilityLabel={`Clear ${role.name}`}
+              disabled={busy}
+              onPress={() =>
+                change(async (each) => (await each.clearRole({ role: role.role })).join("\n"))
+              }
+            />
+          )}
+        </View>
+      </Section>
+      {role.role === "web" ? (
+        <SearchEnginesPart chat={chat} hub={hub} role={role} onFallbacks={setFallbacks} />
+      ) : (
+        <Section title="Fallbacks">
+          <Text style={kit.muted}>
+            When the role's model fails, omp's retry tries these, in order.
+          </Text>
+          {role.fallbacks.map((selector, at) => (
+            <View key={selector} style={kit.row}>
+              <Text style={[kit.text, kit.grow]} numberOfLines={1}>
+                {at + 1}. {selector}
+              </Text>
+              <Button
+                label="↑"
+                accessibilityLabel={`Earlier: ${selector}`}
+                disabled={busy || at === 0}
+                onPress={() => {
+                  const next = [...role.fallbacks];
+                  [next[at - 1], next[at]] = [next[at] as string, next[at - 1] as string];
+                  setFallbacks(next);
+                }}
+              />
+              <Button
+                label="✕"
+                accessibilityLabel={`Remove the fallback ${selector}`}
+                disabled={busy}
+                onPress={() => setFallbacks(role.fallbacks.filter((each) => each !== selector))}
+              />
+            </View>
+          ))}
+          <View style={kit.row}>
+            <Button
+              label={addingFallback ? "Pick it below…" : "Add a fallback"}
+              primary={addingFallback}
+              disabled={busy}
+              onPress={() => setAddingFallback((now) => !now)}
+            />
+          </View>
+        </Section>
+      )}
+      <Section title={addingFallback ? "Add a fallback" : "Models"}>
+        <Field label="Find a model" value={query} onChangeText={setQuery} />
+        {listed.slice(0, SHOWN).map((model) => {
+          const chosen =
+            role.model !== null &&
+            role.model.provider === model.provider &&
+            role.model.modelId === model.modelId;
+          return (
+            <Pressable
+              key={selectorOf(model)}
+              accessibilityRole="button"
+              accessibilityLabel={`${model.name}, ${selectorOf(model)}`}
+              disabled={busy}
+              onPress={() => {
+                if (addingFallback) {
+                  setAddingFallback(false);
+                  if (!role.fallbacks.includes(selectorOf(model)))
+                    setFallbacks([...role.fallbacks, selectorOf(model)]);
+                } else assign(model, assignLevel(role, model));
+              }}
+              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            >
+              <View style={kit.grow}>
+                <Text style={kit.text} numberOfLines={1}>
+                  {model.name}
+                </Text>
+                <Text style={kit.note} numberOfLines={1}>
+                  {selectorOf(model)}
+                  {windowText(model.contextWindow) === ""
+                    ? ""
+                    : ` · ${windowText(model.contextWindow)}`}
+                </Text>
+              </View>
+              {chosen ? <Icon name="checkmark" size={14} color={colors.accent} /> : null}
+            </Pressable>
+          );
+        })}
+        {listed.length > SHOWN ? (
+          <Text style={kit.note}>{listed.length - SHOWN} more: type to narrow the list.</Text>
+        ) : null}
+      </Section>
+      {said === null ? null : <Text style={kit.muted}>{said}</Text>}
+      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: 6, padding: 16, paddingBottom: 48 },
+  pad: { padding: 16 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  pressed: { opacity: 0.6 },
+});

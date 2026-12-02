@@ -7,6 +7,7 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { sections } from "../../../ui/src/settings/model";
+import { Button } from "../dashboard/kit";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
 import { McpPart } from "./McpPart";
@@ -19,10 +20,16 @@ export function SettingsTabScreen({
   client,
   folder,
   tabId,
+  onRoles,
+  onRole,
 }: {
   client: AppClient;
   folder: FolderPath | null;
   tabId: string;
+  /** Roles and models (omp's model hub). */
+  onRoles: () => void;
+  /** One role's screen: the web search role for the search engines. */
+  onRole: (roleId: string, title: string) => void;
 }) {
   const settings = useSettings(client, folder);
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
@@ -44,10 +51,12 @@ export function SettingsTabScreen({
           {tab.id === "providers" ? (
             <View style={styles.part}>
               <SignInPart />
-              <Text style={styles.note}>
-                Keys for omp's web search engines (TinyFish, Brave, Jina and the others) are set in
-                the desktop or web app: Models → Web search.
-              </Text>
+              <View style={styles.links}>
+                <Button
+                  label="Search engines and their keys"
+                  onPress={() => onRole("web", "Web search")}
+                />
+              </View>
               <SecretsPart client={client} />
             </View>
           ) : tab.id === "tools" && folder !== null ? (
@@ -57,9 +66,12 @@ export function SettingsTabScreen({
           ) : tab.id === "model" ? (
             <View style={styles.part}>
               <Text style={styles.note}>
-                Which model each of omp's roles uses (default, slow, smol, …) is set in the desktop
-                or web app's model panel. A chat's own model and thinking level are in its ＋ menu.
+                Which model each of omp's roles uses (default, slow, smol, …), its thinking level,
+                its fallbacks and the presets. A chat's own model and level are also in its ＋ menu.
               </Text>
+              <View style={styles.links}>
+                <Button label="Roles and models" onPress={onRoles} />
+              </View>
             </View>
           ) : null}
           {sections(
@@ -102,4 +114,5 @@ const styles = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
   part: { paddingHorizontal: 16, gap: 8 },
   note: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  links: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

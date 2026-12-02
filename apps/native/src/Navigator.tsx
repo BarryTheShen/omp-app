@@ -46,6 +46,8 @@ import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
+import { RoleScreen } from "./settings/models/RoleScreen";
+import { RolesScreen } from "./settings/models/RolesScreen";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
@@ -69,6 +71,8 @@ type Screens = {
   Settings: undefined;
   SettingsTab: { readonly tabId: string; readonly title: string };
   SettingsApp: undefined;
+  SettingsRoles: undefined;
+  SettingsRole: { readonly roleId: string; readonly title: string };
 };
 
 const Drawer = createDrawerNavigator();
@@ -503,15 +507,47 @@ export function Navigator({
                     fullScreenGestureEnabled: true,
                   })}
                 >
-                  {({ route }) =>
+                  {({ route, navigation }) =>
                     strip(
                       <SettingsTabScreen
                         client={client}
                         folder={list.folder}
                         tabId={route.params.tabId}
+                        onRoles={() => navigation.push("SettingsRoles")}
+                        onRole={(roleId, title) =>
+                          navigation.push("SettingsRole", { roleId, title })
+                        }
                       />,
                     )
                   }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="SettingsRoles"
+                  options={{
+                    title: "Roles and models",
+                    headerBackTitle: "Model",
+                    fullScreenGestureEnabled: true,
+                  }}
+                >
+                  {({ navigation }) =>
+                    strip(
+                      <RolesScreen
+                        onRole={(roleId, title) =>
+                          navigation.push("SettingsRole", { roleId, title })
+                        }
+                      />,
+                    )
+                  }
+                </Stack.Screen>
+                <Stack.Screen
+                  name="SettingsRole"
+                  options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackTitle: "Back",
+                    fullScreenGestureEnabled: true,
+                  })}
+                >
+                  {({ route }) => strip(<RoleScreen roleId={route.params.roleId} />)}
                 </Stack.Screen>
               </Stack.Navigator>
             )}

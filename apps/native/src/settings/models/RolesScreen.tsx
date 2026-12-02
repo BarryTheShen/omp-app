@@ -1,0 +1,131 @@
+/**
+ * Settings → Model → Roles and models, as omp's model hub (the web app's `ModelHub.tsx`) on a phone: the presets (the
+ * one in force, Apply, Save as, Delete), then omp's roles in its two groups, each with the model it resolves to, its
+ * thinking level and where its setting is kept; a role opens its own screen. Through the chat on screen, whose omp
+ * reads the roles in the chat's folder.
+ */
+import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { roleGroups, roleValueText } from "../../../../ui/src/models/hub";
+import { Icon } from "../../chrome";
+import { Button, kit } from "../../dashboard/kit";
+import { colors } from "../../theme";
+import { Section } from "../../UsageTab";
+import { useHub } from "./useHub";
+
+export function RolesScreen({ onRole }: { onRole: (role: string, title: string) => void }) {
+  const { chat, hub, problem, said, change, busy } = useHub();
+  if (chat === null)
+    return (
+      <View style={styles.screen}>
+        <Text style={[kit.muted, styles.pad]}>
+          Open a chat to set omp's roles: its model hub reads them in the chat's folder.
+        </Text>
+      </View>
+    );
+  const presets = hub?.presets ?? { names: [], active: null };
+  const pickPreset = (action: "apply" | "delete"): void =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: action === "apply" ? "Switch to a preset" : "Delete a preset",
+        options: [...presets.names, "Cancel"],
+        cancelButtonIndex: presets.names.length,
+        ...(action === "delete" ? { destructiveButtonIndex: [...presets.names.keys()] } : {}),
+      },
+      (index) => {
+        const name = presets.names[index];
+        if (name !== undefined)
+          change(async (each) => (await each.modelPreset(action, name)).status);
+      },
+    );
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={kit.muted}>
+        Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level
+        {hub === null
+          ? ""
+          : hub.storage === "project"
+            ? ", kept for this folder"
+            : ", kept for every folder"}
+        .
+      </Text>
+      {hub === null ? (
+        <Text style={kit.muted}>{problem ?? "Reading omp's models…"}</Text>
+      ) : (
+        <>
+          <Section title="Presets">
+            <Text style={kit.muted}>
+              {presets.active === null
+                ? "The roles match no saved preset."
+                : `The roles match the preset ${presets.active}.`}
+            </Text>
+            <View style={[kit.row, { flexWrap: "wrap" }]}>
+              {presets.names.length > 0 ? (
+                <Button label="Switch to…" disabled={busy} onPress={() => pickPreset("apply")} />
+              ) : null}
+              <Button
+                label="Save as…"
+                disabled={busy}
+                onPress={() =>
+                  Alert.prompt("Save the roles as a preset", "Its name:", (name) => {
+                    if (name.trim() !== "")
+                      change(async (each) => (await each.modelPreset("save", name.trim())).status);
+                  })
+                }
+              />
+              {presets.names.length > 0 ? (
+                <Button label="Delete…" disabled={busy} onPress={() => pickPreset("delete")} />
+              ) : null}
+            </View>
+          </Section>
+          {roleGroups(hub).map((group) => (
+            <Section key={group.title} title={group.title}>
+              {group.roles.map((role) => (
+                <Pressable
+                  key={role.role}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${role.name}: ${roleValueText(role)}`}
+                  onPress={() => onRole(role.role, role.name)}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <View style={kit.grow}>
+                    <Text style={kit.text}>
+                      {role.name}
+                      {role.tag === null ? "" : `  ${role.tag}`}
+                    </Text>
+                    <Text style={kit.note} numberOfLines={1}>
+                      {roleValueText(role)}
+                      {role.thinkingLevel === null || role.thinkingLevel === "inherit"
+                        ? ""
+                        : ` · ${role.thinkingLevel}`}
+                      {role.fallbacks.length === 0
+                        ? ""
+                        : ` · ${role.fallbacks.length} fallback${role.fallbacks.length === 1 ? "" : "s"}`}
+                    </Text>
+                  </View>
+                  <Icon name="chevron.right" size={12} color={colors.muted} />
+                </Pressable>
+              ))}
+            </Section>
+          ))}
+        </>
+      )}
+      {said === null ? null : <Text style={kit.muted}>{said}</Text>}
+      {problem === null || hub === null ? null : <Text style={kit.problem}>{problem}</Text>}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { gap: 6, padding: 16, paddingBottom: 48 },
+  pad: { padding: 16 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  pressed: { opacity: 0.6 },
+});

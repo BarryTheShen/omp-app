@@ -37,10 +37,12 @@ import {
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import {
+  type AssignModelRoleParams,
   type ChatHostCommand,
   type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
+  type ClearModelRoleParams,
   type HostDialogAnswer,
   isHostDialogRequest,
   type JobDetail,
@@ -48,8 +50,12 @@ import {
   type LoginProvider,
   type LoginResult,
   type McpReauthResult,
+  type ModelHub,
   type PlanFile,
   type ProviderAccounts,
+  type SearchEngine,
+  type SearchEngines,
+  type SearchTest,
 } from "@omp-app/contracts/chat-host";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
@@ -429,6 +435,67 @@ export class NativeChat {
   /** Sends a message to a running subagent; resolves once omp has taken it. */
   async steerSubagent(subagentId: string, message: string): Promise<void> {
     await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** omp's model hub for this chat: its roles with the model each resolves to, the models, the presets. */
+  async modelHub(): Promise<ModelHub> {
+    await this.#whenOpen();
+    return await this.#request("get_model_hub", {});
+  }
+
+  /** Gives a role a model, as omp's hub does: `default` also switches this chat; the line omp shows for it. */
+  async assignRole(
+    params: AssignModelRoleParams,
+  ): Promise<{ readonly applied: boolean; readonly status: string }> {
+    return await this.#request("assign_model_role", params);
+  }
+
+  /** Clears a role's setting; the lines omp shows for it (a second when this chat switched). */
+  async clearRole(params: ClearModelRoleParams): Promise<readonly string[]> {
+    const { status, switchedTo } = await this.#request("clear_model_role", params);
+    return switchedTo === null ? [status] : [status, `Default model: ${switchedTo}`];
+  }
+
+  /** Sets a role's fallback chain (an empty chain clears it); the line omp shows for it. */
+  async setRoleFallbacks(role: string, chain: readonly string[]): Promise<string> {
+    return (await this.#request("set_role_fallbacks", { role, chain: [...chain] })).status;
+  }
+
+  /** Saves, switches to or deletes one of omp's model presets; omp's line, and whether it went through whole. */
+  async modelPreset(
+    action: "save" | "apply" | "delete",
+    name: string,
+  ): Promise<{ readonly status: string; readonly clean: boolean }> {
+    if (action === "save") {
+      const { status } = await this.#request("save_model_preset", { name });
+      return { status, clean: true };
+    }
+    if (action === "apply") return await this.#request("apply_model_preset", { name });
+    const { status, deleted } = await this.#request("delete_model_preset", { name });
+    return { status, clean: deleted };
+  }
+
+  /** omp's search engines, where each one's key comes from, and the order a search tries them in. */
+  async searchEngines(): Promise<SearchEngines> {
+    await this.#whenOpen();
+    return await this.#request("get_search_engines", {});
+  }
+
+  /** Saves a key for a search engine in omp's store (replacing the keys before it); the engine after. */
+  async setSearchKey(engine: string, key: string): Promise<SearchEngine> {
+    return (await this.#request("set_search_key", { engine, key })).engine;
+  }
+
+  /** Removes the keys stored for a search engine; the engine after and how many keys went. */
+  async removeSearchKey(
+    engine: string,
+  ): Promise<{ readonly engine: SearchEngine; readonly removed: number }> {
+    return await this.#request("remove_search_key", { engine });
+  }
+
+  /** One real search with the engine alone. */
+  async testSearch(engine: string): Promise<SearchTest> {
+    return await this.#request("test_search", { engine });
   }
 
   /** A `!` or `$` run: omp runs it and records it in the chat; its start and end, with omp's result, come as events. */
