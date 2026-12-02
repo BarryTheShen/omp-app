@@ -41,10 +41,11 @@ import {
   isHostDialogRequest,
   type JobDetail,
   type JobList,
+  type PlanFile,
 } from "@omp-app/contracts/chat-host";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
-import { type ChatModel, ChatStore, toChatModel } from "../../ui/src/chat/store";
+import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import { follow } from "../../ui/src/follow";
 
 /** A thinking level omp takes: `off`, then the model's own. */
@@ -515,6 +516,23 @@ export class NativeChat {
       this.#readPlanMode().catch(() => undefined);
       throw failure;
     }
+  }
+
+  /** A plan file's text, for the review. */
+  async readPlan(planFilePath: string): Promise<PlanFile> {
+    await this.#whenOpen();
+    return this.#request("get_plan", { planFilePath });
+  }
+
+  /** omp's "Approve and keep context": plan mode ends, and the run on the plan starts in this chat. */
+  async approvePlan(proposal: PlanProposal): Promise<void> {
+    await this.#whenOpen();
+    await this.#request("approve_plan", {
+      planFilePath: proposal.planFilePath,
+      title: proposal.title,
+    });
+    this.store.clearProposal();
+    await this.#readPlanMode();
   }
 
   async #readPlanMode(): Promise<void> {

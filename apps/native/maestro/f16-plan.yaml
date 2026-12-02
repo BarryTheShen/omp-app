@@ -1,0 +1,42 @@
+# Plan review: plan mode on in the ＋ sheet, the fake model proposes a plan ("plan_propose"), the card "Plan ready for
+# review" shows over the message box with its start; Read all shows the whole plan; Approve ends plan mode.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello before a plan"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "This chat's settings"
+- extendedWaitUntil:
+    visible: "This chat"
+    timeout: 10000
+- tapOn: "Plan mode"
+- tapOn: "Done"
+- tapOn:
+    id: "message-box"
+- inputText: "plan_propose"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Plan ready for review"
+    timeout: 120000
+- extendedWaitUntil:
+    visible: "Read all"
+    timeout: 30000
+- takeScreenshot: f16-card
+- tapOn: "Read all"
+- takeScreenshot: f16-whole
+- tapOn: "Done"
+- tapOn: "Approve"
+- extendedWaitUntil:
+    notVisible: "Plan ready for review"
+    timeout: 30000
+- takeScreenshot: f16-approved

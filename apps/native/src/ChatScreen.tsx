@@ -45,6 +45,7 @@ import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { LinkPlace } from "./links";
 import { useMentions } from "./mention";
+import { PlanCard } from "./PlanCard";
 import { QuestionCard } from "./Questions";
 import { EditContext, RowView, SelectTextContext } from "./Rows";
 import { ToastLine } from "./ToastLine";
@@ -386,7 +387,13 @@ export function ChatScreen({
                       onDone={(id) => chat.store.dismissToast(id)}
                     />
                   )}
-                  {snapshot.requests[0] === undefined ? null : (
+                  {snapshot.proposal !== null ? (
+                    <PlanCard
+                      key={snapshot.proposal.planFilePath}
+                      chat={chat}
+                      proposal={snapshot.proposal}
+                    />
+                  ) : snapshot.requests[0] === undefined ? null : (
                     <QuestionCard
                       key={snapshot.requests[0].id}
                       onAnswer={(id, answer) => chat.answer(id, answer)}

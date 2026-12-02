@@ -517,6 +517,11 @@ await step(
   async () => flow("f15-inbox"),
 );
 
+await step(
+  "F16: plan review: plan mode on, a plan proposed, its card over the box, Read all, Approve ends plan mode",
+  async () => flow("f16-plan"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
