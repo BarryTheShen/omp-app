@@ -1,0 +1,75 @@
+# Files (the chat's menu): the chat folder's files a folder at a time (sim-check.ts writes notes/plan.md and
+# notes/other.txt). A Markdown file shows rendered, or as source; a text file is edited and saved (sim-check reads it
+# back from disk); a delete is taken back with Undo.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "files check"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: ".*, chat menu"
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "notes"
+    timeout: 20000
+- takeScreenshot: f11-files
+- tapOn: "notes"
+- extendedWaitUntil:
+    visible: "plan.md"
+    timeout: 20000
+- tapOn: "plan.md"
+- extendedWaitUntil:
+    visible: "Source"
+    timeout: 20000
+- takeScreenshot: f11-markdown
+- tapOn: "Source"
+- extendedWaitUntil:
+    visible: "Rendered"
+    timeout: 10000
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "other.txt"
+    timeout: 20000
+- tapOn: "other.txt"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 20000
+- tapOn: "Edit"
+- tapOn:
+    id: "file-editor"
+- inputText: " edited from the phone"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Saved"
+    timeout: 20000
+- takeScreenshot: f11-saved
+- tapOn: "Done"
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "other.txt"
+    timeout: 20000
+- longPressOn: "other.txt"
+- tapOn: "Delete"
+- extendedWaitUntil:
+    visible: "Deleted other.txt"
+    timeout: 15000
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "other.txt"
+    timeout: 15000
+- takeScreenshot: f11-undone

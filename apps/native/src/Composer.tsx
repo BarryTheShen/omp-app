@@ -69,11 +69,15 @@ type Attached =
   | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
   | AttachedFile;
 
-/** What an Edit puts back into the box: the message's text and pictures; `n` counts the Edits, each applied once. */
+/**
+ * What goes back into the box: an Edit's text and pictures (in place of what is there), or a mention from Files
+ * (`append`: after what is typed). `n` counts them, each applied once.
+ */
 export interface Refill {
   readonly text: string;
   readonly images: readonly ChatHostImage[];
   readonly n: number;
+  readonly append?: boolean;
 }
 
 let attachments = 0;
@@ -172,6 +176,12 @@ export function Composer({
   useEffect(() => {
     if (refill === null || refill.n === applied.current) return;
     applied.current = refill.n;
+    if (refill.append === true) {
+      setText((was) =>
+        was === "" || /\s$/.test(was) ? `${was}${refill.text}` : `${was} ${refill.text}`,
+      );
+      return;
+    }
     setText(refill.text);
     setAttached(
       refill.images.map(

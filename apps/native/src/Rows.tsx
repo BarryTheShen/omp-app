@@ -9,21 +9,13 @@ import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { createContext, memo, useContext, useEffect } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Linking,
-  Pressable,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import type { GroupItem, TranscriptRow } from "../../ui/src/chat/rows";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
+import { useFollowLink } from "./links";
 import { openMessageMenu } from "./messageMenu";
 import { colors } from "./theme";
 
@@ -65,8 +57,9 @@ const markdownStyle: MarkdownStyle = {
   blockquote: { borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
 } as MarkdownStyle;
 
-/** Markdown as the transcript draws it (also a side question's answer). */
+/** Markdown as the transcript draws it (also a side question's answer); a tapped link follows `LinkPlace`'s rules. */
 export function Md({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const follow = useFollowLink();
   return (
     <EnrichedMarkdownText
       markdown={text}
@@ -74,7 +67,7 @@ export function Md({ text, streaming = false }: { text: string; streaming?: bool
       markdownStyle={markdownStyle}
       streamingAnimation={streaming}
       selectable={false}
-      onLinkPress={({ url }) => void Linking.openURL(url)}
+      onLinkPress={({ url }) => follow(url)}
     />
   );
 }

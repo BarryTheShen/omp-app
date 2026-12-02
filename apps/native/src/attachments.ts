@@ -4,18 +4,14 @@
  * `local://`), a chunk at a time, and the message names it (`withAttached`).
  */
 import type { AppClient } from "@omp-app/client";
-import {
-  type FolderPath,
-  MAX_FILE_CHUNK_BYTES,
-  WorkspaceFilesPort,
-  WorkspaceRelativePath,
-} from "@omp-app/contracts";
+import { type FolderPath, WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { keepBothName } from "../../ui/src/panels/files/names";
+import { sendFile } from "./fileTransfer";
 
 /** A picture's longest side once shrunk: plenty for a model, a fraction of a phone photo's bytes. */
 const LONGEST_SIDE = 2048;
@@ -37,14 +33,6 @@ export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-/** Base64 of bytes, in slices so a big chunk never makes one huge argument list. */
-export function toBase64(bytes: Uint8Array): string {
-  let text = "";
-  for (let start = 0; start < bytes.length; start += 0x8000)
-    text += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-  return btoa(text);
 }
 
 /** Pictures from the library (several) or one from the camera, each shrunk to a JPEG for the model; none if cancelled. */
@@ -109,23 +97,14 @@ export async function uploadFile(
   const taken = new Set([...listed.entries.map((entry) => entry.name), ...options.reserved]);
   const name = taken.has(file.name) ? keepBothName(file.name, taken) : file.name;
   options.onName(name);
-  const { uploadId } = await files.beginWrite({
+  const sent = await sendFile(
+    client,
     folder,
-    path: WorkspaceRelativePath.parse(name),
-    expectedHash: null,
-  });
-  const handle = new File(file.uri).open();
-  try {
-    const size = handle.size ?? file.size;
-    for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
-      handle.offset = offset;
-      const bytes = await handle.readBytes(Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
-      await files.writeChunk({ uploadId, offset, bytes: toBase64(bytes) });
-      options.onProgress(offset + bytes.length);
-    }
-  } finally {
-    handle.close();
-  }
-  await files.commit({ uploadId });
+    WorkspaceRelativePath.parse(name),
+    file,
+    null,
+    options.onProgress,
+  );
+  if (sent.kind === "conflict") throw new Error(`${name} appeared there meanwhile: not uploaded.`);
   return name;
 }

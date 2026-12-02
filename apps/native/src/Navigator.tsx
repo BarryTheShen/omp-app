@@ -6,7 +6,12 @@
  * (react-native-enriched-markdown's scroll view).
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
-import type { FolderPath, ThreadId, WorkThreadSummary } from "@omp-app/contracts";
+import type {
+  FolderPath,
+  ThreadId,
+  WorkspaceRelativePath,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
 import { createDrawerNavigator } from "@react-navigation/drawer";
 import {
   DarkTheme,
@@ -17,10 +22,13 @@ import {
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { baseName } from "../../ui/src/panels/files/names";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
 import type { ChatRow } from "./chatRows";
+import { FileScreen } from "./FileScreen";
+import { FilesScreen } from "./FilesScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
@@ -28,12 +36,16 @@ import { WorkbenchScreen } from "./WorkbenchScreen";
 
 type Screens = {
   Chat: undefined;
-  Workbench: { readonly chatId: ThreadId };
+  Workbench: { readonly chatId: ThreadId; readonly folder: FolderPath | null };
   Thread: {
     readonly id: WorkThreadSummary["id"];
     readonly title: string;
     readonly chatId: ThreadId;
+    /** The folder of the chat the Workbench was opened from. */
+    readonly folder: FolderPath | null;
   };
+  File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
+  Files: { readonly folder: FolderPath; readonly dir: string };
 };
 
 const Drawer = createDrawerNavigator();
@@ -235,7 +247,14 @@ export function Navigator({
                       onThread={(threadId) =>
                         setCurrent((was) => (was?.key === current.key ? { ...was, threadId } : was))
                       }
-                      onWorkbench={(chatId) => navigation.push("Workbench", { chatId })}
+                      onWorkbench={(chatId) =>
+                        navigation.push("Workbench", {
+                          chatId,
+                          folder: current.target.folder,
+                        })
+                      }
+                      onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
+                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
                       onServer={onForget}
                       draft={drafts.get(current.key) ?? ""}
                       onDraft={(text) => {
@@ -265,6 +284,7 @@ export function Navigator({
                           id: thread.id,
                           title: thread.title,
                           chatId: route.params.chatId,
+                          folder: route.params.folder,
                         })
                       }
                     />,
@@ -284,17 +304,61 @@ export function Navigator({
                       client={client}
                       id={route.params.id}
                       chatId={route.params.chatId}
+                      folder={route.params.folder}
+                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
                       onOpenThread={(thread) =>
                         navigation.push("Thread", {
                           id: thread.id,
                           title: thread.title,
                           chatId: route.params.chatId,
+                          folder: route.params.folder,
                         })
                       }
                       onOpenChat={(threadId) => {
                         openChat(threadId);
                         navigation.popToTop();
                       }}
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="Files"
+                options={({ route }) => ({
+                  title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
+                  fullScreenGestureEnabled: true,
+                })}
+              >
+                {({ route, navigation }) =>
+                  strip(
+                    <FilesScreen
+                      client={client}
+                      folder={route.params.folder}
+                      dir={route.params.dir}
+                      onOpenFile={(path) =>
+                        navigation.push("File", { folder: route.params.folder, path })
+                      }
+                      onOpenDir={(dir) =>
+                        navigation.push("Files", { folder: route.params.folder, dir })
+                      }
+                    />,
+                  )
+                }
+              </Stack.Screen>
+              <Stack.Screen
+                name="File"
+                options={({ route }) => ({
+                  title: baseName(route.params.path),
+                  fullScreenGestureEnabled: true,
+                })}
+              >
+                {({ route, navigation }) =>
+                  strip(
+                    <FileScreen
+                      client={client}
+                      folder={route.params.folder}
+                      path={route.params.path}
+                      onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
                     />,
                   )
                 }

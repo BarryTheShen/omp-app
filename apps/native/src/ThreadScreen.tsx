@@ -6,7 +6,9 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  type FolderPath,
   type ThreadId,
+  type WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadQuestion,
@@ -23,6 +25,7 @@ import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/wor
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useKeyboardUp } from "./keyboard";
+import { LinkPlace, useFollowLink } from "./links";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
@@ -35,15 +38,20 @@ export function ThreadScreen({
   client,
   id,
   chatId,
+  folder,
   onOpenThread,
   onOpenChat,
+  onOpenFile,
 }: {
   client: AppClient;
   id: WorkThreadSummary["id"];
   /** The chat the Workbench was opened from. */
   chatId: ThreadId;
+  /** That chat's folder: a thread it owns opens its file links there. */
+  folder: FolderPath | null;
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenChat: (threadId: ThreadId) => void;
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const { summary, entries, reread, problem } = useThread(client, id);
   const { list } = useWorkThreadList(client);
@@ -67,69 +75,71 @@ export function ThreadScreen({
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior="padding"
-      keyboardVerticalOffset={headerHeight}
-    >
-      <FlashList<WorkThreadEntry>
-        data={shown}
-        keyExtractor={(entry) => entry.id}
-        getItemType={(entry) => entry.type}
-        initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
-        maintainVisibleContentPosition={{
-          autoscrollToBottomThreshold: 0.1,
-          animateAutoScrollToBottom: false,
-          startRenderingFromBottom: true,
-        }}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={
-          summary === null ? (
-            problem === null ? null : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void reread().catch(() => undefined)}
-                style={styles.head}
-              >
-                <Text style={styles.problem}>{problem} Tap to retry.</Text>
-              </Pressable>
+    <LinkPlace folder={owner === chatId ? folder : null} onOpenFile={onOpenFile}>
+      <KeyboardAvoidingView
+        style={styles.screen}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
+        <FlashList<WorkThreadEntry>
+          data={shown}
+          keyExtractor={(entry) => entry.id}
+          getItemType={(entry) => entry.type}
+          initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
+          maintainVisibleContentPosition={{
+            autoscrollToBottomThreshold: 0.1,
+            animateAutoScrollToBottom: false,
+            startRenderingFromBottom: true,
+          }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            summary === null ? (
+              problem === null ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void reread().catch(() => undefined)}
+                  style={styles.head}
+                >
+                  <Text style={styles.problem}>{problem} Tap to retry.</Text>
+                </Pressable>
+              )
+            ) : (
+              <ThreadHead
+                client={client}
+                summary={summary}
+                entries={entries}
+                threads={list?.threads ?? []}
+                chatId={chatId}
+                onOpenThread={onOpenThread}
+                onOpenChat={onOpenChat}
+              />
             )
-          ) : (
-            <ThreadHead
+          }
+          renderItem={({ item }) => (
+            <EntryView
               client={client}
-              summary={summary}
-              entries={entries}
-              threads={list?.threads ?? []}
-              chatId={chatId}
-              onOpenThread={onOpenThread}
+              threadId={id}
+              owner={owner}
+              entry={item}
+              answers={answers}
+              sent={asks.get(item.id)?.sent ?? null}
               onOpenChat={onOpenChat}
             />
-          )
-        }
-        renderItem={({ item }) => (
-          <EntryView
-            client={client}
-            threadId={id}
-            owner={owner}
-            entry={item}
-            answers={answers}
-            sent={asks.get(item.id)?.sent ?? null}
-            onOpenChat={onOpenChat}
-          />
-        )}
-      />
-      <View style={{ paddingBottom: keyboardUp ? 4 : insets.bottom }}>
-        <ThreadBox
-          label="Write in the thread"
-          placeholder="Reply in the thread…"
-          sendLabel="Send reply"
-          hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
-          onSend={send}
-          testID="thread-reply"
+          )}
         />
-      </View>
-    </KeyboardAvoidingView>
+        <View style={{ paddingBottom: keyboardUp ? 4 : insets.bottom }}>
+          <ThreadBox
+            label="Write in the thread"
+            placeholder="Reply in the thread…"
+            sendLabel="Send reply"
+            hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
+            onSend={send}
+            testID="thread-reply"
+          />
+        </View>
+      </KeyboardAvoidingView>
+    </LinkPlace>
   );
 }
 
@@ -447,12 +457,15 @@ function QuestionView({
   );
 }
 
+/** A thread's Markdown; a tapped link follows `LinkPlace`'s rules (files of the chat that owns the thread). */
 function Md({ text }: { text: string }) {
+  const follow = useFollowLink();
   return (
     <EnrichedMarkdownText
       markdown={text}
       flavor="github"
       selectable
+      onLinkPress={({ url }) => follow(url)}
       markdownStyle={{
         paragraph: { color: colors.text, fontSize: 15, lineHeight: 21, marginBottom: 6 },
         list: {

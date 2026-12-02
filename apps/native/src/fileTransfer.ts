@@ -1,0 +1,154 @@
+/**
+ * A file of a chat's folder read, written and shared over the app's connection, as the web app's Files panel does
+ * (`apps/ui/src/panels/files/transfer.ts`, `save.ts`): read a chunk at a time, again from the start when the file changed
+ * between chunks; written a chunk at a time, over the version read only (a hash check), which the server refuses as a
+ * conflict when the file changed since.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  AppFailure,
+  type FolderPath,
+  MAX_FILE_CHUNK_BYTES,
+  WorkspaceFilesPort,
+  type WorkspaceRelativePath,
+} from "@omp-app/contracts";
+import { File, Paths } from "expo-file-system";
+import { Share } from "react-native";
+import { fromBase64, toBase64 } from "./utf8";
+
+/** How many times a read starts again because the file changed while it was read. */
+const RESTARTS = 3;
+
+export interface ReadBytes {
+  readonly bytes: Uint8Array;
+  /** The file's whole size (more than `bytes` holds when only its start was read). */
+  readonly size: number;
+  readonly modifiedMs: number;
+}
+
+/** The file's bytes, or its first `limit` bytes. */
+export async function readBytes(
+  client: AppClient,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  limit = Number.POSITIVE_INFINITY,
+): Promise<ReadBytes> {
+  const files = client.port(WorkspaceFilesPort);
+  for (let attempt = 0; attempt <= RESTARTS; attempt++) {
+    const chunks: Uint8Array[] = [];
+    let offset = 0;
+    let size = -1;
+    let modifiedMs = -1;
+    let changed = false;
+    for (;;) {
+      const length = Math.max(1, Math.min(MAX_FILE_CHUNK_BYTES, limit - offset));
+      const read = await files.read({ folder, path, offset, length });
+      if (size === -1) {
+        size = read.size;
+        modifiedMs = read.modifiedMs;
+      } else if (read.size !== size || read.modifiedMs !== modifiedMs) {
+        changed = true;
+        break;
+      }
+      const bytes = fromBase64(read.bytes);
+      chunks.push(bytes);
+      offset += bytes.length;
+      if (bytes.length === 0 || offset >= Math.min(size, limit)) break;
+    }
+    if (changed) continue;
+    const all = new Uint8Array(offset);
+    let at = 0;
+    for (const chunk of chunks) {
+      all.set(chunk, at);
+      at += chunk.length;
+    }
+    return { bytes: all, size, modifiedMs };
+  }
+  throw new Error("The file kept changing while it was read.");
+}
+
+export type Written =
+  | { readonly kind: "saved"; readonly hash: string }
+  | { readonly kind: "conflict" };
+
+/**
+ * Writes `bytes` as the file. `expected`: the hash of the version it replaces, null for a file that must not be there
+ * yet, undefined to write over whatever is there.
+ */
+export async function writeBytes(
+  client: AppClient,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  bytes: Uint8Array,
+  expected?: string | null,
+): Promise<Written> {
+  const files = client.port(WorkspaceFilesPort);
+  try {
+    const { uploadId } = await files.beginWrite({
+      folder,
+      path,
+      ...(expected === undefined ? {} : { expectedHash: expected }),
+    });
+    for (let offset = 0; offset < bytes.length; offset += MAX_FILE_CHUNK_BYTES) {
+      const chunk = bytes.subarray(offset, offset + MAX_FILE_CHUNK_BYTES);
+      await files.writeChunk({ uploadId, offset, bytes: toBase64(chunk) });
+    }
+    const { hash } = await files.commit({ uploadId });
+    return { kind: "saved", hash };
+  } catch (failure) {
+    if (failure instanceof AppFailure && failure.appError.code === "conflict")
+      return { kind: "conflict" };
+    throw failure;
+  }
+}
+
+/**
+ * Sends a file of the phone (a picked one) as the file `path`, a chunk at a time, read from the phone as it goes.
+ * `expected` as for `writeBytes`; `onProgress` hears the bytes sent.
+ */
+export async function sendFile(
+  client: AppClient,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  file: { readonly uri: string; readonly size: number },
+  expected: string | null | undefined,
+  onProgress: (sent: number) => void,
+): Promise<Written> {
+  const files = client.port(WorkspaceFilesPort);
+  const handle = new File(file.uri).open();
+  try {
+    const { uploadId } = await files.beginWrite({
+      folder,
+      path,
+      ...(expected === undefined ? {} : { expectedHash: expected }),
+    });
+    const size = handle.size ?? file.size;
+    for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+      handle.offset = offset;
+      const bytes = await handle.readBytes(Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
+      await files.writeChunk({ uploadId, offset, bytes: toBase64(bytes) });
+      onProgress(offset + bytes.length);
+    }
+    const { hash } = await files.commit({ uploadId });
+    return { kind: "saved", hash };
+  } catch (failure) {
+    if (failure instanceof AppFailure && failure.appError.code === "conflict")
+      return { kind: "conflict" };
+    throw failure;
+  } finally {
+    handle.close();
+  }
+}
+
+/** The iOS share sheet for a file's bytes (Save to Files, AirDrop, another app; Quick Look shows it at the top). */
+export async function shareBytes(name: string, bytes: Uint8Array): Promise<void> {
+  const file = new File(Paths.cache, name);
+  if (file.exists) file.delete();
+  file.create();
+  file.write(bytes);
+  await Share.share({ url: file.uri });
+}
+
+/** The words of a failure, for a status line. */
+export const failureText = (failure: unknown): string =>
+  failure instanceof Error ? failure.message : String(failure);

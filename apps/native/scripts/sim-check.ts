@@ -7,7 +7,7 @@
  *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -476,6 +476,25 @@ await step(
 await step(
   "F10: Workbench in full: New thread, its kind, a tag, Close, the Closed tab, a thread from the box, and the search",
   async () => flow("f10-workbench"),
+);
+
+await step(
+  "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const notes = join(info.launchFolder, "notes");
+    await mkdir(notes, { recursive: true });
+    await writeFile(
+      join(notes, "plan.md"),
+      "# Plan for the phone\n\nSee [the other file](other.txt).\n",
+    );
+    await writeFile(join(notes, "other.txt"), "hello");
+    const output = flow("f11-files");
+    const saved = await readFile(join(notes, "other.txt"), "utf8");
+    if (!saved.includes("edited from the phone"))
+      throw new Error(`other.txt holds "${saved}" after the save`);
+    return output;
+  },
 );
 
 await step(
