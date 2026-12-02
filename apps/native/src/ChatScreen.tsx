@@ -42,7 +42,7 @@ import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
 import { Composer, type Refill } from "./Composer";
-import { type ChatTarget, NativeChat } from "./chat";
+import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
 import { DetailsPanel, type DetailsTab } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
@@ -260,7 +260,7 @@ export function ChatScreen({
       contentHeight.current > 0 &&
       contentHeight.current <= listHeight.current
     )
-      void chat.loadOlder();
+      void chat.loadOlder(FILL_WINDOW_BYTES);
   }, [chat]);
   useEffect(() => {
     if (snapshot.olderLoad === "idle") fillList();

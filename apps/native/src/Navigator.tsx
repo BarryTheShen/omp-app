@@ -179,12 +179,13 @@ export function Navigator({
   const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
-  // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it).
+  // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). It starts after 24 pt,
+  // past iOS's own pan, so a wide table or code block under the finger scrolls back first (as `RightPanel`'s ACTIVE_X).
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The chat's details panel is open: its own swipe right shuts it, and the chats list's swipe waits (`ChatScreen`).
   const [detailsOpen, setDetailsOpen] = useState(false);
   const rightwardOnly = useCallback(
-    (gesture: DrawerPan) => (drawerOpen ? gesture : gesture.activeOffsetX(5).failOffsetX(-5)),
+    (gesture: DrawerPan) => (drawerOpen ? gesture : gesture.activeOffsetX(24).failOffsetX(-5)),
     [drawerOpen],
   );
   const [current, setCurrent] = useState<Current | null>(null);

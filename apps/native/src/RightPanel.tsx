@@ -20,8 +20,12 @@ import { colors } from "./theme";
 /** How far (points) or how fast (points a second) a swipe goes before it opens or shuts the panel. */
 const SWIPE_DISTANCE = 0.33;
 const SWIPE_SPEED = 500;
-/** A move this far sideways starts the swipe; this far up or down first leaves it to the list's scrolling. */
-const ACTIVE_X = 12;
+/**
+ * A move this far sideways starts the swipe; this far up or down first leaves it to the list's scrolling. Past iOS's
+ * own pan (about 10 pt), so a table or code block under the finger that scrolls sideways takes the swipe first (at 12
+ * a sideways swipe on a wide table opened this panel, 2026-12-02).
+ */
+const ACTIVE_X = 24;
 const FAIL_Y = 14;
 const OPEN_MS = 260;
 const SHUT_MS = 220;

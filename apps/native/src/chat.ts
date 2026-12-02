@@ -75,6 +75,11 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
+/**
+ * A window read while the rows do not yet fill the screen: a chat of long tool runs holds few rows in 128 KB (its
+ * steps fold into one group), and window after window took about 5 s to fill the screen (2026-12-02).
+ */
+export const FILL_WINDOW_BYTES = 1024 * 1024;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
@@ -638,8 +643,8 @@ export class NativeChat {
     this.store.removeRequest(id);
   }
 
-  /** The window before the oldest entry shown, as the reader nears the top. */
-  async loadOlder(): Promise<void> {
+  /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
+  async loadOlder(byteBudget = WINDOW_BYTES): Promise<void> {
     const snapshot = this.store.getSnapshot();
     const before = this.store.oldestId;
     if (
@@ -655,7 +660,7 @@ export class NativeChat {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile: this.#sessionFile,
         before: before as EntryId,
-        byteBudget: WINDOW_BYTES,
+        byteBudget,
       });
       if (this.#disposed) return;
       const read = performance.now();
