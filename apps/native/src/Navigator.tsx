@@ -70,13 +70,40 @@ type Screens = {
   };
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
-  Dashboard: undefined;
-  Settings: undefined;
+  Dashboard: DrawerOpened;
+  Settings: DrawerOpened;
   SettingsTab: { readonly tabId: string; readonly title: string };
   SettingsApp: undefined;
   SettingsRoles: undefined;
   SettingsRole: { readonly roleId: string; readonly title: string };
 };
+
+/**
+ * A screen the chats drawer opens: it is there at once, under the drawer as it slides shut, so the reader sees one
+ * motion; pushed with its slide as well, two screens moved in two directions at once (owner's phone, 2026-12-02). Once
+ * it is shown the flag goes, so going back slides as any screen does.
+ */
+type DrawerOpened = { readonly fromDrawer?: true } | undefined;
+
+function drawerOpenedOptions(route: { readonly params?: DrawerOpened }) {
+  return {
+    animation: route.params?.fromDrawer === true ? ("none" as const) : ("default" as const),
+  };
+}
+
+function drawerOpenedListeners({
+  navigation,
+  route,
+}: {
+  readonly navigation: { setParams(params: { fromDrawer: undefined }): void };
+  readonly route: { readonly params?: DrawerOpened };
+}) {
+  return {
+    transitionEnd: () => {
+      if (route.params?.fromDrawer === true) navigation.setParams({ fromDrawer: undefined });
+    },
+  };
+}
 
 /** The drawer's swipe, as its `configureGestureHandler` takes it. */
 type DrawerPan = Parameters<NonNullable<DrawerNavigationOptions["configureGestureHandler"]>>[0];
@@ -341,7 +368,7 @@ export function Navigator({
               onServer={onForget}
               waiting={waiting}
               onDashboard={() => {
-                navigation.navigate("Main", { screen: "Dashboard" });
+                navigation.navigate("Main", { screen: "Dashboard", params: { fromDrawer: true } });
                 navigation.closeDrawer();
               }}
               onOpenChatId={(threadId) => {
@@ -350,7 +377,7 @@ export function Navigator({
                 navigation.closeDrawer();
               }}
               onSettings={() => {
-                navigation.navigate("Main", { screen: "Settings" });
+                navigation.navigate("Main", { screen: "Settings", params: { fromDrawer: true } });
                 navigation.closeDrawer();
               }}
             />
@@ -528,11 +555,13 @@ export function Navigator({
                 </Stack.Screen>
                 <Stack.Screen
                   name="Dashboard"
-                  options={{
+                  options={({ route }) => ({
                     title: "Dashboard",
                     headerBackTitle: "Chat",
                     fullScreenGestureEnabled: true,
-                  }}
+                    ...drawerOpenedOptions(route),
+                  })}
+                  listeners={drawerOpenedListeners}
                 >
                   {({ navigation }) =>
                     strip(
@@ -557,11 +586,13 @@ export function Navigator({
                 </Stack.Screen>
                 <Stack.Screen
                   name="Settings"
-                  options={{
+                  options={({ route }) => ({
                     title: "Settings",
                     headerBackTitle: "Chat",
                     fullScreenGestureEnabled: true,
-                  }}
+                    ...drawerOpenedOptions(route),
+                  })}
+                  listeners={drawerOpenedListeners}
                 >
                   {({ navigation }) =>
                     strip(
