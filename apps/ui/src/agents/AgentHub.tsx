@@ -12,6 +12,7 @@ import { transcriptOnly } from "../chat/store";
 import { type RowActions, TranscriptList } from "../chat/TranscriptList";
 import { AgentsPanel } from "../vendor/collab-web/components/agents/AgentsPanel";
 import { fmtCost, fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
+import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
 /** How often a running subagent's transcript is read again. */
 const POLL_MS = 1200;
@@ -157,6 +158,7 @@ function AgentLog({
 }): ReactNode {
   const running = isRunning(agent);
   const { entries, error } = useAgentTranscript(controller, agent.sessionFile, running);
+  const runTime = useRunTime(agent.progress?.durationMs, running);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const snapshot = useMemo(() => transcriptOnly(entries, running), [entries, running]);
@@ -242,7 +244,7 @@ function AgentLog({
             <span className="ag-stat-value">{p.toolCount}</span>
           </span>
           <span className="ag-stat">
-            <span className="ag-stat-value">{fmtDuration(p.durationMs)}</span>
+            <span className="ag-stat-value">{fmtDuration(runTime ?? p.durationMs)}</span>
           </span>
         </div>
       )}
@@ -296,6 +298,28 @@ function AgentLog({
       )}
     </section>
   );
+}
+
+/**
+ * The run time to show: omp's last reported figure, counted on each second while the agent runs (`runTime.ts`). A
+ * report that arrives is taken in as the component draws (React's way to adjust state when a prop changes).
+ */
+function useRunTime(reported: number | undefined, running: boolean): number | undefined {
+  const [mark, setMark] = useState<RunTimeMark | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  if (reported === undefined) return undefined;
+  if (mark === null || mark.reported !== reported) {
+    const arrived = Date.now();
+    const next = markRunTime(mark, reported, arrived, running);
+    setMark(next);
+    return runTimeAt(next, arrived, running);
+  }
+  return runTimeAt(mark, now, running);
 }
 
 const NOTHING = (): void => undefined;
