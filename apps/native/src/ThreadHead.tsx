@@ -1,7 +1,8 @@
 /**
- * A Workbench thread's head, as the omp app's: its title, state and kind (a tap changes the kind), who opened it and
- * when, its tags (a tap takes one off, + Tag adds one), its steps, its links (a page opens in Safari, a chat in the
- * app), the thread it is part of and its sub-threads, Close thread or Reopen, and Open its chat when another chat has it.
+ * A Workbench thread's head, as the omp app's: its title (a tap renames it), state and kind (a tap changes the kind),
+ * who opened it and when, its tags (a tap takes one off, + Tag adds one), its steps, its links (a page opens in Safari,
+ * a chat in the app), the thread it is part of and its sub-threads, Close thread or Reopen, and Open its chat when
+ * another chat has it.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -123,11 +124,31 @@ export function ThreadHead({
     );
   };
 
+  // As the web's ThreadTitle: an empty or unchanged name keeps the old one; a briefing keeps its name.
+  const rename = () =>
+    Alert.prompt(
+      "Rename thread",
+      undefined,
+      (typed) => {
+        const title = (typed ?? "").trim();
+        if (title !== "" && title !== summary.title) run(() => port.setTitle({ id, title }));
+      },
+      "plain-text",
+      summary.title,
+    );
+
   return (
     <View style={styles.head}>
-      <Text style={styles.title} accessibilityRole="header">
-        {summary.title}
-      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${summary.title}. Rename`}
+        disabled={busy || briefing}
+        onPress={rename}
+      >
+        <Text style={styles.title} accessibilityRole="header">
+          {summary.title}
+        </Text>
+      </Pressable>
       <View style={styles.row}>
         <View style={[styles.badge, isOpen(summary) ? styles.open : styles.closed]}>
           <Text style={[styles.badgeText, isOpen(summary) ? styles.openText : styles.closedText]}>
