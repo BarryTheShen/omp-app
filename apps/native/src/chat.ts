@@ -629,6 +629,7 @@ export class NativeChat {
     )
       return;
     this.store.setOlderLoad("loading");
+    const asked = performance.now();
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile: this.#sessionFile,
@@ -636,8 +637,24 @@ export class NativeChat {
         byteBudget: WINDOW_BYTES,
       });
       if (this.#disposed) return;
+      const read = performance.now();
       this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
       this.store.setOlderLoad("idle");
+      // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
+      // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
+      void this.client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            read_ms: Math.round(read - asked),
+            stored_ms: Math.round(performance.now() - read),
+            entries: window.entries.length,
+            shown: this.store.getSnapshot().entries.length,
+          },
+          gaps: [],
+          supported: ["older-load", "native", "react-native"],
+        })
+        .catch(() => undefined);
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
     }

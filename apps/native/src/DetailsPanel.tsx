@@ -63,6 +63,11 @@ const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
   { id: "access", title: "Agent access" },
 ];
 
+/** Whether `value` names one of the panel's tabs (a kept tab from an older build may not). */
+export function isDetailsTab(value: unknown): value is DetailsTab {
+  return TABS.some((tab) => tab.id === value);
+}
+
 export function DetailsPanel({
   client,
   chat,

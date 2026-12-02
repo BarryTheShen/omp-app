@@ -31,7 +31,6 @@ import {
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import {
   buildRows,
   groupToolRuns,
@@ -39,13 +38,13 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
-import { finished } from "../../ui/src/todos/progress";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
 import { DetailsPanel, type DetailsTab } from "./DetailsPanel";
+import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { LinkPlace } from "./links";
@@ -231,14 +230,11 @@ export function ChatScreen({
   const dragging = useRef(false);
   /** The list's own height: rows shorter than it leave nothing to scroll (see `onContentSizeChange`). */
   const listHeight = useRef(0);
-  /**
-   * A row the reader opened or closed holds the list where it is (FlashList's own autoscroll at the end included), until
-   * they are back at the end: scrolled there, Jump to latest, or a message of their own sent.
-   */
-  const [holding, setHolding] = useState(false);
+  /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
+  const metrics = useRef({ offset: 0, content: 0, view: 0 });
+  /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
   const readerToggled = useCallback(() => {
     following.current = false;
-    setHolding(true);
   }, []);
   const settledAt = (nativeEvent: {
     contentSize: { height: number };
@@ -250,7 +246,6 @@ export function ChatScreen({
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
-    if (following.current) setHolding(false);
   };
   // A message of the reader's own (the newest one changed): back to following the end.
   const newestOwn = useMemo(() => {
@@ -263,11 +258,17 @@ export function ChatScreen({
   useEffect(() => {
     if (newestOwn === null) return;
     following.current = true;
-    setHolding(false);
   }, [newestOwn]);
-  /** The end in view, while the reader follows it. */
+  /**
+   * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
+   * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
+   * past its end: a jump during iOS's bounce back cut it short, a jitter at the bottom (2026-12-02).
+   */
   const pinEnd = useCallback(() => {
-    if (following.current && !dragging.current) list.current?.scrollToEnd({ animated: false });
+    if (!following.current || dragging.current) return;
+    const { offset, content, view } = metrics.current;
+    if (view > 0 && offset + view > content + 1) return;
+    list.current?.scrollToEnd({ animated: false });
   }, []);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
@@ -288,21 +289,16 @@ export function ChatScreen({
     onDetails(details !== null);
   }, [details, onDetails]);
   useEffect(() => () => onDetails(false), [onDetails]);
-  // While omp keeps a todo list or the chat has agents, a pill under the top bar says how far and how many (as the omp
-  // app's phone details button), and opens the details there.
+  // The details open on Progress while omp keeps a todo list or the chat has no agents, else on Agents. (No pill under
+  // the top bar says how far: that room is the transcript's, asked for on 2026-12-02.)
   const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
-  const runningAgents = snapshot.agents.filter(
-    (agent) => agent.status === "running" || agent.status === "pending",
-  ).length;
-  const progressSaid = [
-    tasks.length === 0 ? null : `${tasks.filter(finished).length}/${tasks.length} done`,
-    snapshot.agents.length === 0 ? null : agentsSaid(runningAgents, snapshot.agents.length),
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
-  // The details slide in from the right: a swipe left on the transcript, the ⓘ button, the progress pill, the menu.
+  // The details slide in from the right: a swipe left on the transcript, the ⓘ button, the menu.
   const firstTab: DetailsTab =
-    tasks.length > 0 || snapshot.agents.length === 0 ? "progress" : "agents";
+    lastDetailsTab() ?? (tasks.length > 0 || snapshot.agents.length === 0 ? "progress" : "agents");
+  // The panel opens on the tab it was left on, in any chat and after a relaunch.
+  useEffect(() => {
+    if (details !== null) rememberDetailsTab(details);
+  }, [details]);
   const panel = useRightPanel(
     () => setDetails((now) => now ?? firstTab),
     () => setDetails(null),
@@ -385,12 +381,12 @@ export function ChatScreen({
                             getItemType={(row) => row.kind}
                             renderItem={({ item }) => <RowView row={item} results={results} />}
                             initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
-                            maintainVisibleContentPosition={{
-                              autoscrollToBottomThreshold: holding ? undefined : FOLLOW_WITHIN,
-                              animateAutoScrollToBottom: false,
-                              startRenderingFromBottom: true,
-                            }}
+                            maintainVisibleContentPosition={{ startRenderingFromBottom: true }}
                             onStartReached={() => void chat.loadOlder()}
+                            // Older messages load while the reader is still two screens below the top, so they are in
+                            // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
+                            // spinner for every window (2026-12-02).
+                            onStartReachedThreshold={2}
                             // Rows that don't fill the screen give nothing to scroll, so the top is never reached: a
                             // chat of long tool steps showed its last few rows under an empty screen.
                             // Earlier windows load until the rows fill it, or none are left.
@@ -402,13 +398,19 @@ export function ChatScreen({
                                 void chat.loadOlder();
                             }}
                             onScroll={({ nativeEvent }) => {
+                              metrics.current = {
+                                offset: nativeEvent.contentOffset.y,
+                                content: nativeEvent.contentSize.height,
+                                view: nativeEvent.layoutMeasurement.height,
+                              };
                               const below =
                                 nativeEvent.contentSize.height -
                                 (nativeEvent.contentOffset.y +
                                   nativeEvent.layoutMeasurement.height);
                               setAway(below > nativeEvent.layoutMeasurement.height);
                             }}
-                            scrollEventThrottle={100}
+                            // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
+                            scrollEventThrottle={16}
                             onScrollBeginDrag={() => {
                               dragging.current = true;
                             }}
@@ -457,7 +459,6 @@ export function ChatScreen({
                         onPress={() => {
                           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                           following.current = true;
-                          setHolding(false);
                           list.current?.scrollToEnd({ animated: true });
                         }}
                         style={[styles.jump, { bottom: boxHeight + 10 }]}
@@ -500,18 +501,6 @@ export function ChatScreen({
                         <RoundButton icon="square.and.pencil" label="New chat" onPress={onNew} />
                       </View>
                     </View>
-                    {progressSaid === "" ? null : (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${progressSaid}. Details`}
-                        onPress={() => setDetails(tasks.length > 0 ? "progress" : "agents")}
-                        style={[styles.progress, { top: insets.top + 50 }]}
-                      >
-                        <Glass style={styles.progressGlass}>
-                          <Text style={styles.progressText}>{progressSaid}</Text>
-                        </Glass>
-                      </Pressable>
-                    )}
                     <View
                       style={styles.bottom}
                       pointerEvents="box-none"
@@ -661,9 +650,6 @@ const styles = StyleSheet.create({
   chipText: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
   chipStatus: { color: colors.muted, fontWeight: "400" },
   pressed: { opacity: 0.6 },
-  progress: { position: "absolute", alignSelf: "center" },
-  progressGlass: { height: 28, justifyContent: "center", paddingHorizontal: 12, borderRadius: 14 },
-  progressText: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   jump: { position: "absolute", alignSelf: "center" },
   jumpGlass: {
