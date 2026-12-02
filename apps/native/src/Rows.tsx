@@ -980,13 +980,8 @@ const styles = StyleSheet.create({
   noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
   noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
-  // Above the box it floats over the list's last rows: on the paused row's surface, so neither reads through the other.
-  aboveBox: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-  },
+  // Above the box: the words alone, lined up with the box's own text (a surface around them read as an empty bar).
+  aboveBox: { minHeight: 30, paddingHorizontal: 14 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
