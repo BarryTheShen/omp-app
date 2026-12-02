@@ -119,15 +119,6 @@ export function ThreadBox({
         </ScrollView>
       )}
       <View style={styles.box}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add images"
-          onPress={add}
-          hitSlop={8}
-          style={styles.add}
-        >
-          <Icon name="photo" size={16} color={colors.muted} />
-        </Pressable>
         <TextInput
           style={styles.input}
           value={text}
@@ -138,16 +129,27 @@ export function ThreadBox({
           accessibilityLabel={label}
           testID={testID}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={sendLabel}
-          disabled={empty || sending}
-          onPress={send}
-          hitSlop={8}
-          style={[styles.send, (empty || sending) && styles.off]}
-        >
-          <Icon name="arrow.up" size={15} color={colors.onAccent} />
-        </Pressable>
+        <View style={styles.bar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add images"
+            onPress={add}
+            hitSlop={8}
+            style={styles.add}
+          >
+            <Icon name="photo" size={16} color={colors.muted} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sendLabel}
+            disabled={empty || sending}
+            onPress={send}
+            hitSlop={8}
+            style={[styles.send, (empty || sending) && styles.off]}
+          >
+            <Icon name="arrow.up" size={15} color={colors.onAccent} />
+          </Pressable>
+        </View>
       </View>
       <Text style={problem === null ? styles.hint : styles.problem}>
         {problem ?? (sending ? "Sending…" : hint)}
@@ -172,18 +174,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.text,
   },
+  // The chat box's layout: the field full width, its buttons on a bar under it. A multi-line field squeezed in a row
+  // between buttons kept its grown height on iOS after a send cleared it (test iPhone, 2026-12-02).
   box: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 6,
     borderRadius: 20,
     backgroundColor: colors.surface,
   },
+  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   add: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   input: {
-    flex: 1,
     maxHeight: 140,
     color: colors.text,
     fontSize: 16,
