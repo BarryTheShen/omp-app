@@ -34,11 +34,19 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
+import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { AddSecretSheet } from "./AddSecretSheet";
-import { type PickedImage, pickFiles, pickImages, sizeText, uploadFile } from "./attachments";
+import {
+  markersFor,
+  type PickedImage,
+  pickFiles,
+  pickImages,
+  sizeText,
+  uploadFile,
+} from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import { ChatSheet } from "./ChatSheet";
@@ -318,16 +326,22 @@ export function Composer({
       list.map((each) => (each.key === key && each.kind === "file" ? { ...each, ...next } : each)),
     );
 
-  /** Photos go into the box as they are; each file starts uploading into the chat's folder at once. */
+  /**
+   * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
+   * does; each file starts uploading into the chat's folder at once.
+   */
   async function attach(from: "library" | "camera" | "files") {
     setProblem(null);
     try {
       if (from !== "files") {
         const images = await pickImages(from);
+        if (images.length === 0) return;
+        const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
         setAttached((list) => [
           ...list,
           ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
         ]);
+        insertAtCaret(markersFor(text.slice(0, Math.min(caret, text.length)), first, images));
         return;
       }
       const files = await pickFiles();
@@ -366,8 +380,20 @@ export function Composer({
     }
   }
 
-  /** Takes an attachment out of the box; an uploaded file goes from the chat's folder to the trash. */
+  /**
+   * Takes an attachment out of the box: a picture's marker goes with it and the later ones move up a number; an
+   * uploaded file goes from the chat's folder to the trash.
+   */
   function detach(item: Attached) {
+    if (item.kind === "image") {
+      const gone =
+        attached
+          .filter((each) => each.kind === "image")
+          .findIndex((each) => each.key === item.key) + 1;
+      setText((now) =>
+        renumberImageMarkers(now, (n) => (n === gone ? null : n > gone ? n - 1 : n)),
+      );
+    }
     setAttached((list) => list.filter((each) => each.key !== item.key));
     if (item.kind === "file" && item.done)
       void client
@@ -380,7 +406,11 @@ export function Composer({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const value = text;
     const items = attached;
-    const images = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
+    // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
+    // numbered 1..K in the text.
+    const pictures = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
+    const compacted = compactImageMarkers(value, pictures.length);
+    const images = compacted.keep.flatMap((place) => pictures[place] ?? []);
     const files = items.flatMap((each) =>
       each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
     );
@@ -420,7 +450,7 @@ export function Composer({
       }
       return;
     }
-    const message = withAttached(value, files);
+    const message = withAttached(compacted.text, files);
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
       // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.

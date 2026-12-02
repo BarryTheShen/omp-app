@@ -10,6 +10,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
+import { imageMarker } from "../../ui/src/chat/imageMarkers";
 import { keepBothName } from "../../ui/src/panels/files/names";
 import { sendFile } from "./fileTransfer";
 
@@ -20,6 +21,22 @@ export interface PickedImage {
   readonly image: ChatHostImage;
   /** For the thumbnail in the box. */
   readonly uri: string;
+  /** Its size as sent, for its marker (`[Image #N, WxH]`); unknown for a message's picture put back by Edit. */
+  readonly size?: { readonly width: number; readonly height: number };
+}
+
+/**
+ * What goes in at the caret for pictures added to a box, as the web's boxes write it (`imageMarkers.ts`): each one's
+ * marker, numbered on from `first`, with a space before when the text there does not end in one, and one after. The
+ * marker names the picture where the person means it; deleting it leaves the picture out of the send.
+ */
+export function markersFor(
+  before: string,
+  first: number,
+  pictures: readonly PickedImage[],
+): string {
+  const markers = pictures.map((picture, index) => imageMarker(first + index, picture.size));
+  return `${before === "" || /\s$/.test(before) ? "" : " "}${markers.join(" ")} `;
 }
 
 export interface PickedFile {
@@ -58,6 +75,7 @@ export async function pickImages(from: "library" | "camera"): Promise<PickedImag
     picked.push({
       image: { type: "image", data: saved.base64, mimeType: "image/jpeg" },
       uri: saved.uri,
+      size: { width: saved.width, height: saved.height },
     });
   }
   return picked;

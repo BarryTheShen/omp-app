@@ -1,12 +1,24 @@
 /**
  * Workbench's box, as the web app's `WorkbenchBox`: words and pictures (from the photo library, at most 8, 10 MB in
- * all), sent together; the pictures go as they are (base64), as the server keeps them beside the thread. Used for a
- * thread's reply and for the list's "Message the Workbench" (which opens a thread).
+ * all), sent together; each picture is named in the text at the caret by its marker (`[Image #N, WxH]`), as the web's
+ * box does: deleting the marker leaves the picture out, the others go numbered 1..K again. The pictures go as they are
+ * (base64), as the server keeps them beside the thread. Used for a thread's reply and for the list's "Message the
+ * Workbench" (which opens a thread).
  */
 import type { WorkThreadImageUpload } from "@omp-app/contracts";
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { type PickedImage, pickImages } from "./attachments";
+import { useRef, useState } from "react";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from "react-native";
+import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
+import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
 
@@ -39,6 +51,10 @@ export function ThreadBox({
   testID?: string;
 }) {
   const [text, setText] = useState("");
+  const field = useRef<TextInputInstance>(null);
+  // Where the caret is, for a picture's marker; where an added marker puts it, held for one change.
+  const [caret, setCaret] = useState(0);
+  const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
   const [pictures, setPictures] = useState<readonly PickedImage[]>([]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -64,25 +80,51 @@ export function ThreadBox({
           taken.push(one);
         }
         setPictures(taken);
+        const added = taken.slice(pictures.length);
+        if (added.length === 0) return;
+        const at = Math.min(caret, text.length);
+        const inserted = markersFor(text.slice(0, at), pictures.length + 1, added);
+        setText(text.slice(0, at) + inserted + text.slice(at));
+        setCaret(at + inserted.length);
+        setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
       },
       (failure: unknown) => setProblem(say(failure)),
     );
+  };
+
+  /** Takes a picture out, with its marker; the later ones move up a number. */
+  const remove = (place: number) => {
+    setPictures(pictures.filter((_, index) => index !== place));
+    const gone = place + 1;
+    setText(renumberImageMarkers(text, (n) => (n === gone ? null : n > gone ? n - 1 : n)));
   };
 
   const send = () => {
     if (empty || sending) return;
     setSending(true);
     setProblem(null);
-    const words = text;
-    const images = pictures.map((one) => ({
-      data: one.image.data,
-      mimeType: one.image.mimeType as WorkThreadImageUpload["mimeType"],
-    }));
+    // A phone's keyboard goes down on a send, as the web's box does: a box left focused got the keyboard back when the
+    // reader swiped back to it from the thread it opened, and the thread jumped up for it mid-swipe.
+    field.current?.blur();
+    const typed = text;
+    const compacted = compactImageMarkers(typed, pictures.length);
+    const words = compacted.text;
+    const images = compacted.keep.flatMap((place) => {
+      const one = pictures[place];
+      return one === undefined
+        ? []
+        : [
+            {
+              data: one.image.data,
+              mimeType: one.image.mimeType as WorkThreadImageUpload["mimeType"],
+            },
+          ];
+    });
     onSend(words, images)
       .then(
         () => {
           // Only what was sent leaves the box.
-          setText((now) => (now === words ? "" : now));
+          setText((now) => (now === typed ? "" : now));
           setPictures([]);
         },
         (failure: unknown) => setProblem(`Not sent: ${say(failure)}`),
@@ -108,7 +150,7 @@ export function ThreadBox({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Remove image ${index + 1}`}
-                onPress={() => setPictures(pictures.filter((each) => each !== one))}
+                onPress={() => remove(index)}
                 hitSlop={8}
                 style={styles.remove}
               >
@@ -120,9 +162,15 @@ export function ThreadBox({
       )}
       <View style={styles.box}>
         <TextInput
+          ref={field}
           style={styles.input}
           value={text}
           onChangeText={setText}
+          selection={placeCaret ?? undefined}
+          onSelectionChange={({ nativeEvent }) => {
+            setCaret(nativeEvent.selection.end);
+            if (placeCaret !== null) setPlaceCaret(null);
+          }}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
           multiline
