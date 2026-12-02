@@ -512,6 +512,11 @@ await step(
   async () => flow("f13-dashboard"),
 );
 
+await step(
+  "F15: the inbox: a reply that ends while another chat is open is a Done row under the bell, and leads back to it",
+  async () => flow("f15-inbox"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

@@ -18,6 +18,15 @@ export interface InboxEntry extends InboxChat {
   readonly at: number;
 }
 
+/** Each row's state, in omp's words where omp has them ("Stopped with error" is its desktop notification's). */
+export const INBOX_SAID: Record<InboxEntry["state"], string> = {
+  waiting: "Waiting for you",
+  done: "Done",
+  error: "Stopped with error",
+  crashed: "omp quit unexpectedly",
+  unstarted: "omp could not start",
+};
+
 const newestFirst = (entries: Iterable<InboxEntry>): InboxEntry[] =>
   [...entries].sort((a, b) => b.at - a.at);
 

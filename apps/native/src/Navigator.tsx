@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { baseName } from "../../ui/src/panels/files/names";
+import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
@@ -31,6 +32,7 @@ import type { ChatRow } from "./chatRows";
 import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
+import { useInboxFeed } from "./inboxFeed";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { useChatList } from "./useChatList";
@@ -116,6 +118,8 @@ export function Navigator({
   const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
   const [current, setCurrent] = useState<Current | null>(null);
+  // The inbox follows every running chat; the one on screen is the one being looked at.
+  useInboxFeed(useRunningChats(client), current?.threadId ?? null);
   const made = useRef(0);
   // What is typed in each chat's box, by the screen's key: kept while the person looks at other chats.
   const drafts = useRef(new Map<string, string>()).current;
@@ -216,6 +220,11 @@ export function Navigator({
             waiting={waiting}
             onDashboard={() => {
               navigation.navigate("Main", { screen: "Dashboard" });
+              navigation.closeDrawer();
+            }}
+            onOpenChatId={(threadId) => {
+              openChat(threadId);
+              navigation.navigate("Main", { screen: "Chat" });
               navigation.closeDrawer();
             }}
           />

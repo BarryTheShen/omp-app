@@ -6,6 +6,7 @@
  * server is at the bottom.
  */
 
+import type { ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -23,10 +24,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
+import { useInbox } from "../../ui/src/inbox/inbox";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
+import { InboxSheet } from "./InboxSheet";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 
@@ -55,6 +58,7 @@ export function ChatDrawer({
   onServer,
   waiting,
   onDashboard,
+  onOpenChatId,
 }: {
   list: ChatList;
   currentId: string | null;
@@ -64,10 +68,14 @@ export function ChatDrawer({
   /** What waits for you on the dashboard: questions, threads asking you, to-dos due. */
   waiting: number;
   onDashboard: () => void;
+  /** A chat by its id: an inbox row. */
+  onOpenChatId: (threadId: ThreadId) => void;
 }) {
   const insets = useSafeAreaInsets();
   // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
   const status = useDrawerStatus();
+  const inboxRows = useInbox();
+  const [inboxOpen, setInboxOpen] = useState(false);
   const was = useRef(status);
   useEffect(() => {
     if (was.current === status) return;
@@ -298,14 +306,35 @@ export function ChatDrawer({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={inboxRows.length === 0 ? "Inbox" : `Inbox: ${inboxRows.length}`}
+          onPress={() => setInboxOpen(true)}
+          style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
+        >
+          <Icon
+            name="bell"
+            size={16}
+            color={inboxRows.some((row) => row.state === "waiting") ? colors.warning : colors.muted}
+          />
+          {inboxRows.length > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{inboxRows.length}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Forget server"
           onPress={onServer}
           style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
         >
           <Icon name="server.rack" size={16} color={colors.muted} />
-          <Text style={styles.footText}>Forget server…</Text>
         </Pressable>
       </View>
+      <InboxSheet
+        visible={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        onOpenChat={onOpenChatId}
+      />
     </View>
   );
 }
