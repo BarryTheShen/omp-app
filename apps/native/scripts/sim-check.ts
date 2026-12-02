@@ -532,6 +532,11 @@ await step(
   async () => flow("f14-app"),
 );
 
+await step(
+  "F14: Settings → Providers lists sign-in through the chat; Tools adds an MCP server with the form and removes it",
+  async () => flow("f14-tools"),
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

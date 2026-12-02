@@ -1,14 +1,17 @@
 /**
  * One of omp's settings tabs on its own screen, as on the web app's phone layout: omp's lead, Every folder or This
- * folder, then the tab's settings in omp's sections.
+ * folder, the tab's own part first (Providers: sign-in; Tools: MCP servers; Model: where roles are set), then the tab's
+ * settings in omp's sections.
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { sections } from "../../../ui/src/settings/model";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
+import { McpPart } from "./McpPart";
 import { SettingRow } from "./SettingRow";
+import { SignInPart } from "./SignInPart";
 import { useSettings } from "./useSettings";
 
 export function SettingsTabScreen({
@@ -37,6 +40,26 @@ export function SettingsTabScreen({
           {settings.config.problem === null ? null : (
             <Text style={styles.problem}>{settings.config.problem}</Text>
           )}
+          {tab.id === "providers" ? (
+            <View style={styles.part}>
+              <SignInPart />
+              <Text style={styles.note}>
+                Keys for omp's web search engines (TinyFish, Brave, Jina and the others) are set in
+                the desktop or web app: Models → Web search.
+              </Text>
+            </View>
+          ) : tab.id === "tools" && folder !== null ? (
+            <View style={styles.part}>
+              <McpPart client={client} folder={folder} />
+            </View>
+          ) : tab.id === "model" ? (
+            <View style={styles.part}>
+              <Text style={styles.note}>
+                Which model each of omp's roles uses (default, slow, smol, …) is set in the desktop
+                or web app's model panel. A chat's own model and thinking level are in its ＋ menu.
+              </Text>
+            </View>
+          ) : null}
           {sections(
             tab,
             settings.visible.filter((def) => def.tab === tab.id),
@@ -75,4 +98,6 @@ const styles = StyleSheet.create({
   },
   muted: { color: colors.muted, fontSize: 14, padding: 16 },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
+  part: { paddingHorizontal: 16, gap: 8 },
+  note: { color: colors.muted, fontSize: 13, lineHeight: 18 },
 });

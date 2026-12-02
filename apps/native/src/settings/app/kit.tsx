@@ -36,7 +36,7 @@ export function Line({
 }
 
 /** A labelled text field. */
-export function Field({ label, ...input }: { label: string } & TextInputProps) {
+export function Field({ label, style, ...input }: { label: string } & TextInputProps) {
   return (
     <View style={styles.field}>
       <Text style={styles.detail}>{label}</Text>
@@ -45,7 +45,7 @@ export function Field({ label, ...input }: { label: string } & TextInputProps) {
         autoCapitalize="none"
         autoCorrect={false}
         placeholderTextColor={colors.muted}
-        style={styles.input}
+        style={[styles.input, style]}
         {...input}
       />
     </View>

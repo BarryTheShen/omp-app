@@ -19,6 +19,10 @@ import {
   type FileSearchCandidate,
   FileSearchPort,
   type FolderPath,
+  type McpCommandActionResult,
+  type McpCommandScope,
+  type McpCommandServerSummary,
+  McpCommandsPort,
   SessionFilePath,
   SessionFileStore,
   type StatsChat,
@@ -41,7 +45,11 @@ import {
   isHostDialogRequest,
   type JobDetail,
   type JobList,
+  type LoginProvider,
+  type LoginResult,
+  type McpReauthResult,
   type PlanFile,
+  type ProviderAccounts,
 } from "@omp-app/contracts/chat-host";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
@@ -58,6 +66,10 @@ const WINDOW_BYTES = 128 * 1024;
 export type ChatTarget =
   | { readonly kind: "existing"; readonly threadId: ThreadId; readonly folder: FolderPath | null }
   | { readonly kind: "new"; readonly folder: FolderPath };
+
+/** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
+const operationId = (): string =>
+  `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -416,6 +428,79 @@ export class NativeChat {
   /** Sends a message to a running subagent; resolves once omp has taken it. */
   async steerSubagent(subagentId: string, message: string): Promise<void> {
     await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** omp's sign-in providers, and whether each has a sign-in stored. */
+  async loginProviders(): Promise<readonly LoginProvider[]> {
+    await this.#whenOpen();
+    return (await this.#request("get_login_providers", {})).providers;
+  }
+
+  /**
+   * Signs in to a provider through this chat's omp: omp sends the page to open (the store's `signIn`) and may ask for
+   * a code as one of its questions; this ends when the sign-in does, and answers whether it was cancelled.
+   */
+  async login(providerId: string): Promise<LoginResult> {
+    await this.#whenOpen();
+    try {
+      return await this.#request("login", { providerId });
+    } finally {
+      this.store.clearSignIn();
+    }
+  }
+
+  /** Stops the sign-in running in this chat, a provider's or an MCP server's; answers whether one ran. */
+  async cancelSignIn(): Promise<boolean> {
+    return (await this.#request("cancel_sign_in", {})).cancelled;
+  }
+
+  /** The accounts omp stores for a provider, and another source of its sign-in when there is one. */
+  async providerAccounts(providerId: string): Promise<ProviderAccounts> {
+    await this.#whenOpen();
+    return await this.#request("get_provider_accounts", { providerId });
+  }
+
+  /** Signs one stored account out of omp; answers whether it was still stored, and the provider's accounts after. */
+  async logoutAccount(
+    providerId: string,
+    credentialId: number,
+  ): Promise<ProviderAccounts & { readonly removed: boolean }> {
+    return await this.#request("logout_account", { providerId, credentialId });
+  }
+
+  /** omp's MCP servers as this chat's omp lists them (its `/mcp list`); none before the chat is open. */
+  async mcpServers(): Promise<readonly McpCommandServerSummary[]> {
+    const threadId = this.#threadId;
+    if (threadId === null) return [];
+    return (await this.client.port(McpCommandsPort).servers({ threadId })).servers;
+  }
+
+  /** Signs in to an MCP server again through this chat's omp: its page to open, then the address the browser ends on. */
+  async mcpReauth(name: string): Promise<McpReauthResult> {
+    try {
+      return await this.#request("mcp_reauth", { name });
+    } finally {
+      this.store.clearSignIn();
+    }
+  }
+
+  /** Tests an MCP server through this chat's omp (`/mcp test`): it connects and counts the server's tools. */
+  async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
+    const threadId = this.#threadId;
+    if (threadId === null)
+      throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
+    return await this.client
+      .port(McpCommandsPort)
+      .action({ threadId, operationId: operationId(), operation: "test", name, scope });
+  }
+
+  /** Has this chat's omp read its MCP servers again (`/mcp reload`); null before the chat is open. */
+  async mcpReload(): Promise<McpCommandActionResult | null> {
+    const threadId = this.#threadId;
+    if (threadId === null) return null;
+    return await this.client
+      .port(McpCommandsPort)
+      .action({ threadId, operationId: operationId(), operation: "reload" });
   }
 
   /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */

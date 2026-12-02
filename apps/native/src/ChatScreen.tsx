@@ -43,6 +43,7 @@ import { type ChatTarget, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton } from "./chrome";
 import { DetailsSheet, type DetailsTab } from "./DetailsSheet";
 import { type FailureActions, FailureContext } from "./FailureStrip";
+import { setFocusedChat } from "./focusedChat";
 import { LinkPlace } from "./links";
 import { useMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
@@ -92,6 +93,11 @@ export function ChatScreen({
   onGone: (unsent: string | null) => void;
 }) {
   const chat = useMemo(() => new NativeChat(client, target), [client, target]);
+  // Settings signs in and runs MCP commands through the chat on screen.
+  useEffect(() => {
+    setFocusedChat(chat);
+    return () => setFocusedChat(null, chat);
+  }, [chat]);
   const insets = useSafeAreaInsets();
   const [problem, setProblem] = useState<string | null>(null);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.

@@ -1,0 +1,42 @@
+# Settings → Providers and Tools: sign-in goes through the chat on screen (its providers listed), and an MCP server
+# added with the editor's form shows in the list, then Remove takes it out of the MCP file.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Providers.*"
+    timeout: 20000
+- tapOn: "Providers.*"
+- extendedWaitUntil:
+    visible: "Sign in to a provider…|Add another account"
+    timeout: 30000
+- takeScreenshot: f14-providers
+- tapOn: "Settings"
+- tapOn: "Tools.*"
+- extendedWaitUntil:
+    visible: "Add a server"
+    timeout: 20000
+- tapOn: "Add a server"
+- tapOn:
+    id: "mcp-name"
+- inputText: "probe"
+- tapOn:
+    id: "mcp-command"
+- inputText: "true"
+- takeScreenshot: f14-mcp-editor
+- tapOn: "Add the server"
+- extendedWaitUntil:
+    visible: "probe added.*"
+    timeout: 20000
+- takeScreenshot: f14-mcp-added
+- tapOn: "Remove probe"
+- tapOn: "Remove"
+- extendedWaitUntil:
+    visible: "probe removed.*"
+    timeout: 20000
