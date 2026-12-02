@@ -494,6 +494,8 @@ function SwipeRow({
       friction={1.5}
       rightThreshold={40}
       overshootRight={false}
+      // The row's own layer is opaque: the actions sit behind it and showed through every shut row (2026-12-02).
+      childrenContainerStyle={styles.swipeFace}
       onSwipeableWillOpen={() => void Haptics.selectionAsync()}
       renderRightActions={() => (
         <View style={styles.actions}>
@@ -550,6 +552,7 @@ const styles = StyleSheet.create({
   actionPin: { backgroundColor: colors.accent },
   actionDelete: { backgroundColor: colors.danger },
   actionText: { color: colors.onAccent, fontSize: 12, fontWeight: "600" },
+  swipeFace: { backgroundColor: colors.background },
   search: {
     flexDirection: "row",
     alignItems: "center",
