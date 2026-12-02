@@ -35,7 +35,7 @@ export function AppScreen({
       automaticallyAdjustKeyboardInsets
     >
       <VersionPart client={client} />
-      <LookPart />
+      <LookPart client={client} />
       <QuickPromptsPart />
       <ServerPart origin={origin} onForget={onForget} />
       <OmpPart client={client} />

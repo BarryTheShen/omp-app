@@ -14,6 +14,7 @@ import type {
 } from "@omp-app/contracts";
 import { createDrawerNavigator, type DrawerNavigationOptions } from "@react-navigation/drawer";
 import {
+  CommonActions,
   createNavigationContainerRef,
   DarkTheme,
   DrawerActions,
@@ -54,6 +55,7 @@ import { RolesScreen } from "./settings/models/RolesScreen";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
+import { takeReopenLook } from "./themeBoot";
 import { useChatList } from "./useChatList";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -334,6 +336,12 @@ export function Navigator({
       <NavigationContainer
         ref={nav}
         theme={theme}
+        // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
+        onReady={() => {
+          if (!takeReopenLook()) return;
+          nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }));
+          nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }));
+        }}
         onStateChange={(state) => {
           const drawerOpen = (state?.history ?? []).some(
             (entry) =>

@@ -1,26 +1,136 @@
 /**
- * Settings → App → Look on the phone: the theme it shows, which is the one the look every device shares picks (light or
- * dark by the system when the look follows it), and where it is changed. The phone takes a new one on its next return
- * to the front (`useThemeSync`).
+ * Settings → App → Look on the phone, as the web app's (`AppPage.tsx` Look): light or dark (or the system's), and the
+ * theme each shows, written to the look every device shares (`AppLookStore`). A theme picked here shows at once: the
+ * app reloads in it and opens this page again (`useThemeSync`). The web's Style and its grouping of tool calls are how
+ * the web app draws; the phone always groups a run of calls.
  */
-import { Text } from "react-native";
+import type { AppClient } from "@omp-app/client";
+import { type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
+import { useEffect, useState } from "react";
+import { ActionSheetIOS, Pressable, StyleSheet, Text } from "react-native";
+import { follow } from "../../../../ui/src/follow";
 import { THEMES } from "../../../../ui/src/theme/themes";
-import { kit } from "../../dashboard/kit";
-import { shownThemeId } from "../../themeBoot";
+import { Icon } from "../../chrome";
+import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
+import { lookChangeAsked } from "../../useThemeSync";
+import { failureWords, Line } from "./kit";
 
-export function LookPart() {
-  const shown = THEMES.find((theme) => theme.id === shownThemeId);
+const MODES = [
+  { value: "system", label: "Match the iPhone" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+] as const;
+
+type Mode = (typeof MODES)[number]["value"];
+
+const nameOf = (id: string | undefined, fallback: string): string =>
+  THEMES.find((theme) => theme.id === (id ?? fallback))?.name ?? id ?? fallback;
+
+/** Picks one of `labels` in an action sheet; `then` gets its index. */
+function pick(title: string, labels: readonly string[], then: (index: number) => void): void {
+  ActionSheetIOS.showActionSheetWithOptions(
+    { title, options: [...labels, "Cancel"], cancelButtonIndex: labels.length },
+    (index) => {
+      if (index < labels.length) then(index);
+    },
+  );
+}
+
+export function LookPart({ client }: { client: AppClient }) {
+  const [look, setLook] = useState<AppLook | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const stop = follow(client.subscribe(AppLookStore, "changed"), setLook);
+    client
+      .port(AppLookStore)
+      .read({})
+      .then(setLook, (failure: unknown) => setProblem(failureWords(failure)));
+    return stop;
+  }, [client]);
+
+  /** Writes the look with `change`, read again once if another device changed it meanwhile. */
+  const change = async (patch: Partial<AppLookValues>): Promise<void> => {
+    setProblem(null);
+    lookChangeAsked();
+    const write = (from: AppLook) =>
+      client
+        .port(AppLookStore)
+        .set({ look: { ...from.look, ...patch }, expectedRevision: from.revision });
+    try {
+      const now = look ?? (await client.port(AppLookStore).read({}));
+      setLook(await write(now).catch(async () => write(await client.port(AppLookStore).read({}))));
+    } catch (failure) {
+      setProblem(`Not changed: ${failureWords(failure)}`);
+    }
+  };
+
+  const values = look?.look ?? {};
+  const mode: Mode = values.themeMode ?? "dark";
+  const light = THEMES.filter((theme) => theme.mode === "light");
+  const dark = THEMES.filter((theme) => theme.mode === "dark");
+  const rows = [
+    {
+      title: "Light or dark",
+      value: MODES.find((each) => each.value === mode)?.label ?? mode,
+      choose: () =>
+        pick(
+          "Light or dark",
+          MODES.map((each) => each.label),
+          (index) => void change({ themeMode: MODES[index]?.value }),
+        ),
+    },
+    {
+      title: "Light theme",
+      value: nameOf(values.themeLight, "tern-light"),
+      choose: () =>
+        pick(
+          "Light theme",
+          light.map((theme) => theme.name),
+          (index) => void change({ themeLight: light[index]?.id }),
+        ),
+    },
+    {
+      title: "Dark theme",
+      value: nameOf(values.themeDark, "tern-dark"),
+      choose: () =>
+        pick(
+          "Dark theme",
+          dark.map((theme) => theme.name),
+          (index) => void change({ themeDark: dark[index]?.id }),
+        ),
+    },
+  ];
   return (
     <Section title="Look">
-      <Text style={kit.text}>
-        {shown === undefined ? "The app's first look" : `Theme: ${shown.name}`}
+      {rows.map((row) => (
+        <Pressable
+          key={row.title}
+          accessibilityRole="button"
+          accessibilityLabel={`${row.title}: ${row.value}`}
+          disabled={look === null}
+          onPress={row.choose}
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        >
+          <Line title={row.title}>
+            <Text style={styles.value}>{row.value}</Text>
+            <Icon name="chevron.up.chevron.down" size={12} color={colors.muted} />
+          </Line>
+        </Pressable>
+      ))}
+      <Text style={styles.note}>
+        The look every device shares: a change here shows on your other devices too. The app reloads
+        in a new theme and comes back to this page.
       </Text>
-      <Text style={kit.muted}>
-        The theme of the look every device shares, set in the web or desktop app (Settings → App →
-        Look, on Every device); light or dark follows the iPhone when the look does. A change shows
-        here the next time the app comes back to the front.
-      </Text>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </Section>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { borderRadius: 10 },
+  pressed: { backgroundColor: colors.surface },
+  value: { color: colors.muted, fontSize: 15 },
+  note: { color: colors.muted, fontSize: 13, marginTop: 4 },
+  problem: { color: colors.danger, fontSize: 13, marginTop: 4 },
+});

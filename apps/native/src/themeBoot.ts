@@ -34,3 +34,17 @@ export function keepTheme(theme: KeptTheme): void {
     keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   });
 }
+
+const REOPEN_ENTRY = "omp-app.reopen-look";
+
+/** Before a reload the person asked for in Settings → App → Look: the app opens that page again, once. */
+export function reopenLookAfterReload(): void {
+  SecureStore.setItem(REOPEN_ENTRY, "1");
+}
+
+/** Whether this run starts back in Settings → App (the theme the person picked there just reloaded the app). */
+export function takeReopenLook(): boolean {
+  const asked = SecureStore.getItem(REOPEN_ENTRY) !== null;
+  if (asked) void SecureStore.deleteItemAsync(REOPEN_ENTRY).catch(() => undefined);
+  return asked;
+}
