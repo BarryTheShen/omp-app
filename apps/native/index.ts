@@ -6,6 +6,8 @@ import "./src/diagnostics";
 import "./src/backgroundCheck";
 // The theme kept on the phone, in place before any screen makes its styles.
 import "./src/themeBoot";
+// Unsent texts are kept in the phone's files (the web app keeps them in IndexedDB), named before any chat opens.
+import "./src/draftFiles";
 import App from "./App";
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

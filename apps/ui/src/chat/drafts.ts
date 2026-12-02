@@ -10,8 +10,35 @@ import {
 import { createStore, del, get, set } from "idb-keyval";
 import { follow } from "../follow";
 
-const local = createStore("omp-app-ui", "drafts");
-/** Where this browser keeps a new chat's text: under its pane's key. */
+/** Where a device keeps its own copy of each draft, under a key. */
+export interface DraftKeeper {
+  get(key: string): Promise<string | undefined>;
+  set(key: string, text: string): Promise<void>;
+  del(key: string): Promise<void>;
+}
+
+/** This browser's IndexedDB, opened the first time a draft is kept (not when the module loads). */
+function browserKeeper(): DraftKeeper {
+  const store = createStore("omp-app-ui", "drafts");
+  return {
+    get: (key) => get<string>(key, store),
+    set: (key, text) => set(key, text, store),
+    del: (key) => del(key, store),
+  };
+}
+
+let keeper: DraftKeeper | null = null;
+const local = (): DraftKeeper => {
+  keeper ??= browserKeeper();
+  return keeper;
+};
+
+/** The phone app keeps its drafts in its own files: it names its keeper once, before any draft is read. */
+export function keepDraftsIn(next: DraftKeeper): void {
+  keeper = next;
+}
+
+/** Where this device keeps a new chat's text: under its pane's key. */
 const newChatKey = (paneChat: string): string => `new-chat:${paneChat}`;
 /** A scope as the app's `changed` stream names it, and as this browser keeps a Workbench box's text. */
 const scopeKey = (scope: DraftScope): string =>
@@ -24,8 +51,9 @@ const scopeKey = (scope: DraftScope): string =>
 const SERVER_DELAY_MS = 800;
 
 /**
- * A chat's unsent text, kept so typed text is never lost (H2): every change goes to this browser's IndexedDB at once,
- * and to the app's draft store a moment later, where another browser finds it. This browser's copy wins when both
+ * A chat's unsent text, kept so typed text is never lost (H2): every change goes to this device's own copy at once (a
+ * browser's IndexedDB, the phone app's files: `keepDraftsIn`), and to the app's draft store a moment later, where
+ * another device finds it. This device's copy wins when both
  * exist; an empty box is kept as an empty text, so text sent or deleted here does not come back from the app's copy.
  * While a window is open it follows the app's copy too (`follow`), so a text another window or browser saved, sent or
  * cleared shows in its box while nothing of its own waits to be written.
@@ -48,7 +76,7 @@ export class ChatDraft {
   #pending: string | null = null;
   /** The text this draft holds: the last typed, or what `load` found. Null until one of them. */
   #text: string | null = null;
-  #timer: number | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   /** A write to the app's copy is under way: what the app says meanwhile may be that write. */
   #writing = false;
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
@@ -91,7 +119,9 @@ export class ChatDraft {
   async load(): Promise<string> {
     const loadScope = this.#loadScope;
     const [mine, theirs] = await Promise.all([
-      get<string>(this.#loadKey, local).catch(() => undefined),
+      local()
+        .get(this.#loadKey)
+        .catch(() => undefined),
       loadScope === null
         ? null
         : this.#port()
@@ -106,7 +136,7 @@ export class ChatDraft {
 
   change(text: string): void {
     this.#text = text;
-    for (const key of this.#keys) void set(key, text, local).catch(() => undefined);
+    for (const key of this.#keys) void local().set(key, text).catch(() => undefined);
     this.#queue(text);
   }
 
@@ -120,7 +150,7 @@ export class ChatDraft {
     this.#revision = null;
     this.#followScope();
     if (this.#text === null) return;
-    void set(threadId, this.#text, local).catch(() => undefined);
+    void local().set(threadId, this.#text).catch(() => undefined);
     this.#queue(this.#text);
   }
 
@@ -180,7 +210,7 @@ export class ChatDraft {
     const next = changed.draft?.text ?? "";
     this.#revision = revision;
     this.#text = next;
-    for (const key of this.#keys) void set(key, next, local).catch(() => undefined);
+    for (const key of this.#keys) void local().set(key, next).catch(() => undefined);
     if (next !== before) this.#follower(before, next);
   }
 
@@ -191,7 +221,7 @@ export class ChatDraft {
   #queue(text: string): void {
     this.#pending = text;
     clearTimeout(this.#timer);
-    this.#timer = window.setTimeout(() => void this.#flush(), SERVER_DELAY_MS);
+    this.#timer = setTimeout(() => void this.#flush(), SERVER_DELAY_MS);
   }
 
   async #flush(): Promise<void> {
@@ -241,5 +271,7 @@ export class ChatDraft {
  * old key, and a missing key is not an error.
  */
 export function forgetNewChatDraft(paneChat: string): Promise<void> {
-  return del(newChatKey(paneChat), local).catch(() => undefined);
+  return local()
+    .del(newChatKey(paneChat))
+    .catch(() => undefined);
 }

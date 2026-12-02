@@ -61,6 +61,7 @@ import {
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
+import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
@@ -84,6 +85,8 @@ const operationId = (): string =>
 
 export class NativeChat {
   readonly store = new ChatStore();
+  /** What is typed in this chat's box, kept on the phone and on the server (the web's `ChatDraft`). */
+  readonly draft: ChatDraft;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
@@ -121,6 +124,12 @@ export class NativeChat {
     private readonly target: ChatTarget,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
+    // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
+    // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
+    this.draft =
+      target.kind === "existing"
+        ? new ChatDraft(client, target.threadId)
+        : ChatDraft.forNewChat(client, "phone");
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
@@ -201,6 +210,7 @@ export class NativeChat {
     );
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
+    if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
     this.#sessionFile = opened.sessionFile;
@@ -974,6 +984,7 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.draft.dispose();
     this.#stopLinkWatch();
     this.#stopResync();
     this.#stopContinue();
@@ -1091,6 +1102,7 @@ export class NativeChat {
   #onEvent(payload: ChatSessionEvent): void {
     if (payload.kind === "moved") {
       this.#threadId = payload.threadId;
+      this.draft.keepFor(payload.threadId);
       this.#sessionFile = payload.sessionFile;
       this.btw.reset();
       for (const listener of [...this.#moved]) listener(payload.threadId);

@@ -3,11 +3,13 @@
  * all), sent together; each picture is named in the text at the caret by its marker (`[Image #N, WxH]`), as the web's
  * box does: deleting the marker leaves the picture out, the others go numbered 1..K again. The pictures go as they are
  * (base64), as the server keeps them beside the thread. Used for a thread's reply and for the list's "Message the
- * Workbench" (which opens a thread). With `chat` (the chat the box's thread goes to, while its screen is open), `@`
- * opens the chat box's menu of its files and omp's extensions' rows; a link's label goes out as its link.
+ * Workbench" (which opens a thread). What is typed is kept as the web's box keeps it (`useKeptText`, under the same
+ * key), so it survives leaving the screen or the app and shows on the web too. With `chat` (the chat the box's thread
+ * goes to, while its screen is open), `@` opens the chat box's menu of its files and omp's extensions' rows; a link's
+ * label goes out as its link.
  */
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadImageUpload } from "@omp-app/contracts";
+import type { WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
 import {
   Image,
@@ -22,6 +24,7 @@ import {
 import Animated from "react-native-reanimated";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
+import { useKeptText } from "../../ui/src/panels/workbench/kept";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { useBoxJumps } from "./boxJumps";
@@ -50,6 +53,7 @@ export function ThreadBox({
   placeholder,
   sendLabel,
   hint,
+  kept,
   onSend,
   chat = null,
   testID,
@@ -63,6 +67,8 @@ export function ThreadBox({
   sendLabel: string;
   /** A line under the box: who gets it. */
   hint: string;
+  /** Where its text is kept: `compose:<chat>` for the Workbench's box, `reply:<thread>` for a thread's. */
+  kept: WorkDraftKey;
   /** Sends the words and pictures; the box empties once it resolves. */
   onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<void>;
   /** The chat whose files and extensions `@` offers; none: no menu. */
@@ -70,7 +76,7 @@ export function ThreadBox({
   /** The box's test id, for the simulator checks. */
   testID?: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useKeptText(client, kept);
   const field = useRef<TextInputInstance>(null);
   // Where the caret is, for a picture's marker; where an added marker puts it, held for one change.
   const [caret, setCaret] = useState(0);
@@ -169,7 +175,7 @@ export function ThreadBox({
       .then(
         () => {
           // Only what was sent leaves the box.
-          setText((now) => (now === typed ? "" : now));
+          if (textNow.current === typed) setText("");
           setPictures([]);
         },
         (failure: unknown) => setProblem(`Not sent: ${say(failure)}`),

@@ -391,6 +391,42 @@ export function Composer({
   const keep = useRef(onDraft);
   keep.current = onDraft;
   useEffect(() => keep.current(text), [text]);
+  // The chat's kept text (on the phone and on the server, as the web's box keeps it) comes back when the chat opens,
+  // unless something is in the box already; from then on every change is kept, and a text another device saved, sent or
+  // cleared shows here while the box still shows what the draft held.
+  /** The text the draft holds; null until it has been read. */
+  const draftHolds = useRef<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    const take = (next: string) => {
+      draftHolds.current = next;
+      setText(next);
+      setCaret(next.length);
+    };
+    void chat.draft.load().then((kept) => {
+      if (!active) return;
+      const typed = textNow.current;
+      if (typed === "") take(kept);
+      else {
+        draftHolds.current = typed;
+        if (typed !== kept) chat.draft.change(typed);
+      }
+      stop = chat.draft.follow((before, next) => {
+        if (textNow.current === before) take(next);
+      });
+    });
+    return () => {
+      active = false;
+      draftHolds.current = null;
+      stop?.();
+    };
+  }, [chat]);
+  useEffect(() => {
+    if (draftHolds.current === null || draftHolds.current === text) return;
+    draftHolds.current = text;
+    chat.draft.change(text);
+  }, [chat, text]);
   // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
   useEffect(
     () => chat.store.onSendDropped((sent) => setText((current) => joined(sent.text, current))),

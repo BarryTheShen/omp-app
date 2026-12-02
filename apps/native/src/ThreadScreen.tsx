@@ -139,6 +139,7 @@ export function ThreadScreen({
             placeholder="Reply in the thread…"
             sendLabel="Send reply"
             hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
+            kept={`reply:${id}`}
             onSend={send}
             chat={mentionChat}
             testID="thread-reply"

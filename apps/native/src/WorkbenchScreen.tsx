@@ -379,6 +379,7 @@ export function WorkbenchScreen({
             placeholder="Tell this chat what you want…"
             sendLabel="Open a thread for it"
             hint="Opens a thread"
+            kept={`compose:${chatId}`}
             onSend={openFromMessage}
             chat={mentionChat}
             testID="workbench-message"
