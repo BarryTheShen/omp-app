@@ -17,7 +17,16 @@ import {
   withAppNotice,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Alert,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { fromLocalInput, quickTimes, timeWords } from "../../../ui/src/chat/taskTime";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -330,7 +339,11 @@ function TaskForm({
       accessibilityRole="radio"
       accessibilityState={{ checked: shown === kind }}
       accessibilityLabel={label}
-      onPress={onPress}
+      // The message is written by then: the keyboard goes, so Queue it below shows.
+      onPress={() => {
+        Keyboard.dismiss();
+        onPress();
+      }}
       style={styles.option}
     >
       <Text style={styles.radio}>{shown === kind ? "◉" : "○"}</Text>

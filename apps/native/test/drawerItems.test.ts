@@ -24,9 +24,13 @@ const list = {
   elsewhere: [row("e", "Elsewhere plan", { elsewhere: "/other" as never, mark: "running" })],
 };
 
-const shape = (words: string) =>
-  drawerItems(list, words).map((item) =>
-    item.kind === "header" ? `# ${item.title}` : item.row.id,
+const shape = (words: string, of: Parameters<typeof drawerItems>[0] = list) =>
+  drawerItems(of, words).map((item) =>
+    item.kind === "header"
+      ? `# ${item.title}`
+      : item.kind === "note"
+        ? `! ${item.text}`
+        : item.row.id,
   );
 
 describe("the drawer's sections", () => {
@@ -45,5 +49,18 @@ describe("the drawer's sections", () => {
 
   test("a search keeps the matching chats of each section and drops empty sections", () => {
     expect(shape("plan")).toEqual(["# Pinned", "p", "# Running in other folders", "e"]);
+  });
+
+  test("a folder with no chats of its own says so above the other folders' running chats", () => {
+    const empty = { rows: [], elsewhere: list.elsewhere };
+    expect(shape("", empty)).toEqual([
+      "! No chats in this folder yet.",
+      "# Running in other folders",
+      "e",
+    ]);
+    // A search that only other folders' chats match says this folder's had none.
+    expect(shape("elsewhere")).toEqual(["! No chats match.", "# Running in other folders", "e"]);
+    // Nothing at all: no rows, and the drawer's own empty words show.
+    expect(drawerItems({ rows: [], elsewhere: [] }, "")).toEqual([]);
   });
 });

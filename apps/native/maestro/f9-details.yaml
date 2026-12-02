@@ -23,12 +23,16 @@ appId: app.ompapp.native
 - assertVisible: "Set a goal…"
 - takeScreenshot: f9-progress
 - tapOn: "Usage"
-- extendedWaitUntil:
-    visible: "Your accounts"
-    timeout: 10000
+# The tab opens on this chat's figures; the accounts' windows are further down.
 - extendedWaitUntil:
     visible: "In its context now"
     timeout: 30000
+- scrollUntilVisible:
+    element: "Your accounts"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "This chat"
+    direction: UP
 - takeScreenshot: f9-usage
 - tapOn: "Agents"
 - assertVisible: "No subagents in this chat yet. omp starts them with its task tool."

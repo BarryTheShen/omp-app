@@ -255,6 +255,7 @@ export function ChatDrawer({
             }
             renderItem={({ item }) => {
               if (item.kind === "header") return <Text style={styles.section}>{item.title}</Text>;
+              if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
               const row = item.row;
               const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
               return (

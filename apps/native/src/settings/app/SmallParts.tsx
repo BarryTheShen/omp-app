@@ -5,7 +5,7 @@
 import type { AppClient } from "@omp-app/client";
 import { AppPort, SharesPort, type SharesSettings } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Switch, Text, TextInput, View } from "react-native";
+import { Keyboard, Switch, Text, TextInput, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
 import { Button, kit } from "../../dashboard/kit";
@@ -55,6 +55,7 @@ export function QuickPromptsPart() {
           onPress={() => {
             setQuickPrompts(typed);
             setText(typed.join("\n"));
+            Keyboard.dismiss();
           }}
         />
         <Button

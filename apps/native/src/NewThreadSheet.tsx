@@ -99,6 +99,8 @@ export function NewThreadSheet({
             <Pressable
               key={one.kind}
               accessibilityRole="radio"
+              // Its words alone: the symbol's own name (ladybug, sparkles) is not part of it.
+              accessibilityLabel={one.label}
               accessibilityState={{ checked: one.kind === kind }}
               onPress={() => setKind(one.kind)}
               style={[styles.kind, one.kind === kind && styles.kindOn]}

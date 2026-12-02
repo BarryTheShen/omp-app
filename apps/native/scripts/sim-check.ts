@@ -57,7 +57,8 @@ const dirs = {
   agent: join(root, "agent"),
   data: join(root, "app-data"),
   workspace: join(root, "workspace"),
-  logs: join(root, "logs"),
+  // Inside the output, so the artifact holds the server's own log: what a failed check did on the server side.
+  logs: join(OUT, "server-logs"),
 };
 await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
 // Three chats in the server's folder, written as omp writes them (each entry chained to the one before by `parentId`,
@@ -315,8 +316,8 @@ async function chatHolds(firstPrompt: string, words: string, ms = 60_000): Promi
 // ---- Steps -------------------------------------------------------------------------------------------------------
 
 /** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
- * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more; the
- * hang stays in the report. */
+ * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more, as does
+ * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02); either stays in the report. */
 function flow(name: string, env: Record<string, string> = {}): string {
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
@@ -328,6 +329,12 @@ function flow(name: string, env: Record<string, string> = {}): string {
     const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
     if (timedOut && attempt === 1) {
       hung = `flow ${name} hung for 300 s at: ${output.trim().split("\n").at(-1) ?? ""}; retried. `;
+      continue;
+    }
+    const crashed =
+      run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
+    if (crashed && attempt === 1) {
+      hung = `Maestro crashed in flow ${name}; retried. `;
       continue;
     }
     if (run.status !== 0) throw new Error(`${hung}flow ${name} failed:\n${output.slice(-2000)}`);
