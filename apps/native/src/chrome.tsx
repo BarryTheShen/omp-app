@@ -5,7 +5,7 @@
 import { BlurView } from "expo-blur";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { colors, themeMode } from "./theme";
 
 export type IconName = SymbolViewProps["name"];
@@ -60,20 +60,31 @@ export function TopFade({ height }: { height: number }) {
   );
 }
 
-/** A 40 pt round frosted button holding one symbol. */
+/**
+ * A 40 pt round frosted button holding one symbol; with `badge`, what waits behind it: an amber count of what waits on
+ * you, or an accent dot for something new (the web's lit panel buttons, `litOf`).
+ */
 export function RoundButton({
   icon,
   label,
   onPress,
+  badge,
 }: {
   icon: IconName;
   label: string;
   onPress: () => void;
+  badge?: { readonly kind: "waits"; readonly count: number } | { readonly kind: "news" } | null;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={
+        badge == null
+          ? label
+          : badge.kind === "waits"
+            ? `${label}, ${badge.count} waiting for you`
+            : `${label}, something new`
+      }
       onPress={onPress}
       hitSlop={6}
       style={({ pressed }) => pressed && styles.pressed}
@@ -81,6 +92,13 @@ export function RoundButton({
       <Glass style={styles.round}>
         <Icon name={icon} size={18} />
       </Glass>
+      {badge == null ? null : badge.kind === "waits" ? (
+        <View style={styles.count} pointerEvents="none">
+          <Text style={styles.countText}>{badge.count}</Text>
+        </View>
+      ) : (
+        <View style={styles.dot} pointerEvents="none" />
+      )}
     </Pressable>
   );
 }
@@ -97,4 +115,26 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pressed: { opacity: 0.6 },
+  count: {
+    position: "absolute",
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.warning,
+  },
+  countText: { color: colors.background, fontSize: 11, fontWeight: "700" },
+  dot: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: colors.accent,
+  },
 });

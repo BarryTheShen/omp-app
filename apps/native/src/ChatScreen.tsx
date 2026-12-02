@@ -38,6 +38,7 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
+import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
 import { Composer, type Refill } from "./Composer";
@@ -373,6 +374,20 @@ export function ChatScreen({
     },
   ];
   const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
+  // This chat's Workbench threads that wait on you (amber, counted) or have news (an accent dot), on the Details button,
+  // as the web's Workbench button shows them.
+  const { list: workList } = useWorkThreadList(client);
+  const here = chat.threadId;
+  const workWaiting = (workList?.threads ?? []).filter(
+    (thread) => here !== null && thread.owner === here && waitsOnYou(thread),
+  ).length;
+  const workLit = litOf(workWaiting > 0, newIn(here, workList?.threads ?? null) > 0);
+  const detailsBadge =
+    workLit === "waits"
+      ? ({ kind: "waits", count: workWaiting } as const)
+      : workLit === "news"
+        ? ({ kind: "news" } as const)
+        : null;
   const agentLinks = useMemo(
     () => ({
       ids: agentIds,
@@ -560,6 +575,7 @@ export function ChatScreen({
                                 icon="sidebar.right"
                                 label="Details"
                                 onPress={() => setDetails(firstTab)}
+                                badge={detailsBadge}
                               />
                               <RoundButton
                                 icon="square.and.pencil"
