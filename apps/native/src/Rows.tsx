@@ -14,6 +14,7 @@ import {
   Image,
   Linking,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -788,14 +789,21 @@ function ShellRow({ run }: { run: ShellRunView }) {
       style={styles.shell}
       accessibilityLabel={`${run.method === "bash" ? "Shell" : "Python"} run: ${run.input}`}
     >
-      <Text style={styles.mono} selectable>
-        <Text style={styles.prompt}>{run.method === "bash" ? "$ " : ">>> "}</Text>
-        {run.input}
-      </Text>
-      {output === "" ? null : (
-        <Text style={styles.mono} numberOfLines={12} selectable>
-          {output}
+      <View style={styles.shellHead}>
+        <Text style={[styles.mono, styles.shellInput]} selectable>
+          <Text style={styles.prompt}>{run.method === "bash" ? "$ " : ">>> "}</Text>
+          {run.input}
         </Text>
+        {/* `!!` and `$$`: omp keeps the run out of what the model sees, as the web's run box says. */}
+        {run.excludeFromContext ? <Text style={styles.shellTag}>not in context</Text> : null}
+      </View>
+      {output === "" ? null : (
+        // All of it, in a box that scrolls past about 18 lines, as the web's (288 px): cut at 12 lines, the rest was gone.
+        <ScrollView style={styles.shellOut} nestedScrollEnabled>
+          <Text style={styles.mono} selectable>
+            {output}
+          </Text>
+        </ScrollView>
       )}
       <View style={styles.shellFoot}>
         <Text style={[styles.shellEnd, failed && styles.failed]}>
@@ -898,6 +906,10 @@ const styles = StyleSheet.create({
   shell: { backgroundColor: colors.surface, borderRadius: 8, padding: 10, gap: 6 },
   mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
   prompt: { color: colors.muted },
+  shellHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  shellInput: { flex: 1 },
+  shellOut: { maxHeight: 288 },
+  shellTag: { color: colors.muted, fontSize: 12, paddingTop: 1 },
   shellFoot: { flexDirection: "row", alignItems: "center", gap: 10 },
   shellEnd: { flex: 1, color: colors.muted, fontSize: 12 },
   shellStop: { color: colors.accent, fontSize: 13, fontWeight: "600" },
