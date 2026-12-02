@@ -18,7 +18,14 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    loadServer().then(setServer, () => setServer(null));
+    loadServer().then(
+      (saved) => {
+        setServer(saved);
+        // Saved before the background check: kept again, readable with the phone locked.
+        if (saved !== null) saveServer(saved).catch(() => undefined);
+      },
+      () => setServer(null),
+    );
   }, []);
 
   const paired = useCallback((next: SavedServer) => {

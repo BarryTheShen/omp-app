@@ -1,5 +1,7 @@
 import { registerRootComponent } from "expo";
 
+// The background check's task is defined before anything else runs: iOS may start the app for it alone.
+import "./src/backgroundCheck";
 import App from "./App";
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

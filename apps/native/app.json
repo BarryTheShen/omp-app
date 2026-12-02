@@ -30,7 +30,8 @@
           "cameraPermission": "omp attaches the photos you take to your message.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-background-task"
     ]
   }
 }

@@ -24,8 +24,14 @@ export async function loadServer(): Promise<SavedServer | null> {
   }
 }
 
+/**
+ * Kept readable once the phone was first unlocked after a restart (not only while it is unlocked), so the background
+ * check reads it with the phone locked; still this phone's alone, never in a backup to another device.
+ */
 export function saveServer(server: SavedServer): Promise<void> {
-  return SecureStore.setItemAsync(ENTRY, JSON.stringify(server));
+  return SecureStore.setItemAsync(ENTRY, JSON.stringify(server), {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  });
 }
 
 export function forgetServer(): Promise<void> {

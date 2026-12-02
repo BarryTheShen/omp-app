@@ -8,6 +8,7 @@ import type { AppClient } from "@omp-app/client";
 import { ScrollView, StyleSheet } from "react-native";
 import { colors } from "../theme";
 import { DevicesPart } from "./app/DevicesPart";
+import { NotificationsPart } from "./app/NotificationsPart";
 import { OmpPart } from "./app/OmpPart";
 import { SearchPart } from "./app/SearchPart";
 import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/SmallParts";
@@ -36,6 +37,7 @@ export function AppScreen({
       <OmpPart client={client} />
       <SearchPart client={client} />
       <DevicesPart client={client} />
+      <NotificationsPart client={client} />
       <SharingPart client={client} />
       <DebugPart client={client} />
     </ScrollView>

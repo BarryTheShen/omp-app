@@ -36,9 +36,7 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
-# generated native folders
+# generated native folders: made by `expo prebuild` in CI (.github/workflows/native.yml), never committed; a local
+# module's own ios/ (modules/*/ios) is source
 /ios
 /android
-
-# Made by `expo prebuild` in CI (.github/workflows/native.yml), never committed
-ios/

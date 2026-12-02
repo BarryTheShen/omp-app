@@ -33,6 +33,7 @@ import {
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { baseName } from "../../ui/src/panels/files/names";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { startBackgroundCheck } from "./backgroundCheck";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
@@ -141,6 +142,10 @@ export function Navigator({
   // waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
   useInboxFeed(useRunningChats(client), current?.threadId ?? null, banner.tell);
+  // Notifications while the app is not open (iOS lets the app check now and then), unless Bark brings them.
+  useEffect(() => {
+    startBackgroundCheck().catch(() => undefined);
+  }, []);
   const nav = useRef(createNavigationContainerRef()).current;
   const made = useRef(0);
   // What is typed in each chat's box, by the screen's key: kept while the person looks at other chats.

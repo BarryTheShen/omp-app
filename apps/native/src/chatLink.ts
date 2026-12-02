@@ -6,6 +6,10 @@ import type { ThreadId } from "@omp-app/contracts";
 
 const CHAT_LINK = /^ompapp-native:\/\/chat\/([^/?#]+)\/?(?:[?#].*)?$/;
 
+/** The link that opens a chat. */
+export const chatLink = (threadId: string): string =>
+  `ompapp-native://chat/${encodeURIComponent(threadId)}`;
+
 /** The chat a link opens, or null. */
 export function chatOfLink(url: string): ThreadId | null {
   const match = CHAT_LINK.exec(url);
