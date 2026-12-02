@@ -235,22 +235,47 @@ realTest.describe("Workbench", () => {
       await message.press("Enter");
       const thread = panel.getByRole("region", { name: "Thread: When is the job app done?" });
       await expect(thread).toBeVisible();
-      // Not necessarily a question: it opens unsorted, and the chat is asked to give it its kind.
+      // Not necessarily a question: it opens unsorted, titled with the message, and the chat is asked to give it its
+      // kind and a name first.
       await expect(transcript(page)).toContainText(
         '"When is the job app done?" (no kind yet), opened by the person for this chat; the title is the whole message',
         { timeout: 60_000 },
       );
-      await expect(transcript(page)).toContainText("It has no kind yet: give it the one that fits");
+      await expect(transcript(page)).toContainText(
+        "still has no kind, and its title is the start of the user's message",
+      );
       const id = /Thread (\w+) "When is the job app done\?"/.exec(
         await transcript(page).innerText(),
       )?.[1];
       expect(id).toBeDefined();
-      await send(page, `call_tool thread_update {"id":"${id}","kind":"feature"}`);
-      await expect(thread).toContainText("made it a Feature", { timeout: 60_000 });
-      await thread.getByRole("button", { name: "Threads" }).click();
+      await send(
+        page,
+        `call_tool thread_update {"id":"${id}","kind":"feature","title":"Job app ETA"}`,
+      );
+      const named = panel.getByRole("region", { name: "Thread: Job app ETA" });
+      await expect(named).toContainText("made it a Feature", { timeout: 60_000 });
+      await expect(named).toContainText("named it “Job app ETA”");
+
+      // The person renames it by its title; the chat is told, and its own rename no longer takes.
+      await named.getByRole("button", { name: "Job app ETA. Rename" }).click();
+      const field = named.getByRole("textbox", { name: "Thread name" });
+      await field.fill("When the job app ships");
+      await field.press("Enter");
+      const renamed = panel.getByRole("region", { name: "Thread: When the job app ships" });
+      await expect(renamed).toBeVisible();
+      await expect(transcript(page)).toContainText(
+        'the person renamed it "When the job app ships". Keep that name',
+        { timeout: 60_000 },
+      );
+      await send(page, `call_tool thread_update {"id":"${id}","title":"Something else"}`);
+      await expect(transcript(page)).toContainText(
+        'keeps the name the user gave it, "When the job app ships"',
+        { timeout: 60_000 },
+      );
+      await renamed.getByRole("button", { name: "Threads" }).click();
       await expect(message).toHaveValue("");
       await expect(
-        panel.getByRole("button", { name: /^When is the job app done\?, Open/ }),
+        panel.getByRole("button", { name: /^When the job app ships, Open/ }),
       ).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },

@@ -236,6 +236,10 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     case "tags":
       summary.tags = [...new Set(entry.tags)];
       break;
+    case "title":
+      summary.title = entry.title;
+      summary.named = entry.by.kind === "person" ? "person" : "chat";
+      break;
   }
   const words = wordsOf(entry);
   if (words !== null) summary.last = { type: entry.type, text: cut(words), at: entry.at };
@@ -264,6 +268,10 @@ function started(id: WorkThreadId, entry: WorkThreadEntry & { type: "created" })
       entries: 0,
       heardAt: null,
       parent: entry.parent ?? null,
+      // A thread the person opens from the box is titled with the start of their message until its chat names it; one
+      // they opened with a title of their own keeps it.
+      named:
+        entry.by.kind !== "person" ? "chat" : entry.fromMessage === true ? "first-words" : "person",
     },
     entries: [],
     asks: new Map(),

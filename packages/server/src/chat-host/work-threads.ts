@@ -53,7 +53,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Workbench (the app's place for the user's work, one thread per bug, feature or task) keeps what you do for the user where they follow it.",
       "Open a thread for each request that is real work, then post your updates, questions and results in it (thread_update, thread_ask, thread_state, thread_link); the chat gets one line with the thread's id.",
       "Keep Workbench tidy: read the list first (thread_read) and post in the thread that already holds the same work rather than opening a second; one thread per piece of work, so a message asking for several things gets a thread for each; close it (thread_state closed) once it is done.",
-      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself 15 minutes after your last entry, unless the user wrote since or something in it waits on them, so they can read the answer and follow up first. A thread the user opens from Workbench\'s box has no kind yet ("new"): give it the fitting one (thread_update with kind) when you take it up.',
+      'Pick the kind that fits: "bug", "feature" or "task" for real work, "question" for a quick question or a short answer. Leave a question thread open once you answered it: it closes by itself 15 minutes after your last entry, unless the user wrote since or something in it waits on them, so they can read the answer and follow up first. A thread the user opens from Workbench\'s box has no kind yet ("new") and the start of their message as its title: the first thing you do when you take it up, before your answer, is give it both, the fitting kind and a short name for what it is about as the user would say it (thread_update with kind and title), and rename it later if the work turns out to be something else. A name the user gave a thread themselves stays.',
       "Answers and messages the user writes in a thread reach you as a notice from the thread. Returns the id.",
     ].join(" "),
     parameters: {
@@ -101,7 +101,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_update",
     label: "Post a Workbench update",
     description:
-      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). With kind, the thread becomes that kind: a thread the user opened has none yet (\"new\") until you give it one, alone (kind without text) or with your first update. A long job (a build, tests, a release) can do this itself when it ends: on the app's computer, add `omp-app thread <id> --step <step name or number> [--text <words>] [--close]` to its command (`build.sh && omp-app thread <id> --step Build`), and the step is ticked or the thread closed as the job finishes, without you coming back. Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
+      "Posts a progress update to a thread: what was done, what was found, what is next, in Markdown; with progress, the thread's bar moves. Post when a step is done, a check passes or fails, or something ships. When the work is finished, post the result and close the thread (thread_state). With kind, the thread becomes that kind, and with title it gets that name: a thread the user opened from the box has no kind yet (\"new\") and the start of their message as its title until you give it both, first thing, alone (without text) or with your first update. A long job (a build, tests, a release) can do this itself when it ends: on the app's computer, add `omp-app thread <id> --step <step name or number> [--text <words>] [--close]` to its command (`build.sh && omp-app thread <id> --step Build`), and the step is ticked or the thread closed as the job finishes, without you coming back. Something you need from the user never goes only into an update: ask it with thread_ask, or it does not show as waiting on them.",
     parameters: {
       type: "object",
       properties: {
@@ -113,6 +113,11 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           enum: ["bug", "feature", "task", "question"],
           description:
             "What the thread is about, when it has no kind yet or the one it has does not fit",
+        },
+        title: {
+          type: "string",
+          description:
+            "The thread's name: a few words for what it is about, as the user would say it (a name the user gave stays)",
         },
         tags: TAGS,
       },
@@ -187,9 +192,10 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_resolve",
     label: "Resolve a Workbench thread's questions",
     description: [
-      "Marks a thread's unanswered questions answered when the user answered them somewhere else, usually in this chat: give their answer in their words.",
-      "The questions then show as answered in Workbench and stop waiting on the user. Answers they already gave in the thread but that were not sent yet come back in the result.",
-      "Use it whenever the user answers in the chat a question you asked in a thread; never answer for them what they did not say.",
+      "Settles a thread's unanswered questions whose answer came from somewhere else: give the user's answer in their words, wherever they gave it (this chat, another chat or thread, or by doing it).",
+      "With withdraw, takes back questions that no longer need an answer (a later step made them moot, the plan changed), with the reason as text; they show as withdrawn, not as answered by the user.",
+      "Either way they stop waiting on the user. Answers they already gave in the thread but that were not sent yet come back in the result.",
+      "Do it the moment it happens, and before you end a turn check your threads (thread_read) for questions already settled; never answer for them what they did not say.",
     ].join(" "),
     parameters: {
       type: "object",
@@ -202,7 +208,12 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         },
         text: {
           type: "string",
-          description: "The user's answer as they gave it, for every question it resolves",
+          description:
+            "The user's answer as they gave it, for every question it resolves; with withdraw, why the questions no longer need one",
+        },
+        withdraw: {
+          type: "boolean",
+          description: "Take the questions back instead of recording an answer",
         },
       },
       required: ["id", "text"],

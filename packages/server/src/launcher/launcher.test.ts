@@ -47,6 +47,13 @@ describe("omp-app thread", () => {
       kind: "feature",
       close: false,
     });
+    // A chat whose own thread tool is older than names sorts and names a thread from its shell.
+    expect(parseThreadHook(["mx1", "--kind", "bug", "--title", "Unsorted threads"])).toEqual({
+      id: "mx1",
+      kind: "bug",
+      title: "Unsorted threads",
+      close: false,
+    });
     expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind needs a value");
     expect(parseThreadHook(["mx1"])).toContain("Say what happened");
     expect(parseThreadHook(["--close"])).toContain("Name the thread");
