@@ -6,6 +6,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  AppPort,
   type FolderPath,
   splitAppNotice,
   splitHostContext,
@@ -26,6 +27,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
@@ -317,6 +319,35 @@ export function ChatScreen({
       hidden.remove();
     };
   }, [pinEnd]);
+  /**
+   * The list laid out narrower or wider than the window, or its rows wider than the list: a scroll bar showed in the
+   * middle of the screen over rows of full width, under an empty top, until the next layout (2026-12-02). Each such
+   * layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's state,
+   * to find what lays it out so.
+   */
+  const { width: windowWidth } = useWindowDimensions();
+  const widths = useRef({ list: 0, content: 0, toldAt: 0 });
+  const checkWidths = (where: "layout" | "content") => {
+    const { list: listW, content: contentW, toldAt } = widths.current;
+    const off =
+      listW > 0 &&
+      (Math.abs(listW - windowWidth) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
+    if (!off || Date.now() - toldAt < 30_000) return;
+    widths.current.toldAt = Date.now();
+    void client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: {
+          list_w: Math.round(listW),
+          content_w: Math.round(contentW),
+          window_w: Math.round(windowWidth),
+          rows: snapshot.entries.length,
+        },
+        gaps: [],
+        supported: ["list-width", "native", `at-${where}`, `app-${AppState.currentState}`],
+      })
+      .catch(() => undefined);
+  };
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
@@ -344,6 +375,12 @@ export function ChatScreen({
   );
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
+  // The box grew or shrank (the working line above it came or went): the end again, so its last row is not under it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new height of the box is the cue
+  useEffect(() => {
+    const timer = setTimeout(pinEnd, 50);
+    return () => clearTimeout(timer);
+  }, [boxHeight, pinEnd]);
   const topHeight = insets.top + 58;
 
   // The chat-name menu: the app's own (`PopMenu`), under the title.
@@ -469,13 +506,18 @@ export function ChatScreen({
                                   // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
                                   // spinner for every window (2026-12-02).
                                   onStartReachedThreshold={2}
-                                  // Earlier windows load until the rows fill the list (`fillList`).
+                                  // Earlier windows load until the rows fill the list (`fillList`); a list laid out at
+                                  // another width than the window's is logged (`checkWidths`).
                                   onLayout={({ nativeEvent }) => {
                                     listHeight.current = nativeEvent.layout.height;
+                                    widths.current.list = nativeEvent.layout.width;
+                                    checkWidths("layout");
                                     fillList();
                                   }}
-                                  onContentSizeChange={(_width, height) => {
+                                  onContentSizeChange={(width, height) => {
                                     contentHeight.current = height;
+                                    widths.current.content = width;
+                                    checkWidths("content");
                                     fillList();
                                   }}
                                   onScroll={({ nativeEvent }) => {

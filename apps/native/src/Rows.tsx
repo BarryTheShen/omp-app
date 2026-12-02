@@ -874,7 +874,13 @@ const styles = StyleSheet.create({
   noticeRows: { gap: 2 },
   noticeRow: { color: colors.muted, fontSize: 13 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
-  aboveBox: { paddingHorizontal: 12 },
+  // Above the box it floats over the list's last rows: on the paused row's surface, so neither reads through the other.
+  aboveBox: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
