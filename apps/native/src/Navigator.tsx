@@ -22,13 +22,21 @@ import {
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  ActivityIndicator,
+  Linking,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { baseName } from "../../ui/src/panels/files/names";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
+import { chatOfLink } from "./chatLink";
 import type { ChatRow } from "./chatRows";
 import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
@@ -170,6 +178,24 @@ export function Navigator({
     if (text !== "") drafts.set(key, text);
     setCurrent({ key, target: { kind: "new", folder }, threadId: null });
   }
+  /** A chat on screen from outside the chat list (a banner, a notification's link): the list closes, back to the chat. */
+  function showChat(threadId: ThreadId): void {
+    openChat(threadId);
+    if (!nav.isReady()) return;
+    nav.dispatch(DrawerActions.closeDrawer());
+    (nav.navigate as (route: string, params: object) => void)("Main", { screen: "Chat" });
+  }
+  // A notification through Bark opens `ompapp-native://chat/<id>`: at launch, or while the app runs.
+  const fromLink = useRef<(url: string | null) => void>(() => {});
+  fromLink.current = (url) => {
+    const threadId = url === null ? null : chatOfLink(url);
+    if (threadId !== null) showChat(threadId);
+  };
+  useEffect(() => {
+    void Linking.getInitialURL().then((url) => fromLink.current(url ?? null));
+    const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
+    return () => watch.remove();
+  }, []);
 
   // The app opens into the newest chat, or a new one in a folder with none.
   const { loaded, rows, folder } = list;
@@ -492,11 +518,7 @@ export function Navigator({
         onClose={banner.clear}
         onOpen={(news) => {
           banner.clear();
-          openChat(news.chat.threadId);
-          if (nav.isReady()) {
-            nav.dispatch(DrawerActions.closeDrawer());
-            (nav.navigate as (route: string, params: object) => void)("Main", { screen: "Chat" });
-          }
+          showChat(news.chat.threadId);
         }}
       />
     </View>
