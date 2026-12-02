@@ -1,8 +1,9 @@
 /**
  * The control for one of omp's settings, by omp's type for it, as the web app's (`apps/ui/src/settings/
- * SettingControl.tsx`): a switch; a choice (a sheet of omp's choices); a text or a number, saved when the field is left
- * (empty takes it out of the file); a list of lines; a list picked from omp's entries (in order when the order
- * matters); JSON; and a secret, set or replaced without ever being shown.
+ * SettingControl.tsx`): a switch; a choice (a few short ones as a segmented switch, as the web shows them, more in a
+ * sheet); a text or a number, saved when the field is left (empty takes it out of the file); a list of lines; a list
+ * picked from omp's entries (in order when the order matters); JSON; and a secret, set or replaced without ever being
+ * shown.
  */
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
@@ -17,7 +18,7 @@ import {
   View,
 } from "react-native";
 import type { SettingDef } from "../../../ui/src/settings/data";
-import { choicesOf } from "../../../ui/src/settings/model";
+import { choicesOf, segmented } from "../../../ui/src/settings/model";
 import { colors } from "../theme";
 
 type Write = (value: ConfigWriteValue | "unset") => void;
@@ -115,10 +116,36 @@ function Pill({
   );
 }
 
-/** One of omp's choices, picked from a sheet. */
+/** One of omp's choices: a few short ones side by side, as the web's segmented switch; more, picked from a sheet. */
 function ChoiceControl({ def, value, disabled, write }: Props) {
   const choices = choicesOf(def);
   const current = choices.find((choice) => choice.value === String(value ?? ""));
+  const pick = (chosen: { readonly value: string }) =>
+    write({ secret: false, value: def.type === "number" ? Number(chosen.value) : chosen.value });
+  if (segmented(choices))
+    return (
+      <View accessibilityRole="radiogroup" accessibilityLabel={def.label} style={styles.segments}>
+        {choices.map((choice) => {
+          const on = choice === current;
+          return (
+            <Pressable
+              key={choice.value}
+              accessibilityRole="radio"
+              accessibilityLabel={choice.label}
+              accessibilityState={{ selected: on, disabled }}
+              disabled={disabled}
+              onPress={() => {
+                if (!on) pick(choice);
+              }}
+              hitSlop={4}
+              style={[styles.segment, on && styles.segmentOn, disabled && styles.dim]}
+            >
+              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{choice.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
   return (
     <Pill
       label={`${current?.label ?? (value === undefined || value === null ? "Not set" : String(value))} ▾`}
@@ -136,11 +163,7 @@ function ChoiceControl({ def, value, disabled, write }: Props) {
           },
           (index) => {
             const chosen = choices[index];
-            if (chosen === undefined) return;
-            write({
-              secret: false,
-              value: def.type === "number" ? Number(chosen.value) : chosen.value,
-            });
+            if (chosen !== undefined) pick(chosen);
           },
         )
       }
@@ -372,6 +395,18 @@ const styles = StyleSheet.create({
   },
   pillText: { color: colors.text, fontSize: 14 },
   dim: { opacity: 0.5 },
+  segments: {
+    flexDirection: "row",
+    padding: 2,
+    gap: 2,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  segment: { minHeight: 30, paddingHorizontal: 10, justifyContent: "center", borderRadius: 7 },
+  segmentOn: { backgroundColor: colors.surface },
+  segmentText: { color: colors.muted, fontSize: 13 },
+  segmentTextOn: { color: colors.text },
   field: { gap: 4, alignSelf: "stretch" },
   input: {
     color: colors.text,
