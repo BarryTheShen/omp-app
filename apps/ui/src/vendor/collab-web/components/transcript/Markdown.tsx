@@ -1,4 +1,4 @@
-import type { Token } from "@oh-my-pi/pi-utils/marked";
+import type { RendererObject, Token } from "@oh-my-pi/pi-utils/marked";
 import { Marked } from "@oh-my-pi/pi-utils/marked";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { MouseEvent, ReactNode } from "react";
@@ -205,7 +205,8 @@ const md = new Marked({
 					: "";
 			return `<div class="tr-code"><button type="button" class="tr-code-copy" data-copy-code aria-label="Copy code">Copy</button><pre><code${languageClass}>${html}</code></pre></div>${review}\n`;
 		},
-	},
+	// omp-app: typed here, so the phone app's TypeScript (an older one, `apps/native`) finds the methods' `this` too.
+	} satisfies RendererObject,
 	breaks: true,
 });
 md.use(mathExtension);

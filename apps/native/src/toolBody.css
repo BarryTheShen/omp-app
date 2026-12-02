@@ -1,0 +1,24 @@
+/* An opened tool step's web view (`ToolBody.tsx`): the page in the chat's colour, the card without its head and intent
+ * (the phone's line above it is both), as wide as the chat. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--panel, transparent);
+  -webkit-text-size-adjust: 100%;
+}
+
+.tool-body {
+  /* The step's line ends where the view starts: no gap of its own above. */
+  padding: 0 0 4px;
+}
+
+.tool-body > .tv-card > .tv-head,
+.tool-body > .tv-card > .tv-body > .tv-intent {
+  display: none;
+}
+
+.tool-body > .tv-card {
+  border: 0;
+  border-radius: 0;
+}

@@ -11,6 +11,51 @@ import type { Colors, ThemeMode } from "./theme";
 export interface NativeTheme {
   readonly mode: ThemeMode;
   readonly colors: Colors;
+  /**
+   * The theme's colours for the app's web views (a tool step's view): CSS custom properties by the names their
+   * stylesheets read (`--fg`, `--err`, the code colours `--syn-*`, …), as the theme writes them. Missing in a theme kept
+   * before they were; the views then take `colors`.
+   */
+  readonly web?: Readonly<Record<string, string>>;
+}
+
+const SYNTAX = [
+  "keyword",
+  "string",
+  "number",
+  "comment",
+  "function",
+  "type",
+  "property",
+  "variable",
+  "operator",
+];
+
+/** Each name a web view reads, and the theme's tokens it is taken from, the first one the theme has (the web app's own). */
+const WEB_TOKENS: readonly (readonly [string, readonly string[]])[] = [
+  ["--fg", ["--t1"]],
+  ["--fg-muted", ["--t2", "--t3"]],
+  ["--fg-faint", ["--t3"]],
+  ["--accent", ["--accent-ink", "--accent"]],
+  ["--ok", ["--ok-ink"]],
+  ["--warn", ["--warn-ink"]],
+  ["--err", ["--bad-ink"]],
+  ["--ok-ink", ["--ok-ink"]],
+  ["--bad-ink", ["--bad-ink"]],
+  ["--border", ["--l2", "--l3"]],
+  ["--bg-raised", ["--card"]],
+  ["--bg-inset", ["--code-bg"]],
+  ["--panel", ["--panel"]],
+  ...SYNTAX.map((kind) => [`--syn-${kind}`, [`--syn-${kind}`]] as const),
+];
+
+function webTokens(tokens: Record<string, string>): Record<string, string> {
+  const web: Record<string, string> = {};
+  for (const [name, from] of WEB_TOKENS) {
+    const value = from.map((each) => tokens[each]).find((each) => each !== undefined);
+    if (value !== undefined) web[name] = value;
+  }
+  return web;
 }
 
 const escaped = (id: string): string => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -97,6 +142,7 @@ export function nativeTheme(tokens: Record<string, string> | null): NativeTheme 
       danger,
       warning,
     },
+    web: webTokens(tokens),
   };
 }
 

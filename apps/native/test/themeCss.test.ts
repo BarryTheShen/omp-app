@@ -27,6 +27,19 @@ test("the look's theme block becomes the phone's colours, light or dark as the b
       danger: "#ff7377",
       warning: "#f5a524",
     },
+    // For the app's web views, by the names their stylesheets read; a token the theme lacks falls to the next it has.
+    web: {
+      "--fg": "#ededed",
+      "--fg-muted": "#8a8a92",
+      "--fg-faint": "#8a8a92",
+      "--accent": "#5a8cff",
+      "--warn": "#f5a524",
+      "--err": "#ff7377",
+      "--bad-ink": "#ff7377",
+      "--border": "#ffffff26",
+      "--bg-raised": "#161619",
+      "--panel": "#0f0f12",
+    },
   });
   const light = nativeTheme(themeTokensIn(CSS, "tern-light"));
   expect(light?.mode).toBe("light");

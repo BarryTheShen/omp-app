@@ -11,6 +11,7 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { Appearance, AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { hasWebLook, takeWebLook } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
 import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn } from "./themeCss";
 
@@ -47,6 +48,13 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       const id = chosenTheme(look, Appearance.getColorScheme() === "light" ? "light" : "dark");
       if (id === shownThemeId) {
         waiting = false;
+        // A theme kept before the phone kept its web views' colours: they are read once, no reload (the views read them
+        // as they open).
+        if (hasWebLook()) return;
+        const same = nativeTheme(themeTokensIn(await stylesheet(origin), id));
+        if (!alive || same === null) return;
+        keepTheme({ id, theme: same });
+        takeWebLook(same.web);
         return;
       }
       const theme = nativeTheme(themeTokensIn(await stylesheet(origin), id));

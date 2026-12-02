@@ -44,7 +44,43 @@ let mode: ThemeMode = "dark";
 export const themeMode = (): ThemeMode => mode;
 
 /** Takes a theme for the styles made from now on (`themeBoot.ts`, before the screens load). */
-export function applyTheme(theme: { readonly mode: ThemeMode; readonly colors: Colors }): void {
+export function applyTheme(theme: {
+  readonly mode: ThemeMode;
+  readonly colors: Colors;
+  readonly web?: Readonly<Record<string, string>>;
+}): void {
   Object.assign(colors, theme.colors);
   mode = theme.mode;
+  takeWebLook(theme.web);
+}
+
+let web: Readonly<Record<string, string>> | null = null;
+
+/** The theme's colours for the app's web views (`NativeTheme.web`); none: they take the phone's own colours. */
+export function takeWebLook(next: Readonly<Record<string, string>> | undefined): void {
+  web = next ?? null;
+}
+
+/** Whether the theme shown came with its web views' colours (one kept before them did not). */
+export const hasWebLook = (): boolean => web !== null;
+
+/**
+ * The colours a web view in the app (a tool step's view) draws with: CSS custom properties by the names its stylesheets
+ * read. The theme's own when kept, else the nearest of the phone's colours (no code colours: code shows in one colour).
+ */
+export function webLook(): Readonly<Record<string, string>> {
+  return (
+    web ?? {
+      "--fg": colors.text,
+      "--fg-muted": colors.muted,
+      "--fg-faint": colors.muted,
+      "--accent": colors.accent,
+      "--warn": colors.warning,
+      "--err": colors.danger,
+      "--bad-ink": colors.danger,
+      "--border": colors.border,
+      "--bg-raised": colors.surface,
+      "--panel": colors.background,
+    }
+  );
 }

@@ -25,7 +25,8 @@ import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
 import { useFollowLink } from "./links";
 import { openMessageMenu } from "./messageMenu";
-import { colors } from "./theme";
+import ToolBody from "./ToolBody";
+import { colors, webLook } from "./theme";
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
@@ -135,31 +136,9 @@ export function Md({
   );
 }
 
-/** How much of a call's arguments or result its row shows open; the whole of each stays in the session file. */
-const CALL_TEXT_MAX = 2_000;
-
-/** A call's arguments as words: one text argument (a command, a path, a query) as itself, else as JSON. */
-function callArgsText(args: unknown): string {
-  if (args === null || args === undefined) return "";
-  if (typeof args === "object" && !Array.isArray(args)) {
-    const values = Object.values(args);
-    if (values.length === 1 && typeof values[0] === "string") return values[0];
-  }
-  return JSON.stringify(args, null, 2) ?? "";
-}
-
-/** What a call said back: its text, a picture as a word. */
-function callResultText(result: ToolResultMessage): string {
-  return result.content.map((part) => (part.type === "text" ? part.text : "[picture]")).join("\n");
-}
-
-function cutCallText(text: string): string {
-  return text.length > CALL_TEXT_MAX ? `${text.slice(0, CALL_TEXT_MAX)}\n…` : text;
-}
-
 /**
  * One line for a tool call: its name and what it is for; a cross when its result failed, a spinner while it runs. A tap
- * opens it on what it was asked and what it said back, as the web app's tool card does.
+ * opens it as the web app's tool card opens: the web's own view of that tool under the line (`ToolBody`), sized to it.
  */
 function CallLine({
   id,
@@ -179,19 +158,20 @@ function CallLine({
   failed: boolean;
 }) {
   const [open, setOpen] = useRecyclingState(false, [id]);
+  // The opened view's height, as it reports it; none until it has drawn.
+  const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
   const toggled = useContext(ReaderToggleContext);
-  const asked = open ? cutCallText(callArgsText(args)) : "";
-  const answer = open && result !== undefined ? cutCallText(callResultText(result)) : "";
   return (
-    <Pressable
-      onPress={() => {
-        toggled();
-        setOpen(!open);
-      }}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: open, busy: running }}
-    >
-      <View style={styles.callLine}>
+    <View>
+      <Pressable
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open, busy: running }}
+        style={styles.callLine}
+      >
         {running ? (
           <ActivityIndicator size="small" color={colors.muted} />
         ) : (
@@ -203,26 +183,24 @@ function CallLine({
           <Text style={styles.callName}>{name}</Text>
           {intent === undefined ? "" : `  ${intent}`}
         </Text>
-      </View>
+      </Pressable>
       {open ? (
-        <View style={styles.callDetails}>
-          {asked === "" ? null : (
-            <Text style={styles.callCode} selectable>
-              {asked}
-            </Text>
-          )}
-          {result === undefined ? (
-            <Text style={styles.muted}>{running ? "Running…" : "No result"}</Text>
-          ) : answer === "" ? (
-            <Text style={styles.muted}>No output</Text>
-          ) : (
-            <Text style={[styles.callCode, failed && styles.failed]} selectable>
-              {answer}
-            </Text>
-          )}
+        <View style={styles.callView}>
+          {height === null ? (
+            <ActivityIndicator style={styles.callWait} color={colors.muted} />
+          ) : null}
+          <ToolBody
+            name={name}
+            args={args}
+            result={result}
+            running={running}
+            look={webLook()}
+            onHeight={async (next) => setHeight(next)}
+            dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
+          />
         </View>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -772,15 +750,17 @@ const styles = StyleSheet.create({
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
-  callDetails: {
+  callView: {
     marginLeft: 28,
     marginTop: 4,
     marginBottom: 6,
-    padding: 8,
-    gap: 6,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: "hidden",
+    backgroundColor: colors.background,
   },
+  callWait: { paddingVertical: 10 },
   callCode: { color: colors.text, fontFamily: "Menlo", fontSize: 12, lineHeight: 17 },
   group: { gap: 2 },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
