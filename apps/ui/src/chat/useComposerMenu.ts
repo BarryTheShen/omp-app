@@ -44,14 +44,16 @@ interface FileAnswer {
  * files and omp's extensions' rows (searched as the mention is typed). A mention of words with spaces (`@lecture 3`)
  * stays open while rows match and ends once nothing does (#2846). `move` steps the highlight; `pick` returns the box
  * with a row put in, or a promise of it when the row must first be found in an answer still coming; `dismiss` closes the
- * menu until the caret leaves this trigger.
+ * menu until the caret leaves this trigger. Without a chat it never opens; with `mentionsOnly` (a Workbench box, whose
+ * text is not run as a command) only `@` opens it.
  */
 export function useComposerMenu(
-  controller: ChatController,
+  controller: ChatController | null,
   text: string,
   caret: number,
   /** The labels of the mentions the box already holds (`shortenMentions`): finished, never searched again. */
   taken: ReadonlyMap<string, string>,
+  mentionsOnly = false,
 ): {
   readonly menu: ComposerMenuState | null;
   readonly move: (step: 1 | -1) => void;
@@ -59,7 +61,11 @@ export function useComposerMenu(
   readonly dismiss: () => void;
 } {
   // `taken` grows only when a row is put in, which changes the text too.
-  const found = useMemo(() => findTrigger(text, caret, taken.keys()), [text, caret, taken]);
+  const found = useMemo(() => {
+    if (controller === null) return null;
+    const at = findTrigger(text, caret, taken.keys());
+    return mentionsOnly && at?.kind === "command" ? null : at;
+  }, [controller, text, caret, taken, mentionsOnly]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -78,8 +84,8 @@ export function useComposerMenu(
   // A dismissal holds while the caret stays in that trigger; a `/` typed again later opens the menu again.
   if (dismissed !== null && triggerId !== dismissed) setDismissed(null);
   const open = trigger !== null && triggerId !== dismissed;
-  const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(
-    () => keptCommands(controller.folder).get() ?? null,
+  const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
+    controller === null ? null : (keptCommands(controller.folder).get() ?? null),
   );
   /** This box has read omp's commands: until then the menu shows the folder's list from last time. */
   const [read, setRead] = useState(false);
@@ -90,7 +96,7 @@ export function useComposerMenu(
 
   const wantsCommands = open && trigger.kind === "command" && !read;
   useEffect(() => {
-    if (!wantsCommands) return;
+    if (!wantsCommands || controller === null) return;
     let alive = true;
     controller
       .commands()
@@ -115,7 +121,7 @@ export function useComposerMenu(
   /** What the folder is searched for: the mention's query without the spaces around it. */
   const fileQuery = mention === null ? null : mention.query.trim();
   useEffect(() => {
-    if (fileQuery === null || mentionStart === null) return;
+    if (fileQuery === null || mentionStart === null || controller === null) return;
     let alive = true;
     const timer = window.setTimeout(() => {
       controller
@@ -134,7 +140,8 @@ export function useComposerMenu(
   const askedText = asked?.text ?? null;
   const askedCaret = asked?.caret ?? null;
   useEffect(() => {
-    if (askedText === null || askedCaret === null || mentionStart === null) return;
+    if (askedText === null || askedCaret === null || mentionStart === null || controller === null)
+      return;
     let alive = true;
     const box = { text, caret };
     const timer = window.setTimeout(() => {
@@ -243,7 +250,8 @@ export function useComposerMenu(
    * still has it, so a quick Enter after a sentence never puts a row from before in place of what was typed (#2846).
    */
   const takeWhenAnswered = async (item: MenuItem): Promise<BoxState | null> => {
-    if (mention === null || fileQuery === null || asked === null) return null;
+    if (mention === null || fileQuery === null || asked === null || controller === null)
+      return null;
     const start = mention.start;
     const query = fileQuery;
     const [found, rows] = await Promise.all([

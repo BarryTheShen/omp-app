@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { expectInNotices } from "./notices";
 import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -192,6 +193,57 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
           timeout: 30_000,
         });
         await expect(files.getByRole("option")).toHaveCount(1);
+
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
+      "a Workbench box's `@` offers the chat's files and the extension's rows, and the thread gets the link",
+      async ({ realApp }) => {
+        const page = await newChat(realApp);
+        const box = page.getByRole("textbox", { name: "Message", exact: true });
+        await box.fill("hello");
+        await box.press("Enter");
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        await expect(transcript.getByText("pong")).toBeVisible({ timeout: 90_000 });
+        await page
+          .getByRole("navigation", { name: "Side panel" })
+          .getByRole("button", { name: "Workbench", exact: true })
+          .click();
+        const panel = page
+          .getByRole("complementary", { name: "Side panel" })
+          .getByRole("tabpanel", { name: "Workbench" });
+        const message = panel.getByRole("textbox", { name: "Message the Workbench" });
+
+        // `/` is no command here: the text goes to the chat as a thread, not run.
+        await message.pressSequentially("/ret");
+        await expect(page.getByRole("listbox", { name: "omp's commands" })).toHaveCount(0);
+        await message.fill("");
+
+        await message.pressSequentially("see @pars");
+        const files = page.getByRole("listbox", { name: "Files to mention" });
+        await expect(files.getByRole("option", { name: /src\/parser\.ts/ })).toBeVisible({
+          timeout: 30_000,
+        });
+        await message.press("Enter");
+        await expect(message).toHaveValue("see @src/parser.ts ");
+
+        await message.pressSequentially("and @lab");
+        const menu = page.getByRole("listbox", { name: "Files and more to mention" });
+        const note = menu.getByRole("option", { name: /Lab report.*note from Notes/ });
+        await expect(note).toBeVisible({ timeout: 30_000 });
+        await note.click();
+        await expect(message).toHaveValue("see @src/parser.ts and @Lab report ");
+
+        // Sent: a thread opens and its chat gets the words.
+        await message.press("Enter");
+        await expect(
+          panel.getByRole("region", { name: /^Thread: see @src\/parser\.ts/ }),
+        ).toBeVisible({
+          timeout: 30_000,
+        });
+        await expectInNotices(transcript, "see @src/parser.ts and @");
 
         expect(realApp.problems).toEqual([]);
       },
