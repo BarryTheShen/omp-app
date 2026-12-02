@@ -127,7 +127,28 @@ realTest.describe("new UI voice input", () => {
         await expect(bar(page)).toBeVisible();
         await expect(box(page)).toHaveCount(0);
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
-        await page.waitForTimeout(2_500);
+        // The level line follows the voice every frame: the canvas holds bars, and they move between two looks 250 ms
+        // apart (the old line stepped twelve times a second through renders).
+        const line = bar(page).locator("canvas[data-level-line]");
+        const drawn = () =>
+          line.evaluate((canvas: HTMLCanvasElement) => {
+            const pixels = canvas
+              .getContext("2d")
+              ?.getImageData(0, 0, canvas.width, canvas.height).data;
+            let ink = 0;
+            let sum = 0;
+            for (let at = 3; at < (pixels?.length ?? 0); at += 4) {
+              const alpha = pixels?.[at] ?? 0;
+              if (alpha > 0) ink += 1;
+              sum = (sum * 31 + alpha * at) % 1_000_000_007;
+            }
+            return { ink, sum };
+          });
+        await expect.poll(async () => (await drawn()).ink, { timeout: 10_000 }).toBeGreaterThan(0);
+        const first = await drawn();
+        await page.waitForTimeout(250);
+        expect((await drawn()).sum).not.toBe(first.sum);
+        await page.waitForTimeout(2_250);
         await bar(page).getByRole("button", { name: /^Done/ }).click();
         await expect(bar(page)).toHaveCount(0, { timeout: 60_000 });
         await expect(box(page)).toHaveValue(`Before: ${TEXT}`);
@@ -271,6 +292,45 @@ realTest.describe("new UI voice input", () => {
         await done.tap();
         await expect(box(page)).toHaveValue(TEXT, { timeout: 60_000 });
         await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+      } finally {
+        await phone.close();
+        await asr.close();
+      }
+    },
+  );
+
+  realTest(
+    "on a phone the mic stays beside Stop while omp answers, and a message spoken then is queued",
+    async ({ realApp }) => {
+      const asr = await transcriber();
+      const phone = await browser.newContext({
+        permissions: ["microphone"],
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+      });
+      try {
+        const desk = await realApp.open({ path: "/", context });
+        await turnOn(desk, asr.url);
+        const page = await realApp.open({ path: "/", context: phone });
+        await expect(box(page)).toHaveAttribute("placeholder", /Fake Model/, { timeout: 120_000 });
+        await box(page).fill("stream_held");
+        await page.getByRole("button", { name: "Send" }).tap();
+        const stop = page.getByRole("button", { name: "Stop" });
+        await expect(stop).toBeVisible({ timeout: 60_000 });
+        // Both keys, on the screen whole, while the reply runs.
+        const mic = page.getByRole("button", { name: "Voice input" });
+        await expect(mic).toBeInViewport({ ratio: 1 });
+        await expect(stop).toBeInViewport({ ratio: 1 });
+        await mic.tap();
+        await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
+        await page.waitForTimeout(2_500);
+        await bar(page).getByRole("button", { name: "Send now" }).tap();
+        await expect(bar(page)).toHaveCount(0, { timeout: 60_000 });
+        // The reply goes on, and the spoken message waits behind it as a typed one would.
+        await expect(stop).toBeVisible();
+        const queued = page.getByRole("list", { name: "Queued messages" });
+        await expect(queued.getByText(TEXT)).toBeVisible({ timeout: 30_000 });
       } finally {
         await phone.close();
         await asr.close();

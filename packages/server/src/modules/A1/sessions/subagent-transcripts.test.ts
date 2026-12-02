@@ -346,7 +346,6 @@ describe("reading a worker transcript from a byte cursor", () => {
         "message",
         "message",
       ]);
-      expect(first.messages.map((message) => message.role)).toEqual(["assistant", "toolResult"]);
       expect(first.nextByte).toBe(Buffer.byteLength(complete));
 
       await writeFile(file, `${complete}${partial}}\n`, "utf8");
@@ -434,6 +433,80 @@ describe("reading a worker transcript from a byte cursor", () => {
       expect(first.nextByte).toBe(Buffer.byteLength(`${big}\n`));
       const second = await store.readSubagent({ sessionFile: file, fromByte: first.nextByte });
       expect(second.entries.map((entry) => entry.id)).toEqual(["after"]);
+    }));
+
+  test("read backward, a long log opens on its newest complete lines, and older pages lead back to its start", () =>
+    withFixture(async (fixture) => {
+      const file = path.join(workerDir(fixture), "LongBack.jsonl");
+      await mkdir(workerDir(fixture), { recursive: true });
+      const records = Array.from({ length: 40 }, (_, index) =>
+        line({
+          type: "custom",
+          id: `record-${index}`,
+          parentId: null,
+          timestamp: AT,
+          customType: "filler",
+          data: { text: "x".repeat(10 * 1024) },
+        }),
+      );
+      const complete = `${records.join("\n")}\n`;
+      // A line still being written is left for a forward read.
+      await writeFile(file, `${complete}{"type":"custom","id":"late"`, "utf8");
+      const store = storeFor(fixture);
+
+      const newest = await store.readSubagent({ sessionFile: file, maxBytes: 35 * 1024 });
+      expect(newest.entries.map((entry) => entry.id)).toEqual([
+        "record-37",
+        "record-38",
+        "record-39",
+      ]);
+      expect(newest.nextByte).toBe(Buffer.byteLength(complete));
+      expect(complete.slice(newest.fromByte).startsWith('{"type":"custom","id":"record-37"')).toBe(
+        true,
+      );
+
+      const seen = newest.entries.map((entry) => String(entry.id));
+      let before = newest.fromByte;
+      let pages = 0;
+      while (before > 0 && pages < 100) {
+        const page = await store.readSubagent({ sessionFile: file, before, maxBytes: 35 * 1024 });
+        pages += 1;
+        expect(page.nextByte).toBe(before);
+        seen.unshift(...page.entries.map((entry) => String(entry.id)));
+        before = page.fromByte;
+      }
+      expect(seen).toEqual(records.map((_, index) => `record-${index}`));
+    }));
+
+  test("read backward, an entry larger than the window comes back whole and alone", () =>
+    withFixture(async (fixture) => {
+      const file = path.join(workerDir(fixture), "BigBack.jsonl");
+      await mkdir(workerDir(fixture), { recursive: true });
+      const small = (id: string) =>
+        line({ type: "custom", id, parentId: null, timestamp: AT, customType: "filler", data: {} });
+      const big = line({
+        type: "custom",
+        id: "big",
+        parentId: null,
+        timestamp: AT,
+        customType: "filler",
+        data: { text: "y".repeat(200 * 1024) },
+      });
+      await writeFile(file, `${small("first")}\n${big}\n${small("last")}\n`, "utf8");
+      const store = storeFor(fixture);
+      const read = (before: number | undefined) =>
+        store.readSubagent({
+          sessionFile: file,
+          maxBytes: 1024,
+          ...(before === undefined ? {} : { before }),
+        });
+      const last = await read(undefined);
+      expect(last.entries.map((entry) => entry.id)).toEqual(["last"]);
+      const middle = await read(last.fromByte);
+      expect(middle.entries.map((entry) => entry.id)).toEqual(["big"]);
+      const first = await read(middle.fromByte);
+      expect(first.entries.map((entry) => entry.id)).toEqual(["first"]);
+      expect(first.fromByte).toBe(0);
     }));
 
   test("an entry larger than the entry limit is refused explicitly, and nothing past it is read", () =>

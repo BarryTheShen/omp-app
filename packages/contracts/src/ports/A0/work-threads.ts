@@ -186,6 +186,12 @@ export type WorkThreadAnswer = z.infer<typeof WorkThreadAnswer>;
 /** The note on an answer a chat recorded for the person, who gave it in the chat (`thread_resolve`). */
 export const WORK_THREAD_ANSWERED_IN_CHAT = "Answered in the chat";
 
+/**
+ * How the note of a question its chat withdrew starts (`thread_resolve` with `withdraw`): a skipped answer the person
+ * did not give, the chat's reason after the colon (a later step made it moot, it no longer applies).
+ */
+export const WORK_THREAD_WITHDRAWN = "Withdrawn by the chat:";
+
 /** Where a job on the server's computer ticks a thread's step, posts to it or closes it (`omp-app thread`). */
 export const WORK_THREAD_HOOK_PATH = "/threads/hook";
 
@@ -194,8 +200,9 @@ export const WorkThreadSortedKind = WorkThreadKind.exclude(["new", "briefing"]);
 export type WorkThreadSortedKind = z.infer<typeof WorkThreadSortedKind>;
 
 /**
- * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --close`): the step it finished
- * (by its name, or its number from 1), words to post, the kind it is, whether the thread is done. At least one of them.
+ * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --title … --close`): the step
+ * it finished (by its name, or its number from 1), words to post, the kind it is, its name, whether the thread is done.
+ * At least one of them.
  */
 export const WorkThreadHook = z
   .strictObject({
@@ -205,6 +212,7 @@ export const WorkThreadHook = z
       .optional(),
     text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX).optional(),
     kind: WorkThreadSortedKind.optional(),
+    title: Title.optional(),
     close: z.boolean().optional(),
   })
   .refine(
@@ -212,8 +220,9 @@ export const WorkThreadHook = z
       hook.step !== undefined ||
       hook.text !== undefined ||
       hook.kind !== undefined ||
+      hook.title !== undefined ||
       hook.close === true,
-    "Say what happened: a step, words, a kind, or close.",
+    "Say what happened: a step, words, a kind, a title, or close.",
   );
 export type WorkThreadHook = z.infer<typeof WorkThreadHook>;
 
@@ -262,6 +271,11 @@ const KindPost = z.strictObject({
 const ParentPost = z.strictObject({ type: z.literal("parent"), parent: WorkThreadId.nullable() });
 /** The thread's tags from now on, the whole set (none: an empty one). */
 const TagsPost = z.strictObject({ type: z.literal("tags"), tags: WorkThreadTags });
+/**
+ * The thread's name from now on: its chat names a thread the person opened from the box (titled with their first
+ * words until then), or the person renames it.
+ */
+const TitlePost = z.strictObject({ type: z.literal("title"), title: Title });
 
 export const WorkThreadPost = z.discriminatedUnion("type", [
   UpdatePost,
@@ -276,6 +290,7 @@ export const WorkThreadPost = z.discriminatedUnion("type", [
   KindPost,
   ParentPost,
   TagsPost,
+  TitlePost,
 ]);
 export type WorkThreadPost = z.infer<typeof WorkThreadPost>;
 
@@ -292,6 +307,8 @@ export const OpenWorkThreadArgs = z.strictObject({
   images: Images,
   /** The thread it is a sub-thread of (a piece of a bundled request); absent: none. */
   parent: WorkThreadId.optional(),
+  /** The title is the start of the person's message (Workbench's box), not a name they gave: its chat names it. */
+  fromMessage: z.boolean().optional(),
 });
 export type OpenWorkThreadArgs = z.infer<typeof OpenWorkThreadArgs>;
 
@@ -313,6 +330,7 @@ export const WorkThreadEntry = z.discriminatedUnion("type", [
   KindPost.extend(EntryHead),
   ParentPost.extend(EntryHead),
   TagsPost.extend(EntryHead),
+  TitlePost.extend(EntryHead),
 ]);
 export type WorkThreadEntry = z.infer<typeof WorkThreadEntry>;
 
@@ -346,6 +364,12 @@ export const WorkThreadSummary = z.strictObject({
   parent: WorkThreadId.nullable().optional(),
   /** Its tags, in the order given; absent from an older server or before any. */
   tags: z.array(WorkThreadTag).optional(),
+  /**
+   * Who gave the thread its name: `first-words` while a thread the person opened from the box still carries the start
+   * of their message (its chat names it when it takes it up), `person` once they named or renamed it (a chat then keeps
+   * it), `chat` once a chat or a job named it. Absent from an older server.
+   */
+  named: z.enum(["first-words", "person", "chat"]).optional(),
 });
 export type WorkThreadSummary = z.infer<typeof WorkThreadSummary>;
 
@@ -413,6 +437,8 @@ export const WorkThreadsPort = definePort({
         text: FirstText,
         to: WorkThreadTarget,
         images: Uploads,
+        /** The title is the start of the message (the box): the chat that takes the thread names it. */
+        fromMessage: z.boolean().optional(),
       }),
       result: WorkThreadSummary,
     },
@@ -451,6 +477,11 @@ export const WorkThreadsPort = definePort({
     /** The person gives the thread its kind (an unsorted one, or one a chat sorted otherwise); its chat is told. */
     setKind: {
       args: z.strictObject({ ...ById, kind: WorkThreadSortedKind }),
+      result: WorkThreadSummary,
+    },
+    /** The person renames the thread; it keeps that name (its chat no longer renames it) and its chat is told. */
+    setTitle: {
+      args: z.strictObject({ ...ById, title: Title }),
       result: WorkThreadSummary,
     },
     /** The person sets the thread's tags, the whole set; its chat is not told (tags are for finding, not for work). */

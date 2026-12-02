@@ -236,6 +236,10 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     case "tags":
       summary.tags = [...new Set(entry.tags)];
       break;
+    case "title":
+      summary.title = entry.title;
+      summary.named = entry.by.kind === "person" ? "person" : "chat";
+      break;
   }
   const words = wordsOf(entry);
   if (words !== null) summary.last = { type: entry.type, text: cut(words), at: entry.at };
@@ -243,6 +247,19 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
   summary.unanswered = unansweredIn(kept.asks);
   summary.entries = kept.entries.length;
   kept.summary = summary;
+}
+
+/**
+ * Whether a thread the person opened is titled with the start of their message rather than a name they gave: the box
+ * says so (`fromMessage`). A thread from before it said so is taken as the box's when it came with no kind and its
+ * title is how its message starts (the box cuts the first line at a word and adds "…"; a message that fits is the
+ * title alone, with no text).
+ */
+function titledFromMessage(entry: WorkThreadEntry & { type: "created" }): boolean {
+  if (entry.fromMessage !== undefined) return entry.fromMessage;
+  if (entry.kind !== "new") return false;
+  const start = entry.title.replace(/…$/, "").trim();
+  return entry.text === "" || (start !== "" && entry.text.trimStart().startsWith(start));
 }
 
 /** A thread from its first entry, which must be `created`. */
@@ -264,6 +281,10 @@ function started(id: WorkThreadId, entry: WorkThreadEntry & { type: "created" })
       entries: 0,
       heardAt: null,
       parent: entry.parent ?? null,
+      // A thread the person opens from the box is titled with the start of their message until its chat names it; one
+      // they opened with a title of their own keeps it.
+      named:
+        entry.by.kind !== "person" ? "chat" : titledFromMessage(entry) ? "first-words" : "person",
     },
     entries: [],
     asks: new Map(),

@@ -235,4 +235,102 @@ describe("Workbench's tools, as the server answers them", () => {
       '"Piece a", owner this chat, sub-thread of thread1',
     );
   });
+
+  test("a thread opened from the box nags its chat until it has a kind and a name; a name the person gives stays", async () => {
+    const { store, call } = await setup();
+    const words1 = "make it so that I can use voice while the chat is running";
+    const { id } = await store.open(
+      {
+        title: `${words1.slice(0, 30)}…`,
+        kind: "new",
+        text: words1,
+        owner: OWNER.threadId,
+        fromMessage: true,
+      },
+      { kind: "person" },
+    );
+    expect(store.read(id)?.summary.named).toBe("first-words");
+
+    // An answer that leaves it unsorted and unnamed comes back with what it still needs, the shell's way included.
+    const first = words(await call(OWNER, "thread_update", { id, text: "Looking at it." }));
+    expect(first).toContain(
+      `Thread ${id} still has no kind, and its title is the start of the user's message`,
+    );
+    expect(first).toContain(`omp-app thread ${id} --kind <kind> --title '<name>'`);
+
+    const sorted = words(
+      await call(OWNER, "thread_update", {
+        id,
+        kind: "feature",
+        title: "Voice while a reply runs",
+      }),
+    );
+    expect(sorted).toBe(
+      `Thread ${id} is a feature now. Thread ${id} is named "Voice while a reply runs" now.`,
+    );
+    expect(store.read(id)?.summary).toMatchObject({
+      title: "Voice while a reply runs",
+      kind: "feature",
+      named: "chat",
+    });
+    expect(words(await call(OWNER, "thread_update", { id, text: "Done." }))).not.toContain(
+      "still has",
+    );
+
+    // The person's own name wins over the chat's.
+    await store.post(id, { type: "title", title: "Voice input" }, { kind: "person" });
+    expect(words(await call(OWNER, "thread_update", { id, title: "Something else" }))).toBe(
+      `Thread ${id} keeps the name the user gave it, "Voice input".`,
+    );
+    expect(store.read(id)?.summary).toMatchObject({ title: "Voice input", named: "person" });
+
+    // A title the person typed when opening it is theirs from the start: no nag.
+    const typed = await store.open(
+      { title: "Rename threads", kind: "new", text: "", owner: OWNER.threadId, fromMessage: false },
+      { kind: "person" },
+    );
+    expect(typed.named).toBe("person");
+    expect(
+      words(await call(OWNER, "thread_update", { id: typed.id, text: "On it." })),
+    ).not.toContain("its title is the start");
+
+    // A thread from before the box said so: titled by how its message starts and opened with no kind, it is the box's;
+    // one with a kind or a title of its own is the person's name.
+    const older = (title: string, kind: "new" | "bug", text: string) =>
+      store.open({ title, kind, text, owner: OWNER.threadId }, { kind: "person" });
+    expect(
+      (
+        await older(
+          "For workbenches, make it so…",
+          "new",
+          "For workbenches, make it so that you can rename",
+        )
+      ).named,
+    ).toBe("first-words");
+    expect((await older("When is the job app done?", "new", "")).named).toBe("first-words");
+    expect((await older("Slow list", "new", "The chat list takes 30 s")).named).toBe("person");
+    expect((await older("Slow list…", "bug", "Slow list takes 30 s")).named).toBe("person");
+  });
+
+  test("a question a later step made moot is withdrawn: it waits on nobody and never reads as the person's answer", async () => {
+    const { store, call } = await setup();
+    await call(OWNER, "thread_open", { title: "Test phone", kind: "task", text: "Install apps" });
+    const id = WorkThreadId.parse("thread1");
+    await call(OWNER, "thread_ask", {
+      id,
+      questions: [{ id: "how", question: "How should apps get on the test phone?" }],
+    });
+    expect(store.read(id)?.summary.unanswered).toBe(1);
+
+    const withdrawn = words(
+      await call(OWNER, "thread_resolve", { id, text: "SideStore works again.", withdraw: true }),
+    );
+    expect(withdrawn).toBe("Withdrew in thread thread1: how of ask e2.");
+    expect(store.read(id)?.summary.unanswered).toBe(0);
+    expect(store.askOf(id, "e2")?.answers.get("how")).toEqual({
+      picked: [],
+      note: "Withdrawn by the chat: SideStore works again.",
+      skipped: true,
+    });
+  });
 });

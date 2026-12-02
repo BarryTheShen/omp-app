@@ -3,6 +3,8 @@ import {
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TEXT_MAX,
+  WORK_THREAD_TITLE_MAX,
+  WORK_THREAD_WITHDRAWN,
   type WorkThreadAuthor,
   type WorkThreadEntry,
   WorkThreadId,
@@ -61,12 +63,14 @@ const UpdateParams = z.object({
   id: WorkThreadId,
   kind: WorkThreadKind.exclude(["new", "briefing"]).optional(),
   tags: WorkThreadTags.optional(),
+  title: z.string().trim().min(1).max(WORK_THREAD_TITLE_MAX).optional(),
 });
 const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
 const ResolveParams = z.object({
   id: WorkThreadId,
   ask: z.string().min(1).max(64).optional(),
   text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX),
+  withdraw: z.boolean().optional(),
 });
 const LinkParams = z.object({
   id: WorkThreadId,
@@ -97,6 +101,33 @@ const ownerIn = (summary: WorkThreadSummary, chat: ThreadId): string =>
 
 const progressIn = (summary: WorkThreadSummary): string =>
   summary.progress === null ? "" : `, ${summary.progress.done}/${summary.progress.total}`;
+
+/**
+ * What a thread the person opened still needs from its chat before anything else: a kind (it is still `new`) and a name
+ * (its title is still the start of their message); null once it has both. The opening notice says it, and so does every
+ * reply the chat makes in the thread until it is done, with the shell's way for a chat whose `thread_update` is older
+ * than these fields (a chat started before its tools could change while it runs).
+ */
+export function stillNeeds(summary: WorkThreadSummary): string | null {
+  const kind = summary.kind === "new";
+  const name = summary.named === "first-words";
+  if (!kind && !name) return null;
+  const has =
+    kind && name
+      ? "no kind, and its title is the start of the user's message"
+      : kind
+        ? "no kind"
+        : "the start of the user's message as its title";
+  const give = [
+    kind ? "the kind that fits (bug, feature, task or question)" : null,
+    name ? "a short name for what it is about, as the user would say it" : null,
+  ].filter((part) => part !== null);
+  const fields = [kind ? "kind" : null, name ? "title" : null].filter((part) => part !== null);
+  const flags = [kind ? "--kind <kind>" : null, name ? "--title '<name>'" : null].filter(
+    (part) => part !== null,
+  );
+  return `Thread ${summary.id} still has ${has}: give it ${give.join(" and ")} now, with thread_update (${fields.join(", ")}). If your thread_update has no ${fields.join(" or ")}, run in your shell: omp-app thread ${summary.id} ${flags.join(" ")}`;
+}
 
 /** One row of the list as the agent reads it. */
 function rowOf(summary: WorkThreadSummary, chat: ThreadId): string {
@@ -158,6 +189,8 @@ function entryLines(
       return entry.tags.length === 0
         ? `${head} took its tags off`
         : `${head} tagged it ${entry.tags.join(", ")}`;
+    case "title":
+      return `${head} named it "${entry.title}"`;
   }
 }
 
@@ -213,6 +246,9 @@ export async function answerThreadCall(
     if (!parsed.success) throw new WorkThreadRefused(issues(parsed.error));
     return (await store.post(thread(id).id, parsed.data, by)).entry;
   };
+  /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
+  const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
+    said([text, stillNeeds(thread(id))].filter((line) => line !== null).join("\n"));
   try {
     switch (tool) {
       case "thread_open": {
@@ -263,36 +299,39 @@ export async function answerThreadCall(
       case "thread_update": {
         const parsed = UpdateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { id, kind, tags } = parsed.data;
+        const { id, kind, tags, title } = parsed.data;
         const { text, progress } = params as { text?: unknown; progress?: unknown };
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
         if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
         const next = tags === undefined ? undefined : [...new Set(tags)];
         if (next !== undefined && JSON.stringify(next) !== JSON.stringify(thread(id).tags ?? []))
           await post(id, { type: "tags", tags: next });
-        if (
-          (kind !== undefined || next !== undefined) &&
-          text === undefined &&
-          progress === undefined
-        )
-          return said(
-            [
-              kind === undefined ? null : `Thread ${id} is a ${kind} now.`,
-              next === undefined
-                ? null
-                : next.length === 0
-                  ? `Thread ${id} has no tags now.`
-                  : `Thread ${id} is tagged ${next.join(", ")}.`,
-            ]
-              .filter((line) => line !== null)
-              .join(" "),
-          );
+        // A name the person gave stands: a chat names a thread that carries their first words, or renames its own.
+        const before = thread(id);
+        const keptName = title !== undefined && before.named === "person" && title !== before.title;
+        if (title !== undefined && !keptName && title !== before.title)
+          await post(id, { type: "title", title });
+        const lines = [
+          kind === undefined ? null : `Thread ${id} is a ${kind} now.`,
+          title === undefined
+            ? null
+            : keptName
+              ? `Thread ${id} keeps the name the user gave it, "${before.title}".`
+              : `Thread ${id} is named "${title}" now.`,
+          next === undefined
+            ? null
+            : next.length === 0
+              ? `Thread ${id} has no tags now.`
+              : `Thread ${id} is tagged ${next.join(", ")}.`,
+        ].filter((line) => line !== null);
+        if (lines.length > 0 && text === undefined && progress === undefined)
+          return withNeeds(lines.join(" "), id);
         const entry = await post(id, {
           type: "update",
           text,
           ...(progress === undefined ? {} : { progress }),
         });
-        return said(`Posted ${entry.id} to thread ${id}.`);
+        return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
       }
       case "thread_ask": {
         const parsed = IdParams.safeParse(params);
@@ -314,8 +353,9 @@ export async function answerThreadCall(
               )
             : questions,
         });
-        return said(
+        return withNeeds(
           `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
+          summary.id,
         );
       }
       case "thread_state": {
@@ -327,7 +367,7 @@ export async function answerThreadCall(
       case "thread_resolve": {
         const parsed = ResolveParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { id, text } = parsed.data;
+        const { id, text, withdraw } = parsed.data;
         const summary = thread(id);
         if (summary.owner !== chat.threadId) {
           return refused(
@@ -364,12 +404,11 @@ export async function answerThreadCall(
               type: "answer",
               ask: askId,
               questionId: question.id,
-              answer: {
-                picked: [],
-                typed: text,
-                note: WORK_THREAD_ANSWERED_IN_CHAT,
-                skipped: false,
-              },
+              // Withdrawn: no answer of the person's, the chat's reason in the note; answered: their words.
+              answer:
+                withdraw === true
+                  ? { picked: [], note: `${WORK_THREAD_WITHDRAWN} ${text}`, skipped: true }
+                  : { picked: [], typed: text, note: WORK_THREAD_ANSWERED_IN_CHAT, skipped: false },
             });
             resolved.push(`${question.id} of ask ${askId}`);
           }
@@ -381,7 +420,7 @@ export async function answerThreadCall(
           [
             resolved.length === 0
               ? `No question of thread ${id} was left without an answer.`
-              : `Resolved in thread ${id}: ${resolved.join(", ")}.`,
+              : `${withdraw === true ? "Withdrew" : "Resolved"} in thread ${id}: ${resolved.join(", ")}.`,
             ...(given.length === 0
               ? []
               : ["The user had already answered these in the thread:", ...given]),
@@ -394,7 +433,7 @@ export async function answerThreadCall(
         const link = WorkThreadLink.safeParse(linkOf(parsed.data));
         if (!link.success) return refused(issues(link.error));
         await post(parsed.data.id, { type: "link", link: link.data });
-        return said(`Linked to thread ${parsed.data.id}.`);
+        return withNeeds(`Linked to thread ${parsed.data.id}.`, parsed.data.id);
       }
       case "thread_split": {
         const parsed = SplitParams.safeParse(params);

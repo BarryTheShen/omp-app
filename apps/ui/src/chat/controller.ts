@@ -1702,13 +1702,17 @@ export class ChatController {
   }
 
   /**
-   * One page of a subagent's transcript, its whole lines from `fromByte` on (at most 4 MiB a page), running or ended: the
-   * server reads it beside the chat's file, so it needs no roster that still knows the subagent.
+   * One page of a subagent's transcript, running or ended: its whole lines from `fromByte` on (at most 4 MiB a page), or
+   * read backward, the lines in `maxBytes` before `before` (before its end when left out: the newest part, as a long log
+   * opens). The server reads it beside the chat's file, so it needs no roster that still knows the subagent.
    */
-  agentTranscript(sessionFile: string, fromByte: number): Promise<SubagentReadResult> {
+  agentTranscript(
+    sessionFile: string,
+    read: { readonly fromByte: number } | { readonly before?: number; readonly maxBytes: number },
+  ): Promise<SubagentReadResult> {
     return this.client
       .port(SessionFileStore)
-      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), fromByte });
+      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), ...read });
   }
 
   /** omp's hard kill of a running subagent; false when it was no longer running. */
@@ -1864,9 +1868,9 @@ export class ChatController {
    */
   #catchUpLive(): void {
     this.#request("live_events", {}).then(
-      ({ events }) => {
+      (answer) => {
         if (this.#disposed) return;
-        for (const event of events) this.store.apply({ kind: "event", event });
+        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
       },
       () => undefined,
     );

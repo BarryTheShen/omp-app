@@ -4,8 +4,6 @@ import { Resampler } from "./wav";
 export interface CaptureEvents {
   /** A piece was cut (16 kHz samples), at a pause or at 30 s. */
   readonly onPiece: (samples: Int16Array) => void;
-  /** How loud it is now, 0 to 1, about twelve times a second: the level line. */
-  readonly onLevel: (level: number) => void;
   /**
    * The microphone stopped without being asked (iOS mutes a web app's in the background or when the phone locks, a
    * headset was unplugged): what was captured since the last piece is in `rest`.
@@ -18,6 +16,25 @@ export interface Capture {
   stop(): Int16Array;
   /** What was captured since the last piece, the capture going on: saved every few seconds. */
   peek(): Int16Array;
+  /**
+   * How loud it is now, 0 (silence) to 1 (loud speech): the last ~20 ms the microphone heard, read when asked, so the
+   * level line can draw every frame (`LevelLine`).
+   */
+  level(): number;
+}
+
+/** The loudness the level line spans, in dB of the signal's RMS: quieter is silence, louder is full height. */
+const QUIET_DB = -58;
+const LOUD_DB = -12;
+
+/** A block's loudness, 0 to 1, on the dB scale the ear hears (`QUIET_DB` to `LOUD_DB`). */
+export function loudness(samples: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += (samples[i] ?? 0) ** 2;
+  const rms = Math.sqrt(sum / Math.max(1, samples.length));
+  if (rms <= 0) return 0;
+  const db = 20 * Math.log10(rms);
+  return Math.min(1, Math.max(0, (db - QUIET_DB) / (LOUD_DB - QUIET_DB)));
 }
 
 /** Whether this browser can capture at all: a secure page with a microphone API and audio worklets. */
@@ -55,31 +72,27 @@ export async function startCapture(events: CaptureEvents): Promise<Capture> {
   }
   const source = context.createMediaStreamSource(stream);
   const tap = new AudioWorkletNode(context, "omp-pcm-tap");
+  // The level, apart from the pieces: the worklet hands over 4096 samples at a time (85 ms at 48 kHz), too late and
+  // too seldom for a level that follows the voice; an analyser holds the newest samples, read every frame.
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 1024;
+  const recent = new Float32Array(analyser.fftSize);
   const resampler = new Resampler(context.sampleRate);
   const cutter = new PieceCutter();
   let ended = false;
-  let level = 0;
-  let lastLevelAt = 0;
   tap.port.onmessage = (message: MessageEvent<Float32Array>) => {
     if (ended) return;
-    const block = message.data;
-    let peak = 0;
-    for (let i = 0; i < block.length; i++) peak = Math.max(peak, Math.abs(block[i] ?? 0));
-    level = Math.max(peak, level * 0.6);
-    const now = performance.now();
-    if (now - lastLevelAt > 80) {
-      lastLevelAt = now;
-      events.onLevel(Math.min(1, level * 1.6));
-    }
-    for (const piece of cutter.push(resampler.push(block))) events.onPiece(piece);
+    for (const piece of cutter.push(resampler.push(message.data))) events.onPiece(piece);
   };
   source.connect(tap);
+  source.connect(analyser);
   const end = (): Int16Array => {
     if (ended) return new Int16Array(0);
     ended = true;
     tap.port.onmessage = null;
     source.disconnect();
     tap.disconnect();
+    analyser.disconnect();
     for (const track of stream.getTracks()) track.stop();
     void context.close();
     return cutter.flush();
@@ -90,5 +103,13 @@ export async function startCapture(events: CaptureEvents): Promise<Capture> {
   };
   track?.addEventListener("ended", stopped);
   track?.addEventListener("mute", stopped);
-  return { stop: end, peek: () => cutter.peek() };
+  return {
+    stop: end,
+    peek: () => cutter.peek(),
+    level: () => {
+      if (ended) return 0;
+      analyser.getFloatTimeDomainData(recent);
+      return loudness(recent);
+    },
+  };
 }

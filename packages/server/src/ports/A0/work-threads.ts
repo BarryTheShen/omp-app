@@ -21,6 +21,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortRegistration } from "../../registry/ports";
+import { stillNeeds } from "../../threads/agent";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 
 /** Where a thread's notices come from in a chat. */
@@ -97,12 +98,8 @@ export function openedNotice(
     ...asked,
     ...imagesLine(images),
     "",
-    ...(kind === "new"
-      ? [
-          "It has no kind yet: give it the one that fits (thread_update with kind: bug, feature, task or question) as you take it up.",
-          "",
-        ]
-      : []),
+    // What it needs first: a kind (opened as `new`) and a name (titled with the start of the message).
+    ...(stillNeeds(summary) === null ? [] : [stillNeeds(summary) as string, ""]),
     `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }
@@ -138,6 +135,11 @@ export function stateNotice(summary: WorkThreadSummary): string {
 /** What a chat is told when the person gives one of its threads a kind by hand. */
 export function kindNotice(summary: WorkThreadSummary): string {
   return `${named(summary)}: the person made it a ${summary.kind}. Keep that kind; do not change it.`;
+}
+
+/** What a chat is told when the person renames one of its threads. */
+export function titleNotice(summary: WorkThreadSummary): string {
+  return `Thread ${summary.id}: the person renamed it "${summary.title}". Keep that name; do not rename it.`;
 }
 
 /** An answer's lines: the one choice alone, else each as a list item, then the written answer and the note. */
@@ -318,18 +320,25 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           text,
           to,
           images = [],
+          fromMessage,
         } = args as {
           title: string;
           kind: WorkThreadKind;
           text: string;
           to: WorkThreadTarget;
           images?: readonly WorkThreadImageUpload[];
+          fromMessage?: boolean;
         };
         const owner =
           to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
         if (to.kind === "main" && owner === null)
           throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
-        const summary = await store.open({ title, kind, text, owner }, PERSON, images);
+        const summary = await store.open(
+          // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
+          { title, kind, text, owner, fromMessage: fromMessage === true },
+          PERSON,
+          images,
+        );
         const first = store.read(summary.id)?.entries[0];
         const sent = sentImages(
           summary.id,
@@ -442,6 +451,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (chat !== null) await deliverTo(chat, kindNotice(summary));
         return summary;
       }),
+    setTitle: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, title } = args as { id: string; title: string };
+        const before = found(id);
+        if (before.title === title && before.named === "person") return before;
+        const { summary } = await store.post(before.id, { type: "title", title }, PERSON);
+        // Its chat hears of it, so it keeps the person's name rather than naming the thread again.
+        const chat = chatOf(summary);
+        if (chat !== null) await deliverTo(chat, titleNotice(summary));
+        return summary;
+      }),
     setTags: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, tags } = args as { id: string; tags: string[] };
@@ -480,7 +500,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const parsed = WorkThreadHook.safeParse(args);
       if (!parsed.success)
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
-      const { id, step, text, kind, close } = parsed.data;
+      const { id, step, text, kind, title, close } = parsed.data;
       let summary = found(id);
       if (step !== undefined) {
         const progress = summary.progress;
@@ -506,6 +526,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         summary = (await store.post(summary.id, { type: "update", text }, APP)).summary;
       if (kind !== undefined && summary.kind !== kind)
         summary = (await store.post(summary.id, { type: "kind", kind }, APP)).summary;
+      // A name the person gave stands, as it does against a chat's.
+      if (title !== undefined && summary.title !== title && summary.named !== "person")
+        summary = (await store.post(summary.id, { type: "title", title }, APP)).summary;
       if (close === true && summary.state !== "closed")
         summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
       return summary;

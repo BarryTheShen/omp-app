@@ -44,7 +44,11 @@ export function AgentView({
   const running = isRunning(agent);
   const { entries, error } = useAgentTranscript(chat, agent.sessionFile, running);
   const groupKeys = useRef(new Map<string, string>()).current;
-  const snapshot = useMemo(() => transcriptOnly(entries, running), [entries, running]);
+  // The whole transcript is read from its start (`useAgentTranscript`): nothing older is left to load.
+  const snapshot = useMemo(
+    () => transcriptOnly(entries, running, { hasOlder: false, olderLoad: "idle" }),
+    [entries, running],
+  );
   const rows = useMemo(
     () => workingInGroup(groupToolRuns(buildRows(snapshot), groupKeys)),
     [snapshot, groupKeys],

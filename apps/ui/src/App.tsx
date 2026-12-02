@@ -67,6 +67,7 @@ import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { SidePaneContext } from "./panels/SidePane";
 import { newIn, useWorkbenchWaiting, useWorkThreadList } from "./panels/workbench/threads";
+import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
@@ -346,6 +347,18 @@ function Shell({
   useEffect(
     () =>
       traceViewport((trace) => {
+        client
+          .port(AppPort)
+          .reportClientTrace(trace)
+          .catch(() => undefined);
+      }),
+    [client],
+  );
+  // How smoothly a resize follows the pointer (a pane divider, the side panel's included, or the chat list's edge),
+  // measured on each drag and kept in the server's debug log.
+  useEffect(
+    () =>
+      traceDrags((trace) => {
         client
           .port(AppPort)
           .reportClientTrace(trace)

@@ -612,6 +612,7 @@ export function TranscriptList({
   host,
   label = "Transcript",
   edge = false,
+  beginning = "Beginning of the chat",
   place,
 }: {
   readonly snapshot: ChatSnapshot;
@@ -628,10 +629,12 @@ export function TranscriptList({
   /** The list's name for a screen reader. */
   readonly label?: string;
   /**
-   * A chat's transcript shows its top: Loading earlier messages while older entries are left to read, Try again once
-   * a read of them failed, and the chat's beginning once its first entry is shown. An agent's log does not.
+   * The transcript shows its top: Loading earlier messages while older entries are left to read, Try again once a read
+   * of them failed, and its beginning once its first entry is shown.
    */
   readonly edge?: boolean;
+  /** The words at its beginning: a chat's, or an agent's log's. */
+  readonly beginning?: string;
   /** The chat's id: going back to it shows the place the reader left it (`places`); none for an unsaved chat. */
   readonly place?: string | null;
 }): ReactNode {
@@ -986,7 +989,7 @@ export function TranscriptList({
             >
               {!hasOlder ? (
                 <span>
-                  Beginning of the chat
+                  {beginning}
                   {began !== null && !Number.isNaN(began.getTime())
                     ? ` · ${START_DATE.format(began)}`
                     : ""}

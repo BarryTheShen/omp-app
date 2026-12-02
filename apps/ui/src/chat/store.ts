@@ -274,9 +274,16 @@ const EMPTY: ChatSnapshot = {
   roleTrack: null,
 };
 
-/** A transcript to draw that is not a live chat (a subagent's, in the Agent Hub): its entries, and whether it runs. */
-export function transcriptOnly(entries: readonly SessionEntry[], working: boolean): ChatSnapshot {
-  return { ...EMPTY, entries, working, phase: "live" };
+/**
+ * A transcript to draw that is not a live chat (a subagent's, in the Agent Hub): its entries, whether it runs, and
+ * whether older entries are left to read (and the read of them).
+ */
+export function transcriptOnly(
+  entries: readonly SessionEntry[],
+  working: boolean,
+  older: { readonly hasOlder: boolean; readonly olderLoad: OlderLoad },
+): ChatSnapshot {
+  return { ...EMPTY, entries, working, phase: "live", ...older };
 }
 
 /** omp's job frame: a backgrounded command's report on the call that started it, with the job's state (`details.async`). */

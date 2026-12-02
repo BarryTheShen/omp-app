@@ -28,7 +28,12 @@ import {
 } from "./paths";
 import { LISTING_READ_LIMITS, REFRESH_READ_LIMITS, ReadBudget } from "./read-budget";
 import { createSubagentScanCache, type SubagentScanCache } from "./subagent-cache";
-import { readSubagentPage, type SubagentPage, subagentTranscriptPath } from "./subagent-read";
+import {
+  readSubagentBefore,
+  readSubagentPage,
+  type SubagentPage,
+  subagentTranscriptPath,
+} from "./subagent-read";
 import { collectSubagentTranscripts, type WorkerLeaseProbe } from "./subagents";
 import { readSessionHeader, type SessionSummary, summarizeSessionFile } from "./summary";
 import {
@@ -1009,13 +1014,19 @@ export class SessionFileStore {
     return { sessionFile, transcripts: collection.subagents };
   }
 
-  /** One page of a worker transcript the chat's listing names, from a byte cursor. Read only. */
-  async readSubagent(args: {
-    readonly sessionFile: string;
-    readonly fromByte?: number;
-  }): Promise<SubagentPage> {
+  /**
+   * One page of a worker transcript the chat's listing names: forward from a byte cursor, or backward with `maxBytes`
+   * (before `before`, or before the end of its last complete line). Read only.
+   */
+  async readSubagent(
+    args:
+      | { readonly sessionFile: string; readonly fromByte?: number }
+      | { readonly sessionFile: string; readonly before?: number; readonly maxBytes: number },
+  ): Promise<SubagentPage> {
     const file = await subagentTranscriptPath(this.sessionsRoot, args.sessionFile);
-    return readSubagentPage(file, args.fromByte ?? 0);
+    return "maxBytes" in args
+      ? readSubagentBefore(file, args.before, args.maxBytes)
+      : readSubagentPage(file, args.fromByte ?? 0);
   }
 
   /** Lower-level helper useful to tests and adapters that need parse diagnostics. */

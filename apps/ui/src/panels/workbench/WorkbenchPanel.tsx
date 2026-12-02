@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import {
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
+  WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadId,
@@ -29,6 +30,7 @@ import {
   type LucideIcon,
   MessageCircleQuestionMark,
   Newspaper,
+  Pencil,
   Plus,
   Sparkles,
   Tag,
@@ -72,6 +74,7 @@ import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCar
 import { useKeptText, useKeptValue } from "./kept";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
+import { ThreadTitle } from "./ThreadTitle";
 import {
   afterSend,
   FILTERS,
@@ -400,6 +403,8 @@ function WorkbenchMessage({
         ...message,
         // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
         kind: "new",
+        // Its title is the start of the message: the chat that takes it names it.
+        fromMessage: true,
         to: { kind: "chat", threadId: here },
         ...uploadsOf(going),
       })
@@ -812,10 +817,13 @@ export function ThreadView({
           title joins the row and the actions sit in ⋯. */}
         <div className="flex min-w-0 items-center gap-1">
           {back}
-          <h2
-            className={`min-w-0 flex-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1 sm:hidden ${folded ? "truncate" : "line-clamp-2"}`}
-          >
-            {summary.title}
+          <h2 className="min-w-0 flex-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1 sm:hidden">
+            <ThreadTitle
+              title={summary.title}
+              disabled={busy || summary.kind === "briefing"}
+              className={folded ? "truncate" : "line-clamp-2"}
+              onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
+            />
           </h2>
           <span className="flex-1 max-sm:hidden" />
           {/* Its chat opens from elsewhere (the dashboard, another chat's link), not from inside that chat. */}
@@ -894,7 +902,11 @@ export function ThreadView({
           </DropdownMenu>
         </div>
         <h2 className="px-1 text-[0.9375rem] leading-snug font-semibold break-words text-t1 max-sm:hidden">
-          {summary.title}
+          <ThreadTitle
+            title={summary.title}
+            disabled={busy || summary.kind === "briefing"}
+            onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
+          />
         </h2>
         <div
           className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "max-sm:hidden" : ""}`}
@@ -1138,6 +1150,8 @@ function eventText(
         icon: Tag,
         text: entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
       };
+    case "title":
+      return { icon: Pencil, text: `named it “${entry.title}”` };
     default:
       return null;
   }
@@ -1373,6 +1387,14 @@ export function AskCard({
     const inChat = records.some(
       (record) => ask?.answers.get(record.questionId)?.note === WORK_THREAD_ANSWERED_IN_CHAT,
     );
+    // A question its chat took back (`thread_resolve` with `withdraw`): no answer of the person's, the chat's reason.
+    const reasonOf = (answer: WorkThreadAnswer | undefined): string | null =>
+      answer?.skipped === true && answer.note?.startsWith(WORK_THREAD_WITHDRAWN) === true
+        ? answer.note.slice(WORK_THREAD_WITHDRAWN.length).trim()
+        : null;
+    const allWithdrawn = records.every(
+      (record) => reasonOf(ask?.answers.get(record.questionId)) !== null,
+    );
     // Done: each question in its own words with what went to the chat, on a quiet card (only its mark green), so a
     // finished ask never outshouts one that still waits.
     return (
@@ -1382,21 +1404,29 @@ export function AskCard({
       >
         <span className="flex items-center gap-1.5 text-xs font-medium text-t2">
           <CircleCheck className="size-3.5 text-ok-ink" />
-          {inChat ? "Answered (in the chat)" : "Answered"}
+          {allWithdrawn ? "Withdrawn" : inChat ? "Answered (in the chat)" : "Answered"}
         </span>
         {records.map((record) => {
           const answer = ask?.answers.get(record.questionId);
+          const reason = reasonOf(answer);
           const said =
-            answer === undefined || answer.skipped
-              ? "Skipped"
-              : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
-                  "; ",
-                );
-          // The note that went with the answer, as the chat got it; not the mark of an answer given in the chat.
+            reason !== null
+              ? "Withdrawn"
+              : answer === undefined || answer.skipped
+                ? "Skipped"
+                : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
+                    "; ",
+                  );
+          // The note that went with the answer, as the chat got it (a withdrawn one's reason); not the mark of an answer
+          // given in the chat.
           const note =
-            answer === undefined || answer.skipped || answer.note === WORK_THREAD_ANSWERED_IN_CHAT
-              ? undefined
-              : answer.note;
+            reason !== null
+              ? reason
+              : answer === undefined ||
+                  answer.skipped ||
+                  answer.note === WORK_THREAD_ANSWERED_IN_CHAT
+                ? undefined
+                : answer.note;
           return (
             <div key={record.id} className="flex flex-col gap-0.5">
               <span className="text-xs text-t3">{record.question}</span>
