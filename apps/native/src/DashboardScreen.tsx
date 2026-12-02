@@ -4,29 +4,40 @@
  * here.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, ThreadId, WorkspaceRelativePath } from "@omp-app/contracts";
+import type {
+  FolderPath,
+  ThreadId,
+  WorkspaceRelativePath,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { ChatsPart } from "./dashboard/ChatsPart";
 import { OverviewPart } from "./dashboard/OverviewPart";
 import { QuestionsPart } from "./dashboard/QuestionsPart";
 import { colors } from "./theme";
+import { WorkbenchScreen } from "./WorkbenchScreen";
 
-const PARTS = ["Overview", "Questions", "Chats"] as const;
+const PARTS = ["Overview", "Workbench", "Questions", "Chats"] as const;
 type Part = (typeof PARTS)[number];
 
 export function DashboardScreen({
   client,
   onOpenChat,
+  onOpenThread,
   onOpenFile,
 }: {
   client: AppClient;
   onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
+  /** A thread, with the folder of the chat that owns it (where its file links start). */
+  onOpenThread: (thread: WorkThreadSummary, folder: FolderPath | null) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const [part, setPart] = useState<Part>("Overview");
   const running = useRunningChats(client);
+  const { list } = useWorkThreadList(client);
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -48,15 +59,33 @@ export function DashboardScreen({
           </Pressable>
         ))}
       </ScrollView>
-      <ScrollView key={part} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-        {part === "Overview" ? <OverviewPart client={client} running={running} /> : null}
-        {part === "Questions" ? (
-          <QuestionsPart client={client} onOpenChat={onOpenChat} onOpenFile={onOpenFile} />
-        ) : null}
-        {part === "Chats" ? (
-          <ChatsPart client={client} running={running} onOpenChat={onOpenChat} />
-        ) : null}
-      </ScrollView>
+      {part === "Workbench" ? (
+        <WorkbenchScreen
+          client={client}
+          chatId={null}
+          onOpenChat={onOpenChat}
+          onOpen={(thread) =>
+            onOpenThread(
+              thread,
+              list?.chats?.find((each) => each.threadId === thread.owner)?.folder ?? null,
+            )
+          }
+        />
+      ) : (
+        <ScrollView
+          key={part}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+        >
+          {part === "Overview" ? <OverviewPart client={client} running={running} /> : null}
+          {part === "Questions" ? (
+            <QuestionsPart client={client} onOpenChat={onOpenChat} onOpenFile={onOpenFile} />
+          ) : null}
+          {part === "Chats" ? (
+            <ChatsPart client={client} running={running} onOpenChat={onOpenChat} />
+          ) : null}
+        </ScrollView>
+      )}
     </View>
   );
 }

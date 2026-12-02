@@ -45,9 +45,12 @@ export function ThreadScreen({
 }: {
   client: AppClient;
   id: WorkThreadSummary["id"];
-  /** The chat the Workbench was opened from. */
-  chatId: ThreadId;
-  /** That chat's folder: a thread it owns opens its file links there. */
+  /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
+  chatId: ThreadId | null;
+  /**
+   * Where a thread's file links start: that chat's folder (used only for a thread it owns), or from the dashboard the
+   * folder of the chat that owns the thread.
+   */
   folder: FolderPath | null;
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenChat: (threadId: ThreadId) => void;
@@ -75,7 +78,7 @@ export function ThreadScreen({
   };
 
   return (
-    <LinkPlace folder={owner === chatId ? folder : null} onOpenFile={onOpenFile}>
+    <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
       <KeyboardAvoidingView
         style={styles.screen}
         behavior="padding"

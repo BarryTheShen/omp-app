@@ -52,8 +52,8 @@ export function ThreadHead({
   entries: readonly WorkThreadEntry[];
   /** Workbench's whole list: the parent's title, the sub-threads, the tags in use. */
   threads: readonly WorkThreadSummary[];
-  /** The chat the Workbench was opened from. */
-  chatId: ThreadId;
+  /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
+  chatId: ThreadId | null;
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenChat: (threadId: ThreadId) => void;
 }) {

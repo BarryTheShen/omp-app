@@ -2,10 +2,16 @@
  * One chat's Workbench, as the omp app's: its threads on Open and Closed tabs (open ones that wait on you first), each
  * marked by its kind and lit amber when it waits on you or in the accent with news, how far its work is and its
  * sub-threads under it; a search (words, or kind:bug tag:ios is:waiting, which the Filter menu writes); New thread; and
- * a box at the foot that opens a thread from what is typed.
+ * a box at the foot that opens a thread from what is typed. On the dashboard (no chat): every chat's threads under the
+ * chat's name with Open chat, a menu to show one chat, and the day's briefing on top.
  */
 import type { AppClient } from "@omp-app/client";
-import { type ThreadId, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
+import {
+  type FolderPath,
+  type ThreadId,
+  type WorkThreadSummary,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import { useMemo, useState } from "react";
 import {
@@ -44,34 +50,97 @@ import {
 import { KINDS, kindLabel, tagsInUse, titleOf } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { NewThreadSheet } from "./NewThreadSheet";
+import { Md } from "./Rows";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { KindMark, litTint, ProgressLine } from "./threadMarks";
+
+const WHEN = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+type Item =
+  | { readonly type: "head"; readonly owner: ThreadId | null }
+  | { readonly type: "thread"; readonly thread: WorkThreadSummary; readonly under: boolean };
 
 export function WorkbenchScreen({
   client,
   chatId,
   onOpen,
+  onOpenChat,
 }: {
   client: AppClient;
-  chatId: ThreadId;
+  /** The chat whose Workbench this is; null for every chat's (the dashboard). */
+  chatId: ThreadId | null;
   onOpen: (thread: WorkThreadSummary) => void;
+  /** Open chat, beside a chat's name on the dashboard. */
+  onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
   const { list, missing } = useWorkThreadList(client);
   const now = useMinute();
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
+  // On the dashboard: the one chat shown (undefined: every chat; null: the threads no chat owns).
+  const [only, setOnly] = useState<ThreadId | null | undefined>(undefined);
+  const every = chatId === null;
   const query = useMemo(() => parseQuery(text), [text]);
   const found = useThreadSearch(client, query.words);
   const own = useMemo(
-    () => (list?.threads ?? []).filter((thread) => thread.owner === chatId),
-    [list, chatId],
+    () =>
+      (list?.threads ?? []).filter((thread) =>
+        every ? only === undefined || thread.owner === only : thread.owner === chatId,
+      ),
+    [list, chatId, every, only],
   );
   const matched = emptyQuery(query)
     ? own
     : own.filter((thread) => matchesQuery(thread, query, found));
   const rows = nested(filtered(matched, tab));
+  const nameOf = (owner: ThreadId | null): string =>
+    owner === null
+      ? "No chat"
+      : (list?.chats?.find((each) => each.threadId === owner)?.title ?? "A chat");
+  const folderOf = (owner: ThreadId): FolderPath | null =>
+    list?.chats?.find((each) => each.threadId === owner)?.folder ?? null;
+  // On the dashboard each chat's threads go under its name, the chats in the order their first thread comes.
+  const items: Item[] = [];
+  if (every) {
+    const groups = new Map<ThreadId | null, Item[]>();
+    for (const row of rows) {
+      const group = groups.get(row.thread.owner) ?? [];
+      if (group.length === 0) groups.set(row.thread.owner, group);
+      group.push({ type: "thread", thread: row.thread, under: row.under });
+    }
+    for (const [owner, group] of groups) items.push({ type: "head", owner }, ...group);
+  } else
+    for (const row of rows) items.push({ type: "thread", thread: row.thread, under: row.under });
+
+  const chatMenu = () => {
+    const owners = [...new Set((list?.threads ?? []).map((thread) => thread.owner))];
+    const options: { label: string; pick: ThreadId | null | undefined }[] = [
+      { label: "Every chat", pick: undefined },
+      ...owners.map((owner) => ({ label: nameOf(owner), pick: owner })),
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: "Show",
+        options: [
+          ...options.map((one) => `${one.pick === only ? "✓ " : ""}${one.label}`),
+          "Cancel",
+        ],
+        cancelButtonIndex: options.length,
+      },
+      (index) => {
+        const chosen = options[index];
+        if (chosen !== undefined) setOnly(chosen.pick);
+      },
+    );
+  };
 
   const filterMenu = () => {
     const tags = tagsInUse(own);
@@ -105,6 +174,7 @@ export function WorkbenchScreen({
     words: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
+    if (chatId === null) return;
     const made = threadFromMessage(words);
     const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
     const summary = await client.port(WorkThreadsPort).open({
@@ -154,14 +224,25 @@ export function WorkbenchScreen({
         >
           <Icon name="line.3.horizontal.decrease.circle" size={20} color={colors.text} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New thread"
-          onPress={() => setCreating(true)}
-          hitSlop={8}
-        >
-          <Icon name="plus.circle" size={20} color={colors.text} />
-        </Pressable>
+        {every ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Show: ${only === undefined ? "Every chat" : nameOf(only)}`}
+            onPress={chatMenu}
+            hitSlop={8}
+          >
+            <Icon name="bubble.left.and.bubble.right" size={20} color={colors.text} />
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New thread"
+            onPress={() => setCreating(true)}
+            hitSlop={8}
+          >
+            <Icon name="plus.circle" size={20} color={colors.text} />
+          </Pressable>
+        )}
       </View>
       <View style={styles.tabs} accessibilityRole="tablist">
         {FILTERS.map((name) => (
@@ -178,21 +259,52 @@ export function WorkbenchScreen({
           </Pressable>
         ))}
       </View>
-      <FlashList
-        data={rows}
-        keyExtractor={(row) => row.thread.id}
+      <FlashList<Item>
+        data={items}
+        keyExtractor={(item) =>
+          item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
+        }
+        getItemType={(item) => item.type}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        ListHeaderComponent={
+          every ? (
+            <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
+          ) : null
+        }
         ListEmptyComponent={
           <Text style={styles.empty}>
             {emptyQuery(query)
-              ? tab === "Open"
-                ? "No open thread in this chat."
-                : "No closed thread in this chat."
+              ? every
+                ? `No ${tab.toLowerCase()} threads.`
+                : tab === "Open"
+                  ? "No open thread in this chat."
+                  : "No closed thread in this chat."
               : `No ${tab.toLowerCase()} thread matches.`}
           </Text>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item: entry }) => {
+          if (entry.type === "head") {
+            const owner = entry.owner;
+            return (
+              <View style={styles.group}>
+                <Text style={styles.groupName} numberOfLines={1}>
+                  {nameOf(owner)}
+                </Text>
+                {owner === null || onOpenChat === undefined ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open chat ${nameOf(owner)}`}
+                    onPress={() => onOpenChat(owner, folderOf(owner))}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.openChat}>Open chat</Text>
+                  </Pressable>
+                )}
+              </View>
+            );
+          }
+          const item = entry;
           const thread = item.thread;
           const waiting = waitsOnYou(thread);
           const lit = litOf(waiting, isNew(thread));
@@ -250,25 +362,57 @@ export function WorkbenchScreen({
           );
         }}
       />
-      <ThreadBox
-        label="Message the Workbench"
-        placeholder="Tell this chat what you want…"
-        sendLabel="Open a thread for it"
-        hint="Opens a thread"
-        onSend={openFromMessage}
-        testID="workbench-message"
-      />
-      <NewThreadSheet
-        client={client}
-        chatId={chatId}
-        visible={creating}
-        onClose={() => setCreating(false)}
-        onOpened={(summary) => {
-          setCreating(false);
-          onOpen(summary);
-        }}
-      />
+      {chatId === null ? null : (
+        <>
+          <ThreadBox
+            label="Message the Workbench"
+            placeholder="Tell this chat what you want…"
+            sendLabel="Open a thread for it"
+            hint="Opens a thread"
+            onSend={openFromMessage}
+            testID="workbench-message"
+          />
+          <NewThreadSheet
+            client={client}
+            chatId={chatId}
+            visible={creating}
+            onClose={() => setCreating(false)}
+            onOpened={(summary) => {
+              setCreating(false);
+              onOpen(summary);
+            }}
+          />
+        </>
+      )}
     </KeyboardAvoidingView>
+  );
+}
+
+/** The day's briefing over every chat's threads, as the server wrote it at 9:00. */
+function Briefing({
+  briefing,
+  only,
+}: {
+  briefing: { at: number; text: string } | null | undefined;
+  /** The chat shown alone, if one is. */
+  only: string | null;
+}) {
+  if (briefing === undefined) return null;
+  return (
+    <View style={styles.briefing}>
+      <Text style={styles.groupName}>Briefing</Text>
+      {briefing === null ? (
+        <Text style={styles.meta}>
+          No briefing yet: the first is written at 9:00 in the morning, server time.
+        </Text>
+      ) : (
+        <>
+          <Text style={styles.meta}>Written {WHEN.format(briefing.at)}</Text>
+          <Md text={briefing.text} />
+        </>
+      )}
+      {only === null ? null : <Text style={styles.meta}>Showing {only}'s threads.</Text>}
+    </View>
   );
 }
 
@@ -322,4 +466,21 @@ const styles = StyleSheet.create({
   waits: { color: colors.warning, fontSize: 13, fontWeight: "600" },
   meta: { color: colors.muted, fontSize: 13, paddingLeft: 22 },
   last: { color: colors.muted, fontSize: 14, paddingLeft: 22 },
+  group: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 6,
+  },
+  groupName: { flex: 1, color: colors.text, fontSize: 15, fontWeight: "700" },
+  openChat: { color: colors.accent, fontSize: 14, fontWeight: "600" },
+  briefing: {
+    gap: 6,
+    margin: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
 });

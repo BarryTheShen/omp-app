@@ -42,7 +42,8 @@ type Screens = {
   Thread: {
     readonly id: WorkThreadSummary["id"];
     readonly title: string;
-    readonly chatId: ThreadId;
+    /** The chat the Workbench was opened from; null from the dashboard. */
+    readonly chatId: ThreadId | null;
     /** The folder of the chat the Workbench was opened from. */
     readonly folder: FolderPath | null;
   };
@@ -392,6 +393,14 @@ export function Navigator({
                         navigation.popToTop();
                       }}
                       onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                      onOpenThread={(thread, folder) =>
+                        navigation.push("Thread", {
+                          id: thread.id,
+                          title: thread.title,
+                          chatId: null,
+                          folder,
+                        })
+                      }
                     />,
                   )
                 }

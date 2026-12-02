@@ -1,5 +1,6 @@
 # The dashboard, from the gauge at the foot of the chat list: Overview (spending, chats by what they do, Statistics),
-# Questions from every chat, and the running chats with Pause or Continue and Open.
+# every chat's Workbench (the briefing, threads under their chat's name; a thread opens over it), Questions from every
+# chat, and the running chats with Pause or Continue and Open.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -20,6 +21,25 @@ appId: app.ompapp.native
     element: "Statistics"
     direction: DOWN
 - takeScreenshot: f13-overview
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Briefing"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- takeScreenshot: f13-workbench
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible: "Open its chat"
+    timeout: 20000
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Briefing"
+    timeout: 10000
 - tapOn: "Questions"
 - extendedWaitUntil:
     visible: "No chat is stopped waiting for you.*|Questions from .*"
