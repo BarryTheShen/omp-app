@@ -31,6 +31,9 @@ export const EditContext = createContext<((entryId: string) => void) | null>(nul
 /** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
 export const ShellStopContext = createContext<(() => void) | null>(null);
 
+/** A message's menu opens after a hold this long: iOS's own context-menu hold, so a slow drag scrolls instead. */
+const LONG_PRESS_MS = 500;
+
 const markdownStyle: MarkdownStyle = {
   paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
   h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
@@ -134,7 +137,7 @@ function Reply({
       style={styles.reply}
       disabled={words === ""}
       onLongPress={() => openMessageMenu(words, selectText)}
-      delayLongPress={350}
+      delayLongPress={LONG_PRESS_MS}
     >
       {message.content.map((block, index) => {
         const key = `${index}`;
@@ -256,7 +259,7 @@ function UserMessage({
         accessible={false}
         style={styles.user}
         onLongPress={() => openMessageMenu(text, selectText, onEdit)}
-        delayLongPress={350}
+        delayLongPress={LONG_PRESS_MS}
       >
         {text.trim() === "" ? null : <Text style={styles.userText}>{text}</Text>}
         {files.map((file) => (

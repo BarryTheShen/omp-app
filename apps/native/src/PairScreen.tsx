@@ -173,9 +173,9 @@ export function PairScreen({
           <Text style={styles.note}>
             Make a code on the server with omp-app pair, or in Settings → Devices.
           </Text>
+          {/* The field keeps its own text (no `value`): a controlled field drops keys typed fast, as a code often is. */}
           <TextInput
             style={styles.field}
-            value={code}
             onChangeText={setCode}
             placeholder="One-time code"
             placeholderTextColor={colors.muted}
