@@ -15,7 +15,7 @@ import {
 	splitAttached,
 	splitHostContext,
 } from "@omp-app/contracts";
-import { contentText, deliveredText, describeNotice, jobRows } from "../../lib/notices";
+import { contentText, deliveredText, describeNotice, jobRows, noticeFolds, noticeStart } from "../../lib/notices";
 import type { ToolRenderHost } from "../../tool-render";
 import { Markdown, StreamingMarkdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
@@ -378,20 +378,10 @@ function CustomBody({
 	return <Note customType={customType} details={details} content={content} />;
 }
 
-/** A note's text longer than this, in characters or lines, starts folded (`Note`). */
-const NOTE_FOLD_CHARS = 280;
-const NOTE_FOLD_LINES = 3;
-
-/** The folded note's first line with words, its Markdown marks left out, for after its heading. */
-function firstLineOf(text: string): string {
-	const line = text.split("\n").find(each => each.trim() !== "") ?? "";
-	return line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+/, "").replace(/[*_`]/g, "").trim();
-}
-
 /**
- * omp-app: one of omp's messages from its details. A long one (an agent's message of more than a few lines) starts
- * folded: its heading and the start of its first line, a button that opens the rest and folds it again; the pane's fold
- * of tool output (`FoldContext.tools`) opens and folds it too. A short one shows whole.
+ * omp-app: one of omp's messages from its details. One longer than a short line (an agent's message, a Workbench
+ * notice) starts folded: its heading and its line (`noticeStart`), a button that opens the rest and folds it again; the
+ * pane's fold of tool output (`FoldContext.tools`) opens and folds it too. A short one shows whole.
  */
 function Note({
 	customType,
@@ -409,9 +399,7 @@ function Note({
 	}, [fold.epoch, fold.open]);
 	const note = describeNotice(customType, details, contentText(content));
 	const images = typeof content === "string" ? [] : content.filter(block => block.type === "image");
-	const folds =
-		note.whole !== true &&
-		(note.body.length > NOTE_FOLD_CHARS || note.body.split("\n").length > NOTE_FOLD_LINES);
+	const folds = noticeFolds(note);
 	return (
 		<div className="tr-custom" data-custom-type={customType}>
 			{!note.known && <span className="tr-chip">{customType}</span>}
@@ -419,7 +407,7 @@ function Note({
 				<button type="button" className="tr-note-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
 					<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 					<span className="tr-note-head">{note.heading ?? "Message"}</span>
-					{!open && <span className="tr-note-start">{firstLineOf(note.body)}</span>}
+					{!open && <span className="tr-note-start">{noticeStart(note.body)}</span>}
 				</button>
 			) : (
 				note.heading !== undefined && <span className="tr-note-head">{note.heading}</span>

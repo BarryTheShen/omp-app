@@ -105,6 +105,10 @@ realTest.describe("Workbench", () => {
 
       // The chat gets both answers together, as a notice from Workbench, never as the person's message.
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
+      // A notice starts folded to its heading and one line: the thread's title and the start of what was written.
+      const answers = transcript(page).getByRole("button", { name: /^From Workbench/ }).last();
+      await expect(answers).toContainText('"Slow new chat"');
+      await answers.click();
       await expect(transcript(page)).toContainText(
         `Thread ${id} "Slow new chat": the person's answers to your questions:`,
       );
@@ -159,6 +163,7 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: Relay test" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
+      await transcript(page).getByRole("button", { name: /^From Workbench/ }).last().click();
       await expect(transcript(page)).toContainText(
         '"Relay test" (feature), opened by the person for this chat:',
       );
@@ -452,6 +457,7 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
+      await transcript(page).getByRole("button", { name: /^From Workbench/ }).last().click();
       await expect(transcript(page)).toContainText("The person sent an image with it");
       const timeline = thread.getByRole("list", { name: "Timeline" });
       // Each image is a button that opens it full size (the picture inside is the button's content, not a role of its own).

@@ -85,4 +85,21 @@ describe("a notice put into the chat by something other than the person", () => 
 		expect(html).toContain("tr-row--user");
 		expect(html).not.toContain("Scheduled wake-up");
 	});
+
+	test("a Workbench notice starts folded to the thread's title and the person's first words", () => {
+		const text = [
+			'Thread mx4e6ufuihfbk3 "React Native iPhone app": the person wrote:',
+			"",
+			"This can be removed like the progress thing. More space for text",
+			"",
+			"The person sent an image with it, kept at (open with your read tool when you need it): e149-1.jpg",
+			"",
+			"Reply in the thread, not in this chat (thread_update; its id: mx4e6ufuihfbk3).",
+		].join("\n");
+		const html = draw(userMessage(withAppNotice("thread", text)));
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).toContain("From Workbench");
+		expect(html).toContain("React Native iPhone app: This can be removed like the progress thing.");
+		expect(html).not.toContain("Reply in the thread");
+	});
 });

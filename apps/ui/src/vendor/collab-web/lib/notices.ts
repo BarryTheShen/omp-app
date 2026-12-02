@@ -113,8 +113,6 @@ export interface NoticeView {
 	readonly rows: readonly ProcessRow[];
 	/** Markdown under the heading. */
 	readonly body: string;
-	/** Shown whole however long: a notice's text is meant to be read (the person's answers among them). */
-	readonly whole?: boolean;
 }
 
 /** omp's cut for a tangent's work (`packages/tui/src/chat/background-tan-message.ts`): 56 characters, an ellipsis last. */
@@ -137,10 +135,7 @@ export function describeNotice(customType: string, details: unknown, text: strin
 		case "app-notice": {
 			// omp-app: a message put into the chat by something other than the person (`splitAppNotice`).
 			const source = said("source") ?? "";
-			return {
-				...note(APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`, text),
-				whole: true,
-			};
+			return note(APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`, text);
 		}
 		case "irc:incoming": {
 			const from = said("from");
@@ -205,4 +200,35 @@ export function describeNotice(customType: string, details: unknown, text: strin
 		default:
 			return { known: false, rows: [], body: withoutWrapper(text) };
 	}
+}
+
+/**
+ * omp-app: a notice of more than one line, or of one long one, starts folded to its heading and one line
+ * (`noticeStart`), on the web and on the phone alike: notices are not what the reader came to read, and whole they took
+ * a screen each (2026-12-02). One line of up to this many characters shows whole, as folded it would show the same.
+ */
+const FOLD_CHARS = 200;
+
+export function noticeFolds(note: NoticeView): boolean {
+	const body = note.body.trim();
+	return body.length > FOLD_CHARS || body.includes("\n");
+}
+
+/** The app's own lines in a Workbench notice, which say nothing about what was written (server `work-threads.ts`). */
+const THREAD_NOTICE_CHROME = /^(?:The person sent an? |Reply in the thread|Thread \S+ still has no )/;
+
+/**
+ * A folded notice's line: its first line with words, without Markdown marks. A Workbench notice's first line is the
+ * app's ("Thread <id> "<title>": the person wrote:"), so it reads as the thread's title and the first of their words.
+ */
+export function noticeStart(body: string): string {
+	const lines = body
+		.split("\n")
+		.map(line => line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+/, "").replace(/[*_`]/g, "").trim())
+		.filter(line => line !== "");
+	const first = lines[0] ?? "";
+	const thread = /^Thread \S+ "([^"]*)"/.exec(first);
+	if (thread === null) return first;
+	const said = lines.slice(1).find(line => !THREAD_NOTICE_CHROME.test(line));
+	return said === undefined ? thread[1] : `${thread[1]}: ${said}`;
 }
