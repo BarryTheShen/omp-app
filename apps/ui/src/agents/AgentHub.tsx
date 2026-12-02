@@ -20,6 +20,7 @@ import { type OlderLoad, transcriptOnly } from "../chat/store";
 import { type RowActions, TranscriptList } from "../chat/TranscriptList";
 import { AgentsPanel } from "../vendor/collab-web/components/agents/AgentsPanel";
 import { fmtCost, fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
+import { useAgentOpenTrace } from "./openTrace";
 import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
 /** How often a running subagent's transcript is read again. */
@@ -172,6 +173,7 @@ function AgentLog({
 }): ReactNode {
   const running = isRunning(agent);
   const log = useAgentTranscript(controller, agent.sessionFile, running);
+  useAgentOpenTrace(controller, log.loaded ? log.entries.length : null, running);
   const { entries, error } = log;
   const runTime = useRunTime(agent.progress?.durationMs, running);
   const [draft, setDraft] = useState("");
@@ -394,6 +396,8 @@ interface AgentLogRead {
   readonly hasOlder: boolean;
   readonly olderLoad: OlderLoad;
   readonly error: string | null;
+  /** Whether its first part has been read and shown. */
+  readonly loaded: boolean;
   /** Reads the next older part (the transcript asks near its top, and its Try again). */
   readonly loadOlder: () => void;
 }
@@ -420,14 +424,16 @@ function useAgentTranscript(
     readonly entries: readonly SessionEntry[];
     readonly hasOlder: boolean;
     readonly olderLoad: OlderLoad;
-  }>({ entries: [], hasOlder: false, olderLoad: "idle" });
+    readonly loaded: boolean;
+  }>({ entries: [], hasOlder: false, olderLoad: "idle", loaded: false });
   const [error, setError] = useState<string | null>(null);
   /** Where the lines read start (older reads end there) and end (new ones start there); null before the first read. */
   const read = useRef<LogPosition | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const publish = useCallback((): void => {
     const at = read.current;
-    if (at !== null) setShown({ entries: at.entries, hasOlder: at.start > 0, olderLoad: "idle" });
+    if (at !== null)
+      setShown({ entries: at.entries, hasOlder: at.start > 0, olderLoad: "idle", loaded: true });
   }, []);
 
   useEffect(() => {
