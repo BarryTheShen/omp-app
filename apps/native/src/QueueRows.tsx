@@ -77,13 +77,19 @@ export function QueueRows({
   );
 }
 
+/**
+ * omp's pause: how long, why when the app paused the chat (its usage pause: "At 95% of anthropic's 5-hour limit ·
+ * resumes at 14:01"), what waits, and Resume.
+ */
 export function PausedRow({
   pausedAt,
   held,
+  reason,
   onResume,
 }: {
   pausedAt: number;
   held: readonly string[];
+  reason?: string | undefined;
   onResume: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -96,12 +102,19 @@ export function PausedRow({
       <Icon name="pause.fill" size={12} color={colors.warning} />
       <Text style={styles.pausedHead}>Paused</Text>
       <Text style={styles.clock}>{pauseClock(now - pausedAt)}</Text>
-      <Text style={styles.pausedWords} numberOfLines={1}>
-        {held.length === 0
-          ? "Every agent holds at its next step"
-          : held.length === 1
-            ? "1 message waits"
-            : `${held.length} messages wait`}
+      <Text style={styles.pausedWords} numberOfLines={2}>
+        {[
+          reason,
+          held.length === 0
+            ? reason === undefined
+              ? "Every agent holds at its next step"
+              : undefined
+            : held.length === 1
+              ? "1 message waits"
+              : `${held.length} messages wait`,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" · ")}
       </Text>
       <Pressable
         accessibilityRole="button"

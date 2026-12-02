@@ -60,15 +60,21 @@ describe("asks", () => {
   });
 
   test("an approval's choices in omp's order: grants, their always, Approve Once, the session's, Deny", () => {
-    const prompt = {
+    const prompt: ApproveDialog["prompt"] = {
       compact: "Run bash?",
       full: "Run bash?\nls",
       session: "Allow for this session",
-      grants: [{ scope: "bash:ls", label: "Allow ls", alwaysLabel: "Always allow ls" }],
-    } as ApproveDialog["prompt"];
+      grants: [
+        {
+          scope: "folder",
+          label: "Allow in this folder",
+          alwaysLabel: "Always allow in this folder",
+        },
+      ],
+    };
     expect(approvalChoices(prompt).map((choice) => [choice.label, choice.kind])).toEqual([
-      ["Allow ls", "other"],
-      ["Always allow ls", "other"],
+      ["Allow in this folder", "other"],
+      ["Always allow in this folder", "other"],
       ["Approve Once", "once"],
       ["Allow for this session", "other"],
       ["Deny", "deny"],

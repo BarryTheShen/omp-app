@@ -19,7 +19,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   Image,
@@ -40,6 +40,7 @@ import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels
 import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
+import { holdReason } from "../../ui/src/chat/usagePause";
 import { AddSecretSheet } from "./AddSecretSheet";
 import {
   markersFor,
@@ -388,6 +389,12 @@ export function Composer({
     );
   }
 
+  // Paused by its usage pause: the paused row says at which limit and when the chat goes on, as the web's does.
+  const pauseReason = useSyncExternalStore(chat.store.subscribe, () => {
+    const usagePause = chat.store.getSnapshot().usagePause;
+    return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
+  });
+
   const keep = useRef(onDraft);
   keep.current = onDraft;
   useEffect(() => keep.current(text), [text]);
@@ -600,7 +607,7 @@ export function Composer({
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
       {pausedAt === null ? null : (
-        <PausedRow pausedAt={pausedAt} held={held} onResume={pauseOrResume} />
+        <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       <QueueRows queue={queue} onEdit={takeBack} />
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}

@@ -8,10 +8,12 @@ import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contra
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, useContext, useEffect } from "react";
+import { createContext, memo, useContext, useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
+import { workingClock } from "../../ui/src/chat/pauseClock";
 import type { GroupItem, ShellRunView, TranscriptRow } from "../../ui/src/chat/rows";
+import type { ChatActivity } from "../../ui/src/chat/store";
 import {
   contentText,
   deliveredText,
@@ -39,6 +41,9 @@ export const EditContext = createContext<((entryId: string) => void) | null>(nul
 
 /** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
 export const ShellStopContext = createContext<(() => void) | null>(null);
+
+/** What omp is doing now and since when (the store's `activity`): the working row shows it. */
+export const ActivityContext = createContext<ChatActivity | null>(null);
 
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
@@ -646,12 +651,7 @@ export const RowView = memo(function RowView({
       body = <Group items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
-      body = (
-        <View style={styles.callLine}>
-          <ActivityIndicator size="small" color={colors.muted} />
-          <Text style={styles.muted}>Working…</Text>
-        </View>
-      );
+      body = <WorkingLine />;
       break;
     case "failure":
       body = <FailureStrip error={row.error} latest={row.latest} />;
@@ -665,6 +665,27 @@ export const RowView = memo(function RowView({
   }
   return <View style={styles.row}>{body}</View>;
 });
+
+/** What omp is doing, as the web's working row says it: its step and how long it has been at it. */
+function WorkingLine() {
+  const activity = useContext(ActivityContext);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <View style={styles.callLine} accessibilityRole="summary">
+      <ActivityIndicator size="small" color={colors.muted} />
+      <Text style={styles.working} numberOfLines={1}>
+        {activity?.label ?? "Working"}
+      </Text>
+      {activity === null ? null : (
+        <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
+      )}
+    </View>
+  );
+}
 
 // Terminal colour and cursor codes; the row shows the text without them.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching the escape character is the point
@@ -765,6 +786,8 @@ const styles = StyleSheet.create({
   group: { gap: 2 },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
   muted: { color: colors.muted, fontSize: 14 },
+  working: { flexShrink: 1, color: colors.text, fontSize: 14 },
+  elapsed: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
   failed: { color: colors.danger },
   divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
