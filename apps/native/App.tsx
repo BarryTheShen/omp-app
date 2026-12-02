@@ -10,7 +10,8 @@ import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
-import { colors } from "./src/theme";
+import { colors, themeMode } from "./src/theme";
+import { useThemeSync } from "./src/useThemeSync";
 
 export default function App() {
   // undefined while the Keychain is read; null when the app is paired with no server.
@@ -57,7 +58,7 @@ export default function App() {
         ) : (
           <Connected server={server} onForget={forget} />
         )}
-        <StatusBar style="light" />
+        <StatusBar style={themeMode() === "light" ? "dark" : "light"} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -118,6 +119,8 @@ function Connected({
 
   // The link checked when the app comes back to the front and every 30 s while it is there (`linkWatch.ts`).
   useEffect(() => (client === null ? undefined : watchLink(client)), [client]);
+  // The look every device shares picks the theme; a new one shows after a reload (`useThemeSync`).
+  useThemeSync(client, server.origin);
 
   if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
   return (

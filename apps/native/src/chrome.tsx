@@ -6,7 +6,7 @@ import { BlurView } from "expo-blur";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { colors } from "./theme";
+import { colors, themeMode } from "./theme";
 
 export type IconName = SymbolViewProps["name"];
 
@@ -25,7 +25,11 @@ export function Icon({
 /** A frosted surface: what is under it shows through, blurred. */
 export function Glass({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
-    <BlurView intensity={50} tint="systemChromeMaterialDark" style={[styles.glass, style]}>
+    <BlurView
+      intensity={50}
+      tint={themeMode() === "light" ? "systemChromeMaterialLight" : "systemChromeMaterialDark"}
+      style={[styles.glass, style]}
+    >
       {children}
     </BlurView>
   );
@@ -48,7 +52,7 @@ export function TopFade({ height }: { height: number }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: the layers are fixed and never reorder
           key={at}
           intensity={FADE_EACH}
-          tint="dark"
+          tint={themeMode() === "light" ? "light" : "dark"}
           style={[styles.fadeLayer, { height: height * (1 - at / FADE_LAYERS) }]}
         />
       ))}

@@ -559,6 +559,19 @@ await step(
 );
 
 await step(
+  "M11: the look's theme: the shared look's dark theme set to Catppuccin Mocha shows on the phone after its reload (screenshots theme-*)",
+  async () => {
+    const store = port("AppLookStore");
+    const now = (await store.read?.({})) as { look: Record<string, unknown>; revision: unknown };
+    await store.set?.({
+      look: { ...now.look, themeMode: "dark", themeDark: "catppuccin-mocha" },
+      expectedRevision: now.revision,
+    });
+    return flow("m11-theme");
+  },
+);
+
+await step(
   "F14: Settings → Providers lists sign-in through the chat; Tools adds an MCP server with the form and removes it",
   async () => flow("f14-tools"),
 );

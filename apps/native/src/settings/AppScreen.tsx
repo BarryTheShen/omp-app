@@ -1,13 +1,14 @@
 /**
  * Settings → App, as the web app's App page (`apps/ui/src/settings/AppPage.tsx`) on a phone: the omp-app the server
- * runs and its updates, quick prompts, the server this iPhone is paired with, the omp the chats run on and its nightly
- * updates, search by meaning, the paired devices, sharing, and the debug log. The desktop's parts (look, keys, voice,
- * workspaces, the desktop app's own update) are not here.
+ * runs and its updates, the look's theme, quick prompts, the server this iPhone is paired with, the omp the chats run on
+ * and its nightly updates, search by meaning, the paired devices, sharing, and the debug log. The desktop's parts (keys,
+ * voice, workspaces, the desktop app's own update) are not here.
  */
 import type { AppClient } from "@omp-app/client";
 import { ScrollView, StyleSheet } from "react-native";
 import { colors } from "../theme";
 import { DevicesPart } from "./app/DevicesPart";
+import { LookPart } from "./app/LookPart";
 import { NotificationsPart } from "./app/NotificationsPart";
 import { OmpPart } from "./app/OmpPart";
 import { SearchPart } from "./app/SearchPart";
@@ -32,6 +33,7 @@ export function AppScreen({
       automaticallyAdjustKeyboardInsets
     >
       <VersionPart client={client} />
+      <LookPart />
       <QuickPromptsPart />
       <ServerPart origin={origin} onForget={onForget} />
       <OmpPart client={client} />

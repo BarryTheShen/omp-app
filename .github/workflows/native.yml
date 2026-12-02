@@ -126,6 +126,11 @@ jobs:
           echo "$HOME/.maestro/bin" >>"$GITHUB_PATH"
           "$HOME/.maestro/bin/maestro" --version
 
+      # The web app the throwaway server serves at its root: its stylesheet holds the themes the phone takes its colours
+      # from (the look's theme check).
+      - name: Build the web app the server serves
+        run: cd apps/ui && bun x vite build
+
       # The app against a throwaway server of this checkout with omp's fake model: pairing, the chat list, a chat's
       # transcript and its older windows, sending, queueing and Stop, the key across a relaunch, the iPhone removed on the
       # server (apps/native/scripts/sim-check.ts).
