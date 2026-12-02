@@ -207,6 +207,8 @@ export function ChatScreen({
   const following = useRef(true);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
+  /** The list's own height: rows shorter than it leave nothing to scroll (see `onContentSizeChange`). */
+  const listHeight = useRef(0);
   const settledAt = (nativeEvent: {
     contentSize: { height: number };
     contentOffset: { y: number };
@@ -334,6 +336,16 @@ export function ChatScreen({
                             startRenderingFromBottom: true,
                           }}
                           onStartReached={() => void chat.loadOlder()}
+                          // Rows that don't fill the screen give nothing to scroll, so the top is never reached: a
+                          // chat of long tool steps showed its last few rows under an empty screen.
+                          // Earlier windows load until the rows fill it, or none are left.
+                          onLayout={({ nativeEvent }) => {
+                            listHeight.current = nativeEvent.layout.height;
+                          }}
+                          onContentSizeChange={(_width, height) => {
+                            if (listHeight.current > 0 && height <= listHeight.current)
+                              void chat.loadOlder();
+                          }}
                           onScroll={({ nativeEvent }) => {
                             const below =
                               nativeEvent.contentSize.height -
