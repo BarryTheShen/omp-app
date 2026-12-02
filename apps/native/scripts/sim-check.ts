@@ -7,6 +7,7 @@
  *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -315,9 +316,22 @@ async function chatHolds(firstPrompt: string, words: string, ms = 60_000): Promi
 
 // ---- Steps -------------------------------------------------------------------------------------------------------
 
+/**
+ * The words Maestro prints for a flow's last step when that step is a screenshot (most flows end with one): "Take
+ * screenshot <name>". Null for a flow that ends otherwise.
+ */
+function lastStepWords(name: string): string | null {
+  const steps = readFileSync(join(FLOWS, `${name}.yaml`), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("- "));
+  const shot = /^- takeScreenshot:\s*(\S+)/.exec(steps.at(-1) ?? "");
+  return shot === null ? null : `Take screenshot ${shot[1]}`;
+}
+
 /** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
  * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more, as does
- * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02); either stays in the report. */
+ * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02); either stays in the report. One
+ * that hangs after its last step completed, none failed (Maestro not exiting, seen in run 46826536840), passed. */
 function flow(name: string, env: Record<string, string> = {}): string {
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
@@ -327,8 +341,18 @@ function flow(name: string, env: Record<string, string> = {}): string {
     const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
     void appendFile(join(OUT, "maestro.log"), `---- ${name} (attempt ${attempt})\n${output}\n`);
     const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    const lastLine = output.trim().split("\n").at(-1) ?? "";
+    const last = lastStepWords(name);
+    if (
+      timedOut &&
+      last !== null &&
+      !/\.\.\. FAILED/.test(output) &&
+      lastLine.includes(last) &&
+      lastLine.endsWith("COMPLETED")
+    )
+      return `${hung}Maestro did not exit after flow ${name} ended; its every step completed. `;
     if (timedOut && attempt === 1) {
-      hung = `flow ${name} hung for 300 s at: ${output.trim().split("\n").at(-1) ?? ""}; retried. `;
+      hung = `flow ${name} hung for 300 s at: ${lastLine}; retried. `;
       continue;
     }
     const crashed =
@@ -367,11 +391,17 @@ const part = (() => {
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
+/** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
+let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
+  if (unpaired) {
+    results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
+    return;
+  }
   log("STEP", name);
   try {
     const note = (await run()) ?? "";
@@ -381,6 +411,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     const note = error instanceof Error ? error.message : String(error);
     results.push({ name, ok: false, note });
     log("  FAILED", note);
+    if (starts === 0) unpaired = true;
     spawnSync("xcrun", [
       "simctl",
       "io",

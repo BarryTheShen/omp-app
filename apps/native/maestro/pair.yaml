@@ -1,18 +1,23 @@
-# Pairs a fresh install with a one-time code (SERVER, CODE from sim-check.ts) and waits for the link.
+# Pairs a fresh install with a one-time code (SERVER, CODE from sim-check.ts) and waits for the link. Each check job
+# installs the app on a new simulator, so nothing is cleared at launch (clearing the keychain hung Maestro's launch in
+# run 46826536840); an app a hung first try already paired skips the code and goes on to the chats.
 appId: app.ompapp.native
 ---
 - launchApp:
-    clearState: true
-    clearKeychain: true
+    stopApp: true
 - extendedWaitUntil:
-    visible: "Server address"
+    visible: "Server address|Chats"
     timeout: 30000
-- tapOn: "Server address"
-- inputText: ${SERVER}
-- tapOn: "Enter a code instead"
-- tapOn: "One-time code"
-- inputText: ${CODE}
-- tapOn: "Pair"
+- runFlow:
+    when:
+      visible: "Server address"
+    commands:
+      - tapOn: "Server address"
+      - inputText: ${SERVER}
+      - tapOn: "Enter a code instead"
+      - tapOn: "One-time code"
+      - inputText: ${CODE}
+      - tapOn: "Pair"
 # Paired: the app opens into its newest chat; ☰ ("Chats") shows the server's chats in the drawer.
 - extendedWaitUntil:
     visible: "Chats"
