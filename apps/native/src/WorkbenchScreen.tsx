@@ -180,6 +180,8 @@ export function WorkbenchScreen({
     const summary = await client.port(WorkThreadsPort).open({
       title,
       kind: "new",
+      // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
+      fromMessage: true,
       text: made?.text ?? words.trim(),
       to: { kind: "chat", threadId: chatId },
       ...(images.length === 0 ? {} : { images }),

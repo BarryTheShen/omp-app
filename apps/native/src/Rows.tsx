@@ -101,16 +101,35 @@ const markdownStyle: MarkdownStyle = {
   },
 } as MarkdownStyle;
 
-/** Markdown as the transcript draws it (also a side question's answer); a tapped link follows `LinkPlace`'s rules. */
-export function Md({ text, streaming = false }: { text: string; streaming?: boolean }) {
+/** In a person's bubble: the same Markdown, with less room under each paragraph. */
+const bubbleStyle: MarkdownStyle = {
+  ...markdownStyle,
+  paragraph: { ...markdownStyle.paragraph, marginBottom: 4 },
+};
+
+/**
+ * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs);
+ * a tapped link follows `LinkPlace`'s rules.
+ */
+export function Md({
+  text,
+  streaming = false,
+  bubble = false,
+  selectable = false,
+}: {
+  text: string;
+  streaming?: boolean;
+  bubble?: boolean;
+  selectable?: boolean;
+}) {
   const follow = useFollowLink();
   return (
     <EnrichedMarkdownText
       markdown={text}
       flavor="github"
-      markdownStyle={markdownStyle}
+      markdownStyle={bubble ? bubbleStyle : markdownStyle}
       streamingAnimation={streaming}
-      selectable={false}
+      selectable={selectable}
       onLinkPress={({ url }) => follow(url)}
     />
   );
@@ -370,7 +389,7 @@ function UserMessage({
         onLongPress={() => openMessageMenu(text, selectText, onEdit)}
         delayLongPress={LONG_PRESS_MS}
       >
-        {text.trim() === "" ? null : <Text style={styles.userText}>{text}</Text>}
+        {text.trim() === "" ? null : <Md text={text} bubble />}
         {files.map((file) => (
           <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
             📎 {file.name}
@@ -731,7 +750,6 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     gap: 4,
   },
-  userText: { color: colors.text, fontSize: 17, lineHeight: 24 },
   pictures: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   picture: { alignItems: "center", gap: 2 },
   pictureImage: { width: 120, height: 120, borderRadius: 12, backgroundColor: colors.surface },

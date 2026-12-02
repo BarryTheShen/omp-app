@@ -18,14 +18,14 @@ import {
 import { useHeaderHeight } from "@react-navigation/elements";
 import { FlashList, useRecyclingState } from "@shopify/flash-list";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useKeyboardUp } from "./keyboard";
-import { LinkPlace, useFollowLink } from "./links";
+import { LinkPlace } from "./links";
+import { Md } from "./Rows";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
@@ -182,7 +182,7 @@ function EntryView({
       ) : (
         <View style={styles.entry}>
           {head}
-          {entry.text.trim() === "" ? null : <Md text={entry.text} />}
+          {entry.text.trim() === "" ? null : <Md text={entry.text} selectable />}
           {(entry.images?.length ?? 0) === 0 ? null : (
             <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
           )}
@@ -192,7 +192,7 @@ function EntryView({
       return (
         <View style={styles.entry}>
           {head}
-          <Md text={entry.text} />
+          <Md text={entry.text} selectable />
           {entry.progress === undefined ? null : (
             <Text style={styles.meta}>
               {entry.progress.done} of {entry.progress.total} steps done
@@ -208,11 +208,7 @@ function EntryView({
       return entry.by.kind === "person" ? (
         <View style={styles.mineWrap}>
           <View style={styles.mine}>
-            {entry.text === "" ? null : (
-              <Text style={styles.mineText} selectable>
-                {entry.text}
-              </Text>
-            )}
+            {entry.text === "" ? null : <Md text={entry.text} bubble selectable />}
             {(entry.images?.length ?? 0) === 0 ? null : (
               <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
             )}
@@ -221,7 +217,7 @@ function EntryView({
       ) : (
         <View style={styles.entry}>
           {head}
-          <Md text={entry.text} />
+          <Md text={entry.text} selectable />
           {(entry.images?.length ?? 0) === 0 ? null : (
             <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
           )}
@@ -386,7 +382,7 @@ function QuestionView({
     <View style={styles.question}>
       {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
       <Text style={styles.questionText}>{question.question}</Text>
-      {question.context === undefined ? null : <Md text={question.context} />}
+      {question.context === undefined ? null : <Md text={question.context} selectable />}
       {question.options.map((option) => {
         const on = picked.includes(option.label);
         return (
@@ -460,31 +456,6 @@ function QuestionView({
   );
 }
 
-/** A thread's Markdown; a tapped link follows `LinkPlace`'s rules (files of the chat that owns the thread). */
-function Md({ text }: { text: string }) {
-  const follow = useFollowLink();
-  return (
-    <EnrichedMarkdownText
-      markdown={text}
-      flavor="github"
-      selectable
-      onLinkPress={({ url }) => follow(url)}
-      markdownStyle={{
-        paragraph: { color: colors.text, fontSize: 15, lineHeight: 21, marginBottom: 6 },
-        list: {
-          color: colors.text,
-          fontSize: 15,
-          bulletColor: colors.muted,
-          markerColor: colors.muted,
-        },
-        code: { color: colors.text, backgroundColor: colors.surface },
-        link: { color: colors.accent, underline: false },
-        strong: { color: colors.text },
-      }}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   head: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, gap: 3 },
@@ -501,7 +472,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
   },
-  mineText: { color: colors.text, fontSize: 16, lineHeight: 22 },
   question: {
     gap: 6,
     padding: 12,
