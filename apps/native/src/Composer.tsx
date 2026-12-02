@@ -59,8 +59,10 @@ import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
+import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
+import { MicButton, RecordingRow } from "./VoiceControls";
 
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
 const PAUSE_TEXT = /^\/pause(?:\s|$)/;
@@ -164,6 +166,11 @@ export function Composer({
   // Where the caret is (the `/` and `@` menu reads it), and where a chosen row puts it, held for one change.
   const [caret, setCaret] = useState(draft.length);
   const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
+  // The box as it is now, for a recording's words, which come back seconds after it was started.
+  const textNow = useRef(text);
+  textNow.current = text;
+  const caretNow = useRef(caret);
+  caretNow.current = caret;
   const [secret, setSecret] = useState(false);
   /** A saved secret's placeholder, in the box where the caret is. */
   function insertAtCaret(inserted: string) {
@@ -621,6 +628,7 @@ export function Composer({
           accessibilityLabel="Message"
           testID="message-box"
         />
+        <RecordingRow client={client} owner="chat" />
         <View style={styles.bar}>
           <Pressable
             accessibilityRole="button"
@@ -643,6 +651,20 @@ export function Composer({
             </Pressable>
           ) : null}
           <View style={styles.grow} />
+          <MicButton
+            client={client}
+            owner="chat"
+            onStart={() => {
+              jumps.tag("voice");
+              Keyboard.dismiss();
+            }}
+            onText={(spoken) => {
+              const next = spokenAt(textNow.current, caretNow.current, spoken);
+              setText(next.text);
+              setCaret(next.caret);
+              setPlaceCaret({ start: next.caret, end: next.caret });
+            }}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}

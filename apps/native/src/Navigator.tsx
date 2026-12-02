@@ -57,6 +57,7 @@ import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { useChatList } from "./useChatList";
+import { VoiceHost } from "./VoiceControls";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 type Screens = {
@@ -333,6 +334,7 @@ export function Navigator({
 
   return (
     <View style={styles.app}>
+      <VoiceHost client={client} />
       <NavigationContainer
         ref={nav}
         theme={theme}

@@ -28,10 +28,16 @@
         {
           "photosPermission": "omp attaches the photos you pick to your message.",
           "cameraPermission": "omp attaches the photos you take to your message.",
-          "microphonePermission": false
+          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ]
     ]
   }
 }

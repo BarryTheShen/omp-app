@@ -28,8 +28,10 @@ import { useBoxJumps } from "./boxJumps";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
+import { MicButton, RecordingRow } from "./VoiceControls";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
 const MOST_IMAGES = 8;
@@ -73,6 +75,11 @@ export function ThreadBox({
   // Where the caret is, for a picture's marker; where an added marker puts it, held for one change.
   const [caret, setCaret] = useState(0);
   const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
+  // The box as it is now, for a recording's words, which come back seconds after it was started.
+  const textNow = useRef(text);
+  textNow.current = text;
+  const caretNow = useRef(caret);
+  caretNow.current = caret;
   const [pictures, setPictures] = useState<readonly PickedImage[]>([]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -224,6 +231,7 @@ export function ThreadBox({
           accessibilityLabel={label}
           testID={testID}
         />
+        <RecordingRow client={client} owner={box} />
         <View style={styles.bar}>
           <Pressable
             accessibilityRole="button"
@@ -234,16 +242,32 @@ export function ThreadBox({
           >
             <Icon name="photo" size={16} color={colors.muted} />
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={sendLabel}
-            disabled={empty || sending}
-            onPress={send}
-            hitSlop={8}
-            style={[styles.send, (empty || sending) && styles.off]}
-          >
-            <Icon name="arrow.up" size={15} color={colors.onAccent} />
-          </Pressable>
+          <View style={styles.right}>
+            <MicButton
+              client={client}
+              owner={box}
+              onStart={() => {
+                jumps.tag("voice");
+                field.current?.blur();
+              }}
+              onText={(spoken) => {
+                const next = spokenAt(textNow.current, caretNow.current, spoken);
+                setText(next.text);
+                setCaret(next.caret);
+                setPlaceCaret({ start: next.caret, end: next.caret });
+              }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={sendLabel}
+              disabled={empty || sending}
+              onPress={send}
+              hitSlop={8}
+              style={[styles.send, (empty || sending) && styles.off]}
+            >
+              <Icon name="arrow.up" size={15} color={colors.onAccent} />
+            </Pressable>
+          </View>
         </View>
       </Animated.View>
       <Text style={problem === null ? styles.hint : styles.problem}>
@@ -279,6 +303,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  right: { flexDirection: "row", alignItems: "center", gap: 6 },
   add: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   input: {
     maxHeight: 140,
