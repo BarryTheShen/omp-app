@@ -1983,14 +1983,16 @@ export class ChatController {
       // is said by its open.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
       if (this.#disposed) return;
-      this.store.setWindow([], false);
+      // Nothing written yet: what came by events stays.
+      this.store.setWindow([], false, true);
       this.#windowRead = true;
       this.#windowFile = sessionFile;
       return;
     }
     if (this.#disposed) return;
     const entries = window.entries as unknown as SessionEntry[];
-    this.store.setWindow(entries, window.hasOlder);
+    // The file's end: what came by events after it stays until the file holds it too.
+    this.store.setWindow(entries, window.hasOlder, this.#leaf === undefined);
     this.#windowRead = true;
     this.#windowFile = sessionFile;
     // The branch the file ends on is what opening the chat shows next time (not a branch an edit went back to).

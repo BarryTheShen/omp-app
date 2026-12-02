@@ -976,12 +976,17 @@ export class NativeChat {
         byteBudget: WINDOW_BYTES,
         prepareOlder: true,
       });
+      // The file's end: what came by events after it stays until the file holds it too.
       if (!this.#disposed)
-        this.store.setWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+        this.store.setWindow(
+          window.entries as unknown as SessionEntry[],
+          window.hasOlder,
+          this.#leaf === undefined,
+        );
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
-      if (!this.#disposed) this.store.setWindow([], false);
+      if (!this.#disposed) this.store.setWindow([], false, true);
     }
   }
 
