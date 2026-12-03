@@ -165,4 +165,22 @@ describe("app updates", () => {
       (await ask(`/app-updates/assets/..%2F..%2Fetc/${PUBLISHED}/passwd`, paired))?.status,
     ).toBe(404);
   });
+
+  test("an app that accepts gzip gets the bundle gzipped and the image as it is", async () => {
+    const accepting = { [DEVICE_KEY_HEADER]: KEY, "accept-encoding": "br, gzip" };
+    const bundle = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`, accepting);
+    expect(bundle?.headers.get("content-encoding")).toBe("gzip");
+    expect(bundle?.headers.get("content-type")).toBe("application/javascript");
+    const body = new Uint8Array((await bundle?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect(new TextDecoder().decode(Bun.gunzipSync(body))).toBe("console.log('new bundle');");
+    const icon = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${ICON}`, accepting);
+    expect(icon?.headers.get("content-encoding")).toBeNull();
+    expect([...new Uint8Array((await icon?.arrayBuffer()) ?? new ArrayBuffer(0))]).toEqual([
+      0x89, 0x50, 0x4e, 0x47,
+    ]);
+    const plain = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`, {
+      [DEVICE_KEY_HEADER]: KEY,
+    });
+    expect(plain?.headers.get("content-encoding")).toBeNull();
+  });
 });

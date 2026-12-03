@@ -220,8 +220,32 @@ async function manifest(
   ]);
 }
 
-/** One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. */
-async function asset(pathname: string, options: AppUpdatesOptions): Promise<Response> {
+/** Already compressed: an image is sent as it is. */
+const PACKED = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+/** Files sent gzipped, by path: an update's files never change, so each is compressed once; the newest few are kept. */
+const gzipped = new Map<string, Uint8Array>();
+const GZIPPED_MOST = 16;
+
+async function gzipOf(path: string): Promise<Uint8Array> {
+  const kept = gzipped.get(path);
+  if (kept !== undefined) return kept;
+  const packed = Bun.gzipSync(new Uint8Array(await Bun.file(path).arrayBuffer()), { level: 9 });
+  const oldest = gzipped.keys().next();
+  if (gzipped.size >= GZIPPED_MOST && oldest.done !== true) gzipped.delete(oldest.value);
+  gzipped.set(path, packed);
+  return packed;
+}
+
+/**
+ * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. Gzipped when
+ * the app accepts it (as expo-updates does) and the file is not an image: the bundle shrinks to about 40%, which
+ * matters on a slow relayed connection, where an app sent to the background mid-download gives up.
+ */
+async function asset(
+  request: Request,
+  pathname: string,
+  options: AppUpdatesOptions,
+): Promise<Response> {
   const [runtime, published, ...rest] = pathname.slice(ASSETS_PREFIX.length).split("/");
   if (
     runtime === undefined ||
@@ -245,13 +269,21 @@ async function asset(pathname: string, options: AppUpdatesOptions): Promise<Resp
     namedFiles(read.metadata, platform)?.includes(file),
   );
   if (!named) return json(404, { error: "No such file in this update." });
-  const isBundle = Object.values(read.metadata.fileMetadata).some((files) => files.bundle === file);
-  return new Response(Bun.file(join(folder, file)), {
-    headers: {
-      "Cache-Control": "private, max-age=31536000, immutable",
-      ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
-    },
-  });
+  const platforms = Object.values(read.metadata.fileMetadata);
+  const isBundle = platforms.some((files) => files.bundle === file);
+  const ext =
+    platforms.flatMap((files) => files.assets).find((each) => each.path === file)?.ext ?? "";
+  const headers: Record<string, string> = {
+    "Cache-Control": "private, max-age=31536000, immutable",
+    Vary: "Accept-Encoding",
+    ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
+  };
+  const gzipOk = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
+  if (gzipOk && !PACKED.has(ext.toLowerCase()))
+    return new Response(await gzipOf(join(folder, file)), {
+      headers: { ...headers, "Content-Encoding": "gzip" },
+    });
+  return new Response(Bun.file(join(folder, file)), { headers });
 }
 
 /** Answers a request under `/app-updates/`, or undefined for any other path. */
@@ -266,6 +298,6 @@ export async function appUpdatesRoute(
   if (key === "" || options.deviceForKey(key) === undefined)
     return json(401, { error: "Only a paired device gets the app's updates." });
   if (url.pathname === MANIFEST_PATH) return manifest(request, options, key);
-  if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(url.pathname, options);
+  if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(request, url.pathname, options);
   return json(404, { error: "Not found." });
 }
