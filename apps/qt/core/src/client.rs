@@ -1,0 +1,298 @@
+//! One connection to the server, as `@omp-app/client` makes it: a WebSocket at `/ws` offering the socket protocol and the
+//! device's key (`omp-app.device.<key>`), with the server's own address as its Origin (the server allows that for its
+//! own pages, and an app has no page); then `hello`, answered by `welcome`. Calls are matched to their results by id;
+//! a subscription's events come on its own channel. When the link ends, every waiting call fails and `ended` says why:
+//! a refusal (not paired, or a revoked key: pair again) or a lost link (try again, `backoff.rs`).
+
+use crate::origin::socket_url;
+use crate::protocol::{
+    is_device_key, AppError, ClientFrame, ClientInfo, Event, ServerFrame, Welcome, APP_PROTOCOL,
+    SOCKET_DEVICE_PROTOCOL_PREFIX, SOCKET_PROTOCOL,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::Message;
+
+/// A try that is not welcomed within this time is dropped.
+const WELCOME_WITHIN: Duration = Duration::from_secs(12);
+
+/// Why a connection ended, or never began.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Ended {
+    /// The server does not know this device's key (never paired, or the pairing was ended): pair again.
+    #[error("This computer is not paired with the server.")]
+    Unpaired,
+    /// The server does not take connections from this address.
+    #[error("The server does not allow connections from {0}.")]
+    Origin(String),
+    /// The link went down or could not be made; trying again may work.
+    #[error("{0}")]
+    Lost(String),
+    /// The server speaks another protocol, or sent what this app does not read.
+    #[error("The server answered in a way this app does not know: {0}")]
+    Protocol(String),
+    /// This app closed it.
+    #[error("Closed.")]
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum CallError {
+    #[error("{}", .0.message)]
+    App(AppError),
+    #[error("{0}")]
+    Ended(Ended),
+}
+
+type Waiting = HashMap<String, oneshot::Sender<Result<Value, AppError>>>;
+type Streams = HashMap<String, mpsc::UnboundedSender<Event>>;
+
+struct Shared {
+    waiting: Mutex<Waiting>,
+    streams: Mutex<Streams>,
+    ended: watch::Sender<Option<Ended>>,
+}
+
+impl Shared {
+    fn end(&self, why: Ended) {
+        // The first reason stays: a refusal is not overwritten by the lost link that follows it.
+        self.ended.send_if_modified(|now| {
+            if now.is_some() {
+                return false;
+            }
+            *now = Some(why);
+            true
+        });
+        // Dropping the senders fails every waiting call and ends every subscription.
+        self.waiting.lock().unwrap().clear();
+        self.streams.lock().unwrap().clear();
+    }
+}
+
+pub struct Connection {
+    pub welcome: Welcome,
+    out: mpsc::UnboundedSender<Message>,
+    shared: Arc<Shared>,
+    next_id: AtomicU64,
+}
+
+/// The reason a close frame gives: the server's codes for a refused device (`server.ts`), else a lost link.
+fn ended_by_close(code: u16, reason: &str, origin: &str) -> Ended {
+    match code {
+        4401 => Ended::Unpaired,
+        4403 => Ended::Origin(origin.to_owned()),
+        _ if reason.is_empty() => Ended::Lost(format!("The server closed the connection ({code}).")),
+        _ => Ended::Lost(format!("The server closed the connection: {reason}.")),
+    }
+}
+
+impl Connection {
+    /// Connects to `origin` with the device's `key` and waits for the server's welcome.
+    pub async fn open(origin: &str, key: &str, client: ClientInfo) -> Result<Connection, Ended> {
+        if !is_device_key(key) {
+            return Err(Ended::Unpaired);
+        }
+        let mut request = socket_url(origin)
+            .into_client_request()
+            .map_err(|error| Ended::Lost(format!("Not a server address: {error}")))?;
+        let headers = request.headers_mut();
+        let header = |text: String| HeaderValue::from_str(&text).map_err(|_| Ended::Unpaired);
+        headers.insert("origin", header(origin.to_owned())?);
+        headers.insert(
+            "sec-websocket-protocol",
+            header(format!("{SOCKET_PROTOCOL}, {SOCKET_DEVICE_PROTOCOL_PREFIX}{key}"))?,
+        );
+        let (socket, _) = tokio::time::timeout(WELCOME_WITHIN, tokio_tungstenite::connect_async(request))
+            .await
+            .map_err(|_| Ended::Lost("The server did not answer in time.".into()))?
+            .map_err(|error| Ended::Lost(format!("The server could not be reached: {error}")))?;
+        let (mut sink, mut source) = socket.split();
+
+        let hello = ClientFrame::Hello { protocols: vec![APP_PROTOCOL.into()], client };
+        sink.send(Message::text(hello.to_text()))
+            .await
+            .map_err(|error| Ended::Lost(error.to_string()))?;
+        let welcome = tokio::time::timeout(WELCOME_WITHIN, async {
+            while let Some(message) = source.next().await {
+                match message.map_err(|error| Ended::Lost(error.to_string()))? {
+                    Message::Text(text) => {
+                        return match ServerFrame::parse(&text) {
+                            Ok(ServerFrame::Welcome(welcome)) => Ok(welcome),
+                            Ok(_) => Err(Ended::Protocol("a frame before the welcome".into())),
+                            Err(error) => Err(Ended::Protocol(error.to_string())),
+                        };
+                    }
+                    Message::Close(Some(frame)) => {
+                        return Err(ended_by_close(frame.code.into(), &frame.reason, origin));
+                    }
+                    Message::Close(None) => return Err(Ended::Lost("The server closed the connection.".into())),
+                    _ => {}
+                }
+            }
+            Err(Ended::Lost("The server closed the connection.".into()))
+        })
+        .await
+        .map_err(|_| Ended::Lost("The server did not welcome this app in time.".into()))??;
+        if welcome.protocol != APP_PROTOCOL {
+            return Err(Ended::Protocol(format!("protocol {}", welcome.protocol)));
+        }
+
+        let (ended, _) = watch::channel(None);
+        let shared = Arc::new(Shared { waiting: Mutex::default(), streams: Mutex::default(), ended });
+        let (out, mut outgoing) = mpsc::unbounded_channel::<Message>();
+
+        let writer = Arc::clone(&shared);
+        tokio::spawn(async move {
+            while let Some(message) = outgoing.recv().await {
+                let closing = matches!(message, Message::Close(_));
+                if let Err(error) = sink.send(message).await {
+                    writer.end(Ended::Lost(error.to_string()));
+                    return;
+                }
+                if closing {
+                    writer.end(Ended::Closed);
+                    return;
+                }
+            }
+        });
+
+        let reader = Arc::clone(&shared);
+        let origin = origin.to_owned();
+        tokio::spawn(async move {
+            let why = loop {
+                let Some(message) = source.next().await else {
+                    break Ended::Lost("The connection ended.".into());
+                };
+                match message {
+                    Err(error) => break Ended::Lost(error.to_string()),
+                    Ok(Message::Close(Some(frame))) => break ended_by_close(frame.code.into(), &frame.reason, &origin),
+                    Ok(Message::Close(None)) => break Ended::Lost("The server closed the connection.".into()),
+                    Ok(Message::Text(text)) => match ServerFrame::parse(&text) {
+                        Ok(frame) => reader.take(frame),
+                        Err(error) => break Ended::Protocol(error.to_string()),
+                    },
+                    Ok(_) => {}
+                }
+            };
+            reader.end(why);
+        });
+
+        Ok(Connection { welcome, out, shared, next_id: AtomicU64::new(1) })
+    }
+
+    fn id(&self) -> String {
+        self.next_id.fetch_add(1, Ordering::Relaxed).to_string()
+    }
+
+    fn send(&self, frame: &ClientFrame) -> Result<(), Ended> {
+        if let Some(why) = self.ended() {
+            return Err(why);
+        }
+        self.out.send(Message::text(frame.to_text())).map_err(|_| self.ended().unwrap_or(Ended::Closed))
+    }
+
+    /// Why the connection ended; None while it is up.
+    pub fn ended(&self) -> Option<Ended> {
+        self.shared.ended.borrow().clone()
+    }
+
+    /// Resolves once the connection has ended, with the reason.
+    pub async fn wait_ended(&self) -> Ended {
+        let mut watch = self.shared.ended.subscribe();
+        loop {
+            if let Some(why) = watch.borrow_and_update().clone() {
+                return why;
+            }
+            if watch.changed().await.is_err() {
+                return Ended::Closed;
+            }
+        }
+    }
+
+    /// Calls `port`'s `method` with `args` and waits for its result.
+    pub async fn call(&self, port: &str, method: &str, args: Value) -> Result<Value, CallError> {
+        let id = self.id();
+        let (done, result) = oneshot::channel();
+        self.shared.waiting.lock().unwrap().insert(id.clone(), done);
+        let frame = ClientFrame::Call { id: id.clone(), port: port.into(), method: method.into(), args };
+        if let Err(why) = self.send(&frame) {
+            self.shared.waiting.lock().unwrap().remove(&id);
+            return Err(CallError::Ended(why));
+        }
+        match result.await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(error)) => Err(CallError::App(error)),
+            Err(_) => Err(CallError::Ended(self.ended().unwrap_or(Ended::Closed))),
+        }
+    }
+
+    /// Follows `stream` (`<port>/<event>[/<scope>]`), from after `after_seq` when given; its events come on the channel,
+    /// which ends with the connection.
+    pub fn subscribe(&self, stream: &str, after_seq: Option<u64>) -> Result<mpsc::UnboundedReceiver<Event>, Ended> {
+        let (events, receiver) = mpsc::unbounded_channel();
+        self.shared.streams.lock().unwrap().insert(stream.to_owned(), events);
+        let frame = ClientFrame::Subscribe { id: self.id(), stream: stream.into(), after_seq };
+        if let Err(why) = self.send(&frame) {
+            self.shared.streams.lock().unwrap().remove(stream);
+            return Err(why);
+        }
+        Ok(receiver)
+    }
+
+    pub fn unsubscribe(&self, stream: &str) {
+        if self.shared.streams.lock().unwrap().remove(stream).is_some() {
+            let _ = self.send(&ClientFrame::Unsubscribe { id: self.id(), stream: stream.into() });
+        }
+    }
+
+    /// Closes the connection; waiting calls fail with `Closed`.
+    pub fn close(&self) {
+        let _ = self.out.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: CloseCode::Normal,
+            reason: "closed".into(),
+        })));
+    }
+}
+
+impl Shared {
+    fn take(&self, frame: ServerFrame) {
+        match frame {
+            ServerFrame::Result { id, outcome } => {
+                if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
+                    let _ = done.send(outcome);
+                }
+            }
+            ServerFrame::Event(event) => {
+                let mut streams = self.streams.lock().unwrap();
+                if let Some(events) = streams.get(&event.stream) {
+                    if events.send(event.clone()).is_err() {
+                        streams.remove(&event.stream);
+                    }
+                }
+            }
+            // A second welcome is the server's own business (it never sends one); nothing waits on it.
+            ServerFrame::Welcome(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_servers_refusals_are_told_apart_from_a_lost_link() {
+        assert_eq!(ended_by_close(4401, "not paired", "https://h"), Ended::Unpaired);
+        assert_eq!(ended_by_close(4403, "origin not allowed", "https://h"), Ended::Origin("https://h".into()));
+        assert!(matches!(ended_by_close(1001, "", "https://h"), Ended::Lost(_)));
+        assert!(matches!(ended_by_close(1011, "restarting", "https://h"), Ended::Lost(words) if words.contains("restarting")));
+    }
+}
