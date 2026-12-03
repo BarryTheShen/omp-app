@@ -97,11 +97,12 @@ export function ThreadScreen({
           data={shown}
           keyExtractor={(entry) => entry.id}
           getItemType={(entry) => entry.type}
+          // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
+          // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
           initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
           maintainVisibleContentPosition={{
             autoscrollToBottomThreshold: 0.1,
             animateAutoScrollToBottom: false,
-            startRenderingFromBottom: true,
           }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
