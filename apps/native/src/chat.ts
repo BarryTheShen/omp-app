@@ -675,6 +675,10 @@ export class NativeChat {
             read_ms: Math.round(read - asked),
             stored_ms: Math.round(performance.now() - read),
             entries: window.entries.length,
+            // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
+            // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
+            kb: Math.round(JSON.stringify(window.entries).length / 1024),
+            budget_kb: Math.round(byteBudget / 1024),
             shown: this.store.getSnapshot().entries.length,
           },
           gaps: [],
