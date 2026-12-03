@@ -1,0 +1,569 @@
+//! The transcript's rows, as the web app makes them (`apps/ui/src/chat/rows.ts`), function for function, so the two
+//! apps show the same rows, tool groups and keys for the same chat: `build_rows` (the entries, then what a turn shows
+//! live), `group_tool_runs` (each run of two or more tool calls as one group, crossing replies) and `working_in_group`.
+//! `tests/rows.rs` holds them to rows the web app's own code made (`tests/fixtures/rows.ts`). A change to `rows.ts` is
+//! made here too, and the fixture written again.
+//!
+//! Entries are kept as JSON (`serde_json::Value`): they are omp's session entries, read as the web app reads them, with
+//! fields it does not know left as they are.
+
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+/// A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShellRun {
+    pub method: &'static str,
+    pub input: String,
+    pub output: String,
+    pub exit_code: Option<i64>,
+    pub cancelled: bool,
+    pub truncated: bool,
+    pub exclude_from_context: bool,
+    pub running: bool,
+}
+
+/// A tool omp runs now (`ActiveTool`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveTool {
+    pub id: String,
+    pub name: String,
+    pub args: Value,
+    pub intent: Option<String>,
+}
+
+/// One thing a group of tool calls holds, in order: a call, the thinking between calls, or a line leading into one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroupItem {
+    Call { id: String, name: String, intent: Option<String>, args: Value, pending: bool },
+    Thinking { key: String, text: String, redacted: bool },
+    Lead { key: String, text: String },
+}
+
+/// One item of the transcript list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    Entry { key: String, entry: Value },
+    Failure { key: String, error: String, latest: bool },
+    Stream { key: String, message: Value, pending: bool },
+    Tools { key: String, tools: Vec<ActiveTool>, first: bool },
+    Working { key: String },
+    Shell { key: String, run: ShellRun },
+    Notice { key: String, id: i64, text: String, level: String },
+    ToolGroup { key: String, items: Vec<GroupItem>, busy: bool },
+}
+
+impl Row {
+    pub fn key(&self) -> &str {
+        match self {
+            Row::Entry { key, .. }
+            | Row::Failure { key, .. }
+            | Row::Stream { key, .. }
+            | Row::Tools { key, .. }
+            | Row::Working { key }
+            | Row::Shell { key, .. }
+            | Row::Notice { key, .. }
+            | Row::ToolGroup { key, .. } => key,
+        }
+    }
+}
+
+/// What the rows are made from: the chat's entries and what its turn shows live (`ChatSnapshot`'s parts).
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub entries: Vec<Value>,
+    pub stream: Option<Value>,
+    pub stream_done: bool,
+    /// In the order omp started them.
+    pub active_tools: Vec<ActiveTool>,
+    pub working: bool,
+    /// A `!` or `$` run omp runs now: its method, input and whether it is kept out of the context.
+    pub shell: Option<(&'static str, String, bool)>,
+    /// Notices: their id, words and level.
+    pub notices: Vec<(i64, String, String)>,
+    pub has_older: bool,
+}
+
+/// The longest one-line text that reads as leading into the next call.
+const LEAD_IN_MAX: usize = 200;
+const SILENT_ABORT_MARKER: &str = "__omp.silent_abort__";
+const SILENT_ABORT_FLAG: i64 = 0x0200_0000;
+
+/// A one-line text ending in a colon, short: what the model says it does next.
+pub fn is_lead_in(text: &str) -> bool {
+    let line = text.trim();
+    // JavaScript counts UTF-16 units; the limit is far from where the two counts differ in practice.
+    let length = line.encode_utf16().count();
+    length > 0 && length < LEAD_IN_MAX && line.ends_with(':') && !line.contains('\n')
+}
+
+fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+fn role(entry: &Value) -> Option<&str> {
+    if str_of(entry, "type") != Some("message") {
+        return None;
+    }
+    entry.get("message").and_then(|message| str_of(message, "role"))
+}
+
+fn content(message: &Value) -> &[Value] {
+    message.get("content").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// A number as JavaScript writes it in a template: an integer without a fraction; absent is "undefined".
+fn js_number(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::Number(number)) => match number.as_i64() {
+            Some(whole) => whole.to_string(),
+            None => number.as_f64().map(|f| f.to_string()).unwrap_or_default(),
+        },
+        _ => "undefined".into(),
+    }
+}
+
+fn silent_abort(message: &Value) -> bool {
+    let error_id = message.get("errorId").and_then(Value::as_i64).unwrap_or(0);
+    str_of(message, "errorMessage") == Some(SILENT_ABORT_MARKER) || error_id & SILENT_ABORT_FLAG != 0
+}
+
+/// A `!` or `$` run omp saved in the session (its `bashExecution` and `pythonExecution` messages).
+fn saved_shell_run(entry: &Value) -> Option<ShellRun> {
+    let message = entry.get("message")?;
+    let method = match role(entry)? {
+        "bashExecution" => "bash",
+        "pythonExecution" => "python",
+        _ => return None,
+    };
+    let input = if method == "bash" { str_of(message, "command") } else { str_of(message, "code") };
+    Some(ShellRun {
+        method,
+        input: input.unwrap_or_default().to_owned(),
+        output: str_of(message, "output").unwrap_or_default().to_owned(),
+        exit_code: message.get("exitCode").and_then(Value::as_f64).map(|code| code as i64),
+        cancelled: message.get("cancelled") == Some(&Value::Bool(true)),
+        truncated: message.get("truncated") == Some(&Value::Bool(true)),
+        exclude_from_context: message.get("excludeFromContext") == Some(&Value::Bool(true)),
+        running: false,
+    })
+}
+
+/// A reply that ended in an error, with what omp said about it, and whether it held nothing.
+fn failure(entry: &Value) -> Option<(String, bool)> {
+    if role(entry)? != "assistant" {
+        return None;
+    }
+    let message = &entry["message"];
+    if str_of(message, "stopReason") != Some("error") {
+        return None;
+    }
+    let error = str_of(message, "errorMessage").map(str::trim).unwrap_or_default();
+    let error = if error.is_empty() { "The request failed.".to_owned() } else { error.to_owned() };
+    Some((error, content(message).is_empty()))
+}
+
+/// Whether the transcript draws anything for the entry: tool results show inside their call's card.
+pub fn drawn(entry: &Value) -> bool {
+    match str_of(entry, "type") {
+        Some("message") => {
+            if failure(entry).is_some_and(|(_, empty)| empty) {
+                return false;
+            }
+            let message = &entry["message"];
+            match str_of(message, "role") {
+                Some("custom") => message.get("display") == Some(&Value::Bool(true)),
+                Some("assistant") => !content(message).is_empty() || !silent_abort(message),
+                Some("user") => true,
+                _ => false,
+            }
+        }
+        Some("custom_message") => {
+            str_of(entry, "customType") == Some("collab-prompt") || entry.get("display") == Some(&Value::Bool(true))
+        }
+        Some("compaction" | "branch_summary" | "model_change" | "thinking_level_change") => true,
+        _ => false,
+    }
+}
+
+/// A key that stays the same when a message first shown live is read back from the file under omp's own entry id.
+fn entry_key(entry: &Value) -> String {
+    let id = str_of(entry, "id").unwrap_or_default().to_owned();
+    if str_of(entry, "type") != Some("message") {
+        return id;
+    }
+    let message = &entry["message"];
+    match message.get("timestamp") {
+        Some(Value::Null) | None => id,
+        timestamp => format!("m:{}:{}", str_of(message, "role").unwrap_or("undefined"), js_number(timestamp)),
+    }
+}
+
+pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut committed_calls: HashSet<String> = HashSet::new();
+    let mut last_failure: Option<usize> = None;
+    // The model and thinking level a chat starts with are its settings, not changes: drawn from its first message on.
+    let mut started = snapshot.has_older;
+    for entry in &snapshot.entries {
+        let kind = str_of(entry, "type");
+        if kind == Some("message") {
+            started = true;
+        }
+        if !started && matches!(kind, Some("model_change" | "thinking_level_change")) {
+            continue;
+        }
+        let role = role(entry);
+        if role == Some("assistant") {
+            for block in content(&entry["message"]) {
+                if str_of(block, "type") == Some("toolCall") {
+                    committed_calls.insert(str_of(block, "id").unwrap_or_default().to_owned());
+                }
+            }
+        }
+        let failed = failure(entry);
+        if role == Some("user") || (role == Some("assistant") && failed.is_none()) {
+            last_failure = None;
+        }
+        let base = entry_key(entry);
+        if let Some(run) = saved_shell_run(entry) {
+            rows.push(Row::Shell { key: base, run });
+            continue;
+        }
+        if drawn(entry) {
+            let count = seen.entry(base.clone()).or_insert(0);
+            let key = if *count == 0 { base.clone() } else { format!("{base}#{count}") };
+            *count += 1;
+            rows.push(Row::Entry { key, entry: entry.clone() });
+        }
+        if let Some((error, _)) = failed {
+            last_failure = Some(rows.len());
+            rows.push(Row::Failure { key: format!("{base}:failure"), error, latest: false });
+        }
+    }
+    let stream = snapshot.stream.as_ref();
+    if let Some(at) = last_failure.filter(|_| !snapshot.working && stream.is_none()) {
+        if let Some(Row::Failure { latest, .. }) = rows.get_mut(at) {
+            *latest = true;
+        }
+    }
+    if let Some(message) = stream {
+        rows.push(Row::Stream {
+            key: format!("live:stream:{}", js_number(message.get("timestamp"))),
+            message: message.clone(),
+            pending: !snapshot.stream_done,
+        });
+    }
+    let in_stream = |id: &str| {
+        stream.is_some_and(|message| {
+            content(message)
+                .iter()
+                .any(|block| str_of(block, "type") == Some("toolCall") && str_of(block, "id") == Some(id))
+        })
+    };
+    let tools: Vec<ActiveTool> = snapshot
+        .active_tools
+        .iter()
+        .filter(|tool| !committed_calls.contains(&tool.id) && !in_stream(&tool.id))
+        .cloned()
+        .collect();
+    if let Some(first) = tools.first() {
+        rows.push(Row::Tools { key: format!("live:tools:{}", first.id), tools, first: stream.is_none() });
+    }
+    if snapshot.working && stream.is_none() && snapshot.active_tools.is_empty() {
+        rows.push(Row::Working { key: "live:working".into() });
+    }
+    if let Some((method, input, exclude_from_context)) = &snapshot.shell {
+        rows.push(Row::Shell {
+            key: "live:shell".into(),
+            run: ShellRun {
+                method,
+                input: input.clone(),
+                output: String::new(),
+                exit_code: None,
+                cancelled: false,
+                truncated: false,
+                exclude_from_context: *exclude_from_context,
+                running: true,
+            },
+        });
+    }
+    for (id, text, level) in &snapshot.notices {
+        rows.push(Row::Notice { key: format!("notice:{id}"), id: *id, text: text.clone(), level: level.clone() });
+    }
+    rows
+}
+
+/// A piece of the list as grouping sees it: a row it leaves whole, or one block of a reply (or one running tool).
+enum Piece {
+    Whole(usize),
+    Part { source: usize, index: usize, item: Option<GroupItem> },
+}
+
+/// The item a reply's block is in a group, or None when it breaks one.
+fn block_item(block: &Value, key: String, pending: bool, settled: bool) -> Option<GroupItem> {
+    match str_of(block, "type")? {
+        "toolCall" => Some(GroupItem::Call {
+            id: str_of(block, "id").unwrap_or_default().to_owned(),
+            name: str_of(block, "name").unwrap_or_default().to_owned(),
+            intent: str_of(block, "intent").map(str::to_owned),
+            args: block.get("arguments").cloned().unwrap_or(Value::Null),
+            pending,
+        }),
+        "thinking" => Some(GroupItem::Thinking {
+            key,
+            text: str_of(block, "thinking").unwrap_or_default().to_owned(),
+            redacted: false,
+        }),
+        "redactedThinking" => Some(GroupItem::Thinking { key, text: String::new(), redacted: true }),
+        "text" => {
+            let text = str_of(block, "text").unwrap_or_default();
+            (settled && is_lead_in(text)).then(|| GroupItem::Lead { key, text: text.trim().to_owned() })
+        }
+        _ => None,
+    }
+}
+
+/// The reply a row draws, when its blocks may go in a group; a reply that failed or was stopped stays whole.
+fn reply_of(row: &Row) -> Option<(&Value, bool)> {
+    match row {
+        Row::Stream { message, pending, .. } => Some((message, *pending)),
+        Row::Entry { entry, .. } if role(entry) == Some("assistant") => {
+            let message = &entry["message"];
+            match str_of(message, "stopReason") {
+                Some("error" | "aborted") => None,
+                _ => Some((message, false)),
+            }
+        }
+        _ => None,
+    }
+}
+
+fn pieces_of(at: usize, row: &Row) -> Vec<Piece> {
+    if let Row::Tools { tools, .. } = row {
+        return tools
+            .iter()
+            .enumerate()
+            .map(|(index, tool)| Piece::Part {
+                source: at,
+                index,
+                item: Some(GroupItem::Call {
+                    id: tool.id.clone(),
+                    name: tool.name.clone(),
+                    intent: tool.intent.clone(),
+                    args: tool.args.clone(),
+                    pending: true,
+                }),
+            })
+            .collect();
+    }
+    let mut pieces = Vec::new();
+    if let Some((message, pending)) = reply_of(row) {
+        let blocks = content(message);
+        for (index, block) in blocks.iter().enumerate() {
+            // A blank text block draws nothing; it neither breaks a run nor needs a row.
+            if str_of(block, "type") == Some("text") && str_of(block, "text").unwrap_or_default().trim().is_empty() {
+                continue;
+            }
+            let settled = !pending || index + 1 < blocks.len();
+            let item = block_item(block, format!("{}:{index}", row.key()), pending, settled);
+            pieces.push(Piece::Part { source: at, index, item });
+        }
+    }
+    if pieces.is_empty() {
+        vec![Piece::Whole(at)]
+    } else {
+        pieces
+    }
+}
+
+/// A row drawing only some of its source's blocks (or running tools), under a key of its own past the first.
+fn part_row(source: &Row, indices: &[usize], key: String) -> Row {
+    let keep = |items: &[Value]| -> Vec<Value> { indices.iter().filter_map(|&at| items.get(at).cloned()).collect() };
+    match source {
+        Row::Tools { tools, first, .. } => Row::Tools {
+            key,
+            tools: indices.iter().filter_map(|&at| tools.get(at).cloned()).collect(),
+            first: *first,
+        },
+        Row::Stream { message, pending, .. } => {
+            let mut message = message.clone();
+            message["content"] = Value::Array(keep(content(&message)));
+            Row::Stream { key, message, pending: *pending }
+        }
+        Row::Entry { entry, .. } => {
+            let mut entry = entry.clone();
+            let kept = keep(content(&entry["message"]));
+            entry["message"]["content"] = Value::Array(kept);
+            Row::Entry { key, entry }
+        }
+        other => other.clone(),
+    }
+}
+
+/// The transcript with each run of tool calls drawn as one group: two calls or more with no text, message or notice
+/// between them (thinking may sit inside). `keys` (call id → group key, kept by the caller across draws) keeps a
+/// group's key while it grows at either end; a new group takes its first call's id.
+pub fn group_tool_runs(rows: Vec<Row>, keys: &mut HashMap<String, String>) -> Vec<Row> {
+    let pieces: Vec<Piece> = rows.iter().enumerate().flat_map(|(at, row)| pieces_of(at, row)).collect();
+    let item_at = |at: usize| match pieces.get(at) {
+        Some(Piece::Part { item: Some(item), .. }) => Some(item),
+        _ => None,
+    };
+    let mut grouped: HashSet<usize> = HashSet::new();
+    let mut start = 0;
+    for at in 0..=pieces.len() {
+        if item_at(at).is_some() {
+            continue;
+        }
+        let calls = (start..at).filter(|&i| matches!(item_at(i), Some(GroupItem::Call { .. }))).count();
+        if calls >= 2 {
+            grouped.extend(start..at);
+        }
+        start = at + 1;
+    }
+    if grouped.is_empty() {
+        return rows;
+    }
+    let split: HashSet<usize> = grouped
+        .iter()
+        .filter_map(|&at| match &pieces[at] {
+            Piece::Part { source, .. } => Some(*source),
+            Piece::Whole(_) => None,
+        })
+        .collect();
+
+    let mut out: Vec<Row> = Vec::new();
+    let mut parts_made: HashMap<usize, usize> = HashMap::new();
+    let mut part: Option<(usize, Vec<usize>)> = None;
+    let mut group: Vec<GroupItem> = Vec::new();
+    let mut used: HashSet<String> = HashSet::new();
+    let mut live = false;
+
+    let flush_part = |part: &mut Option<(usize, Vec<usize>)>, out: &mut Vec<Row>, parts_made: &mut HashMap<usize, usize>| {
+        let Some((source, indices)) = part.take() else { return };
+        if !split.contains(&source) {
+            out.push(rows[source].clone());
+            return;
+        }
+        let made = parts_made.entry(source).or_insert(0);
+        let key = if *made == 0 { rows[source].key().to_owned() } else { format!("{}:p{made}", rows[source].key()) };
+        *made += 1;
+        out.push(part_row(&rows[source], &indices, key));
+    };
+    let mut flush_group = |group: &mut Vec<GroupItem>, out: &mut Vec<Row>, live: &mut bool, last: bool| {
+        if group.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = group
+            .iter()
+            .filter_map(|item| match item {
+                GroupItem::Call { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        let known = ids.iter().filter_map(|id| keys.get(id)).find(|key| !used.contains(*key)).cloned();
+        let mut key = known.unwrap_or_else(|| format!("group:{}", ids.first().map(String::as_str).unwrap_or("")));
+        // A run split in two (a message now between its calls) leaves the second half a key of its own.
+        while used.contains(&key) {
+            key.push('+');
+        }
+        used.insert(key.clone());
+        for id in &ids {
+            keys.insert(id.clone(), key.clone());
+        }
+        out.push(Row::ToolGroup { key, items: std::mem::take(group), busy: last && *live });
+        *live = false;
+    };
+
+    for (at, piece) in pieces.iter().enumerate() {
+        match piece {
+            Piece::Whole(source) => {
+                flush_part(&mut part, &mut out, &mut parts_made);
+                flush_group(&mut group, &mut out, &mut live, false);
+                out.push(rows[*source].clone());
+            }
+            Piece::Part { source, index, item } => {
+                if let (true, Some(item)) = (grouped.contains(&at), item) {
+                    flush_part(&mut part, &mut out, &mut parts_made);
+                    group.push(item.clone());
+                    if let Row::Stream { pending: true, .. } = rows[*source] {
+                        live = true;
+                    }
+                    continue;
+                }
+                flush_group(&mut group, &mut out, &mut live, false);
+                if part.as_ref().map(|(was, _)| *was) != Some(*source) {
+                    flush_part(&mut part, &mut out, &mut parts_made);
+                    part = Some((*source, Vec::new()));
+                }
+                if let Some((_, indices)) = part.as_mut() {
+                    indices.push(*index);
+                }
+            }
+        }
+    }
+    flush_part(&mut part, &mut out, &mut parts_made);
+    flush_group(&mut group, &mut out, &mut live, true);
+    out
+}
+
+/// A group of tool calls last in the chat, while omp works between its steps, shows it in its own head in place of the
+/// "thinking…" row under it.
+pub fn working_in_group(mut rows: Vec<Row>) -> Vec<Row> {
+    let Some(at) = rows.iter().position(|row| matches!(row, Row::Working { .. })) else { return rows };
+    if at == 0 {
+        return rows;
+    }
+    if let Row::ToolGroup { busy, .. } = &mut rows[at - 1] {
+        *busy = true;
+        rows.remove(at);
+    }
+    rows
+}
+
+/// The rows a chat shows: `build_rows`, its tool runs grouped, its work shown in a last group.
+pub fn transcript(snapshot: &Snapshot, keys: &mut HashMap<String, String>) -> Vec<Row> {
+    working_in_group(group_tool_runs(build_rows(snapshot), keys))
+}
+
+/// A row in the plain shape `tests/fixtures/rows.ts` writes: what the list draws and under what key.
+pub fn shape(row: &Row) -> Value {
+    let block_types = |message: &Value| -> Value {
+        content(message).iter().map(|block| block.get("type").cloned().unwrap_or(Value::Null)).collect()
+    };
+    match row {
+        Row::Entry { key, entry } => {
+            let mut shaped = json!({ "kind": "entry", "key": key, "id": entry["id"], "type": entry["type"] });
+            if role(entry) == Some("assistant") {
+                shaped["blocks"] = block_types(&entry["message"]);
+            }
+            shaped
+        }
+        Row::Failure { key, error, latest } => json!({ "kind": "failure", "key": key, "error": error, "latest": latest }),
+        Row::Stream { key, message, pending } => {
+            json!({ "kind": "stream", "key": key, "pending": pending, "blocks": block_types(message) })
+        }
+        Row::Tools { key, tools, first } => json!({
+            "kind": "tools", "key": key, "first": first,
+            "tools": tools.iter().map(|tool| tool.id.clone()).collect::<Vec<_>>(),
+        }),
+        Row::Working { key } => json!({ "kind": "working", "key": key }),
+        Row::Shell { key, run } => json!({
+            "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
+            "exitCode": run.exit_code, "cancelled": run.cancelled, "truncated": run.truncated,
+            "excludeFromContext": run.exclude_from_context, "running": run.running,
+        }),
+        Row::Notice { key, id, .. } => json!({ "kind": "notice", "key": key, "id": id }),
+        Row::ToolGroup { key, items, busy } => json!({
+            "kind": "toolgroup", "key": key, "busy": busy,
+            "items": items.iter().map(|item| match item {
+                GroupItem::Call { id, name, intent, pending, .. } =>
+                    json!({ "kind": "call", "id": id, "name": name, "intent": intent, "pending": pending }),
+                GroupItem::Thinking { key, redacted, .. } => json!({ "kind": "thinking", "key": key, "redacted": redacted }),
+                GroupItem::Lead { key, text } => json!({ "kind": "lead", "key": key, "text": text }),
+            }).collect::<Vec<_>>(),
+        }),
+    }
+}

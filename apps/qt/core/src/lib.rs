@@ -8,3 +8,4 @@ pub mod keystore;
 pub mod origin;
 pub mod pairing;
 pub mod protocol;
+pub mod rows;

@@ -1,0 +1,2015 @@
+[
+ {
+  "name": "a question and a plain answer",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Why?"
+       }
+      ],
+      "timestamp": 1790000001000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Because."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000002000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000001000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000002000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "two calls in a reply are one group, the answer after them a row of its own",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Look"
+       }
+      ],
+      "timestamp": 1790000003000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       },
+       {
+        "type": "text",
+        "text": "Found it."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000004000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c1",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000005000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c2",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000006000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000003000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000004000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a lead-in and thinking go in the group; the reply's last text stays out",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000007000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Checking the queue:"
+       },
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        },
+        "intent": "Reading the queue"
+       },
+       {
+        "type": "thinking",
+        "thinking": "Next the log."
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "grep",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       },
+       {
+        "type": "text",
+        "text": "The queue is empty."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000008000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c1",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000009000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c2",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000010000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000007000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "lead",
+      "key": "m:assistant:1790000008000:0",
+      "text": "Checking the queue:"
+     },
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": "Reading the queue",
+      "pending": false
+     },
+     {
+      "kind": "thinking",
+      "key": "m:assistant:1790000008000:2",
+      "redacted": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "grep",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000008000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "one call is no group",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000011000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "text",
+        "text": "Done."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000012000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000011000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000012000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "text"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a run crosses replies",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000013000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000014000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c1",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000015000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "thinking",
+        "thinking": "Then this."
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000016000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c2",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000017000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "All read."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000018000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000013000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "thinking",
+      "key": "m:assistant:1790000016000:0",
+      "redacted": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000018000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a failure with words, then a failure with none, the last word",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000019000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Partly"
+       }
+      ],
+      "stopReason": "error",
+      "timestamp": 1790000020000,
+      "errorMessage": "Overloaded"
+     }
+    },
+    {
+     "type": "message",
+     "id": "u2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Again"
+       }
+      ],
+      "timestamp": 1790000021000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "stopReason": "error",
+      "timestamp": 1790000022000,
+      "errorMessage": "  "
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000019000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000020000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000020000:failure",
+    "error": "Overloaded",
+    "latest": false
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000021000",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000022000:failure",
+    "error": "The request failed.",
+    "latest": true
+   }
+  ]
+ },
+ {
+  "name": "a failure followed by a message is not the last word",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000023000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "stopReason": "error",
+      "timestamp": 1790000024000,
+      "errorMessage": "Overloaded"
+     }
+    },
+    {
+     "type": "message",
+     "id": "u2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Again"
+       }
+      ],
+      "timestamp": 1790000025000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000023000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000024000:failure",
+    "error": "Overloaded",
+    "latest": false
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000025000",
+    "id": "u2",
+    "type": "message"
+   }
+  ]
+ },
+ {
+  "name": "a stopped reply stays whole and breaks a run",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000026000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000027000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "aborted",
+      "timestamp": 1790000028000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c3",
+        "name": "read",
+        "arguments": {
+         "path": "c3.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000029000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000026000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000027000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000028000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000029000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a reply stopped silently with nothing in it draws nothing",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Plan"
+       }
+      ],
+      "timestamp": 1790000030000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "stopReason": "aborted",
+      "timestamp": 1790000031000,
+      "errorMessage": "__omp.silent_abort__"
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "stopReason": "aborted",
+      "timestamp": 1790000032000,
+      "errorId": 33554432
+     }
+    },
+    {
+     "type": "message",
+     "id": "a3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "stopReason": "aborted",
+      "timestamp": 1790000033000,
+      "errorMessage": "Stopped"
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000030000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000033000",
+    "id": "a3",
+    "type": "message",
+    "blocks": []
+   }
+  ]
+ },
+ {
+  "name": "! and $ runs",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "b1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "bashExecution",
+      "command": "ls",
+      "output": "a\nb",
+      "exitCode": 0,
+      "timestamp": 1790000034000
+     }
+    },
+    {
+     "type": "message",
+     "id": "p1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "pythonExecution",
+      "code": "1+1",
+      "output": "2",
+      "cancelled": true,
+      "truncated": true,
+      "excludeFromContext": true,
+      "timestamp": 1790000035000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "shell",
+    "key": "m:bashExecution:1790000034000",
+    "method": "bash",
+    "input": "ls",
+    "output": "a\nb",
+    "exitCode": 0,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": false
+   },
+   {
+    "kind": "shell",
+    "key": "m:pythonExecution:1790000035000",
+    "method": "python",
+    "input": "1+1",
+    "output": "2",
+    "exitCode": null,
+    "cancelled": true,
+    "truncated": true,
+    "excludeFromContext": true,
+    "running": false
+   }
+  ]
+ },
+ {
+  "name": "the starting model and level are not changes; later ones are",
+  "input": {
+   "entries": [
+    {
+     "id": "m0",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "model_change",
+     "provider": "p",
+     "modelId": "a"
+    },
+    {
+     "id": "t0",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "thinking_level_change",
+     "thinkingLevel": "high"
+    },
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Hi"
+       }
+      ],
+      "timestamp": 1790000036000
+     }
+    },
+    {
+     "id": "m1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "model_change",
+     "provider": "p",
+     "modelId": "b"
+    },
+    {
+     "id": "t1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "thinking_level_change",
+     "thinkingLevel": "low"
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000036000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m1",
+    "id": "m1",
+    "type": "model_change"
+   },
+   {
+    "kind": "entry",
+    "key": "t1",
+    "id": "t1",
+    "type": "thinking_level_change"
+   }
+  ]
+ },
+ {
+  "name": "older entries above: a change at the top is drawn",
+  "input": {
+   "entries": [
+    {
+     "id": "m0",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "model_change",
+     "provider": "p",
+     "modelId": "a"
+    },
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Hi"
+       }
+      ],
+      "timestamp": 1790000037000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": true
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m0",
+    "id": "m0",
+    "type": "model_change"
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000037000",
+    "id": "u1",
+    "type": "message"
+   }
+  ]
+ },
+ {
+  "name": "compaction, summaries and custom messages",
+  "input": {
+   "entries": [
+    {
+     "id": "k1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "compaction",
+     "summary": "Earlier",
+     "firstKeptEntryId": "u1",
+     "tokensBefore": 9
+    },
+    {
+     "id": "s1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "branch_summary",
+     "fromId": "x",
+     "summary": "Branch"
+    },
+    {
+     "id": "x1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "custom_message",
+     "customType": "collab-prompt",
+     "content": "Hi",
+     "display": false
+    },
+    {
+     "id": "x2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "custom_message",
+     "customType": "other",
+     "content": "Hidden",
+     "display": false
+    },
+    {
+     "id": "x3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "custom_message",
+     "customType": "other",
+     "content": "Shown",
+     "display": true
+    },
+    {
+     "type": "message",
+     "id": "j1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "custom",
+      "customType": "job",
+      "content": "done",
+      "display": true,
+      "timestamp": 1790000038000
+     }
+    },
+    {
+     "type": "message",
+     "id": "j2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "custom",
+      "customType": "job",
+      "content": "quiet",
+      "display": false,
+      "timestamp": 1790000039000
+     }
+    },
+    {
+     "id": "l1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "label",
+     "targetId": "u1",
+     "label": "x"
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "k1",
+    "id": "k1",
+    "type": "compaction"
+   },
+   {
+    "kind": "entry",
+    "key": "s1",
+    "id": "s1",
+    "type": "branch_summary"
+   },
+   {
+    "kind": "entry",
+    "key": "x1",
+    "id": "x1",
+    "type": "custom_message"
+   },
+   {
+    "kind": "entry",
+    "key": "x3",
+    "id": "x3",
+    "type": "custom_message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:custom:1790000038000",
+    "id": "j1",
+    "type": "message"
+   }
+  ]
+ },
+ {
+  "name": "two messages of one role and time get keys of their own",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "a"
+       }
+      ],
+      "timestamp": 1790000040000
+     }
+    },
+    {
+     "type": "message",
+     "id": "u2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "b"
+       }
+      ],
+      "timestamp": 1790000040000
+     }
+    },
+    {
+     "type": "message",
+     "id": "u3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "c"
+       }
+      ]
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000040000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000040000#1",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "u3",
+    "id": "u3",
+    "type": "message"
+   }
+  ]
+ },
+ {
+  "name": "blank text neither breaks a run nor gets a row",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000041000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "text",
+        "text": "  "
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000042000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000041000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a message between calls splits the run; the second half gets a key of its own",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000043000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000044000
+     }
+    },
+    {
+     "type": "message",
+     "id": "u2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "and"
+       }
+      ],
+      "timestamp": 1790000045000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "toolCall",
+        "id": "c3",
+        "name": "read",
+        "arguments": {
+         "path": "c3.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000046000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000043000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000045000",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1+",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "call",
+      "id": "c3",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a reply being written with running tools: one group, busy at the end",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000047000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000048000
+     }
+    },
+    {
+     "type": "message",
+     "id": "r1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "toolResult",
+      "toolCallId": "c1",
+      "toolName": "read",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1790000049000
+     }
+    }
+   ],
+   "stream": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "More"
+     },
+     {
+      "type": "toolCall",
+      "id": "c2",
+      "name": "read",
+      "arguments": {
+       "path": "c2.ts"
+      }
+     },
+     {
+      "type": "text",
+      "text": "Results:"
+     }
+    ],
+    "timestamp": 1790000050000
+   },
+   "streamDone": false,
+   "activeTools": [
+    {
+     "toolCallId": "c1",
+     "toolName": "bash",
+     "args": {
+      "command": "ls"
+     },
+     "startedAt": 1790000000000
+    },
+    {
+     "toolCallId": "c2",
+     "toolName": "bash",
+     "args": {
+      "command": "ls"
+     },
+     "startedAt": 1790000000000
+    },
+    {
+     "toolCallId": "c9",
+     "toolName": "grep",
+     "args": {
+      "command": "ls"
+     },
+     "startedAt": 1790000000000
+    }
+   ],
+   "working": true,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000047000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": false,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "thinking",
+      "key": "live:stream:1790000050000:0",
+      "redacted": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": true
+     }
+    ]
+   },
+   {
+    "kind": "stream",
+    "key": "live:stream:1790000050000",
+    "pending": true,
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "tools",
+    "key": "live:tools:c9",
+    "first": false,
+    "tools": [
+     "c9"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "thinking… under a group last in the chat: the group shows it",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000051000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       },
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000052000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": true,
+   "shell": null,
+   "notices": [],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000051000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "toolgroup",
+    "key": "group:c1",
+    "busy": true,
+    "items": [
+     {
+      "kind": "call",
+      "id": "c1",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     },
+     {
+      "kind": "call",
+      "id": "c2",
+      "name": "read",
+      "intent": null,
+      "pending": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a running ! and notices come last",
+  "input": {
+   "entries": [
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000053000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Ok."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000054000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": false,
+   "shell": {
+    "method": "bash",
+    "input": "make",
+    "excludeFromContext": false
+   },
+   "notices": [
+    {
+     "id": 3,
+     "text": "Saved",
+     "level": "info"
+    }
+   ],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000053000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000054000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "shell",
+    "key": "live:shell",
+    "method": "bash",
+    "input": "make",
+    "output": "",
+    "exitCode": null,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": true
+   },
+   {
+    "kind": "notice",
+    "key": "notice:3",
+    "id": 3
+   }
+  ]
+ }
+]
