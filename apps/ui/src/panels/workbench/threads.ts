@@ -69,16 +69,21 @@ export const FILTERS = ["Open", "Closed"] as const;
 export type Filter = (typeof FILTERS)[number];
 
 /**
- * The threads a tab shows: open ones with those that wait on you first, then newest activity first; closed ones newest
- * activity first.
+ * The threads a tab shows: pinned ones first, the earliest pinned first; then, on the Open tab, those that wait on you,
+ * then newest activity first (the server's order); on the Closed tab newest activity first.
  */
 export function filtered(
   threads: readonly WorkThreadSummary[],
   filter: Filter,
 ): WorkThreadSummary[] {
-  if (filter === "Closed") return threads.filter((thread) => !isOpen(thread));
-  const open = threads.filter(isOpen);
-  return [...open.filter(waitsOnYou), ...open.filter((thread) => !waitsOnYou(thread))];
+  const tab =
+    filter === "Closed" ? threads.filter((thread) => !isOpen(thread)) : threads.filter(isOpen);
+  const pinned = tab
+    .filter((thread) => thread.pinnedAt !== undefined)
+    .sort((left, right) => (left.pinnedAt ?? 0) - (right.pinnedAt ?? 0));
+  const rest = tab.filter((thread) => thread.pinnedAt === undefined);
+  if (filter === "Closed") return [...pinned, ...rest];
+  return [...pinned, ...rest.filter(waitsOnYou), ...rest.filter((thread) => !waitsOnYou(thread))];
 }
 
 /** A row of a list as shown: a thread, and whether it sits under its parent (a sub-thread, indented). */

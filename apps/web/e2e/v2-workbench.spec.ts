@@ -519,7 +519,9 @@ realTest.describe("Workbench", () => {
         .getByRole("button", { name: /^Workbench/ })
         .click();
       const panel = workbench(page);
-      const rows = panel.getByRole("list", { name: "Thread list" }).getByRole("button");
+      const rows = panel
+        .getByRole("list", { name: "Thread list" })
+        .getByRole("button", { name: /, (Open|Closed)/ });
       // The parent, then its sub-threads right under it, each naming it.
       await expect(rows.nth(0)).toHaveAccessibleName(/^Bundle, Open/);
       await expect(rows.nth(0)).toContainText("0/2 sub-threads closed");
@@ -602,7 +604,9 @@ realTest.describe("Workbench", () => {
         .click();
       const panel = workbench(page);
       const search = panel.getByRole("searchbox", { name: "Search threads" });
-      const rows = panel.getByRole("list", { name: "Thread list" }).getByRole("button");
+      const rows = panel
+        .getByRole("list", { name: "Thread list" })
+        .getByRole("button", { name: /, (Open|Closed)/ });
       await expect(rows).toHaveCount(2);
       // A word only an earlier update holds (the row shows the latest): the server finds it.
       await search.fill("zebra");
@@ -633,6 +637,73 @@ realTest.describe("Workbench", () => {
       await expect(search).toHaveValue("tag:docs ");
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toHaveAccessibleName(/^Release notes/);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a row pins, renames, sorts and closes its thread without opening it; the pin shows on another page too",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(page, "hello");
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await send(page, 'call_tool thread_open {"title":"First work","kind":"task","text":"One."}');
+      await expect(opened).toHaveCount(1, { timeout: 90_000 });
+      await send(page, 'call_tool thread_open {"title":"Second work","kind":"task","text":"Two."}');
+      await expect(opened).toHaveCount(2, { timeout: 90_000 });
+
+      // The rail counts the chat's two new threads ("Workbench, 2 new …").
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = workbench(page);
+      const list = panel.getByRole("list", { name: "Thread list" });
+      const rows = list.getByRole("button", { name: /, (Open|Closed)/ });
+      // Newest first, until the older one is pinned: then it leads, marked pinned.
+      await expect(rows.nth(0)).toHaveAccessibleName(/^Second work, Open/);
+      await rows.nth(1).hover();
+      await list.getByRole("button", { name: "Pin First work" }).click();
+      await expect(rows.nth(0)).toHaveAccessibleName(/^First work, Open, pinned/);
+      await expect(rows.nth(1)).toHaveAccessibleName(/^Second work, Open/);
+
+      // Renamed and sorted from its row: the thread's chat is told of the new name, as from the thread's page.
+      await rows.nth(1).hover();
+      await list.getByRole("button", { name: "Rename Second work" }).click();
+      const field = list.getByRole("textbox", { name: "Thread name" });
+      await field.fill("Second, renamed");
+      await field.press("Enter");
+      await expect(rows.nth(1)).toHaveAccessibleName(/^Second, renamed, Open/);
+      await expectInNotices(transcript(page), 'the person renamed it "Second, renamed"');
+      await rows.nth(1).hover();
+      await list.getByRole("button", { name: "Kind of Second, renamed: Task" }).click();
+      await page.getByRole("menuitemradio", { name: "Bug" }).click();
+      await rows.nth(1).hover();
+      await expect(
+        list.getByRole("button", { name: "Kind of Second, renamed: Bug" }),
+      ).toBeVisible();
+
+      // Another page shows the pin: it is kept on the server, not in this page.
+      const other = await realApp.open({ path: "/" });
+      await other
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^hello/ })
+        .click();
+      await rail(other)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const otherRows = workbench(other)
+        .getByRole("list", { name: "Thread list" })
+        .getByRole("button", { name: /, (Open|Closed)/ });
+      await expect(otherRows.nth(0)).toHaveAccessibleName(/^First work, Open, pinned/);
+
+      // Closed from its row: it leaves Open for Closed.
+      await rows.nth(1).hover();
+      await list.getByRole("button", { name: "Close Second, renamed" }).click();
+      await expect(panel.getByRole("tab", { name: "Open 1" })).toBeVisible();
+      await expect(panel.getByRole("tab", { name: "Closed 1" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
