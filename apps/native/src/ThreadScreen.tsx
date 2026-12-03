@@ -17,7 +17,7 @@ import {
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +29,7 @@ import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Md } from "./Rows";
+import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
@@ -61,11 +62,17 @@ export function ThreadScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const { summary, entries, reread, problem } = useThread(client, id);
-  // The top bar's title follows the thread's: a rename (here, on another device or by the chat) shows there too.
+  // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
+  // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
   const title = summary?.title;
+  const [details, setDetails] = useState(false);
   useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title });
+    if (title !== undefined)
+      navigation.setOptions({
+        title,
+        headerTitle: () => <ThreadTitleButton title={title} onPress={() => setDetails(true)} />,
+      });
   }, [navigation, title]);
   const { list } = useWorkThreadList(client);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
@@ -110,6 +117,9 @@ export function ThreadScreen({
       <ThreadLinks onOpenThread={openLinkedThread}>
         <KnownThreadsContext.Provider value={knownThreads}>
           <Animated.View style={[styles.screen, room.screenStyle]}>
+            {summary === null ? null : (
+              <ThreadBar summary={summary} onOpen={() => setDetails(true)} />
+            )}
             <FlashList<WorkThreadEntry>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
@@ -133,27 +143,15 @@ export function ThreadScreen({
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={
-                summary === null ? (
-                  problem === null ? null : (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => void reread().catch(() => undefined)}
-                      style={styles.head}
-                    >
-                      <Text style={styles.problem}>{problem} Tap to retry.</Text>
-                    </Pressable>
-                  )
-                ) : (
-                  <ThreadHead
-                    client={client}
-                    summary={summary}
-                    entries={entries}
-                    threads={list?.threads ?? []}
-                    chatId={chatId}
-                    onOpenThread={onOpenThread}
-                    onOpenChat={onOpenChat}
-                  />
-                )
+                summary === null && problem !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void reread().catch(() => undefined)}
+                    style={styles.head}
+                  >
+                    <Text style={styles.problem}>{problem} Tap to retry.</Text>
+                  </Pressable>
+                ) : null
               }
               renderItem={({ item }) => (
                 <EntryView
@@ -185,6 +183,25 @@ export function ThreadScreen({
               />
             </Animated.View>
           </Animated.View>
+          {summary === null ? null : (
+            <ThreadHeadSheet open={details} onClose={() => setDetails(false)}>
+              <ThreadHead
+                client={client}
+                summary={summary}
+                entries={entries}
+                threads={list?.threads ?? []}
+                chatId={chatId}
+                onOpenThread={(thread) => {
+                  setDetails(false);
+                  onOpenThread(thread);
+                }}
+                onOpenChat={(chat) => {
+                  setDetails(false);
+                  onOpenChat(chat);
+                }}
+              />
+            </ThreadHeadSheet>
+          )}
         </KnownThreadsContext.Provider>
       </ThreadLinks>
     </LinkPlace>
