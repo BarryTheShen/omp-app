@@ -183,9 +183,10 @@ export function Navigator({
   const { width } = useWindowDimensions();
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it starts after
-  // `SIDE_START`, past iOS's own pan, so a wide table or code block under the finger scrolls back first; open, after
-  // 30 pt, so a chat row's own swipe (Pin, Delete) comes first. Either way it gives up only once the touch is a scroll
-  // (`sideSwipe.ts`): React Navigation's own limit, 5 pt up or down, ended most swipes as scrolls.
+  // `SIDE_START`, before the chat list's own scrolling can start (a wide code block still scrolls sideways first: its
+  // scroll view starts on a sideways move); open, after 30 pt, so a chat row's own swipe (Pin, Delete) comes first.
+  // Either way it gives up only once the touch is a scroll (`sideSwipe.ts`): React Navigation's own limit, 5 pt up or
+  // down, ended most swipes as scrolls.
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The chat's details panel is open: its own swipe right shuts it, and the chats list's swipe waits (`ChatScreen`).
   const [detailsOpen, setDetailsOpen] = useState(false);
