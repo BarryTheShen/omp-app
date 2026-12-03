@@ -510,6 +510,62 @@ export function cutOutputs(entry: Record<string, unknown>): Record<string, unkno
   return { ...entry, message: { ...nextMessage, outputCut: { shownBytes, totalBytes } } };
 }
 
+/** Per tool: the `details` fields of its result that no card draws and that weigh most. */
+const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
+  // The run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000 entries.
+  bash: ["trace"],
+  // The card draws `diff` and `perFileResults`; the texts are the call's own arguments again.
+  edit: ["newText", "oldText"],
+  read: ["displayContent"],
+};
+/** An assistant message's fields for omp's next request, never shown. */
+const UNREAD_ASSISTANT_FIELDS = ["inputTransformations", "requestControls", "contextSnapshot"];
+
+/**
+ * Leaves out what no page or phone draws, so a window holds only what is shown: thinking signatures and an assistant
+ * message's request fields (omp's, for its next request), a compaction's carried data (its row shows the summary and the
+ * tokens), and the heaviest unread fields of a tool's `details`. In a long chat they were about 70% of a window's bytes
+ * (2026-12-03: 22.6 of 31.9 MB over its last 6,000 entries), which a phone on a relayed link waited seconds for. The
+ * session file keeps them all; `readEntryOutput` still gives the whole entry.
+ */
+export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
+  if (entry.type === "compaction") {
+    if (!("details" in entry) && !("preserveData" in entry)) return entry;
+    const { details: _details, preserveData: _preserveData, ...rest } = entry;
+    return rest;
+  }
+  const message = entry.message;
+  if (!isJsonObject(message)) return entry;
+  if (message.role === "assistant") {
+    const next: Record<string, unknown> = { ...message };
+    for (const field of UNREAD_ASSISTANT_FIELDS) delete next[field];
+    if (Array.isArray(message.content)) {
+      next.content = message.content.map((part) => {
+        if (!isJsonObject(part) || part.type !== "thinking" || !("thinkingSignature" in part))
+          return part;
+        const { thinkingSignature: _signature, ...rest } = part;
+        return rest;
+      });
+    }
+    return { ...entry, message: next };
+  }
+  if (message.role === "toolResult" && typeof message.toolName === "string") {
+    const unread = UNREAD_TOOL_DETAILS[message.toolName];
+    const details = message.details;
+    if (
+      unread === undefined ||
+      !isJsonObject(details) ||
+      !unread.some((field) => field in details)
+    ) {
+      return entry;
+    }
+    const nextDetails: Record<string, unknown> = { ...details };
+    for (const field of unread) delete nextDetails[field];
+    return { ...entry, message: { ...message, details: nextDetails } };
+  }
+  return entry;
+}
+
 /**
  * The picture parts of one entry with their bytes: omp keeps a saved picture as `blob:sha256:<hex>`, so
  * the window reads the file and carries it as base64. A file that is missing or over the limit stays a
@@ -584,7 +640,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       }
 
       nextParent = parsed.record.parentId;
-      const entry = await withImageBlobs(cutOutputs(parsed.entry), request.blobsDir);
+      const entry = await withImageBlobs(
+        cutOutputs(leaveOutUnread(parsed.entry)),
+        request.blobsDir,
+      );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
       if (chosen.length > 0 && used + size > budget) {
         hasOlder = true;
@@ -650,7 +709,7 @@ async function readEntryWindowFromIndex(
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
       const entry = await withImageBlobs(
-        cutOutputs(await readEntry(file, id, record)),
+        cutOutputs(leaveOutUnread(await readEntry(file, id, record))),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");

@@ -397,6 +397,117 @@ describe("session entry windows", () => {
     }
   });
 
+  test("leaves out what no card draws and keeps what one does; the whole entry is still readable", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "unread.jsonl");
+      const at = "2026-10-04T12:00:00.000Z";
+      const heavy = "z".repeat(20_000);
+      const lines = [
+        header("unread"),
+        message("u1", null, "go"),
+        JSON.stringify({
+          type: "message",
+          id: "a2",
+          parentId: "u1",
+          timestamp: at,
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "plan", thinkingSignature: heavy },
+              { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+            ],
+            usage: { input: 1, output: 2 },
+            inputTransformations: [heavy],
+            requestControls: { body: heavy },
+            contextSnapshot: { messages: heavy },
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "t3",
+          parentId: "a2",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c1",
+            toolName: "bash",
+            content: [{ type: "text", text: "a.txt" }],
+            details: { trace: { units: heavy }, cwd: "/work", wallTimeMs: 3 },
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "t4",
+          parentId: "t3",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c2",
+            toolName: "edit",
+            content: [{ type: "text", text: "edited" }],
+            details: {
+              diff: "-a\n+b",
+              perFileResults: [{ path: "a.txt" }],
+              oldText: heavy,
+              newText: heavy,
+            },
+          },
+        }),
+        JSON.stringify({
+          type: "compaction",
+          id: "k5",
+          parentId: "t4",
+          timestamp: at,
+          summary: "what happened",
+          shortSummary: "short",
+          tokensBefore: 1000,
+          details: { readFiles: heavy },
+          preserveData: { kept: heavy },
+        }),
+      ];
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const page = await readEntryWindow(file, {});
+      const byId = (id: string) =>
+        page.entries.find((entry) => entry.id === id) as Record<string, unknown>;
+      const assistant = byId("a2").message as Record<string, unknown>;
+      expect(assistant.content).toEqual([
+        { type: "thinking", thinking: "plan" },
+        { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+      ]);
+      expect(assistant.usage).toEqual({ input: 1, output: 2 });
+      expect(Object.keys(assistant)).not.toContain("inputTransformations");
+      expect(Object.keys(assistant)).not.toContain("requestControls");
+      expect(Object.keys(assistant)).not.toContain("contextSnapshot");
+      expect(messageField(byId("t3"), "details")).toEqual({ cwd: "/work", wallTimeMs: 3 });
+      expect(textOf(byId("t3"))).toBe("a.txt");
+      expect(messageField(byId("t4"), "details")).toEqual({
+        diff: "-a\n+b",
+        perFileResults: [{ path: "a.txt" }],
+      });
+      const compaction = byId("k5");
+      expect([compaction.summary, compaction.shortSummary, compaction.tokensBefore]).toEqual([
+        "what happened",
+        "short",
+        1000,
+      ]);
+      expect(Object.keys(compaction)).not.toContain("details");
+      expect(Object.keys(compaction)).not.toContain("preserveData");
+      // Every heavy field gone: the whole window is a few hundred bytes, not the 180 KB the file holds.
+      expect(Buffer.byteLength(JSON.stringify(page.entries), "utf8")).toBeLessThan(4096);
+
+      const full = await readEntryOutput(file, EntryId.parse("t3"));
+      expect(messageField(full, "details")).toEqual({
+        trace: { units: heavy },
+        cwd: "/work",
+        wallTimeMs: 3,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("ignores an incomplete last line until it is completed", async () => {
     const root = await makeTempRoot();
     try {
