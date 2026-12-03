@@ -29,6 +29,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+# The certificate the app checks updates over the air against: public. Its private key stays on the server.
+!certs/certificate.pem
 
 # local env files
 .env*.local
