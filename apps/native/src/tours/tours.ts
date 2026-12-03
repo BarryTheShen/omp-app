@@ -1,0 +1,92 @@
+/**
+ * The iPhone app's own tours: a part of the screen lit up, a few words, Next. The web app's tours point at its page
+ * (`apps/ui/src/tour/tours.ts`), so the phone has these instead. A step's `target` names a `TourTarget`; with none (or
+ * when that part is not on screen) its words show in the middle. `before` names an action to run first (`useTourAction`).
+ */
+
+export interface PhoneTourStep {
+  readonly target: string | null;
+  readonly title: string;
+  readonly text: string;
+  readonly before?: string;
+}
+
+export interface PhoneTour {
+  readonly id: string;
+  readonly title: string;
+  readonly steps: readonly PhoneTourStep[];
+}
+
+export const BASICS_TOUR: PhoneTour = {
+  id: "phone-basics",
+  title: "The basics",
+  steps: [
+    {
+      target: null,
+      title: "omp on your iPhone",
+      text: "Your chats run on your own server and keep working while the app is closed. This app shows the same chats as your other devices, live.",
+    },
+    {
+      target: "chats",
+      title: "Your chats",
+      text: "Tap here, or swipe right anywhere on the chat, for the list of your chats: the ones waiting for you, pinned and recent, and other folders.",
+    },
+    {
+      target: "new-chat",
+      title: "A new chat",
+      text: "Starts a new chat in this folder.",
+    },
+    {
+      target: "chat-menu",
+      title: "This chat",
+      text: "The chat's name. Tap it for the details panel, this chat's Workbench and its folder's files.",
+    },
+    {
+      target: "message-box",
+      title: "The message box",
+      text: "Write to omp here. While omp works, what you send steers the reply. ＋ attaches a photo or a file and holds the chat's settings.",
+    },
+    {
+      target: "model",
+      title: "Model and thinking",
+      text: "The chat's model and how hard it thinks. Tap to change either, or pick one of omp's roles.",
+    },
+    {
+      target: "details",
+      title: "The details panel",
+      text: "Tap here, or swipe left anywhere on the chat: Progress, Workbench, Agents, Files, Jobs, Usage and more, at the panel's foot.",
+    },
+  ],
+};
+
+export const WORKBENCH_TOUR: PhoneTour = {
+  id: "phone-workbench",
+  title: "Workbench on the phone",
+  steps: [
+    {
+      target: null,
+      before: "open-workbench",
+      title: "Workbench",
+      text: "Each chat keeps its work here, one thread per bug, feature, task or question, with its steps, links and questions. Work goes on while you are away; what needs you waits here.",
+    },
+    {
+      target: "workbench-list",
+      title: "The threads",
+      text: "Tap a thread to read it. Swipe one left to pin or close it; touch and hold it for the rest of its menu.",
+    },
+    {
+      target: null,
+      title: "Questions wait for you",
+      text: "A thread with a question for you is marked Waiting on you. Your answers wait in the thread until you send them, so you can answer one at a time.",
+    },
+  ],
+};
+
+export const PHONE_TOURS: readonly PhoneTour[] = [BASICS_TOUR, WORKBENCH_TOUR];
+
+/** The phone tours that show what an update of What's new brought (by the update's id). */
+export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {};
+
+export function phoneTour(id: string): PhoneTour | undefined {
+  return PHONE_TOURS.find((tour) => tour.id === id);
+}

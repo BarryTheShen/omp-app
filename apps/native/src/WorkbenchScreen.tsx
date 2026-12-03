@@ -66,6 +66,7 @@ import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { KindMark, litTint, ProgressLine } from "./threadMarks";
+import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {
   weekday: "short",
@@ -370,138 +371,140 @@ export function WorkbenchScreen({
           </Pressable>
         ))}
       </View>
-      <FlashList<Item>
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        data={items}
-        // Read from the top: a thread added above shows, rather than the threads on screen held in place.
-        maintainVisibleContentPosition={{ disabled: true }}
-        keyExtractor={(item) =>
-          item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
-        }
-        getItemType={(item) => item.type}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        ListHeaderComponent={
-          every ? (
-            <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
-          ) : null
-        }
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            {emptyQuery(query)
-              ? every
-                ? `No ${tab.toLowerCase()} threads.`
-                : tab === "Open"
-                  ? "No open thread in this chat."
-                  : "No closed thread in this chat."
-              : `No ${tab.toLowerCase()} thread matches.`}
-          </Text>
-        }
-        renderItem={({ item: entry }) => {
-          if (entry.type === "head") {
-            const owner = entry.owner;
-            return (
-              <View style={styles.group}>
-                <Text style={styles.groupName} numberOfLines={1}>
-                  {nameOf(owner)}
-                </Text>
-                {owner === null || onOpenChat === undefined ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open chat ${nameOf(owner)}`}
-                    onPress={() => onOpenChat(owner, folderOf(owner))}
-                    hitSlop={8}
-                  >
-                    <Text style={styles.openChat}>Open chat</Text>
-                  </Pressable>
-                )}
-              </View>
-            );
+      <TourTarget name="workbench-list" style={styles.listArea}>
+        <FlashList<Item>
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          data={items}
+          // Read from the top: a thread added above shows, rather than the threads on screen held in place.
+          maintainVisibleContentPosition={{ disabled: true }}
+          keyExtractor={(item) =>
+            item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
           }
-          const item = entry;
-          const thread = item.thread;
-          const waiting = waitsOnYou(thread);
-          const lit = litOf(waiting, isNew(thread));
-          const subs = subsOf(own, thread.id);
-          const parent = item.under ? null : titleOf(own, thread.parent);
-          return (
-            <ThreadSwipe
-              thread={thread}
-              onPin={() =>
-                edit(() =>
-                  client
-                    .port(WorkThreadsPort)
-                    .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
-                )
-              }
-              onState={() =>
-                edit(() =>
-                  client
-                    .port(WorkThreadsPort)
-                    .setState({
+          getItemType={(item) => item.type}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          ListHeaderComponent={
+            every ? (
+              <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
+            ) : null
+          }
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {emptyQuery(query)
+                ? every
+                  ? `No ${tab.toLowerCase()} threads.`
+                  : tab === "Open"
+                    ? "No open thread in this chat."
+                    : "No closed thread in this chat."
+                : `No ${tab.toLowerCase()} thread matches.`}
+            </Text>
+          }
+          renderItem={({ item: entry }) => {
+            if (entry.type === "head") {
+              const owner = entry.owner;
+              return (
+                <View style={styles.group}>
+                  <Text style={styles.groupName} numberOfLines={1}>
+                    {nameOf(owner)}
+                  </Text>
+                  {owner === null || onOpenChat === undefined ? null : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open chat ${nameOf(owner)}`}
+                      onPress={() => onOpenChat(owner, folderOf(owner))}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.openChat}>Open chat</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            }
+            const item = entry;
+            const thread = item.thread;
+            const waiting = waitsOnYou(thread);
+            const lit = litOf(waiting, isNew(thread));
+            const subs = subsOf(own, thread.id);
+            const parent = item.under ? null : titleOf(own, thread.parent);
+            return (
+              <ThreadSwipe
+                thread={thread}
+                onPin={() =>
+                  edit(() =>
+                    client
+                      .port(WorkThreadsPort)
+                      .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
+                  )
+                }
+                onState={() =>
+                  edit(() =>
+                    client.port(WorkThreadsPort).setState({
                       id: thread.id,
                       state: thread.state === "open" ? "closed" : "open",
                     }),
-                )
-              }
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
-                accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
-                onPress={() => onOpen(thread)}
-                onLongPress={() => rowMenu(thread)}
-                style={({ pressed }) => [
-                  styles.row,
-                  item.under && styles.under,
-                  waiting && styles.waitingRow,
-                  pressed && styles.pressed,
-                ]}
+                  )
+                }
               >
-                <View style={styles.top}>
-                  <KindMark kind={thread.kind} color={litTint(lit)} />
-                  <Text
-                    style={[
-                      styles.title,
-                      lit !== "quiet" && styles.fresh,
-                      thread.state !== "open" && styles.closed,
-                    ]}
-                    numberOfLines={2}
-                  >
-                    {thread.title}
-                  </Text>
-                  {thread.pinnedAt === undefined ? null : (
-                    <Icon name="pin.fill" size={11} color={colors.muted} />
-                  )}
-                  <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
-                </View>
-                {waiting || thread.progress !== null ? (
-                  <View style={styles.line}>
-                    {waiting ? (
-                      <Text style={styles.waits}>
-                        {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for
-                        you
-                      </Text>
-                    ) : null}
-                    {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
+                  accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
+                  onPress={() => onOpen(thread)}
+                  onLongPress={() => rowMenu(thread)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    item.under && styles.under,
+                    waiting && styles.waitingRow,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.top}>
+                    <KindMark kind={thread.kind} color={litTint(lit)} />
+                    <Text
+                      style={[
+                        styles.title,
+                        lit !== "quiet" && styles.fresh,
+                        thread.state !== "open" && styles.closed,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {thread.title}
+                    </Text>
+                    {thread.pinnedAt === undefined ? null : (
+                      <Icon name="pin.fill" size={11} color={colors.muted} />
+                    )}
+                    <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
                   </View>
-                ) : null}
-                {subs.total > 0 ? (
-                  <Text style={styles.meta}>
-                    {subs.closed}/{subs.total} sub-threads closed
-                  </Text>
-                ) : null}
-                {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
-                {thread.last === null ? null : (
-                  <Text style={styles.last} numberOfLines={1}>
-                    {thread.last.text}
-                  </Text>
-                )}
-              </Pressable>
-            </ThreadSwipe>
-          );
-        }}
-      />
+                  {waiting || thread.progress !== null ? (
+                    <View style={styles.line}>
+                      {waiting ? (
+                        <Text style={styles.waits}>
+                          {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"}{" "}
+                          for you
+                        </Text>
+                      ) : null}
+                      {thread.progress === null ? null : (
+                        <ProgressLine progress={thread.progress} />
+                      )}
+                    </View>
+                  ) : null}
+                  {subs.total > 0 ? (
+                    <Text style={styles.meta}>
+                      {subs.closed}/{subs.total} sub-threads closed
+                    </Text>
+                  ) : null}
+                  {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
+                  {thread.last === null ? null : (
+                    <Text style={styles.last} numberOfLines={1}>
+                      {thread.last.text}
+                    </Text>
+                  )}
+                </Pressable>
+              </ThreadSwipe>
+            );
+          }}
+        />
+      </TourTarget>
       {chatId === null ? null : (
         <>
           <Animated.View style={keyboardRoom.homeStyle}>
@@ -624,6 +627,7 @@ function Briefing({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  listArea: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   empty: { color: colors.muted, fontSize: 15, padding: 24 },
   bar: {

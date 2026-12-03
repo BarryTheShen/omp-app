@@ -66,6 +66,9 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   update looks go to the server's debug log as `client.error` lines (page `ios-app`). A native crash ends the app
   before it can say anything, so a flight recorder on the phone keeps the app's last actions; a launch that finds the
   app ended while in front reports it with the recording. Reports wait on the phone until it reaches the server.
+- **Tours and What's new:** the phone's own tours (`src/tours/tours.ts`) point at parts wrapped in `TourTarget`; the
+  web's point at its page, so What's new only names them. What's new shows by itself once at launch, the first time
+  and after an update, from what the phone keeps in `whats-new.json` ([Tours and What's new](../../docs/using.md#tours-and-whats-new)).
 
 ## Checks
 

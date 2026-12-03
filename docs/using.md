@@ -291,6 +291,7 @@ Tours are click-through lessons that point at the real parts of the app. Most op
 - **The palette** lists every tour as "Tour: <name>" with its length.
 - **What's new** lists every update of the app, newest first, with the tours each brought: open it with the sparkles button at the foot of the chat list, "What's new" in the palette, or, on a phone, Settings → App → What's new. A tour you took says **Taken**, and **Take the tour** starts any of them again.
 - **After an update,** a card at the foot of the chat list names the new tours: **Take the tours** shows them one after another, **Later** puts the card away and **All updates** opens the list. On a first visit it offers the basics only.
+- **The iPhone app** has tours of its own, which light up a part of the screen with a few words and **Next**: **The basics** (the chats list, a new chat, the chat's menu, the message box, model and thinking, the details panel) and **Workbench on the phone**. They are at the top of What's new, which shows by itself once: the first time, offering the basics, and after the app updates, with the updates since marked **New**. The web's tours are named there, to take in a browser.
 
 ## The phone and tablet layout
 

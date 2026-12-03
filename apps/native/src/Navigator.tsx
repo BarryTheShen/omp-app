@@ -57,11 +57,13 @@ import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
 import { RolesScreen } from "./settings/models/RolesScreen";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
+import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { SCROLL_FIRST, SIDE_START } from "./sideSwipe";
 import { useStrayBars } from "./strayBars";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
+import { TourProvider } from "./tours/TourOverlay";
 import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
@@ -364,367 +366,382 @@ export function Navigator({
   );
 
   return (
-    <View style={styles.app}>
-      <VoiceHost client={client} />
-      <PairPrompt client={client} />
-      <NavigationContainer
-        ref={nav}
-        theme={theme}
-        // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
-        onReady={() => {
-          if (!takeReopenLook()) return;
-          nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }));
-          nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }));
-        }}
-        onStateChange={(state) => {
-          const drawerOpen = (state?.history ?? []).some(
-            (entry) =>
-              typeof entry === "object" &&
-              entry !== null &&
-              "type" in entry &&
-              entry.type === "drawer" &&
-              "status" in entry &&
-              entry.status === "open",
-          );
-          setDrawerOpen(drawerOpen);
-          // The flight recorder's line: where the app is (a crash report says what it was doing last).
-          const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
-          crumb(`screen ${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`);
-        }}
-      >
-        <Drawer.Navigator
-          drawerContent={({ navigation }) => (
-            <ChatDrawer
-              client={client}
-              list={list}
-              currentId={current?.threadId ?? null}
-              onOpen={(row) => {
-                openRow(row);
-                navigation.navigate("Main", { screen: "Chat" });
-                navigation.closeDrawer();
-              }}
-              onNew={() => {
-                startNew();
-                navigation.navigate("Main", { screen: "Chat" });
-                navigation.closeDrawer();
-              }}
-              onServer={onForget}
-              waiting={waiting}
-              onDashboard={() => {
-                navigation.navigate("Main", { screen: "Dashboard", params: { fromDrawer: true } });
-                navigation.closeDrawer();
-              }}
-              onOpenChatId={(threadId) => {
-                openChat(threadId);
-                navigation.navigate("Main", { screen: "Chat" });
-                navigation.closeDrawer();
-              }}
-              onSettings={() => {
-                navigation.navigate("Main", { screen: "Settings", params: { fromDrawer: true } });
-                navigation.closeDrawer();
-              }}
-            />
-          )}
-          screenOptions={{
-            headerShown: false,
-            drawerType: "slide",
-            drawerStyle: { width: "84%", backgroundColor: colors.background },
-            overlayColor: "rgba(0,0,0,0.45)",
-            // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
-            swipeEdgeWidth: width,
-            configureGestureHandler: rightwardOnly,
+    <TourProvider
+      // A tour points at the chat screen: one started from Settings goes back to the chat first.
+      prepare={() =>
+        nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Chat" } }))
+      }
+    >
+      <View style={styles.app}>
+        <VoiceHost client={client} />
+        <PairPrompt client={client} />
+        <NavigationContainer
+          ref={nav}
+          theme={theme}
+          // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
+          onReady={() => {
+            if (!takeReopenLook()) return;
+            nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }));
+            nav.dispatch(
+              CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }),
+            );
+          }}
+          onStateChange={(state) => {
+            const drawerOpen = (state?.history ?? []).some(
+              (entry) =>
+                typeof entry === "object" &&
+                entry !== null &&
+                "type" in entry &&
+                entry.type === "drawer" &&
+                "status" in entry &&
+                entry.status === "open",
+            );
+            setDrawerOpen(drawerOpen);
+            // The flight recorder's line: where the app is (a crash report says what it was doing last).
+            const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
+            crumb(`screen ${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`);
           }}
         >
-          <Drawer.Screen
-            name="Main"
-            // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
-            // details panel it shuts the panel.
-            options={({ route }) => ({
-              swipeEnabled:
-                (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" && !detailsOpen,
-            })}
-          >
-            {() => (
-              <Stack.Navigator>
-                <Stack.Screen name="Chat" options={{ headerShown: false }}>
-                  {({ navigation }) =>
-                    current === null ? (
-                      <View style={[styles.app, styles.center]}>
-                        {list.problem === null ? (
-                          <ActivityIndicator color={colors.muted} />
-                        ) : (
-                          <Text style={styles.problem}>{list.problem}</Text>
-                        )}
-                      </View>
-                    ) : (
-                      <ChatScreen
-                        key={current.key}
-                        client={client}
-                        target={current.target}
-                        title={title}
-                        status={status}
-                        onReconnect={state === "reconnecting" ? () => client.reconnectNow() : null}
-                        onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
-                        onNew={() => startNew()}
-                        onThread={(threadId) =>
-                          setCurrent((was) =>
-                            was?.key === current.key ? { ...was, threadId } : was,
-                          )
-                        }
-                        onWorkbench={(chatId) =>
-                          navigation.push("Workbench", {
-                            chatId,
-                            folder: current.target.folder,
-                          })
-                        }
-                        onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
-                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                        onOpenThread={(thread) =>
-                          navigation.push("Thread", {
-                            id: thread.id,
-                            title: thread.title,
-                            chatId: current.threadId,
-                            folder: current.target.folder,
-                          })
-                        }
-                        onOpenChat={showChat}
-                        onServer={onForget}
-                        onRoles={() => navigation.push("SettingsRoles")}
-                        draft={drafts.get(current.key) ?? ""}
-                        onDraft={(text) => {
-                          if (text === "") drafts.delete(current.key);
-                          else drafts.set(current.key, text);
-                        }}
-                        onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
-                        onDetails={setDetailsOpen}
-                      />
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="Workbench"
-                  options={{
-                    title: "Workbench",
-                    headerBackTitle: "Chat",
-                    fullScreenGestureEnabled: true,
-                  }}
-                >
-                  {({ route, navigation }) =>
-                    strip(
-                      <WorkbenchScreen
-                        client={client}
-                        chatId={route.params.chatId}
-                        onOpen={(thread) =>
-                          navigation.push("Thread", {
-                            id: thread.id,
-                            title: thread.title,
-                            chatId: route.params.chatId,
-                            folder: route.params.folder,
-                          })
-                        }
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="Thread"
-                  options={({ route }) => ({
-                    title: route.params.title,
-                    fullScreenGestureEnabled: true,
-                  })}
-                >
-                  {({ route, navigation }) =>
-                    strip(
-                      <ThreadScreen
-                        client={client}
-                        id={route.params.id}
-                        chatId={route.params.chatId}
-                        folder={route.params.folder}
-                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                        onOpenThread={(thread) =>
-                          navigation.push("Thread", {
-                            id: thread.id,
-                            title: thread.title,
-                            chatId: route.params.chatId,
-                            folder: route.params.folder,
-                          })
-                        }
-                        onOpenChat={(threadId) => {
-                          openChat(threadId);
-                          navigation.popToTop();
-                        }}
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="Files"
-                  options={({ route }) => ({
-                    title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
-                    fullScreenGestureEnabled: true,
-                  })}
-                >
-                  {({ route, navigation }) =>
-                    strip(
-                      <FilesScreen
-                        client={client}
-                        folder={route.params.folder}
-                        dir={route.params.dir}
-                        onOpenFile={(path) =>
-                          navigation.push("File", { folder: route.params.folder, path })
-                        }
-                        onOpenDir={(dir) =>
-                          navigation.push("Files", { folder: route.params.folder, dir })
-                        }
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="File"
-                  options={({ route }) => ({
-                    title: baseName(route.params.path),
-                    fullScreenGestureEnabled: true,
-                  })}
-                >
-                  {({ route, navigation }) =>
-                    strip(
-                      <FileScreen
-                        client={client}
-                        folder={route.params.folder}
-                        path={route.params.path}
-                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="Dashboard"
-                  options={({ route }) => ({
-                    title: "Dashboard",
-                    headerBackTitle: "Chat",
-                    fullScreenGestureEnabled: true,
-                    ...drawerOpenedOptions(route),
-                  })}
-                  listeners={drawerOpenedListeners}
-                >
-                  {({ navigation }) =>
-                    strip(
-                      <DashboardScreen
-                        client={client}
-                        onOpenChat={(threadId, folder) => {
-                          openChat(threadId, folder);
-                          navigation.popToTop();
-                        }}
-                        onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-                        onOpenThread={(thread, folder) =>
-                          navigation.push("Thread", {
-                            id: thread.id,
-                            title: thread.title,
-                            chatId: null,
-                            folder,
-                          })
-                        }
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="Settings"
-                  options={({ route }) => ({
-                    title: "Settings",
-                    headerBackTitle: "Chat",
-                    fullScreenGestureEnabled: true,
-                    ...drawerOpenedOptions(route),
-                  })}
-                  listeners={drawerOpenedListeners}
-                >
-                  {({ navigation }) =>
-                    strip(
-                      <SettingsScreen
-                        client={client}
-                        folder={list.folder}
-                        onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
-                        onApp={() => navigation.push("SettingsApp")}
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="SettingsApp"
-                  options={{
-                    title: "App",
-                    headerBackTitle: "Settings",
-                    fullScreenGestureEnabled: true,
-                  }}
-                >
-                  {() => strip(<AppScreen client={client} origin={origin} onForget={onForget} />)}
-                </Stack.Screen>
-                <Stack.Screen
-                  name="SettingsTab"
-                  options={({ route }) => ({
-                    title: route.params.title,
-                    headerBackTitle: "Settings",
-                    fullScreenGestureEnabled: true,
-                  })}
-                >
-                  {({ route, navigation }) =>
-                    strip(
-                      <SettingsTabScreen
-                        client={client}
-                        folder={list.folder}
-                        tabId={route.params.tabId}
-                        onRoles={() => navigation.push("SettingsRoles")}
-                        onRole={(roleId, title) =>
-                          navigation.push("SettingsRole", { roleId, title })
-                        }
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="SettingsRoles"
-                  options={{
-                    title: "Roles and models",
-                    headerBackTitle: "Model",
-                    fullScreenGestureEnabled: true,
-                  }}
-                >
-                  {({ navigation }) =>
-                    strip(
-                      <RolesScreen
-                        onRole={(roleId, title) =>
-                          navigation.push("SettingsRole", { roleId, title })
-                        }
-                      />,
-                    )
-                  }
-                </Stack.Screen>
-                <Stack.Screen
-                  name="SettingsRole"
-                  options={({ route }) => ({
-                    title: route.params.title,
-                    headerBackTitle: "Back",
-                    fullScreenGestureEnabled: true,
-                  })}
-                >
-                  {({ route }) => strip(<RoleScreen roleId={route.params.roleId} />)}
-                </Stack.Screen>
-              </Stack.Navigator>
+          <Drawer.Navigator
+            drawerContent={({ navigation }) => (
+              <ChatDrawer
+                client={client}
+                list={list}
+                currentId={current?.threadId ?? null}
+                onOpen={(row) => {
+                  openRow(row);
+                  navigation.navigate("Main", { screen: "Chat" });
+                  navigation.closeDrawer();
+                }}
+                onNew={() => {
+                  startNew();
+                  navigation.navigate("Main", { screen: "Chat" });
+                  navigation.closeDrawer();
+                }}
+                onServer={onForget}
+                waiting={waiting}
+                onDashboard={() => {
+                  navigation.navigate("Main", {
+                    screen: "Dashboard",
+                    params: { fromDrawer: true },
+                  });
+                  navigation.closeDrawer();
+                }}
+                onOpenChatId={(threadId) => {
+                  openChat(threadId);
+                  navigation.navigate("Main", { screen: "Chat" });
+                  navigation.closeDrawer();
+                }}
+                onSettings={() => {
+                  navigation.navigate("Main", { screen: "Settings", params: { fromDrawer: true } });
+                  navigation.closeDrawer();
+                }}
+              />
             )}
-          </Drawer.Screen>
-        </Drawer.Navigator>
-      </NavigationContainer>
-      <UpdateBanner />
-      <InboxBanner
-        news={banner.news}
-        onClose={banner.clear}
-        onOpen={(news) => {
-          banner.clear();
-          showChat(news.chat.threadId);
-        }}
-      />
-    </View>
+            screenOptions={{
+              headerShown: false,
+              drawerType: "slide",
+              drawerStyle: { width: "84%", backgroundColor: colors.background },
+              overlayColor: "rgba(0,0,0,0.45)",
+              // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
+              swipeEdgeWidth: width,
+              configureGestureHandler: rightwardOnly,
+            }}
+          >
+            <Drawer.Screen
+              name="Main"
+              // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
+              // details panel it shuts the panel.
+              options={({ route }) => ({
+                swipeEnabled:
+                  (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" && !detailsOpen,
+              })}
+            >
+              {() => (
+                <Stack.Navigator>
+                  <Stack.Screen name="Chat" options={{ headerShown: false }}>
+                    {({ navigation }) =>
+                      current === null ? (
+                        <View style={[styles.app, styles.center]}>
+                          {list.problem === null ? (
+                            <ActivityIndicator color={colors.muted} />
+                          ) : (
+                            <Text style={styles.problem}>{list.problem}</Text>
+                          )}
+                        </View>
+                      ) : (
+                        <ChatScreen
+                          key={current.key}
+                          client={client}
+                          target={current.target}
+                          title={title}
+                          status={status}
+                          onReconnect={
+                            state === "reconnecting" ? () => client.reconnectNow() : null
+                          }
+                          onMenu={() => navigation.dispatch(DrawerActions.openDrawer())}
+                          onNew={() => startNew()}
+                          onThread={(threadId) =>
+                            setCurrent((was) =>
+                              was?.key === current.key ? { ...was, threadId } : was,
+                            )
+                          }
+                          onWorkbench={(chatId) =>
+                            navigation.push("Workbench", {
+                              chatId,
+                              folder: current.target.folder,
+                            })
+                          }
+                          onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
+                          onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                          onOpenThread={(thread) =>
+                            navigation.push("Thread", {
+                              id: thread.id,
+                              title: thread.title,
+                              chatId: current.threadId,
+                              folder: current.target.folder,
+                            })
+                          }
+                          onOpenChat={showChat}
+                          onServer={onForget}
+                          onRoles={() => navigation.push("SettingsRoles")}
+                          draft={drafts.get(current.key) ?? ""}
+                          onDraft={(text) => {
+                            if (text === "") drafts.delete(current.key);
+                            else drafts.set(current.key, text);
+                          }}
+                          onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
+                          onDetails={setDetailsOpen}
+                        />
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="Workbench"
+                    options={{
+                      title: "Workbench",
+                      headerBackTitle: "Chat",
+                      fullScreenGestureEnabled: true,
+                    }}
+                  >
+                    {({ route, navigation }) =>
+                      strip(
+                        <WorkbenchScreen
+                          client={client}
+                          chatId={route.params.chatId}
+                          onOpen={(thread) =>
+                            navigation.push("Thread", {
+                              id: thread.id,
+                              title: thread.title,
+                              chatId: route.params.chatId,
+                              folder: route.params.folder,
+                            })
+                          }
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="Thread"
+                    options={({ route }) => ({
+                      title: route.params.title,
+                      fullScreenGestureEnabled: true,
+                    })}
+                  >
+                    {({ route, navigation }) =>
+                      strip(
+                        <ThreadScreen
+                          client={client}
+                          id={route.params.id}
+                          chatId={route.params.chatId}
+                          folder={route.params.folder}
+                          onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                          onOpenThread={(thread) =>
+                            navigation.push("Thread", {
+                              id: thread.id,
+                              title: thread.title,
+                              chatId: route.params.chatId,
+                              folder: route.params.folder,
+                            })
+                          }
+                          onOpenChat={(threadId) => {
+                            openChat(threadId);
+                            navigation.popToTop();
+                          }}
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="Files"
+                    options={({ route }) => ({
+                      title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
+                      fullScreenGestureEnabled: true,
+                    })}
+                  >
+                    {({ route, navigation }) =>
+                      strip(
+                        <FilesScreen
+                          client={client}
+                          folder={route.params.folder}
+                          dir={route.params.dir}
+                          onOpenFile={(path) =>
+                            navigation.push("File", { folder: route.params.folder, path })
+                          }
+                          onOpenDir={(dir) =>
+                            navigation.push("Files", { folder: route.params.folder, dir })
+                          }
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="File"
+                    options={({ route }) => ({
+                      title: baseName(route.params.path),
+                      fullScreenGestureEnabled: true,
+                    })}
+                  >
+                    {({ route, navigation }) =>
+                      strip(
+                        <FileScreen
+                          client={client}
+                          folder={route.params.folder}
+                          path={route.params.path}
+                          onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="Dashboard"
+                    options={({ route }) => ({
+                      title: "Dashboard",
+                      headerBackTitle: "Chat",
+                      fullScreenGestureEnabled: true,
+                      ...drawerOpenedOptions(route),
+                    })}
+                    listeners={drawerOpenedListeners}
+                  >
+                    {({ navigation }) =>
+                      strip(
+                        <DashboardScreen
+                          client={client}
+                          onOpenChat={(threadId, folder) => {
+                            openChat(threadId, folder);
+                            navigation.popToTop();
+                          }}
+                          onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+                          onOpenThread={(thread, folder) =>
+                            navigation.push("Thread", {
+                              id: thread.id,
+                              title: thread.title,
+                              chatId: null,
+                              folder,
+                            })
+                          }
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="Settings"
+                    options={({ route }) => ({
+                      title: "Settings",
+                      headerBackTitle: "Chat",
+                      fullScreenGestureEnabled: true,
+                      ...drawerOpenedOptions(route),
+                    })}
+                    listeners={drawerOpenedListeners}
+                  >
+                    {({ navigation }) =>
+                      strip(
+                        <SettingsScreen
+                          client={client}
+                          folder={list.folder}
+                          onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
+                          onApp={() => navigation.push("SettingsApp")}
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="SettingsApp"
+                    options={{
+                      title: "App",
+                      headerBackTitle: "Settings",
+                      fullScreenGestureEnabled: true,
+                    }}
+                  >
+                    {() => strip(<AppScreen client={client} origin={origin} onForget={onForget} />)}
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="SettingsTab"
+                    options={({ route }) => ({
+                      title: route.params.title,
+                      headerBackTitle: "Settings",
+                      fullScreenGestureEnabled: true,
+                    })}
+                  >
+                    {({ route, navigation }) =>
+                      strip(
+                        <SettingsTabScreen
+                          client={client}
+                          folder={list.folder}
+                          tabId={route.params.tabId}
+                          onRoles={() => navigation.push("SettingsRoles")}
+                          onRole={(roleId, title) =>
+                            navigation.push("SettingsRole", { roleId, title })
+                          }
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="SettingsRoles"
+                    options={{
+                      title: "Roles and models",
+                      headerBackTitle: "Model",
+                      fullScreenGestureEnabled: true,
+                    }}
+                  >
+                    {({ navigation }) =>
+                      strip(
+                        <RolesScreen
+                          onRole={(roleId, title) =>
+                            navigation.push("SettingsRole", { roleId, title })
+                          }
+                        />,
+                      )
+                    }
+                  </Stack.Screen>
+                  <Stack.Screen
+                    name="SettingsRole"
+                    options={({ route }) => ({
+                      title: route.params.title,
+                      headerBackTitle: "Back",
+                      fullScreenGestureEnabled: true,
+                    })}
+                  >
+                    {({ route }) => strip(<RoleScreen roleId={route.params.roleId} />)}
+                  </Stack.Screen>
+                </Stack.Navigator>
+              )}
+            </Drawer.Screen>
+          </Drawer.Navigator>
+        </NavigationContainer>
+        <UpdateBanner />
+        <WhatsNewAtLaunch />
+        <InboxBanner
+          news={banner.news}
+          onClose={banner.clear}
+          onOpen={(news) => {
+            banner.clear();
+            showChat(news.chat.threadId);
+          }}
+        />
+      </View>
+    </TourProvider>
   );
 }
 

@@ -73,6 +73,7 @@ import {
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
+import { TourTarget, useTourAction } from "./tours/targets";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
@@ -424,6 +425,8 @@ export function ChatScreen({
     () => setDetails((now) => now ?? firstTab),
     () => setDetails(null),
   );
+  // The Workbench tour opens the panel on Workbench first.
+  useTourAction("open-workbench", () => setDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
   // The box grew or shrank (the working line above it came or went): the end again, so its last row is not under it.
@@ -684,59 +687,71 @@ export function ChatScreen({
                                   style={[styles.top, { paddingTop: insets.top + 6 }]}
                                   pointerEvents="box-none"
                                 >
-                                  <RoundButton
-                                    icon="line.3.horizontal"
-                                    label="Chats"
-                                    onPress={onMenu}
-                                  />
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={
-                                      onReconnect !== null
-                                        ? `${status ?? title}, tap to reconnect now`
-                                        : `${status ?? title}, chat menu`
-                                    }
-                                    onPress={onReconnect ?? (() => setMenuOpen(true))}
-                                    style={({ pressed }) => [
-                                      styles.chipPress,
-                                      pressed && styles.pressed,
-                                    ]}
-                                  >
-                                    <Glass style={styles.chip}>
-                                      <Text
-                                        numberOfLines={1}
-                                        style={[
-                                          styles.chipText,
-                                          status !== null && styles.chipStatus,
-                                        ]}
-                                      >
-                                        {onReconnect !== null
-                                          ? `${status ?? ""} Tap to retry`
-                                          : (status ?? title)}
-                                      </Text>
-                                      {onReconnect !== null ? (
-                                        <Icon
-                                          name="arrow.clockwise"
-                                          size={10}
-                                          color={colors.muted}
-                                        />
-                                      ) : (
-                                        <Icon name="chevron.down" size={10} color={colors.muted} />
-                                      )}
-                                    </Glass>
-                                  </Pressable>
+                                  <TourTarget name="chats">
+                                    <RoundButton
+                                      icon="line.3.horizontal"
+                                      label="Chats"
+                                      onPress={onMenu}
+                                    />
+                                  </TourTarget>
+                                  <TourTarget name="chat-menu" style={styles.chipPress}>
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      accessibilityLabel={
+                                        onReconnect !== null
+                                          ? `${status ?? title}, tap to reconnect now`
+                                          : `${status ?? title}, chat menu`
+                                      }
+                                      onPress={onReconnect ?? (() => setMenuOpen(true))}
+                                      style={({ pressed }) => [
+                                        styles.chipPress,
+                                        pressed && styles.pressed,
+                                      ]}
+                                    >
+                                      <Glass style={styles.chip}>
+                                        <Text
+                                          numberOfLines={1}
+                                          style={[
+                                            styles.chipText,
+                                            status !== null && styles.chipStatus,
+                                          ]}
+                                        >
+                                          {onReconnect !== null
+                                            ? `${status ?? ""} Tap to retry`
+                                            : (status ?? title)}
+                                        </Text>
+                                        {onReconnect !== null ? (
+                                          <Icon
+                                            name="arrow.clockwise"
+                                            size={10}
+                                            color={colors.muted}
+                                          />
+                                        ) : (
+                                          <Icon
+                                            name="chevron.down"
+                                            size={10}
+                                            color={colors.muted}
+                                          />
+                                        )}
+                                      </Glass>
+                                    </Pressable>
+                                  </TourTarget>
                                   <View style={styles.topRight}>
-                                    <RoundButton
-                                      icon="sidebar.right"
-                                      label="Details"
-                                      onPress={() => setDetails(firstTab)}
-                                      badge={detailsBadge}
-                                    />
-                                    <RoundButton
-                                      icon="square.and.pencil"
-                                      label="New chat"
-                                      onPress={onNew}
-                                    />
+                                    <TourTarget name="details">
+                                      <RoundButton
+                                        icon="sidebar.right"
+                                        label="Details"
+                                        onPress={() => setDetails(firstTab)}
+                                        badge={detailsBadge}
+                                      />
+                                    </TourTarget>
+                                    <TourTarget name="new-chat">
+                                      <RoundButton
+                                        icon="square.and.pencil"
+                                        label="New chat"
+                                        onPress={onNew}
+                                      />
+                                    </TourTarget>
                                   </View>
                                 </View>
                                 <View
@@ -776,24 +791,26 @@ export function ChatScreen({
                                       </Text>
                                     </Pressable>
                                   ) : null}
-                                  <Composer
-                                    client={client}
-                                    chat={chat}
-                                    working={snapshot.working}
-                                    queue={snapshot.queue}
-                                    draft={draft}
-                                    onDraft={onDraft}
-                                    model={snapshot.model}
-                                    thinking={snapshot.thinkingLevel}
-                                    planMode={snapshot.planMode}
-                                    refill={refill}
-                                    sheetAsked={sheetAsked}
-                                    pausedAt={snapshot.pausedAt}
-                                    held={snapshot.held}
-                                    sent={sent}
-                                    onBtw={() => setDetails("questions")}
-                                    onRoles={onRoles}
-                                  />
+                                  <TourTarget name="message-box">
+                                    <Composer
+                                      client={client}
+                                      chat={chat}
+                                      working={snapshot.working}
+                                      queue={snapshot.queue}
+                                      draft={draft}
+                                      onDraft={onDraft}
+                                      model={snapshot.model}
+                                      thinking={snapshot.thinkingLevel}
+                                      planMode={snapshot.planMode}
+                                      refill={refill}
+                                      sheetAsked={sheetAsked}
+                                      pausedAt={snapshot.pausedAt}
+                                      held={snapshot.held}
+                                      sent={sent}
+                                      onBtw={() => setDetails("questions")}
+                                      onRoles={onRoles}
+                                    />
+                                  </TourTarget>
                                 </View>
                               </View>
                             </Animated.View>
