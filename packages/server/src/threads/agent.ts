@@ -74,13 +74,15 @@ const ResolveParams = z.object({
 });
 const LinkParams = z.object({
   id: WorkThreadId,
-  kind: z.enum(["commit", "issue", "release", "url", "chat"]),
+  kind: z.enum(["commit", "issue", "release", "url", "chat", "thread"]),
   sha: z.string().optional(),
   repo: z.string().optional(),
   url: z.string().optional(),
   title: z.string().optional(),
   version: z.string().optional(),
   chat: z.string().optional(),
+  /** The other Workbench thread a `thread` link names. */
+  thread: z.string().optional(),
 });
 
 /** Who wrote an entry, as this chat's agent reads it. */
@@ -214,6 +216,12 @@ function linkOf(params: z.infer<typeof LinkParams>): unknown {
       return { kind: "release", version: params.version };
     case "chat":
       return { kind: "chat", threadId: params.chat, title: params.title ?? null };
+    case "thread":
+      return {
+        kind: "thread",
+        id: params.thread,
+        ...(params.title === undefined ? {} : { title: params.title }),
+      };
   }
 }
 
@@ -432,7 +440,12 @@ export async function answerThreadCall(
         if (!parsed.success) return refused(issues(parsed.error));
         const link = WorkThreadLink.safeParse(linkOf(parsed.data));
         if (!link.success) return refused(issues(link.error));
-        await post(parsed.data.id, { type: "link", link: link.data });
+        // A thread link names a thread there is, under its title unless given another.
+        const value =
+          link.data.kind === "thread"
+            ? { ...link.data, title: link.data.title ?? thread(link.data.id).title }
+            : link.data;
+        await post(parsed.data.id, { type: "link", link: value });
         return withNeeds(`Linked to thread ${parsed.data.id}.`, parsed.data.id);
       }
       case "thread_split": {

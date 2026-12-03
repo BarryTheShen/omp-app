@@ -165,4 +165,64 @@ describe("app updates", () => {
       (await ask(`/app-updates/assets/..%2F..%2Fetc/${PUBLISHED}/passwd`, paired))?.status,
     ).toBe(404);
   });
+
+  test("an app that accepts gzip gets the bundle gzipped and the image as it is", async () => {
+    const accepting = { [DEVICE_KEY_HEADER]: KEY, "accept-encoding": "br, gzip" };
+    const bundle = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`, accepting);
+    expect(bundle?.headers.get("content-encoding")).toBe("gzip");
+    expect(bundle?.headers.get("content-type")).toBe("application/javascript");
+    const body = new Uint8Array((await bundle?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect(new TextDecoder().decode(Bun.gunzipSync(body))).toBe("console.log('new bundle');");
+    const icon = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${ICON}`, accepting);
+    expect(icon?.headers.get("content-encoding")).toBeNull();
+    expect([...new Uint8Array((await icon?.arrayBuffer()) ?? new ArrayBuffer(0))]).toEqual([
+      0x89, 0x50, 0x4e, 0x47,
+    ]);
+    const plain = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`, {
+      [DEVICE_KEY_HEADER]: KEY,
+    });
+    expect(plain?.headers.get("content-encoding")).toBeNull();
+  });
+
+  test("an update the app reports as failed to launch is never offered again; the one before it is", async () => {
+    const newer = String(Number(PUBLISHED) + 60_000);
+    const folder = path.join(dir, RUNTIME, newer);
+    await mkdir(path.join(folder, path.dirname(BUNDLE)), { recursive: true });
+    await writeFile(path.join(folder, BUNDLE), "throw new Error('crashes at start');");
+    await writeFile(
+      path.join(folder, "metadata.json"),
+      JSON.stringify({ version: 0, fileMetadata: { ios: { bundle: BUNDLE, assets: [] } } }),
+    );
+    await writeFile(path.join(folder, "expoConfig.json"), JSON.stringify({ name: "omp app" }));
+    const offered = async (extra: Record<string, string>) => {
+      const parts = await partsOf(
+        (await ask("/app-updates/manifest", manifestHeaders(extra))) as Response,
+      );
+      return JSON.parse(parts[0]?.body ?? "{}") as {
+        id?: string;
+        createdAt?: string;
+        type?: string;
+      };
+    };
+    try {
+      const newest = await offered({});
+      expect(newest.createdAt).toBe(new Date(Number(newer)).toISOString());
+      const older = await offered({
+        "expo-recent-failed-update-ids": `"${newest.id?.toUpperCase()}", "00000000-0000-0000-0000-000000000000"`,
+      });
+      expect(older.createdAt).toBe(new Date(Number(PUBLISHED)).toISOString());
+      // On the one before already: nothing to offer, rather than the update that crashed it.
+      expect(
+        await offered({
+          "expo-recent-failed-update-ids": `"${newest.id}"`,
+          "expo-current-update-id": older.id ?? "",
+        }),
+      ).toEqual({ type: "noUpdateAvailable" });
+      expect(
+        await offered({ "expo-recent-failed-update-ids": `"${newest.id}", "${older.id}"` }),
+      ).toEqual({ type: "noUpdateAvailable" });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
 });

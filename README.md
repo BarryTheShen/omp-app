@@ -79,7 +79,7 @@ Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it i
 
 ## Project status
 
-The app runs the omp release it pins, omp **19.0.0** (the `@oh-my-pi/pi-coding-agent` package in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
+The app runs the omp release it pins, omp **19.3.0** (the `@oh-my-pi/pi-coding-agent` package in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
 
 It is a personal project, used and tested on Ubuntu (GNOME) and, as a Home Screen app over [Tailscale](https://tailscale.com), on iPhone and iPad; the macOS and Windows windows are built and started on every release but not used day to day. Issues and pull requests are open to collaborators only. Report a security problem through [SECURITY.md](SECURITY.md), not in an issue.
 

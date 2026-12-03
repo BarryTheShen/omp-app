@@ -209,6 +209,21 @@ export type AppUpdatesArgs = z.infer<typeof AppUpdatesArgs>;
 export const UpdateAppArgs = z.object({ version: AppVersion }).strict();
 export type UpdateAppArgs = z.infer<typeof UpdateAppArgs>;
 
+/**
+ * How far the update this server started has gone: its step, and its package's bytes received so far of how many (null
+ * when the download did not say). A method of its own, not a field of `AppUpdates`: clients check answers strictly, so
+ * a new field there would break the ones built before it.
+ */
+export const AppUpdateProgress = z
+  .object({
+    version: AppVersion,
+    step: z.enum(["downloading", "installing", "failed"]),
+    received: z.number().int().nonnegative(),
+    total: z.number().int().positive().nullable(),
+  })
+  .strict();
+export type AppUpdateProgress = z.infer<typeof AppUpdateProgress>;
+
 export const AppPort = definePort({
   name: "A0.app",
   methods: {
@@ -265,6 +280,11 @@ export const AppPort = definePort({
     updateApp: {
       args: UpdateAppArgs,
       result: AppUpdates,
+    },
+    /** The update under way, for a progress bar; null when this server started none. */
+    appUpdateProgress: {
+      args: EmptyArgs,
+      result: AppUpdateProgress.nullable(),
     },
   },
   events: {},

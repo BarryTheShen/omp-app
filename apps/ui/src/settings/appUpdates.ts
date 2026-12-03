@@ -1,5 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { AppPort, type AppUpdates, isNewerRelease } from "@omp-app/contracts";
+import {
+  AppPort,
+  type AppUpdateProgress,
+  type AppUpdates,
+  isNewerRelease,
+} from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 
 /** How often the sidebar asks whether a newer release is out (the server looks on GitHub at most hourly). */
@@ -20,6 +25,50 @@ export function serverUpdate(updates: AppUpdates | null): string | null {
     isNewerRelease(latest, updates.installed)
     ? latest
     : null;
+}
+
+/** What the update popup shows (`UpdatePopup.tsx`). */
+export type UpdatePopupState =
+  | { readonly kind: "none" }
+  /** A newer release; `reason` when this server cannot install it itself (Settings says what to run instead). */
+  | { readonly kind: "offer"; readonly version: string; readonly reason: string | null }
+  /** `fraction` from 0 to 1, or null while the download has not said how big it is. */
+  | { readonly kind: "downloading"; readonly version: string; readonly fraction: number | null }
+  | { readonly kind: "installing"; readonly version: string }
+  | { readonly kind: "failed"; readonly version: string; readonly detail: string | null };
+
+/**
+ * The popup for the server's updates: an update under way shows its step (its progress when the server reports it,
+ * else its job from `appUpdates`), a failed one until put away, and else a newer release until Later; versions put
+ * away are in `dismissed`.
+ */
+export function updatePopupState(
+  updates: AppUpdates | null,
+  progress: AppUpdateProgress | null,
+  dismissed: ReadonlySet<string>,
+): UpdatePopupState {
+  const job = progress ?? updates?.job ?? null;
+  if (job !== null) {
+    if (job.step === "downloading") {
+      const fraction =
+        progress !== null && progress.total !== null
+          ? Math.min(1, progress.received / progress.total)
+          : null;
+      return { kind: "downloading", version: job.version, fraction };
+    }
+    if (job.step === "installing") return { kind: "installing", version: job.version };
+    if (!dismissed.has(job.version)) {
+      const detail = updates?.job?.version === job.version ? (updates.job.detail ?? null) : null;
+      return { kind: "failed", version: job.version, detail };
+    }
+  }
+  const newer = serverUpdate(updates);
+  if (updates === null || newer === null || dismissed.has(newer)) return { kind: "none" };
+  return {
+    kind: "offer",
+    version: newer,
+    reason: updates.install.possible ? null : updates.install.reason,
+  };
 }
 
 /**

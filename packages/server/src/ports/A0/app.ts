@@ -3,6 +3,7 @@ import {
   AppHealth,
   AppPort,
   AppServerInfo,
+  type AppUpdateProgress,
   type AppUpdates,
   type AppUpdatesArgs,
   CapabilityMap,
@@ -115,6 +116,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         context.logger?.info("app_update.started", { from: after.installed, to: version });
         return after;
       },
+      appUpdateProgress: (_args: unknown, _call: PortHandlerContext): AppUpdateProgress | null =>
+        context.appUpdates?.progress() ?? null,
       reportClientError: (args: unknown, _call: PortHandlerContext): null => {
         const report = args as ClientErrorReport;
         const now = Date.now();

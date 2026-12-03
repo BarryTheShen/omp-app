@@ -71,7 +71,10 @@ import { LinkPlace } from "../../links/LinkEngine";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
-import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import {
+  Markdown,
+  ThreadLinkContext,
+} from "../../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
@@ -834,7 +837,7 @@ function Steps({ progress }: { readonly progress: WorkThreadProgress }): ReactNo
   );
 }
 
-/** A link as a line: a page opens in a new tab; a commit, a release and a chat are named. */
+/** A link as a line: a page opens in a new tab; a chat and another thread open here; a commit and a release are named. */
 function LinkLine({
   link,
   openChat,
@@ -842,6 +845,7 @@ function LinkLine({
   readonly link: WorkThreadLink;
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
+  const openThread = use(ThreadLinkContext);
   switch (link.kind) {
     case "issue":
     case "url":
@@ -864,6 +868,18 @@ function LinkLine({
           onClick={() => openChat({ kind: "existing", threadId: link.threadId, sessionFile: null })}
         >
           {link.title ?? "Open the chat"}
+        </button>
+      );
+    case "thread":
+      return openThread === null ? (
+        <span>{link.title ?? link.id}</span>
+      ) : (
+        <button
+          type="button"
+          className="text-accent-ink underline"
+          onClick={() => openThread(link.id)}
+        >
+          {link.title ?? "Open the thread"}
         </button>
       );
   }

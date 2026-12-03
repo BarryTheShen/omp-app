@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { headingIndex, headingSlug, renderStreamingMarkdown } from "./Markdown";
+import { headingIndex, headingSlug, renderStreamingMarkdown, withThreads } from "./Markdown";
 
 /** The transcript's markup for a whole text, as a finished message gets it. */
 const render = (text: string): string => renderStreamingMarkdown(text, { source: "", html: "" }).html;
@@ -64,6 +64,24 @@ describe("links to a Workbench thread", () => {
     for (const href of ["omp-thread:", "omp-thread:x/../y", "omp-thread:<b>"]) {
       expect(render(`[x](${href})`)).not.toContain("data-thread");
     }
+  });
+
+  test("a known thread's id in the text is a link to it; unknown ids, parts of words and link words stay text", () => {
+    const known = new Set(["mx7y5amsdbdvu2", "mx772rugka1b7v"]);
+    const linked = (text: string): string => withThreads(known, () => render(text));
+    const thread = (id: string) => `class="tr-thread" data-thread="${id}"`;
+    expect(linked("Fixed (thread mx7y5amsdbdvu2).")).toContain(`${thread("mx7y5amsdbdvu2")} title="Open the thread">mx7y5amsdbdvu2</a>).`);
+    // In code, as replies often write ids.
+    expect(linked("See `mx772rugka1b7v`.")).toContain(`${thread("mx772rugka1b7v")} title="Open the thread"><code>mx772rugka1b7v</code></a>`);
+    expect(linked("`mx772rugka1b7v and more`")).not.toContain("data-thread");
+    expect(linked("an unknown id mx0000000000aa")).not.toContain("data-thread");
+    expect(linked("xmx7y5amsdbdvu2 and mx7y5amsdbdvu2z")).not.toContain("data-thread");
+    // Inside a link's words: the link alone, never a link in a link.
+    const inLink = linked("[about mx7y5amsdbdvu2](https://example.com/)");
+    expect(inLink).not.toContain("data-thread");
+    expect(inLink).toContain('href="https://example.com/"');
+    // No known threads: the text as before.
+    expect(render("thread mx7y5amsdbdvu2")).not.toContain("data-thread");
   });
 });
 
