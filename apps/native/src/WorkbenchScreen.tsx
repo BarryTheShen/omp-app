@@ -14,7 +14,7 @@ import {
 } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -25,9 +25,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -65,6 +62,7 @@ import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
+import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { KindMark, litTint, ProgressLine } from "./threadMarks";
@@ -537,7 +535,8 @@ export function WorkbenchScreen({
 
 /**
  * A thread's row that swipes left to show Pin (or Unpin) and Close (or Reopen), as the chat list's rows do; a tap on
- * one closes the row and does it.
+ * one shuts the row and does it. A slanted swipe that is the list's scroll or the panel's own swipe goes to them
+ * (`SwipeRow`).
  */
 function ThreadSwipe({
   thread,
@@ -550,31 +549,20 @@ function ThreadSwipe({
   onState: () => void;
   children: ReactNode;
 }) {
-  const swipe = useRef<SwipeableMethods>(null);
-  const act = (then: () => void) => () => {
-    swipe.current?.close();
-    then();
-  };
   const pinned = thread.pinnedAt !== undefined;
   const open = thread.state === "open";
   return (
-    <ReanimatedSwipeable
-      ref={swipe}
-      friction={1.5}
-      rightThreshold={40}
-      overshootRight={false}
-      // Its actions are on the right only: a swipe to the right is never the row's, so it shuts the panel this list
-      // sits in (`RightPanel`); the row's default ±10 pt took it, and the panel would not swipe shut.
-      dragOffsetFromLeft={Number.MAX_SAFE_INTEGER}
-      // The row's own layer is opaque, so the actions behind it never show through a shut row.
-      childrenContainerStyle={styles.swipeFace}
-      onSwipeableWillOpen={() => void Haptics.selectionAsync()}
-      renderRightActions={() => (
+    <SwipeRow
+      faceStyle={styles.swipeFace}
+      actions={(shut) => (
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={pinned ? `Unpin ${thread.title}` : `Pin ${thread.title}`}
-            onPress={act(onPin)}
+            onPress={() => {
+              shut();
+              onPin();
+            }}
             style={[styles.action, styles.actionPin]}
           >
             <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
@@ -583,7 +571,10 @@ function ThreadSwipe({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={open ? `Close ${thread.title}` : `Reopen ${thread.title}`}
-            onPress={act(onState)}
+            onPress={() => {
+              shut();
+              onState();
+            }}
             style={[styles.action, styles.actionState]}
           >
             <Icon
@@ -599,7 +590,7 @@ function ThreadSwipe({
       )}
     >
       {children}
-    </ReanimatedSwipeable>
+    </SwipeRow>
   );
 }
 
