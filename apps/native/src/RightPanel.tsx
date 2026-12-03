@@ -67,7 +67,8 @@ function useLatest(callback: () => void): () => void {
  */
 export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
   const { width: screen } = useWindowDimensions();
-  const width = Math.min(Math.round(screen * 0.88), 440);
+  // The whole width on a phone (the chat behind it took 12% and was of no use there); an iPad keeps a side panel.
+  const width = Math.min(screen, 520);
   const x = useSharedValue(width);
   const dragging = useSharedValue(false);
   const opened = useLatest(onOpen);

@@ -1,7 +1,9 @@
 /**
  * The chat's details, as the omp app's phone shows them (ⓘ): its progress (goal, omp's todo list, plan mode), its agents,
- * and the omp app's other panels after them (Workbench, Files, Ports, Browser, Agent access), on tabs, in the panel that
- * slides in from the right over the chat (`RightPanel`).
+ * and the omp app's other panels after them (Workbench, Files, Ports, Browser, Agent access), in the panel that slides in
+ * from the right over the chat (`RightPanel`). Its modules are switched with the tab bar at its foot (`PanelTabBar`); the
+ * title names the open one, and a tap on it goes back to the one open before, for working between two. A module keeps
+ * its scroll place while another is open: each one opened stays drawn, out of sight.
  */
 import type { AppClient } from "@omp-app/client";
 import type {
@@ -28,45 +30,17 @@ import { AgentView, agentName, isRunning } from "./AgentView";
 import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
+import { barOrder, keepBarOrder } from "./detailsTab";
 import { FilesScreen } from "./FilesScreen";
 import { GoalCard } from "./GoalCard";
 import { JobsTab } from "./JobsTab";
+import { PanelTabBar } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
+import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
 import { colors } from "./theme";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
-
-export type DetailsTab =
-  | "usage"
-  | "agents"
-  | "progress"
-  | "jobs"
-  | "workbench"
-  | "questions"
-  | "files"
-  | "ports"
-  | "browser"
-  | "access";
-
-/** In the omp app's order. */
-const TABS: readonly { readonly id: DetailsTab; readonly title: string }[] = [
-  { id: "usage", title: "Usage" },
-  { id: "agents", title: "Agents" },
-  { id: "progress", title: "Progress" },
-  { id: "jobs", title: "Jobs" },
-  { id: "workbench", title: "Workbench" },
-  { id: "questions", title: "Questions" },
-  { id: "files", title: "Files" },
-  { id: "ports", title: "Ports" },
-  { id: "browser", title: "Browser" },
-  { id: "access", title: "Agent access" },
-];
-
-/** Whether `value` names one of the panel's tabs (a kept tab from an older build may not). */
-export function isDetailsTab(value: unknown): value is DetailsTab {
-  return TABS.some((tab) => tab.id === value);
-}
 
 export function DetailsPanel({
   client,
@@ -106,64 +80,48 @@ export function DetailsPanel({
   const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
   const threadId = chat.threadId;
-  // Ten tabs are wider than a phone: the bar brings the chosen one to its start, and the ones after it into view.
-  const bar = useRef<ScrollViewInstance>(null);
-  const tabAt = useRef(new Map<DetailsTab, number>()).current;
+  const [order, setOrder] = useState(barOrder);
+  // The module open before this one: the title goes back to it. And every module opened, kept drawn.
+  const [previous, setPrevious] = useState<DetailsTab | null>(null);
+  const [visited, setVisited] = useState<ReadonlySet<DetailsTab>>(() => new Set([tab]));
+  const shown = useRef(tab);
   useEffect(() => {
-    const x = tabAt.get(tab);
-    if (x !== undefined) bar.current?.scrollTo({ x: Math.max(0, x - 24), animated: true });
-  }, [tab, tabAt]);
-  return (
-    <View style={[styles.panel, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      <View style={styles.head}>
-        <Text style={styles.title}>Details</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close the details"
-          onPress={onClose}
-          hitSlop={10}
-          style={({ pressed }) => pressed && styles.pressed}
-        >
-          <Icon name="xmark" size={16} color={colors.muted} />
-        </Pressable>
-      </View>
-      <ScrollView
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        ref={bar}
-        testID="details-tabs"
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        // Its own height only: in the right panel's column a horizontal list otherwise grows to fill it, and its tabs
-        // stretched into tall blocks.
-        style={styles.tabBar}
-        contentContainerStyle={styles.tabs}
-        accessibilityRole="tablist"
-      >
-        {TABS.map((item) => (
-          <Pressable
-            key={item.id}
-            onLayout={(event) => tabAt.set(item.id, event.nativeEvent.layout.x)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: item.id === tab }}
-            onPress={() => onTab(item.id)}
-            style={[styles.tab, item.id === tab && styles.tabOn]}
-          >
-            <Text style={[styles.tabText, item.id === tab && styles.tabTextOn]}>{item.title}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-      {agent !== undefined ? (
-        <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
-      ) : tab === "workbench" ? (
-        threadId === null ? (
+    if (shown.current === tab) return;
+    setPrevious(shown.current);
+    shown.current = tab;
+    setVisited((before) => (before.has(tab) ? before : new Set([...before, tab])));
+  }, [tab]);
+  // The scrolling body of each module that has one, to take it to its top when its tab is tapped again.
+  const bodies = useRef(new Map<DetailsTab, ScrollViewInstance | null>()).current;
+  const body = (id: DetailsTab, content: ReactNode): ReactNode => (
+    <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      ref={(view) => {
+        bodies.set(id, view);
+      }}
+      contentContainerStyle={styles.body}
+    >
+      {content}
+    </ScrollView>
+  );
+  const module = (id: DetailsTab): ReactNode => {
+    switch (id) {
+      case "agents":
+        return agent !== undefined ? (
+          <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
+        ) : (
+          body(id, <Agents agents={agents} onOpen={setAgentId} />)
+        );
+      case "workbench":
+        return threadId === null ? (
           <Text style={[styles.empty, styles.pad]}>
             This chat's Workbench opens once it has its first reply.
           </Text>
         ) : (
           <WorkbenchScreen client={client} chatId={threadId} onOpen={onOpenThread} />
-        )
-      ) : tab === "files" ? (
-        folder === null ? (
+        );
+      case "files":
+        return folder === null ? (
           <Text style={[styles.empty, styles.pad]}>This chat has no folder.</Text>
         ) : (
           <View style={styles.fill}>
@@ -189,41 +147,94 @@ export function DetailsPanel({
               onOpenDir={setDir}
             />
           </View>
-        )
-      ) : tab === "browser" ? (
-        <BrowserTab client={client} />
-      ) : (
-        <ScrollView
-          automaticallyAdjustsScrollIndicatorInsets={false}
-          contentContainerStyle={styles.body}
+        );
+      case "browser":
+        return <BrowserTab client={client} />;
+      case "progress":
+        return body(id, <Progress chat={chat} />);
+      case "jobs":
+        return body(
+          id,
+          <JobsTab
+            chat={chat}
+            onAgent={(each) => {
+              setAgentId(each);
+              onTab("agents");
+            }}
+          />,
+        );
+      case "questions":
+        return body(id, <QuestionsTab chat={chat} />);
+      case "usage":
+        return body(id, <UsageTab chat={chat} />);
+      case "ports":
+        return body(
+          id,
+          <View style={[styles.pad, styles.padTop]}>
+            <PortsTab client={client} />
+          </View>,
+        );
+      case "access":
+        return body(
+          id,
+          <View style={[styles.pad, styles.padTop]}>
+            <AccessTab client={client} onOpenChat={onOpenChat} />
+          </View>,
+        );
+    }
+  };
+  return (
+    <View style={[styles.panel, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={styles.head}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            previous === null
+              ? tabOf(tab).title
+              : `${tabOf(tab).title}; back to ${tabOf(previous).title}`
+          }
+          disabled={previous === null}
+          onPress={() => previous !== null && onTab(previous)}
+          hitSlop={8}
+          style={({ pressed }) => [styles.titleButton, pressed && styles.pressed]}
         >
-          {tab === "progress" ? (
-            <Progress chat={chat} />
-          ) : tab === "agents" ? (
-            <Agents agents={agents} onOpen={setAgentId} />
-          ) : tab === "jobs" ? (
-            <JobsTab
-              chat={chat}
-              onAgent={(id) => {
-                setAgentId(id);
-                onTab("agents");
-              }}
-            />
-          ) : tab === "questions" ? (
-            <QuestionsTab chat={chat} />
-          ) : tab === "usage" ? (
-            <UsageTab chat={chat} />
-          ) : tab === "ports" ? (
-            <View style={[styles.pad, styles.padTop]}>
-              <PortsTab client={client} />
+          <Text style={styles.title}>{tabOf(tab).title}</Text>
+          {previous === null ? null : (
+            <View style={styles.back}>
+              <Icon name="arrow.uturn.backward" size={11} color={colors.muted} />
+              <Text style={styles.backText} numberOfLines={1}>
+                {tabOf(previous).title}
+              </Text>
             </View>
-          ) : tab === "access" ? (
-            <View style={[styles.pad, styles.padTop]}>
-              <AccessTab client={client} onOpenChat={onOpenChat} />
-            </View>
-          ) : null}
-        </ScrollView>
-      )}
+          )}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close the details"
+          onPress={onClose}
+          hitSlop={12}
+          style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+        >
+          <Icon name="xmark" size={16} color={colors.muted} />
+        </Pressable>
+      </View>
+      <View style={styles.fill}>
+        {[...visited].map((id) => (
+          <View key={id} style={id === tab ? styles.fill : styles.hidden}>
+            {module(id)}
+          </View>
+        ))}
+      </View>
+      <PanelTabBar
+        order={order}
+        current={tab}
+        onPick={onTab}
+        onAgain={() => bodies.get(tab)?.scrollTo({ y: 0, animated: true })}
+        onReorder={(next) => {
+          setOrder(next);
+          keepBarOrder(next);
+        }}
+      />
     </View>
   );
 }
@@ -400,12 +411,17 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  tabBar: { flexGrow: 0, flexShrink: 0 },
-  tabs: { gap: 6, paddingHorizontal: 12, paddingBottom: 8, alignItems: "center" },
-  tab: { minHeight: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18 },
-  tabOn: { backgroundColor: colors.surface },
-  tabText: { color: colors.muted, fontSize: 15 },
-  tabTextOn: { color: colors.text, fontWeight: "600" },
+  titleButton: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 10,
+    flexShrink: 1,
+    minHeight: 44,
+  },
+  back: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  backText: { color: colors.muted, fontSize: 13 },
+  close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  hidden: { display: "none" },
   body: { paddingBottom: 40 },
   fill: { flex: 1 },
   pad: { paddingHorizontal: 16 },

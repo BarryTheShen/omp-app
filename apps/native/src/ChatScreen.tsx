@@ -46,7 +46,7 @@ import { stepDone } from "./appTimes";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
-import { DetailsPanel, type DetailsTab } from "./DetailsPanel";
+import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
@@ -56,6 +56,7 @@ import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
+import type { DetailsTab } from "./panelTabs";
 import { QuestionCard } from "./Questions";
 import { RightPanel, useRightPanel } from "./RightPanel";
 import {
