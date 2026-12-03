@@ -96,14 +96,22 @@ function multipart(
   });
 }
 
-/** The newest published folder for a runtime version, or undefined when none is. */
-async function newestUpdate(dir: string, runtime: string): Promise<string | undefined> {
+/** The published folders for a runtime version, newest first. */
+async function publishedUpdates(dir: string, runtime: string): Promise<readonly string[]> {
   const names = await readdir(join(dir, runtime)).catch(() => [] as string[]);
-  const published = names
-    .filter((name) => PUBLISHED.test(name))
-    .sort((a, b) => Number(b) - Number(a));
-  return published[0];
+  return names.filter((name) => PUBLISHED.test(name)).sort((a, b) => Number(b) - Number(a));
 }
+
+/**
+ * The updates the app says failed to launch on it (`Expo-Recent-Failed-Update-IDs`, a structured-field list of
+ * strings: `"id", "id"`), lowercased; such an update is never offered to it again.
+ */
+const failedUpdateIds = (request: Request): ReadonlySet<string> =>
+  new Set(
+    [...(request.headers.get("expo-recent-failed-update-ids") ?? "").matchAll(/"([^"\\]*)"/g)].map(
+      (match) => (match[1] ?? "").toLowerCase(),
+    ),
+  );
 
 async function readMetadata(folder: string): Promise<{ raw: Buffer; metadata: Metadata }> {
   const raw = await readFile(join(folder, "metadata.json"));
@@ -182,13 +190,22 @@ async function manifest(
   const runtime = request.headers.get("expo-runtime-version") ?? "";
   if (!NAME.test(runtime)) return json(400, { error: "No valid runtime version." });
 
-  const published = await newestUpdate(options.dir, runtime);
-  if (published === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  // The newest update that has not failed to launch on this app: one that crashed it is skipped, so the app is not
+  // told an update is waiting that it will never run (its crash rollback keeps it on the one before).
+  const failed = failedUpdateIds(request);
+  let chosen: { published: string; metadata: Metadata; id: string } | undefined;
+  for (const published of await publishedUpdates(options.dir, runtime)) {
+    const { raw, metadata } = await readMetadata(join(options.dir, runtime, published));
+    const id = uuidOf(createHash("sha256").update(raw).digest("hex"));
+    if (failed.has(id)) continue;
+    chosen = { published, metadata, id };
+    break;
+  }
+  if (chosen === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  const { published, metadata, id } = chosen;
   const folder = join(options.dir, runtime, published);
-  const { raw, metadata } = await readMetadata(folder);
   const files = metadata.fileMetadata[platform];
   if (files === undefined) return directive(options.dir, request, "noUpdateAvailable");
-  const id = uuidOf(createHash("sha256").update(raw).digest("hex"));
   if (request.headers.get("expo-current-update-id") === id)
     return directive(options.dir, request, "noUpdateAvailable");
 

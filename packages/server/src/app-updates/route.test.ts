@@ -183,4 +183,46 @@ describe("app updates", () => {
     });
     expect(plain?.headers.get("content-encoding")).toBeNull();
   });
+
+  test("an update the app reports as failed to launch is never offered again; the one before it is", async () => {
+    const newer = String(Number(PUBLISHED) + 60_000);
+    const folder = path.join(dir, RUNTIME, newer);
+    await mkdir(path.join(folder, path.dirname(BUNDLE)), { recursive: true });
+    await writeFile(path.join(folder, BUNDLE), "throw new Error('crashes at start');");
+    await writeFile(
+      path.join(folder, "metadata.json"),
+      JSON.stringify({ version: 0, fileMetadata: { ios: { bundle: BUNDLE, assets: [] } } }),
+    );
+    await writeFile(path.join(folder, "expoConfig.json"), JSON.stringify({ name: "omp app" }));
+    const offered = async (extra: Record<string, string>) => {
+      const parts = await partsOf(
+        (await ask("/app-updates/manifest", manifestHeaders(extra))) as Response,
+      );
+      return JSON.parse(parts[0]?.body ?? "{}") as {
+        id?: string;
+        createdAt?: string;
+        type?: string;
+      };
+    };
+    try {
+      const newest = await offered({});
+      expect(newest.createdAt).toBe(new Date(Number(newer)).toISOString());
+      const older = await offered({
+        "expo-recent-failed-update-ids": `"${newest.id?.toUpperCase()}", "00000000-0000-0000-0000-000000000000"`,
+      });
+      expect(older.createdAt).toBe(new Date(Number(PUBLISHED)).toISOString());
+      // On the one before already: nothing to offer, rather than the update that crashed it.
+      expect(
+        await offered({
+          "expo-recent-failed-update-ids": `"${newest.id}"`,
+          "expo-current-update-id": older.id ?? "",
+        }),
+      ).toEqual({ type: "noUpdateAvailable" });
+      expect(
+        await offered({ "expo-recent-failed-update-ids": `"${newest.id}", "${older.id}"` }),
+      ).toEqual({ type: "noUpdateAvailable" });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
 });
