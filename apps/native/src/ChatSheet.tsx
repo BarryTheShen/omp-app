@@ -1,9 +1,10 @@
 /**
- * The ＋ sheet of the message box, as the omp app's phone layout has it ("This chat"): the model, the thinking level and
- * plan mode; each change goes to omp at once. The model menu is the web app's (`ModelPicker.tsx`): a search, omp's roles
- * (a pick switches the chat to the role's model and level), the starred models, the recent ones, each provider's, a
- * model's roles tagged beside it, the hidden ones folded at the end, and "Roles and models…" at its foot. A star or a
- * hide is the server's, so every device lists the models alike: ☆ beside a row stars it, a touch and hold hides it.
+ * The ＋ sheet of the message box, as the omp app's phone layout has it ("This chat"): attachments, the model and plan
+ * mode; each change goes to omp at once. The role and the thinking level are on the box's model chip (`ModelChip`). The
+ * model menu is the web app's (`ModelPicker.tsx`): a search, omp's roles (a pick switches the chat to the role's model
+ * and level), the starred models, the recent ones, each provider's, a model's roles tagged beside it, the hidden ones
+ * folded at the end, and "Roles and models…" at its foot. A star or a hide is the server's, so every device lists the
+ * models alike: ☆ beside a row stars it, a touch and hold hides it. The chip's All models… opens the sheet on it.
  */
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
@@ -34,9 +35,9 @@ export function ChatSheet({
   onAttach,
   onSecret,
   model,
-  thinking,
   planMode,
   onRoles,
+  startPicking = false,
 }: {
   chat: NativeChat;
   visible: boolean;
@@ -46,7 +47,8 @@ export function ChatSheet({
   /** Add a secret: its sheet opens once this one has gone, and its placeholder goes in at the caret. */
   onSecret: () => void;
   model: ChatModel | null;
-  thinking: string | null;
+  /** Open on the model menu (the chip's All models…), not on the sheet's rows. */
+  startPicking?: boolean;
   planMode: PlanModeStatus | null;
   /** Opens omp's roles and models (Settings → Model, its roles page); the sheet goes first. */
   onRoles: () => void;
@@ -57,38 +59,8 @@ export function ChatSheet({
     if (!visible) {
       setPicking(false);
       setProblem(null);
-    }
-  }, [visible]);
-  // omp's roles, for the Role row: read again each time the sheet opens (another chat or the terminal may change them).
-  const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
-  useEffect(() => {
-    if (visible) chat.refreshRoles().catch(() => undefined);
-  }, [visible, chat]);
-  // The roles whose model (and level, when they name one) the chat runs now (two roles may name the same); none when
-  // it runs another model.
-  const currentRoles =
-    model === null
-      ? []
-      : roles.filter(
-          (each) =>
-            each.provider === model.provider &&
-            each.modelId === model.id &&
-            (each.thinkingLevel === null || each.thinkingLevel === thinking),
-        );
-  /** omp's roles in one list, as its Ctrl+P switches them: a pick takes the role's model and level. */
-  const pickRole = () => {
-    const words = roles.map(
-      (each) =>
-        `${each.role}: ${each.name}${each.thinkingLevel === null ? "" : ` · ${each.thinkingLevel}`}`,
-    );
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: "Role", options: [...words, "Cancel"], cancelButtonIndex: words.length },
-      (index) => {
-        const role = roles[index];
-        if (role !== undefined) void act(() => chat.applyRole(role));
-      },
-    );
-  };
+    } else if (startPicking) setPicking(true);
+  }, [visible, startPicking]);
 
   const act = async (run: () => Promise<void>) => {
     setProblem(null);
@@ -98,23 +70,6 @@ export function ChatSheet({
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }
-  };
-
-  const pickThinking = async () => {
-    let levels: readonly string[];
-    try {
-      levels = await chat.thinkingLevels();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: "Thinking", options: [...levels, "Cancel"], cancelButtonIndex: levels.length },
-      (index) => {
-        const level = levels[index];
-        if (level !== undefined) void act(() => chat.setThinking(level as never));
-      },
-    );
   };
 
   return (
@@ -151,23 +106,7 @@ export function ChatSheet({
             <Row label="File" value="" onPress={() => onAttach("files")} />
             <Row label="Add a secret" value="" onPress={onSecret} />
             <Text style={styles.group}>This chat</Text>
-            {roles.length > 1 ? (
-              <Row
-                label="Role"
-                value={
-                  currentRoles.length === 0
-                    ? "other model"
-                    : currentRoles.map((each) => each.role).join(", ")
-                }
-                onPress={pickRole}
-              />
-            ) : null}
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
-            <Row
-              label="Thinking"
-              value={thinking ?? "none"}
-              onPress={thinking === null ? undefined : () => void pickThinking()}
-            />
             <Row label="Roles and models" value="" onPress={onRoles} />
             {planMode?.available === false ? null : (
               <View style={styles.row}>

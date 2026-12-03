@@ -64,6 +64,7 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
+import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
 import { WorkingLine } from "./Rows";
@@ -177,6 +178,8 @@ export function Composer({
   onRoles: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
+  // The sheet opened from the model chip's All models…: straight on the model menu.
+  const [sheetPicking, setSheetPicking] = useState(false);
   useEffect(() => {
     if (sheetAsked > 0) setSheet(true);
   }, [sheetAsked]);
@@ -747,11 +750,7 @@ export function Composer({
               if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
               else if (placeCaret !== null) setPlaceCaret(null);
             }}
-            placeholder={
-              model === null
-                ? "Ask omp"
-                : `${model.name}${thinking === null ? "" : ` · ${thinking}`}`
-            }
+            placeholder="Ask omp"
             placeholderTextColor={colors.muted}
             multiline
             accessibilityLabel="Message"
@@ -780,6 +779,16 @@ export function Composer({
               <Text style={styles.chipText}>Plan</Text>
             </Pressable>
           ) : null}
+          <ModelChip
+            chat={chat}
+            model={model}
+            thinking={thinking}
+            onAllModels={() => {
+              setSheetPicking(true);
+              setSheet(true);
+            }}
+            onRoles={onRoles}
+          />
           <View style={styles.grow} />
           <MicButton
             client={client}
@@ -855,7 +864,11 @@ export function Composer({
       <ChatSheet
         chat={chat}
         visible={sheet}
-        onClose={() => setSheet(false)}
+        onClose={() => {
+          setSheet(false);
+          setSheetPicking(false);
+        }}
+        startPicking={sheetPicking}
         onAttach={(from) => {
           setSheet(false);
           // The picker shows once the sheet has gone (one presented screen at a time on iOS).
@@ -866,7 +879,6 @@ export function Composer({
           setTimeout(() => setSecret(true), 450);
         }}
         model={model}
-        thinking={thinking}
         planMode={planMode}
         onRoles={() => {
           setSheet(false);
