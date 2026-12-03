@@ -1,0 +1,64 @@
+/**
+ * The keyboard, for what sits at the bottom of a screen. Message boxes follow it frame by frame on the UI thread
+ * (Reanimated's keyboard height): a box that jumped when the keyboard was announced, or when the ⚡ panel came or went,
+ * is what the box-jump detector reported (`boxJumps.ts`; 2026-12-02: "It should be stationary as much as possible and
+ * when moving it moves slowly").
+ */
+import { type ComponentRef, useCallback, useRef } from "react";
+import { useWindowDimensions, type View } from "react-native";
+import {
+  KeyboardState,
+  type SharedValue,
+  useAnimatedKeyboard,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
+
+/** An iPhone's keyboard with its suggestions bar, until this phone's own has been seen. */
+const KEYBOARD_GUESS = 336;
+
+/**
+ * The room the keyboard takes, frame by frame: `screenStyle` pads a screen's bottom by the keyboard's height as it
+ * moves (what `KeyboardAvoidingView` did on its own timing); `homeStyle` pads a box at the bottom by the home
+ * indicator's height less what the keyboard already covers, plus `gap`, so the room under the box is always the
+ * larger of the two plus `gap`, with no step when the keyboard is announced. `full` is the keyboard's height when it
+ * was last all the way up (the ⚡ panel takes as much); `height` is where it is now. A view that does not reach the
+ * window's bottom (a panel) gives `below`, the room between its bottom and the window's (`useRoomBelow`): only the part
+ * of the keyboard over the view counts, and the home indicator is not under it.
+ */
+export function useKeyboardRoom(bottomInset: number, gap: number, below?: SharedValue<number>) {
+  const keyboard = useAnimatedKeyboard();
+  const full = useSharedValue(KEYBOARD_GUESS);
+  useAnimatedReaction(
+    () => (keyboard.state.value === KeyboardState.OPEN ? keyboard.height.value : 0),
+    (open) => {
+      if (open > 0) full.value = open;
+    },
+  );
+  const screenStyle = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(keyboard.height.value - (below?.value ?? 0), 0),
+  }));
+  const homeStyle = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(bottomInset - (below?.value ?? 0) - keyboard.height.value, 0) + gap,
+  }));
+  return { height: keyboard.height, state: keyboard.state, full, screenStyle, homeStyle };
+}
+
+/**
+ * The room between a view's bottom and the window's, measured each time the view is laid out (its padding for the
+ * keyboard does not move its frame): give `ref` and `onLayout` to the view, `below` to `useKeyboardRoom`. `guess` is
+ * the room until the first measure: guessed 0, the box first sat a home indicator higher and dropped 34 pt when the
+ * measure came in (box-jump detector, Workbench in the details panel, 2026-12-02).
+ */
+export function useRoomBelow(guess = 0) {
+  const below = useSharedValue(guess);
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const { height } = useWindowDimensions();
+  const onLayout = useCallback(() => {
+    ref.current?.measureInWindow((_x, y, _width, viewHeight) => {
+      below.value = Math.max(0, height - (y + viewHeight));
+    });
+  }, [below, height]);
+  return { below, ref, onLayout };
+}

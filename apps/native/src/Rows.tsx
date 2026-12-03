@@ -1,0 +1,1131 @@
+/**
+ * The transcript's rows, drawn natively: the same rows the web app draws (`apps/ui/src/chat/rows.ts`), with a reply's
+ * text as native Markdown, each tool call one line (its name and what it is for, a mark when it failed), a run of calls
+ * one folded group, thinking folded.
+ */
+import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
+import { useRecyclingState } from "@shopify/flash-list";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
+import { createContext, memo, useContext, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
+import { workingClock } from "../../ui/src/chat/pauseClock";
+import {
+  countsByTool,
+  type GroupItem,
+  leadTitle,
+  type ShellRunView,
+  type TranscriptRow,
+} from "../../ui/src/chat/rows";
+import type { ChatActivity, ChatNotice } from "../../ui/src/chat/store";
+import {
+  contentText,
+  deliveredText,
+  describeNotice,
+  jobRows,
+  type NoticeView,
+  noticeFolds,
+  noticeStart,
+} from "../../ui/src/vendor/collab-web/lib/notices";
+import { callSummary } from "./callSummary";
+import { Icon } from "./chrome";
+import { FailureStrip } from "./FailureStrip";
+import { useFollowLink } from "./links";
+import { useLookPrefs } from "./lookPrefs";
+import { openMessageMenu } from "./messageMenu";
+import { styleLook } from "./styleLook";
+import ToolBody from "./ToolBody";
+import { colors, webLook } from "./theme";
+
+/** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
+export const SelectTextContext = createContext<(text: string) => void>(() => {});
+
+/**
+ * Edit on your own message (the chat goes back to just before it): the chat screen's, while omp is idle and the chat
+ * live; null otherwise, and the menu has no Edit.
+ */
+export const EditContext = createContext<((entryId: string) => void) | null>(null);
+
+/** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
+export const ShellStopContext = createContext<(() => void) | null>(null);
+
+/** What omp is doing now and since when (the store's `activity`): the working row shows it. */
+export const ActivityContext = createContext<ChatActivity | null>(null);
+
+/** What a notice row does: dismiss it (`store.dismissNotice`), and note a shared service's one-time link was followed. */
+export const NoticeActionsContext = createContext<{
+  readonly dismiss: (id: number) => void;
+  readonly shareUsed: (shareId: string) => void;
+} | null>(null);
+
+/** The chat's subagents for a tool step's links: their ids, and opening one's view. */
+export const AgentsContext = createContext<{
+  readonly ids: readonly string[];
+  readonly open: (id: string) => void;
+} | null>(null);
+
+/** A tool call's whole result, for an opened card whose output the window cut (`ChatController.wholeResult`). */
+export const WholeResultContext = createContext<
+  ((toolCallId: string) => Promise<ToolResultMessage | undefined>) | null
+>(null);
+
+/**
+ * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
+ * chat screen keeps the list where it is for it rather than following the end.
+ */
+export const ReaderToggleContext = createContext<() => void>(() => {});
+
+/** A message's menu opens after a hold this long: iOS's own context-menu hold, so a slow drag scrolls instead. */
+const LONG_PRESS_MS = 500;
+
+const markdownStyle: MarkdownStyle = {
+  paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
+  h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
+  h2: { color: colors.text, fontSize: 19, fontWeight: "700", marginTop: 6, marginBottom: 6 },
+  h3: { color: colors.text, fontSize: 17, fontWeight: "600", marginTop: 4, marginBottom: 4 },
+  list: {
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 23,
+    bulletColor: colors.muted,
+    markerColor: colors.muted,
+    gapWidth: 8,
+    itemSpacing: 4,
+  },
+  code: { color: colors.text, backgroundColor: colors.surface, fontSize: 14 },
+  codeBlock: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    color: colors.text,
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  link: { color: colors.accent, underline: false },
+  blockquote: { color: colors.muted, borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
+  // Tables in the theme's colours (the library's own are light: white cells on a dark chat, 2026-12-02); a wide one
+  // scrolls sideways in its box.
+  table: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 21,
+    headerTextColor: colors.text,
+    headerBackgroundColor: colors.surface,
+    rowEvenBackgroundColor: colors.background,
+    rowOddBackgroundColor: colors.background,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    cellPaddingHorizontal: 10,
+    cellPaddingVertical: 6,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  thematicBreak: { color: colors.border, height: 1, marginTop: 8, marginBottom: 8 },
+  taskList: {
+    borderColor: colors.muted,
+    checkedColor: colors.accent,
+    checkmarkColor: colors.onAccent,
+  },
+} as MarkdownStyle;
+
+/** In a person's bubble: the same Markdown, with less room under each paragraph. */
+const bubbleStyle: MarkdownStyle = {
+  ...markdownStyle,
+  paragraph: { ...markdownStyle.paragraph, marginBottom: 4 },
+};
+
+/** The Markdown style for a style's prose or the person's turn (`styleLook.ts`), made once per style. */
+const styled = new Map<string, MarkdownStyle>();
+function markdownFor(style: string, bubble: boolean): MarkdownStyle {
+  const key = `${style}:${bubble ? "turn" : "prose"}`;
+  const made = styled.get(key);
+  if (made !== undefined) return made;
+  const look = styleLook(style);
+  const words = bubble ? look.userText : look.prose;
+  const base = bubble ? bubbleStyle : markdownStyle;
+  const face = {
+    ...(words.fontFamily === undefined ? {} : { fontFamily: words.fontFamily }),
+    ...(words.fontSize === undefined ? {} : { fontSize: words.fontSize }),
+    ...(words.lineHeight === undefined ? {} : { lineHeight: words.lineHeight }),
+    ...(words.fontWeight === undefined ? {} : { fontWeight: String(words.fontWeight) }),
+    ...(typeof words.color === "string" ? { color: words.color } : {}),
+  };
+  const next: MarkdownStyle = {
+    ...base,
+    paragraph: { ...base.paragraph, ...face },
+    list: { ...base.list, ...face },
+  } as MarkdownStyle;
+  styled.set(key, next);
+  return next;
+}
+
+/**
+ * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
+ * in the look's style; a tapped link follows `LinkPlace`'s rules.
+ */
+export function Md({
+  text,
+  streaming = false,
+  bubble = false,
+  selectable = false,
+}: {
+  text: string;
+  streaming?: boolean;
+  bubble?: boolean;
+  selectable?: boolean;
+}) {
+  const follow = useFollowLink();
+  const { style } = useLookPrefs();
+  return (
+    <EnrichedMarkdownText
+      markdown={text}
+      flavor="github"
+      markdownStyle={markdownFor(style, bubble)}
+      streamingAnimation={streaming}
+      selectable={selectable}
+      onLinkPress={({ url }) => follow(url)}
+    />
+  );
+}
+
+/**
+ * A tool call as the web app's tool card heads it: a status dot (a spinner while it runs), its name and what it is for
+ * (`callSummary`). A tap opens it as the web's card opens: the web's own view of that tool under the head (`ToolBody`),
+ * sized to it.
+ */
+function CallLine({
+  id,
+  name,
+  intent,
+  args,
+  result,
+  running,
+  failed,
+}: {
+  id: string;
+  name: string;
+  intent?: string;
+  args: unknown;
+  result: ToolResultMessage | undefined;
+  running: boolean;
+  failed: boolean;
+}) {
+  const [open, setOpen] = useRecyclingState(false, [id]);
+  // The opened view's height, as it reports it; none until it has drawn.
+  const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
+  const toggled = useContext(ReaderToggleContext);
+  const agents = useContext(AgentsContext);
+  const look = styleLook(useLookPrefs().style);
+  // A window's outputs come cut to a few KB (`outputCut`); an opened card reads its whole result, once.
+  const wholeOf = useContext(WholeResultContext);
+  const cut = result !== undefined && "outputCut" in result;
+  const [whole, setWhole] = useRecyclingState<ToolResultMessage | null>(null, [id]);
+  useEffect(() => {
+    if (!open || !cut || whole !== null || wholeOf === null) return;
+    let live = true;
+    wholeOf(id)
+      .then((full) => {
+        if (live && full !== undefined) setWhole(full);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, cut, whole, wholeOf, id, setWhole]);
+  return (
+    <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
+      <Pressable
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open, busy: running }}
+        style={({ pressed }) => [styles.cardHead, look.cardHead, pressed && styles.cardPressed]}
+      >
+        {running ? (
+          <ActivityIndicator size="small" color={colors.muted} style={styles.cardSpin} />
+        ) : (
+          <View
+            style={[
+              styles.cardDot,
+              {
+                backgroundColor: failed
+                  ? webColor("--err", colors.danger)
+                  : webColor("--ok", "#6fbf86"),
+              },
+            ]}
+          />
+        )}
+        <Text style={styles.cardName}>{name}</Text>
+        <Text style={[styles.cardSum, failed && styles.failed]} numberOfLines={1}>
+          {intent ?? callSummary(name, args)}
+        </Text>
+        <Text style={styles.cardChev}>{open ? "⌄" : "›"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.callView}>
+          {height === null ? (
+            <ActivityIndicator style={styles.callWait} color={colors.muted} />
+          ) : null}
+          <ToolBody
+            name={name}
+            args={args}
+            result={whole ?? result}
+            running={running}
+            look={webLook()}
+            onHeight={async (next) => setHeight(next)}
+            agentIds={agents?.ids ?? []}
+            onOpenAgent={async (agentId) => agents?.open(agentId)}
+            dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A thinking block as the web's (`ThinkingBlock`): a chevron and "thinking" in italics; a tap shows what it thought. */
+function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
+  const [open, setOpen] = useRecyclingState(false, [text]);
+  const toggled = useContext(ReaderToggleContext);
+  return (
+    <Pressable
+      onPress={() => {
+        toggled();
+        setOpen(!open);
+      }}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+    >
+      <View style={styles.thinkHead}>
+        <Icon name={open ? "chevron.down" : "chevron.right"} size={11} color={colors.muted} />
+        <Text style={styles.thinkWord}>thinking{redacted ? " · redacted" : ""}</Text>
+      </View>
+      {open ? (
+        <Text style={styles.thinking}>{redacted ? "(redacted by provider)" : text}</Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function Reply({
+  message,
+  results,
+  streaming,
+}: {
+  message: AssistantMessage;
+  results: ReadonlyMap<string, ToolResultMessage>;
+  streaming: boolean;
+}) {
+  const last = message.content.length - 1;
+  const selectText = useContext(SelectTextContext);
+  const words = message.content
+    .flatMap((block) => (block.type === "text" && block.text.trim() !== "" ? [block.text] : []))
+    .join("\n\n");
+  return (
+    // Not one accessibility element: VoiceOver (and the checks) read the reply's text inside it.
+    <Pressable
+      accessible={false}
+      style={styles.reply}
+      disabled={words === ""}
+      onLongPress={() => openMessageMenu(words, selectText)}
+      delayLongPress={LONG_PRESS_MS}
+    >
+      {message.content.map((block, index) => {
+        const key = `${index}`;
+        switch (block.type) {
+          case "text":
+            return block.text.trim() === "" ? null : (
+              <Md key={key} text={block.text} streaming={streaming && index === last} />
+            );
+          case "thinking":
+            return <Thinking key={key} text={block.thinking} redacted={false} />;
+          case "redactedThinking":
+            return <Thinking key={key} text="" redacted />;
+          case "toolCall": {
+            const result = results.get(block.id);
+            return (
+              <CallLine
+                key={key}
+                id={block.id}
+                name={block.name}
+                {...(block.intent === undefined ? {} : { intent: block.intent })}
+                args={block.arguments}
+                result={result}
+                running={result === undefined && streaming}
+                failed={result?.isError === true}
+              />
+            );
+          }
+          default:
+            return null;
+        }
+      })}
+      {message.stopReason === "error" || message.stopReason === "aborted" ? (
+        <Text style={[styles.muted, styles.failed]}>
+          {message.stopReason === "aborted" ? "Stopped" : (message.errorMessage ?? "Failed")}
+        </Text>
+      ) : null}
+      {/* Under a reply that ended its turn, as in the ChatGPT app: Copy and Share. */}
+      {!streaming && message.stopReason === "stop" && words !== "" ? (
+        <ReplyActions text={words} />
+      ) : null}
+    </Pressable>
+  );
+}
+
+function ReplyActions({ text }: { text: string }) {
+  const [copied, setCopied] = useRecyclingState(false, [text]);
+  useEffect(() => {
+    if (!copied) return;
+    const back = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(back);
+  }, [copied, setCopied]);
+  return (
+    <View style={styles.actions}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={copied ? "Copied" : "Copy reply"}
+        hitSlop={10}
+        onPress={() => {
+          void Clipboard.setStringAsync(text);
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setCopied(true);
+        }}
+      >
+        <Icon name={copied ? "checkmark" : "doc.on.doc"} size={15} color={colors.muted} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Share reply"
+        hitSlop={10}
+        onPress={() => void Share.share({ message: text })}
+      >
+        <Icon name="square.and.arrow.up" size={15} color={colors.muted} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** The pictures a person's message carries (its image parts), as data URIs for thumbnails under the bubble. */
+function picturesOf(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part: { type?: string; data?: string; mimeType?: string }) =>
+    part.type === "image" && typeof part.data === "string"
+      ? [`data:${part.mimeType ?? "image/jpeg"};base64,${part.data}`]
+      : [],
+  );
+}
+
+function UserMessage({
+  content,
+  pictures = [],
+  entryId,
+}: {
+  content: string;
+  pictures?: readonly string[];
+  /** omp's id for the message once saved; a message shown before omp saved it ("live-…") has none to edit from. */
+  entryId?: string;
+}) {
+  const selectText = useContext(SelectTextContext);
+  const edit = useContext(EditContext);
+  const look = styleLook(useLookPrefs().style);
+  const onEdit =
+    edit === null || entryId === undefined || entryId.startsWith("live-")
+      ? null
+      : () => edit(entryId);
+  const notice = splitAppNotice(content);
+  if (notice !== null)
+    return (
+      <Notice customType="app-notice" details={{ source: notice.source }} content={notice.text} />
+    );
+  const { text: withoutContext, context } = splitHostContext(content);
+  const { text, files } = splitAttached(withoutContext);
+  const words = text.trim() === "" ? null : <Md text={text} bubble />;
+  return (
+    <View style={[styles.userWrap, look.userAtStart && styles.userAtStart]}>
+      {context === null ? null : (
+        <Text style={styles.tag} numberOfLines={1}>
+          {context.title ?? context.host}
+        </Text>
+      )}
+      <Pressable
+        accessible={false}
+        style={[styles.user, look.user]}
+        onLongPress={() => openMessageMenu(text, selectText, onEdit)}
+        delayLongPress={LONG_PRESS_MS}
+      >
+        {look.userMark === null || words === null ? (
+          words
+        ) : (
+          <View style={styles.userMarked}>
+            <Text style={styles.userMark}>{look.userMark}</Text>
+            <View style={styles.grow}>{words}</View>
+          </View>
+        )}
+        {files.map((file) => (
+          <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
+            📎 {file.name}
+          </Text>
+        ))}
+      </Pressable>
+      {pictures.length === 0 ? null : (
+        <View style={styles.pictures}>
+          {pictures.map((uri, index) => (
+            // The data's last characters tell the pictures apart (one picture attached twice would share a key).
+            <View key={uri.slice(-32)} style={styles.picture}>
+              <Image
+                source={{ uri }}
+                style={styles.pictureImage}
+                accessibilityLabel={`Image ${index + 1}`}
+              />
+              <Text style={styles.pictureCaption}>Image {index + 1}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** One row of a notice, as the web's `tr-job-row`: a mark in its tone, omp's words, a dim tag, the id, a dim note. */
+interface NoticeRowView {
+  readonly tone: "ok" | "err" | "muted";
+  readonly text: string;
+  readonly tag?: string;
+  readonly id: string;
+  readonly note?: string;
+}
+
+function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
+  const tone =
+    row.tone === "err"
+      ? webColor("--err", colors.danger)
+      : row.tone === "ok"
+        ? webColor("--ok", "#6fbf86")
+        : colors.muted;
+  return (
+    <Text style={styles.noticeRow}>
+      {lead === undefined ? null : <Text style={styles.noticeChev}>{lead}</Text>}
+      <Text style={{ color: tone }}>{row.tone === "err" ? "✕ " : "✓ "}</Text>
+      <Text style={row.tone === "err" ? { color: tone } : undefined}>{row.text}</Text>
+      {row.tag === undefined ? null : <Text style={styles.noticeDim}>{` ${row.tag}`}</Text>}
+      <Text style={styles.noticeId}>{` ${row.id}`}</Text>
+      {row.note === undefined ? null : <Text style={styles.noticeDim}>{` (${row.note})`}</Text>}
+    </Text>
+  );
+}
+
+/**
+ * One of omp's messages, or a notice something other than the person put into the chat, as the web draws it
+ * (`Transcript.tsx` `Note`, `JobNotice`, transcript.css `tr-custom`): under its heading in the text's colour, folded to
+ * one line when longer (`noticeFolds`), a tap opens the rest; a finished background job as its rows (a ✓ or ✕ in the
+ * theme's ok or error colour, the job's type dim, its id in the accent), what it delivered folded under them.
+ */
+function Notice({
+  customType,
+  details,
+  content,
+}: {
+  customType: string;
+  details: unknown;
+  content: unknown;
+}) {
+  const job = customType === "async-result";
+  const note: NoticeView = job
+    ? { known: true, rows: [], body: deliveredText(content) }
+    : describeNotice(customType, details, contentText(content));
+  const rows: NoticeRowView[] = job
+    ? jobRows(details).map((row) => ({
+        tone: row.tone,
+        text: row.text,
+        tag: `[${row.type}]`,
+        id: row.jobId,
+        ...(row.duration === undefined ? {} : { note: row.duration }),
+      }))
+    : note.rows.map((row) => ({
+        tone: row.tone,
+        text: row.text,
+        id: row.name,
+        ...(row.exit === undefined && row.duration === undefined
+          ? {}
+          : {
+              note: [row.exit === undefined ? null : `exit ${row.exit}`, row.duration ?? null]
+                .filter((part) => part !== null)
+                .join(", "),
+            }),
+      }));
+  const heading = note.heading ?? (note.known ? undefined : customType);
+  const folds = job ? note.body.trim() !== "" : noticeFolds(note);
+  const [open, setOpen] = useRecyclingState(false, [note.body]);
+  const toggled = useContext(ReaderToggleContext);
+  const chevron = open ? "⌄ " : "› ";
+  const body =
+    note.body.trim() === "" || (folds && !open) ? null : job ? (
+      <Text style={styles.callCode}>{note.body}</Text>
+    ) : (
+      <Md text={note.body} />
+    );
+  const rowLines = rows.map((row) => <NoticeRowLine key={`${row.id}:${row.text}`} row={row} />);
+  if (!folds)
+    return (
+      <View style={styles.notice}>
+        {heading === undefined ? null : <Text style={styles.noticeHead}>{heading}</Text>}
+        {rowLines}
+        {body}
+      </View>
+    );
+  return (
+    <View style={styles.notice}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        hitSlop={6}
+        style={styles.noticeToggle}
+      >
+        {heading === undefined ? (
+          <View style={styles.noticeRows}>
+            {rows.map((row, index) => (
+              <NoticeRowLine
+                key={`${row.id}:${row.text}`}
+                row={row}
+                lead={index === 0 ? chevron : "   "}
+              />
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.noticeHead} numberOfLines={open ? undefined : 1}>
+            <Text style={styles.noticeChev}>{chevron}</Text>
+            {heading}
+            {open ? null : <Text style={styles.noticeStart}>{`  ${noticeStart(note.body)}`}</Text>}
+          </Text>
+        )}
+      </Pressable>
+      {heading === undefined ? null : rowLines}
+      {body}
+    </View>
+  );
+}
+
+function Entry({
+  entry,
+  results,
+}: {
+  entry: SessionEntry;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  switch (entry.type) {
+    case "message": {
+      const role: string = entry.message.role;
+      if (role === "user")
+        return (
+          <UserMessage
+            content={contentText(entry.message.content)}
+            pictures={picturesOf(entry.message.content)}
+            entryId={entry.id}
+          />
+        );
+      if (role === "assistant")
+        return (
+          <Reply message={entry.message as AssistantMessage} results={results} streaming={false} />
+        );
+      if (role === "custom") {
+        const custom = entry.message as unknown as {
+          customType: string;
+          details?: unknown;
+          content: unknown;
+        };
+        return (
+          <Notice
+            customType={custom.customType}
+            details={custom.details}
+            content={custom.content}
+          />
+        );
+      }
+      return null;
+    }
+    case "custom_message":
+      return (
+        <Notice customType={entry.customType} details={entry.details} content={entry.content} />
+      );
+    case "compaction":
+      return <Text style={styles.divider}>Context compacted</Text>;
+    case "branch_summary":
+      return <Text style={styles.divider}>Branch summary</Text>;
+    case "model_change":
+      return <Text style={styles.divider}>Model → {entry.model}</Text>;
+    case "thinking_level_change":
+      return <Text style={styles.divider}>Thinking → {entry.thinkingLevel ?? "off"}</Text>;
+    default:
+      return null;
+  }
+}
+
+/** A colour of the theme's web look (`--ok`), when it came as one React Native draws; else `fallback`. */
+function webColor(name: string, fallback: string): string {
+  const value = webLook()[name];
+  return value !== undefined && /^(#|rgb)/.test(value) ? value : fallback;
+}
+
+/**
+ * A run of tool calls, folded to one card as the web app's (`ToolGroup`, `tv-card tv-group`): a status dot (a spinner
+ * while one runs), how many calls, what the last lead-in or call was for, how many failed, and a chevron; open, the
+ * calls inside it.
+ */
+function Group({
+  items,
+  busy,
+  results,
+}: {
+  items: readonly GroupItem[];
+  busy: boolean;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  const [open, setOpen] = useRecyclingState(false, [
+    items[0]?.kind === "call" ? items[0].id : items.length,
+  ]);
+  const toggled = useContext(ReaderToggleContext);
+  const look = styleLook(useLookPrefs().style);
+  const calls = items.filter((item) => item.kind === "call");
+  const pending = calls.filter((call) => call.pending && !results.has(call.id));
+  const running = pending.length > 0 || busy;
+  const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
+  // As the web's group head: the last lead-in's words, else the call running now, else the calls by tool.
+  const lastLead = [...items].reverse().find((item) => item.kind === "lead");
+  const now = pending[pending.length - 1];
+  const title =
+    lastLead?.kind === "lead"
+      ? leadTitle(lastLead.text)
+      : now !== undefined
+        ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args)}`)
+        : countsByTool(calls.map((call) => call.name));
+  return (
+    <View
+      style={[
+        styles.card,
+        look.card,
+        failed > 0 && styles.cardFailed,
+        failed > 0 && look.cardFailed,
+      ]}
+    >
+      <Pressable
+        onPress={() => {
+          toggled();
+          setOpen(!open);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${calls.length} tool calls${failed > 0 ? `, ${failed} failed` : ""}`}
+        accessibilityState={{ expanded: open, busy: running }}
+        style={({ pressed }) => [styles.cardHead, look.cardHead, pressed && styles.cardPressed]}
+      >
+        {running ? (
+          <ActivityIndicator size="small" color={colors.muted} style={styles.cardSpin} />
+        ) : (
+          <View
+            style={[
+              styles.cardDot,
+              {
+                backgroundColor:
+                  failed > 0 ? webColor("--err", colors.danger) : webColor("--ok", "#6fbf86"),
+              },
+            ]}
+          />
+        )}
+        <Text style={styles.cardName}>{calls.length} tool calls</Text>
+        <Text style={styles.cardSum} numberOfLines={1}>
+          {title}
+          {failed > 0 ? <Text style={styles.failed}>{` · ${failed} failed`}</Text> : null}
+        </Text>
+        <Text style={styles.cardChev}>{open ? "⌄" : "›"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.cardBody}>
+          {items.map((item) =>
+            item.kind === "call" ? (
+              <CallLine
+                key={item.id}
+                id={item.id}
+                name={item.name}
+                {...(item.intent === undefined ? {} : { intent: item.intent })}
+                args={item.args}
+                result={results.get(item.id)}
+                running={item.pending && !results.has(item.id)}
+                failed={results.get(item.id)?.isError === true}
+              />
+            ) : item.kind === "thinking" ? (
+              <Thinking key={item.key} text={item.text} redacted={item.redacted} />
+            ) : (
+              <Text key={item.key} style={styles.lead}>
+                {item.text}
+              </Text>
+            ),
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export const RowView = memo(function RowView({
+  row,
+  results,
+}: {
+  row: TranscriptRow;
+  results: ReadonlyMap<string, ToolResultMessage>;
+}) {
+  let body: React.ReactNode;
+  switch (row.kind) {
+    case "entry":
+      body = <Entry entry={row.entry} results={results} />;
+      break;
+    case "stream":
+      body = <Reply message={row.message} results={results} streaming />;
+      break;
+    case "tools":
+      body = (
+        <View>
+          {row.tools.map((tool) => (
+            <CallLine
+              key={tool.toolCallId}
+              id={tool.toolCallId}
+              name={tool.toolName}
+              {...(tool.intent === undefined ? {} : { intent: tool.intent })}
+              args={tool.args}
+              result={undefined}
+              running
+              failed={false}
+            />
+          ))}
+        </View>
+      );
+      break;
+    case "toolgroup":
+      body = <Group items={row.items} busy={row.busy === true} results={results} />;
+      break;
+    case "working":
+      // What omp is doing is said above the box (`WorkingLine`, as the web's working row); here only that it works.
+      body = (
+        <View style={styles.callLine} accessibilityLabel="Working">
+          <ActivityIndicator size="small" color={colors.muted} />
+        </View>
+      );
+      break;
+    case "failure":
+      body = <FailureStrip error={row.error} latest={row.latest} />;
+      break;
+    case "notice":
+      body = <NoticeLine notice={row.notice} />;
+      break;
+    case "shell":
+      body = <ShellRow run={row.run} />;
+      break;
+  }
+  return <View style={styles.row}>{body}</View>;
+});
+
+/**
+ * What a built-in command printed, or omp's notification, as the web's notice row: in its level's colour, kept until ×
+ * dismisses it; omp's status lines stay one dim line. A service this chat shared has Open (a one-time link into it, in
+ * Safari), or says its share ended.
+ */
+function NoticeLine({ notice }: { notice: ChatNotice }) {
+  const actions = useContext(NoticeActionsContext);
+  if (notice.level === "status")
+    return (
+      <Text style={styles.muted} numberOfLines={1}>
+        {notice.text}
+      </Text>
+    );
+  const share = notice.share;
+  return (
+    <View
+      style={styles.noticeBox}
+      accessibilityRole={notice.level === "error" ? "alert" : "summary"}
+    >
+      <Text
+        selectable
+        style={[
+          styles.noticeText,
+          notice.level === "output" && styles.noticeOutput,
+          notice.level === "warning" && styles.noticeWarning,
+          notice.level === "error" && styles.failed,
+        ]}
+      >
+        {notice.text}
+      </Text>
+      {share === undefined ? null : share.ended ? (
+        <Text style={styles.noticeEnded}>The service stopped: share ended</Text>
+      ) : (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open the shared service"
+          disabled={share.url === null}
+          onPress={() => {
+            if (share.url === null) return;
+            void Linking.openURL(share.url);
+            actions?.shareUsed(share.id);
+          }}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.noticeOpen,
+            (pressed || share.url === null) && styles.dimmed,
+          ]}
+        >
+          <Text style={styles.noticeOpenText}>Open</Text>
+        </Pressable>
+      )}
+      {actions === null ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+          onPress={() => actions.dismiss(notice.id)}
+          hitSlop={10}
+        >
+          <Icon name="xmark" size={12} color={colors.muted} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/**
+ * What omp is doing, above the box while it works, as the web's working row says it: its step and how long it has
+ * been at it. Nothing while omp is idle.
+ */
+export function WorkingLine() {
+  const activity = useContext(ActivityContext);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (activity === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [activity]);
+  if (activity === null) return null;
+  return (
+    <View style={[styles.callLine, styles.aboveBox]} accessibilityRole="summary">
+      <ActivityIndicator size="small" color={colors.muted} />
+      <Text style={styles.working} numberOfLines={1}>
+        {activity.label}
+      </Text>
+      <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
+    </View>
+  );
+}
+
+// Terminal colour and cursor codes; the row shows the text without them.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the escape character is the point
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+
+/** A `!` or `$` run, as the web app's run box: the command, what it printed, how it ended; a running command has Stop. */
+function ShellRow({ run }: { run: ShellRunView }) {
+  const stop = useContext(ShellStopContext);
+  const output = run.output.replace(ANSI, "").trimEnd();
+  const ending = run.running
+    ? "running…"
+    : run.cancelled
+      ? "cancelled"
+      : run.exitCode === undefined
+        ? "ended"
+        : `exit ${run.exitCode}`;
+  const failed = !run.running && !run.cancelled && run.exitCode !== undefined && run.exitCode !== 0;
+  return (
+    <View
+      style={styles.shell}
+      accessibilityLabel={`${run.method === "bash" ? "Shell" : "Python"} run: ${run.input}`}
+    >
+      <View style={styles.shellHead}>
+        <Text style={[styles.mono, styles.shellInput]} selectable>
+          <Text style={styles.prompt}>{run.method === "bash" ? "$ " : ">>> "}</Text>
+          {run.input}
+        </Text>
+        {/* `!!` and `$$`: omp keeps the run out of what the model sees, as the web's run box says. */}
+        {run.excludeFromContext ? <Text style={styles.shellTag}>not in context</Text> : null}
+      </View>
+      {output === "" ? null : (
+        // All of it, in a box that scrolls past about 18 lines, as the web's (288 px): cut at 12 lines, the rest was gone.
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.shellOut}
+          nestedScrollEnabled
+        >
+          <Text style={styles.mono} selectable>
+            {output}
+          </Text>
+        </ScrollView>
+      )}
+      <View style={styles.shellFoot}>
+        <Text style={[styles.shellEnd, failed && styles.failed]}>
+          {ending}
+          {run.truncated ? " · output cut short" : ""}
+        </Text>
+        {run.running && run.method === "bash" && stop !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop the command"
+            onPress={stop}
+            hitSlop={8}
+          >
+            <Text style={styles.shellStop}>Stop</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { paddingHorizontal: 16, paddingVertical: 6 },
+  reply: { gap: 4 },
+  userWrap: { alignItems: "flex-end", gap: 4 },
+  // Styles whose turn is a line across the column (paper, console, blocks), not a bubble at the right.
+  userAtStart: { alignItems: "stretch" },
+  // The mark on the first line of the words: the box's top, at the words' line height.
+  userMarked: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  userMark: { color: colors.accent, fontWeight: "700", fontFamily: "Menlo", lineHeight: 20 },
+  grow: { flex: 1 },
+  user: {
+    maxWidth: "80%",
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    gap: 4,
+  },
+  pictures: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
+  picture: { alignItems: "center", gap: 2 },
+  pictureImage: { width: 120, height: 120, borderRadius: 12, backgroundColor: colors.surface },
+  pictureCaption: { color: colors.muted, fontSize: 12 },
+  actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
+  tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
+  file: { color: colors.muted, fontSize: 14 },
+  // As the web's `tr-custom` (transcript.css): no frame or bar, the heading in the text's colour.
+  notice: { gap: 4 },
+  noticeHead: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  noticeChev: { color: colors.muted, fontWeight: "400" },
+  noticeToggle: { minHeight: 32, justifyContent: "center" },
+  noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
+  noticeRows: { gap: 2 },
+  noticeRow: { color: colors.text, fontSize: 13 },
+  noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
+  noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
+  callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
+  // Above the box: the words alone, lined up with the box's own text (a surface around them read as an empty bar).
+  aboveBox: { minHeight: 30, paddingHorizontal: 14 },
+  callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
+  callText: { flex: 1, color: colors.muted, fontSize: 14 },
+  callName: { color: colors.text, fontWeight: "600" },
+  callView: {
+    marginLeft: 28,
+    marginTop: 4,
+    marginBottom: 6,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: "hidden",
+    backgroundColor: colors.background,
+  },
+  callWait: { paddingVertical: 10 },
+  callCode: { color: colors.text, fontFamily: "Menlo", fontSize: 12, lineHeight: 17 },
+  // A step group as the web's `tv-card tv-group` (tool-render.css): a 1 px frame in the theme's border, 6 pt corners,
+  // a monospace head 5 × 10 pt with a 7 pt status dot, the count in small semibold, the title, a chevron.
+  card: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  cardFailed: { borderColor: colors.danger },
+  cardHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  cardPressed: { backgroundColor: colors.surface },
+  cardSpin: { width: 9, height: 9, transform: [{ scale: 0.6 }] },
+  cardDot: { width: 7, height: 7, borderRadius: 3.5 },
+  cardName: {
+    color: colors.muted,
+    fontFamily: "Menlo",
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.2,
+  },
+  cardSum: { flex: 1, color: colors.muted, fontFamily: "Menlo", fontSize: 11.5 },
+  cardChev: { color: colors.muted, fontSize: 14, marginLeft: 2 },
+  cardBody: {
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
+  muted: { color: colors.muted, fontSize: 14 },
+  working: { flexShrink: 1, color: colors.text, fontSize: 14 },
+  elapsed: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
+  thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  thinkHead: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 },
+  thinkWord: { color: colors.muted, fontSize: 14, fontStyle: "italic" },
+  failed: { color: colors.danger },
+  divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
+  noticeBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  noticeText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 19 },
+  noticeOutput: { fontFamily: "Menlo", fontSize: 12, lineHeight: 17, color: colors.muted },
+  noticeWarning: { color: colors.warning },
+  noticeEnded: { color: colors.muted, fontSize: 12, alignSelf: "center" },
+  noticeOpen: {
+    alignSelf: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: colors.background,
+  },
+  noticeOpenText: { color: colors.accent, fontSize: 13, fontWeight: "600" },
+  dimmed: { opacity: 0.5 },
+  shell: { backgroundColor: colors.surface, borderRadius: 8, padding: 10, gap: 6 },
+  mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
+  prompt: { color: colors.muted },
+  shellHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  shellInput: { flex: 1 },
+  shellOut: { maxHeight: 288 },
+  shellTag: { color: colors.muted, fontSize: 12, paddingTop: 1 },
+  shellFoot: { flexDirection: "row", alignItems: "center", gap: 10 },
+  shellEnd: { flex: 1, color: colors.muted, fontSize: 12 },
+  shellStop: { color: colors.accent, fontSize: 13, fontWeight: "600" },
+});

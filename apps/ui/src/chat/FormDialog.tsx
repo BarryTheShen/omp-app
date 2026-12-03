@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
 import { matchesHotkey } from "../tour/keys";
+import { clock, useSecondsLeft } from "./asks";
 import {
   type ChoiceValue,
   type FieldValue,
@@ -23,7 +24,6 @@ import {
   initialValues,
   type TextValue,
 } from "./form-answer";
-import { clock, useSecondsLeft } from "./QuestionsDialog";
 
 /** The round mark of Other…: no option index is a string. */
 const OTHER = "other";

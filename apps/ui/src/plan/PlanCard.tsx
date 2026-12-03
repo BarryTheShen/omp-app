@@ -6,12 +6,7 @@ import { lostWithTheLink } from "../chat/openFailure";
 import type { PlanProposal } from "../chat/store";
 import { Clamped } from "../questions/Clamped";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
-
-/** The plan's name as omp gives it to the chat: "fix-the-login" reads "Fix the login". */
-export const planName = (title: string): string => {
-  const words = title.replace(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+import { planName } from "./planName";
 
 /**
  * omp proposed a plan and waits while plan mode is on. Shown above the chat's message box, as omp's other requests are,

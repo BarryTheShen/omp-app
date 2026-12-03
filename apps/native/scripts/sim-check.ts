@@ -1,0 +1,771 @@
+/**
+ * The React Native app's check in the iOS simulator: the app built for the simulator, installed and booted by the
+ * workflow (`native.yml`), against a throwaway server of this checkout on the same Mac, driven by Maestro flows
+ * (`apps/native/maestro/*.yaml`, by accessibility label). Each step's flow writes its screenshots to the output folder;
+ * the run ends with `report.md` and fails when a step failed.
+ *
+ *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
+ */
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const ROOT = resolve(import.meta.dir, "../../..");
+const FLOWS = join(ROOT, "apps/native/maestro");
+const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
+const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
+const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
+const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
+const [udid, outArg] = process.argv.slice(2);
+if (udid === undefined || outArg === undefined) {
+  console.error("usage: sim-check.ts <simulator udid> <output folder>");
+  process.exit(2);
+}
+const OUT = resolve(outArg);
+await mkdir(OUT, { recursive: true });
+
+const log = (...parts: unknown[]) =>
+  console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...parts);
+
+function waitForLine(
+  child: ChildProcess,
+  match: (line: string) => boolean,
+  ms: number,
+): Promise<string> {
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error(`no ready line within ${ms} ms`)), ms);
+    for (const stream of [child.stdout, child.stderr]) {
+      if (stream === null) continue;
+      createInterface({ input: stream }).on("line", (line) => {
+        if (match(line)) {
+          clearTimeout(timer);
+          done(line);
+        }
+      });
+    }
+    child.once("exit", (code) => fail(new Error(`exited ${code} before it was ready`)));
+  });
+}
+
+// ---- The throwaway server ----------------------------------------------------------------------------------------
+
+const root = await mkdtemp(join(tmpdir(), "omp-native-sim-"));
+const dirs = {
+  home: join(root, "home"),
+  agent: join(root, "agent"),
+  data: join(root, "app-data"),
+  workspace: join(root, "workspace"),
+  // Inside the output, so the artifact holds the server's own log: what a failed check did on the server side.
+  logs: join(OUT, "server-logs"),
+};
+await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
+// Three chats in the server's folder, written as omp writes them (each entry chained to the one before by `parentId`,
+// which the window reader follows from the end): "Fix the build" (Markdown, tool calls and their results), an hour
+// older "Plan the trip", and two hours older "Long chat", whose 100 exchanges (each with 2 KB of folded thinking) are
+// past one window of the file, so its first messages load only as the reader scrolls up.
+const { sessionBucketPath } = (await import(SESSION_PATHS)) as {
+  sessionBucketPath: (cwd: string, sessionsRoot: string) => string;
+};
+const bucket = sessionBucketPath(dirs.workspace, join(dirs.agent, "sessions"));
+await mkdir(bucket, { recursive: true });
+
+type Message = Record<string, unknown> & { role: string };
+const text = (value: string) => [{ type: "text", text: value }];
+const reply = (content: unknown[]): Message => ({
+  role: "assistant",
+  content,
+  stopReason: content.some((block) => (block as { type: string }).type === "toolCall")
+    ? "toolUse"
+    : "stop",
+});
+const result = (toolCallId: string, toolName: string, output: string): Message => ({
+  role: "toolResult",
+  toolCallId,
+  toolName,
+  content: text(output),
+  isError: false,
+});
+
+async function seed(title: string, hoursAgo: number, messages: readonly Message[]): Promise<void> {
+  const id = crypto.randomUUID();
+  const start = Date.now() - hoursAgo * 3_600_000;
+  const at = new Date(start + messages.length * 1000);
+  const file = join(bucket, `${new Date(start).toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
+  const lines: unknown[] = [
+    {
+      type: "session",
+      version: 3,
+      id,
+      timestamp: new Date(start).toISOString(),
+      cwd: dirs.workspace,
+      title,
+    },
+  ];
+  let parentId: string | null = null;
+  messages.forEach((message, index) => {
+    const entryId = `${id.slice(0, 8)}${String(index).padStart(4, "0")}`;
+    const time = start + (index + 1) * 1000;
+    lines.push({
+      type: "message",
+      id: entryId,
+      parentId,
+      timestamp: new Date(time).toISOString(),
+      message: { ...message, timestamp: time },
+    });
+    parentId = entryId;
+  });
+  await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  await utimes(file, at, at);
+}
+
+await seed("Fix the build", 1, [
+  { role: "user", content: "Why does the build fail?" },
+  reply([
+    { type: "text", text: "Checking the build:" },
+    {
+      type: "toolCall",
+      id: "call-read",
+      name: "read",
+      intent: "Reading the build log",
+      arguments: { path: "build.log" },
+    },
+    {
+      type: "toolCall",
+      id: "call-grep",
+      name: "grep",
+      intent: "Finding the import",
+      arguments: { pattern: "import" },
+    },
+  ]),
+  result("call-read", "read", "error: cannot find module './util'"),
+  result("call-grep", "grep", "src/main.ts:1: import { x } from './util'"),
+  reply(
+    text(
+      '## The cause\n\nA missing import: `src/main.ts` imports `./util`, which was renamed.\n\n- Rename it back, or\n- update the import.\n\n```ts\nimport { x } from "./utils";\n```',
+    ),
+  ),
+]);
+await seed("Plan the trip", 2, [
+  { role: "user", content: "Plan a weekend trip" },
+  reply(text("Here is a plan: **Saturday** the lake, **Sunday** the old town.")),
+]);
+await seed(
+  "Long chat",
+  3,
+  Array.from({ length: 100 }, (_, index) => [
+    { role: "user", content: `Question ${index + 1}: what about this?` },
+    // About 2 KB each in the file, one folded "Thinking" line on screen: the file is two windows long, the screen short.
+    reply([
+      { type: "thinking", thinking: `Reasoning ${index + 1}. ${"step by step ".repeat(160)}` },
+      { type: "text", text: `Answer ${index + 1}. Here it is, briefly.` },
+    ]),
+  ]).flat(),
+);
+
+// omp's fake model answers the chats (`pong`, or a reply that streams for a minute for `stream_steady`); the chats run
+// on the chat host the workflow built (`OMP_APP_CHAT_HOST_BIN`).
+const env: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  HOME: dirs.home,
+  PI_CODING_AGENT_DIR: dirs.agent,
+  OMP_APP_DATA_DIR: dirs.data,
+  ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
+  PI_NO_TITLE: "1",
+};
+const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
+  cwd: dirs.agent,
+  env,
+  stdio: ["pipe", "pipe", "pipe"],
+});
+await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
+log("fake model ready");
+
+const serverFile = join(root, "server.ts");
+await writeFile(
+  serverFile,
+  `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
+import { createLogger } from ${JSON.stringify(LOGGING)};
+const server = await createCompositionServer({
+  // The same port after a restart (the break-it checks restart the server): the app is paired with its address.
+  port: Number(process.env.SIM_PORT ?? 0),
+  cwd: ${JSON.stringify(dirs.workspace)},
+  env: process.env,
+  homeDir: ${JSON.stringify(dirs.home)},
+  agentDir: ${JSON.stringify(dirs.agent)},
+  appDataDir: ${JSON.stringify(dirs.data)},
+  ompArgs: ["--model", "fake/fake-model"],
+  logger: createLogger({ dir: ${JSON.stringify(dirs.logs)} }),
+});
+console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));
+process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)));
+`,
+);
+
+/** Starts the server (on `port`, or a free one); its output goes into the run's output (`server.log`). */
+async function startServer(port = 0): Promise<{ child: ChildProcess; url: string; token: string }> {
+  const started = spawn("bun", [serverFile], {
+    cwd: ROOT,
+    env: { ...env, SIM_PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [started.stdout, started.stderr])
+    stream?.on("data", (chunk) => void appendFile(join(OUT, "server.log"), chunk));
+  const line = await waitForLine(started, (each) => each.startsWith("APP_ROOT_READY "), 120_000);
+  return {
+    child: started,
+    ...(JSON.parse(line.slice("APP_ROOT_READY ".length)) as { url: string; token: string }),
+  };
+}
+let { child, ...ready } = await startServer();
+log("server at", ready.url);
+
+/** The server's own routes, as `omp-app pair` and `omp-app devices` call them: the launch token, from this computer. */
+async function own(path: string, body?: unknown): Promise<unknown> {
+  const answer = await fetch(`${ready.url}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      authorization: `Bearer ${ready.token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`);
+  return answer.json();
+}
+
+// The server as `omp-app` on its own computer reaches it (the launch token): to read what the flows did there.
+type Port = Record<string, (args: unknown) => Promise<unknown>>;
+const { createAppClient } = (await import(join(ROOT, "packages/client/src/index.ts"))) as {
+  createAppClient: (options: Record<string, unknown>) => {
+    port: (port: unknown) => Port;
+    dispose: () => void;
+  };
+};
+const contracts = (await import(join(ROOT, "packages/contracts/src/index.ts"))) as Record<
+  string,
+  unknown
+>;
+function connectServerClient() {
+  return createAppClient({
+    url: `${ready.url.replace(/^http/, "ws")}/ws`,
+    token: ready.token,
+    webSocketFactory: (url: string, protocols?: string[]) =>
+      new WebSocket(url, { protocols, headers: { origin: ready.url } } as never),
+  });
+}
+let serverClient = connectServerClient();
+/**
+ * A port of the check's own client to the server. A call made while that client's link was dropped (it reconnects by
+ * itself; a long flow can outlast the link) is tried once more, two seconds later.
+ */
+const port = (name: string): Port =>
+  new Proxy({} as Port, {
+    get: (_target, method: string) => async (args: unknown) => {
+      const call = () => serverClient.port(contracts[name])[method]?.(args);
+      try {
+        return await call();
+      } catch (failure) {
+        if (!String(failure).includes("Connection to the app server closed")) throw failure;
+        await new Promise((done) => setTimeout(done, 2000));
+        return await call();
+      }
+    },
+  });
+
+/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
+async function restartServer(): Promise<void> {
+  serverClient.dispose();
+  const stopped = new Promise((done) => child.once("exit", done));
+  child.kill("SIGTERM");
+  await stopped;
+  ({ child, ...ready } = await startServer(Number(new URL(ready.url).port)));
+  serverClient = connectServerClient();
+  log("server restarted at", ready.url);
+}
+
+/** A chat's entries as its file holds them, found by its first message; "" until omp wrote it. */
+async function chatText(firstPrompt: string): Promise<string> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const listed = (await port("SessionFileStore").listSessions?.({
+    folder: info.launchFolder,
+    limit: 50,
+  })) as { sessions: { firstPrompt: string | null; sessionFile: string }[] };
+  const session = listed.sessions.find(
+    (each) => each.firstPrompt?.startsWith(firstPrompt) === true,
+  );
+  if (session === undefined) return "";
+  const window = (await port("SessionFileStore").readEntryWindow?.({
+    sessionFile: session.sessionFile,
+    byteBudget: 1_048_576,
+  })) as { entries: unknown[] };
+  return JSON.stringify(window.entries);
+}
+
+/** Waits until the chat's file holds `words` (omp writes it when a turn ends), for up to `ms`. */
+async function chatHolds(firstPrompt: string, words: string, ms = 60_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if ((await chatText(firstPrompt).catch(() => "")).includes(words)) return;
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+  throw new Error(`the chat "${firstPrompt}" does not hold "${words}"`);
+}
+
+// ---- Steps -------------------------------------------------------------------------------------------------------
+
+/**
+ * The words Maestro prints for a flow's last step when that step is a screenshot (most flows end with one): "Take
+ * screenshot <name>". Null for a flow that ends otherwise.
+ */
+function lastStepWords(name: string): string | null {
+  const steps = readFileSync(join(FLOWS, `${name}.yaml`), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("- "));
+  const shot = /^- takeScreenshot:\s*(\S+)/.exec(steps.at(-1) ?? "");
+  return shot === null ? null : `Take screenshot ${shot[1]}`;
+}
+
+/** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
+ * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more, as does
+ * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02); either stays in the report. One
+ * that hangs after its last step completed, none failed (Maestro not exiting, seen in run 46826536840), passed. */
+function flow(name: string, env: Record<string, string> = {}): string {
+  const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
+  for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
+  let hung = "";
+  for (let attempt = 1; ; attempt++) {
+    const run = spawnSync("maestro", args, { cwd: OUT, encoding: "utf8", timeout: 300_000 });
+    const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+    void appendFile(join(OUT, "maestro.log"), `---- ${name} (attempt ${attempt})\n${output}\n`);
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    const lastLine = output.trim().split("\n").at(-1) ?? "";
+    const last = lastStepWords(name);
+    if (
+      timedOut &&
+      last !== null &&
+      !/\.\.\. FAILED/.test(output) &&
+      lastLine.includes(last) &&
+      lastLine.endsWith("COMPLETED")
+    )
+      return `${hung}Maestro did not exit after flow ${name} ended; its every step completed. `;
+    if (timedOut && attempt === 1) {
+      hung = `flow ${name} hung for 300 s at: ${lastLine}; retried. `;
+      continue;
+    }
+    const crashed =
+      run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
+    if (crashed && attempt === 1) {
+      hung = `Maestro crashed in flow ${name}; retried. `;
+      continue;
+    }
+    if (run.status !== 0) throw new Error(`${hung}flow ${name} failed:\n${output.slice(-2000)}`);
+    return hung;
+  }
+}
+
+/**
+ * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (about 25
+ * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
+ * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
+ * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070.
+ */
+const PART_STARTS = [
+  "pairs with a one-time code",
+  "F6: ",
+  "F16: ",
+  "the server restarts mid-reply",
+];
+const part = (() => {
+  const asked = process.env.SIM_PART;
+  if (asked === undefined || asked === "") return null;
+  const [mine, of] = asked.split("/").map(Number);
+  if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
+    console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
+    process.exit(2);
+  }
+  return mine;
+})();
+let block = 1;
+
+const results: { name: string; ok: boolean; note: string }[] = [];
+/** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
+let unpaired = false;
+async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
+  const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
+  if (starts > 0) block = starts + 1;
+  // Pairing comes first in every block: each runs on its own server and simulator.
+  if (part !== null && starts !== 0 && block !== part) return;
+  if (unpaired) {
+    results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
+    return;
+  }
+  log("STEP", name);
+  try {
+    const note = (await run()) ?? "";
+    results.push({ name, ok: true, note });
+    log("  ok", note);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
+    results.push({ name, ok: false, note });
+    log("  FAILED", note);
+    if (starts === 0) unpaired = true;
+    spawnSync("xcrun", [
+      "simctl",
+      "io",
+      udid as string,
+      "screenshot",
+      join(OUT, `failed-${results.length}.png`),
+    ]);
+  }
+}
+
+/** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
+async function recorded(name: string, run: () => Promise<string>): Promise<string> {
+  const video = spawn(
+    "xcrun",
+    [
+      "simctl",
+      "io",
+      udid as string,
+      "recordVideo",
+      "--codec=h264",
+      "--force",
+      join(OUT, `video-${name}.mp4`),
+    ],
+    { stdio: "ignore" },
+  );
+  await new Promise((done) => setTimeout(done, 1_500));
+  try {
+    return await run();
+  } finally {
+    const ended = new Promise((done) => video.once("exit", done));
+    video.kill("SIGINT");
+    await ended;
+  }
+}
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+await step("pairs with a one-time code and connects with its key", async () => {
+  const made = (await own("/pair/new-code", {})) as { code: string };
+  const hung = flow("pair", { SERVER: ready.url, CODE: made.code });
+  const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
+  const paired = list.devices.filter((device) => device.kind === "iphone-app");
+  if (paired.length !== 1) throw new Error(`${hung}${paired.length} iPhone devices listed`);
+  return `${hung}device ${paired[0]?.id}`;
+});
+
+await step("lists the chats newest first, opens one and swipes back", async () => {
+  return flow("list");
+});
+
+await step("opens a long chat at its end and loads its start while scrolling up", async () => {
+  return flow("long");
+});
+
+await step("starts a new chat, sends a message and shows the answer", async () => {
+  const hung = flow("send");
+  await chatHolds("hello from the native app", "pong");
+  return `${hung}omp answered pong`;
+});
+
+await step("queues a message while omp answers; Stop brings it back into the box", async () => {
+  return flow("queue");
+});
+
+await step("answers omp's question form; omp goes on with the answer", async () => {
+  const hung = flow("ask");
+  await chatHolds("ask_user please", "SQLite");
+  return `${hung}omp got SQLite`;
+});
+
+await step(
+  "Workbench: a chat's thread, its question answered and a reply sent from the phone",
+  async () => {
+    const hungOpen = flow("wb-open");
+    const list = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string }[];
+    };
+    const thread = list.threads.find((each) => each.title === "Native check");
+    if (thread === undefined) throw new Error("the chat's thread was not opened");
+    const ask = {
+      id: thread.id,
+      questions: [
+        {
+          id: "way",
+          question: "Which way?",
+          options: [{ label: "Left" }, { label: "Right" }],
+          multi: false,
+        },
+      ],
+    };
+    const hungAnswer = flow("wb-answer", { ASK: `call_tool thread_ask ${JSON.stringify(ask)}` });
+    const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
+      entries: { type: string; text?: string; answer?: { picked: string[] } }[];
+    };
+    const answered = read.entries.some((entry) => entry.answer?.picked.includes("Right") === true);
+    const replied = read.entries.some(
+      (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
+    );
+    if (!answered || !replied) throw new Error(`thread holds answer ${answered}, reply ${replied}`);
+    return `${hungOpen}${hungAnswer}thread ${thread.id}`;
+  },
+);
+
+// ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
+
+await step(
+  "F1: the ＋ sheet shows the model, thinking and plan mode; the model menu searches",
+  async () => flow("f1-sheet"),
+);
+
+await step(
+  "F2: ＋ offers photos, the camera and files; a picked photo goes with the message",
+  async () => flow("f2-attach"),
+);
+
+await step(
+  "F3: a chat's menu pins it under Pinned and unpins it; it offers Rename, Add to the to-do list and Delete",
+  async () => flow("f3-menu"),
+);
+
+await step(
+  "F4: Edit on your own message goes back to just before it, its text in the box",
+  async () => flow("f4-edit"),
+);
+
+await step(
+  "gestures: a swipe right anywhere opens the chat list, a swipe left closes it; in Workbench it goes back",
+  async () => flow("g-swipes"),
+);
+
+await step(
+  "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens the model row)",
+  async () => flow("f5-failure"),
+);
+
+await step(
+  "F6: / lists omp's commands and a tap puts one in the box; @ lists the folder's files",
+  async () => flow("f6-menus"),
+);
+
+await step(
+  "F7: a queued message shows as a row and Edit takes it back; Pause and Resume; touch and hold ↑ queues for later",
+  async () => flow("f7-queue"),
+);
+
+await step(
+  "F8: ⚡ quick prompts in the keyboard's place: a tap sends one; Sent puts an earlier message back in the box",
+  async () => flow("f8-quick"),
+);
+
+await step(
+  "F9: the chat's details (Usage, Agents, Progress, Jobs, Questions); /btw asks a side question and shows it there",
+  async () => flow("f9-details"),
+);
+
+await step(
+  "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
+  async () => flow("m11-right-panel"),
+);
+
+await step(
+  "F10: Workbench in full: New thread, its kind, a tag, Close, the Closed tab, a thread from the box, and the search",
+  async () => flow("f10-workbench"),
+);
+
+await step(
+  "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const notes = join(info.launchFolder, "notes");
+    await mkdir(notes, { recursive: true });
+    await writeFile(
+      join(notes, "plan.md"),
+      "# Plan for the phone\n\nSee [the other file](other.txt).\n",
+    );
+    await writeFile(join(notes, "other.txt"), "hello");
+    const output = flow("f11-files");
+    const saved = await readFile(join(notes, "other.txt"), "utf8");
+    if (!saved.includes("edited from the phone"))
+      throw new Error(`other.txt holds "${saved}" after the save`);
+    return output;
+  },
+);
+
+await step(
+  "F12: the folder at the top of the drawer: open another by its path, start a chat there, and pick the first one back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const second = join(info.launchFolder, "second");
+    await mkdir(second, { recursive: true });
+    return flow("f12-folders", { FOLDER: second });
+  },
+);
+
+await step(
+  "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
+  async () => flow("f13-dashboard"),
+);
+
+await step(
+  "F15: the inbox: a reply that ends while another chat is open is a Done row under the bell, and leads back to it",
+  async () => flow("f15-inbox"),
+);
+
+await step(
+  "F16: plan review: plan mode on, a plan proposed, its card over the box, Read all, Approve ends plan mode",
+  async () => flow("f16-plan"),
+);
+
+await step(
+  "F14: Settings: omp's tabs, a switch changed shows its Reset, Reset takes it back, the search finds a setting",
+  async () => flow("f14-settings"),
+);
+
+await step(
+  "F14: Roles and models: a role takes a model from its list; the web search role shows its order and engines",
+  async () => flow("f14-roles"),
+);
+
+await step(
+  "F14: Settings → App: the server's version, quick prompts saved, omp's updates, a pairing code, the debug log",
+  async () => flow("f14-app"),
+);
+
+await step(
+  "M11: the look's theme: the shared look's dark theme set to Catppuccin Mocha shows on the phone after its reload (screenshots theme-*)",
+  async () => {
+    const store = port("AppLookStore");
+    const now = (await store.read?.({})) as { look: Record<string, unknown>; revision: unknown };
+    await store.set?.({
+      look: { ...now.look, themeMode: "dark", themeDark: "catppuccin-mocha" },
+      expectedRevision: now.revision,
+    });
+    return flow("m11-theme");
+  },
+);
+
+await step(
+  "F14: Settings → Providers lists sign-in through the chat; Tools adds an MCP server with the form and removes it",
+  async () => flow("f14-tools"),
+);
+
+await step(
+  "F17: `!` runs in the chat with its output and exit; a secret from the ＋ sheet; Providers lists it and removes it",
+  async () => flow("f17-secrets-runs"),
+);
+
+await step(
+  "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
+  async () => flow("f18-banner"),
+);
+
+// ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
+
+await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
+  recorded("kill", async () => flow("break-kill")),
+);
+
+await step("a reply that ends while the app is in the background is there in full on return", () =>
+  recorded("background", async () => {
+    const hung = flow("break-bg-1");
+    await sleep(70_000);
+    return `${hung}${flow("break-bg-2")}`;
+  }),
+);
+
+await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
+  recorded("restart", async () => {
+    const hung = flow("break-restart-1");
+    await restartServer();
+    const after = flow("break-restart-2");
+    await chatHolds("stream_steady restart test", "hello after restart");
+    return `${hung}${after}the message after the restart reached omp`;
+  }),
+);
+
+await step("ten messages queued fast while omp answers all reach omp", () =>
+  recorded("burst", async () => {
+    const hung = flow("break-burst");
+    // The queued messages go to omp after the held reply ends: released now, it streams its rest.
+    await writeFile(join(dirs.agent, "release-held-reply"), "");
+    for (let n = 1; n <= 10; n++)
+      await chatHolds("stream_held burst test", `burst ${n}`, n === 1 ? 150_000 : 60_000);
+    return `${hung}burst 1 to 10 in the chat`;
+  }),
+);
+
+await step("a 1,700-character message sends whole", () =>
+  recorded("huge", async () => {
+    const hung = flow("break-huge");
+    await chatHolds("huge message test", "word259");
+    return `${hung}the whole message reached omp`;
+  }),
+);
+
+await step("replies that are hard to draw each end (screenshots hard-*)", () =>
+  recorded("hard", async () => flow("break-hard")),
+);
+
+await step("landscape and back: the chat, the box and the drawer", () =>
+  recorded("rotate", async () => flow("break-rotate")),
+);
+
+await step("the largest text size: the chat, the drawer and the box (screenshots bigtext-*)", () =>
+  recorded("bigtext", async () => {
+    const size = (value: string) =>
+      spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
+    size("accessibility-extra-extra-extra-large");
+    try {
+      return flow("break-bigtext");
+    } finally {
+      size("large");
+    }
+  }),
+);
+
+await step("the keyboard over the message box and the drawer's search", () =>
+  recorded("keyboard", async () => flow("break-keyboard")),
+);
+
+await step("eight fast edge swipes and picks: no crash, the last chat shows", () =>
+  recorded("swipes", async () => flow("break-swipes")),
+);
+
+await step("connects again after a relaunch, with the key from the Keychain", async () => {
+  return flow("relaunch");
+});
+
+await step("goes back to pairing when the server removes this iPhone", async () => {
+  const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
+  const device = list.devices.find((each) => each.kind === "iphone-app");
+  if (device === undefined) throw new Error("no iPhone device to remove");
+  await own("/pair/remove", { deviceId: device.id });
+  return flow("removed");
+});
+
+serverClient.dispose();
+child.kill("SIGTERM");
+provider.kill("SIGTERM");
+// The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.
+// Maestro's own debug output (its view hierarchy and driver log for each flow), for a flow that hung or failed.
+spawnSync("cp", ["-R", join(homedir(), ".maestro/tests"), join(OUT, "maestro-debug")]);
+// The simulator's crash reports for the app (a crash during a check), if any.
+spawnSync("bash", [
+  "-c",
+  `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
+]);
+const report = [
+  `# React Native app in the simulator${part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  "",
+  ...results.map(
+    (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
+  ),
+  "",
+].join("\n");
+await writeFile(join(OUT, "report.md"), report);
+console.log(report);
+process.exit(results.every((each) => each.ok) ? 0 : 1);

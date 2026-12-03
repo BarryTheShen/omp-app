@@ -5,6 +5,12 @@ import { useEffect, useState } from "react";
 /** How often the sidebar asks whether a newer release is out (the server looks on GitHub at most hourly). */
 const MARK_EVERY_MS = 60 * 60_000;
 
+/** A version as said: a server run from its source says "dev" (`omp-app.ts`) or its package's "0.0.0" (`dev.ts`). */
+export const versionWords = (version: string): string =>
+  version === "dev" || version === "0.0.0"
+    ? "a development build of omp-app"
+    : `omp-app ${version}`;
+
 /** A newer release than the server's, which this server could install itself or says how to. */
 export function serverUpdate(updates: AppUpdates | null): string | null {
   const latest = updates?.latest?.version;

@@ -19,9 +19,18 @@ import {
 } from "./data";
 import { McpServers } from "./McpServers";
 import { ModelRoles } from "./ModelRoles";
-import { changedHere, type Entries, inForce, matches, sections, shown, valueText } from "./model";
+import {
+  changedHere,
+  type Entries,
+  inForce,
+  matches,
+  sections,
+  shown,
+  valueText,
+  wide,
+} from "./model";
 import { SearchKeys } from "./SearchKeys";
-import { SettingControl, wide } from "./SettingControl";
+import { SettingControl } from "./SettingControl";
 import { SignIn } from "./SignIn";
 import { type Config, useConfig } from "./useConfig";
 

@@ -17,16 +17,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-
-/** Every tag the threads carry, the most used first, then by name. */
-export function tagsInUse(threads: readonly WorkThreadSummary[]): string[] {
-  const counts = new Map<string, number>();
-  for (const thread of threads)
-    for (const tag of thread.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  return [...counts.entries()]
-    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-    .map(([tag]) => tag);
-}
+import { tagsInUse } from "./words";
 
 /**
  * A thread's tags under its title (#146): each a chip with ×, and ＋ Tag, which finds a tag the threads already use or

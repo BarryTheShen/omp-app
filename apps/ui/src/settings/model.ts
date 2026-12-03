@@ -31,9 +31,16 @@ const CONDITIONS: Readonly<Record<string, (read: Read, entries: Entries) => bool
   usageAwareFallbackEnabled: (read) => read("retry.usageAwareFallback") === true,
   planModeEnabled: (read) => read("plan.enabled") === true,
   planAutosaveEnabled: (read) => read("plan.enabled") === true && read("plan.autosave") === true,
-  // omp edits this list in the global file only: a folder's own list is not offered there.
+  composerPredictionsEnabled: (read) => read("composer.predictions") === true,
+  // omp edits these lists in the global file only: a folder's own list is not offered there.
   contextFilesExtraNotProject: (_read, entries) =>
     entries.get("contextFiles.extra")?.source !== "project",
+  restrictedFoldersNotProject: (_read, entries) =>
+    entries.get("tools.restrictedFolders")?.source !== "project",
+  perCallModelAllowNotProject: (_read, entries) =>
+    entries.get("task.perCallModelAllow")?.source !== "project",
+  unpausedProvidersNotProject: (_read, entries) =>
+    entries.get("auth.unpausedProviders")?.source !== "project",
 };
 
 /** Whether omp would show the setting now; a condition this copy does not know shows it. */
@@ -68,4 +75,24 @@ export function sections(
   return order
     .map((group) => ({ group, defs: defs.filter((def) => def.group === group) }))
     .filter((section) => section.defs.length > 0);
+}
+
+export interface Choice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
+export function choicesOf(def: SettingDef): readonly Choice[] {
+  return def.choices ?? (def.values ?? def.items ?? []).map((value) => ({ value, label: value }));
+}
+
+/** A choice shown as a segmented switch (a few short choices) rather than a menu, on the web and on the phone. */
+export function segmented(choices: readonly Choice[]): boolean {
+  return choices.length <= 3 && choices.every((choice) => choice.label.length <= 14);
+}
+
+/** A control that takes the row's width, under its words (lists and JSON). */
+export function wide(def: SettingDef): boolean {
+  return !def.secret && (def.type === "array" || def.type === "record");
 }

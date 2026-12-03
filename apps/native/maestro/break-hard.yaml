@@ -1,0 +1,89 @@
+# Break it: replies that are hard to draw (long code, math, a huge reply, a word longer than the screen, a provider failure): screenshots for review; each ends.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_long_code please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-stream_long_code
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_math please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-stream_math
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "make_it_big please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-make_it_big
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "long_word_probe please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-long_word_probe
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "provider_failure_long please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 120000
+- takeScreenshot: hard-provider_failure_long
+# The checks after this one reopen the newest chat. Maestro reads no more than part of the screen in a chat holding one
+# giant block of text (this 10 KB error; a 300-character token), though the app draws it whole: an ordinary chat goes
+# last.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "after the hard replies"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000

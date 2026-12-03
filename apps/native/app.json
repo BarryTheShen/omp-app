@@ -1,0 +1,63 @@
+{
+  "expo": {
+    "name": "omp app",
+    "slug": "omp-app-native",
+    "scheme": "ompapp-native",
+    "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://updates.invalid/app-updates/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      },
+      "requestHeaders": {
+        "omp-device-key": ""
+      }
+    },
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#14171c",
+    "platforms": [
+      "ios"
+    ],
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#14171c"
+    },
+    "ios": {
+      "bundleIdentifier": "app.ompapp.native",
+      "supportsTablet": true,
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "omp attaches the photos you pick to your message.",
+          "cameraPermission": "omp attaches the photos you take to your message.",
+          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ],
+      "expo-background-task",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ],
+      "expo-sharing",
+      "expo-web-browser"
+    ]
+  }
+}

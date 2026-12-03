@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { DevicesPort, type PairingRequest } from "@omp-app/contracts";
+import { DevicesPort } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -11,45 +11,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { notifyDesktop } from "../desktop/bridge";
-import { DEVICE_KIND_WORDS } from "./device-name";
-import { panelWarning } from "./framed-by";
+import { DEVICE_KIND_WORDS } from "./deviceKinds";
+import { panelWarning } from "./panelWords";
+import { usePairingRequests } from "./requests";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-/** The requests to pair waiting for an answer, kept current by the devices port's `changed`; none on an older server. */
-export function usePairingRequests(client: AppClient): readonly PairingRequest[] {
-  const [requests, setRequests] = useState<readonly PairingRequest[]>([]);
-  useEffect(() => {
-    let alive = true;
-    let stop: (() => void) | undefined;
-    client
-      .port(DevicesPort)
-      .list({})
-      .then(
-        (overview) => alive && setRequests(overview.requests),
-        () => undefined,
-      );
-    client
-      .subscribe(DevicesPort, "changed", {
-        onEvent: (list) => {
-          if (alive) setRequests(list.requests);
-        },
-      })
-      .then(
-        (subscription) => {
-          if (alive) stop = () => void subscription.unsubscribe();
-          else void subscription.unsubscribe();
-        },
-        () => undefined,
-      );
-    return () => {
-      alive = false;
-      stop?.();
-    };
-  }, [client]);
-  return requests;
-}
 
 /**
  * On every paired page: a device asking to pair opens a prompt with its name and the 6 digits it shows, to allow or

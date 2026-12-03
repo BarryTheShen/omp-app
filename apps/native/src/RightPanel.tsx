@@ -1,0 +1,181 @@
+/**
+ * A panel that slides in from the right edge over the screen, the mirror of the chats list on the left (the chat's
+ * details): a swipe left anywhere on the chat pulls it in under the finger (`useRightPanel`'s `openSwipe`), as does its
+ * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
+ * and settles open or shut by how far and how fast the swipe went, as the drawer does.
+ */
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  Easing,
+  runOnJS,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { colors } from "./theme";
+
+/** How far (points) or how fast (points a second) a swipe goes before it opens or shuts the panel. */
+const SWIPE_DISTANCE = 0.33;
+const SWIPE_SPEED = 500;
+/**
+ * A move this far sideways starts the swipe; this far up or down first leaves it to the list's scrolling. Past iOS's
+ * own pan (about 10 pt), so a table or code block under the finger that scrolls sideways takes the swipe first (at 12
+ * a sideways swipe on a wide table opened this panel, 2026-12-02).
+ */
+const ACTIVE_X = 24;
+const FAIL_Y = 14;
+const OPEN_MS = 260;
+const SHUT_MS = 220;
+
+export interface RightPanelState {
+  /** The panel's offset from open: 0 open, its width shut. */
+  readonly x: SharedValue<number>;
+  readonly width: number;
+  /** Set while a finger moves it, so `open` changing then does not animate over the finger. */
+  readonly dragging: SharedValue<boolean>;
+  /** The swipe left on the chat that pulls the panel in. */
+  readonly openSwipe: ReturnType<typeof Gesture.Pan>;
+}
+
+/**
+ * The panel's slide to `to`. A worklet: the swipes' `onEnd` calls it on the UI thread, where a plain function is only
+ * a guard that throws ("Tried to synchronously call a Remote Function"), which ended the app at the end of every
+ * swipe (test iPhone, 2026-12-02, cycles 1 and 3); the button's path calls it from React and never did.
+ */
+const settle = (to: number, ms: number) => {
+  "worklet";
+  return withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
+};
+
+/**
+ * A function for a gesture's worklets that calls the newest `callback`: the gesture keeps one function, so a re-render
+ * (the swipe's own `onOpen` makes one) never hands a running gesture new worklets.
+ */
+function useLatest(callback: () => void): () => void {
+  const latest = useRef(callback);
+  latest.current = callback;
+  return useCallback(() => latest.current(), []);
+}
+
+/**
+ * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
+ * `onClose` when a swipe ends short of opening it. The swipe is made once per width, so a re-render never hands a
+ * running gesture new worklets.
+ */
+export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
+  const { width: screen } = useWindowDimensions();
+  // The whole width on a phone (the chat behind it took 12% and was of no use there); an iPad keeps a side panel.
+  const width = Math.min(screen, 520);
+  const x = useSharedValue(width);
+  const dragging = useSharedValue(false);
+  const opened = useLatest(onOpen);
+  const closed = useLatest(onClose);
+  const openSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(-ACTIVE_X)
+        .failOffsetY([-FAIL_Y, FAIL_Y])
+        .onStart(() => {
+          dragging.value = true;
+          runOnJS(opened)();
+        })
+        .onChange((event) => {
+          x.value = Math.min(width, Math.max(0, width + event.translationX));
+        })
+        .onEnd((event) => {
+          const open =
+            -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
+          x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+          dragging.value = false;
+          if (!open) runOnJS(closed)();
+        }),
+    [width, x, dragging, opened, closed],
+  );
+  return { x, width, dragging, openSwipe };
+}
+
+export function RightPanel({
+  state,
+  open,
+  onClose,
+  closeLabel,
+  children,
+}: {
+  state: RightPanelState;
+  open: boolean;
+  onClose: () => void;
+  /** What a screen reader says for the dimmed chat behind it. */
+  closeLabel: string;
+  /** Drawn while the panel is open or being pulled in. */
+  children: ReactNode;
+}) {
+  const { x, width, dragging } = state;
+  useEffect(() => {
+    if (dragging.value) return;
+    x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+  }, [open, width, x, dragging]);
+  const closed = useLatest(onClose);
+  // Made once per width, as the opening swipe (`useRightPanel`).
+  const shutSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(ACTIVE_X)
+        .failOffsetY([-FAIL_Y, FAIL_Y])
+        .onStart(() => {
+          dragging.value = true;
+        })
+        .onChange((event) => {
+          x.value = Math.min(width, Math.max(0, event.translationX));
+        })
+        .onEnd((event) => {
+          const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
+          x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS);
+          dragging.value = false;
+          if (shut) runOnJS(closed)();
+        }),
+    [width, x, dragging, closed],
+  );
+  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
+  return (
+    <>
+      <Animated.View
+        style={[styles.dim, dimStyle]}
+        pointerEvents={open ? "auto" : "none"}
+        accessibilityElementsHidden={!open}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+          onPress={onClose}
+        />
+      </Animated.View>
+      <GestureDetector gesture={shutSwipe}>
+        <Animated.View
+          style={[styles.panel, { width }, panelStyle]}
+          pointerEvents={open ? "auto" : "none"}
+          accessibilityViewIsModal={open}
+        >
+          {open ? children : null}
+        </Animated.View>
+      </GestureDetector>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
+  panel: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    right: 0,
+    backgroundColor: colors.background,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.border,
+  },
+});

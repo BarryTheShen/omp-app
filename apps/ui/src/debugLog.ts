@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { AppFailure, AppPort } from "@omp-app/contracts";
+import { AppPort } from "@omp-app/contracts";
 import { downloadBytes } from "./panels/files/transfer";
 
 /**
@@ -15,10 +15,3 @@ export async function saveDebugLog(client: AppClient): Promise<string> {
 /** What a save that worked says. */
 export const savedDebugLogText = (fileName: string): string =>
   `Saved ${fileName} to your downloads. Attach it to an issue.`;
-
-/** What a save that failed says: the app's own words (the log is off in this run of the app), or to try again. */
-export function debugLogFailureText(failure: unknown): string {
-  return failure instanceof AppFailure
-    ? failure.appError.message
-    : "The debug log could not be saved. Try again.";
-}

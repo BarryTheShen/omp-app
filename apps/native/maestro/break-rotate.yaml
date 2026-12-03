@@ -1,0 +1,29 @@
+# Break it: turning the phone. The app is portrait-only on an iPhone (as ChatGPT's): turned to landscape and back, the
+# chat, the box and the drawer are there as before. The simulator is set back to portrait however the flow ends, so the
+# checks after it are not read sideways.
+appId: app.ompapp.native
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- setOrientation: LANDSCAPE_LEFT
+- takeScreenshot: rotate-landscape
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 10000
+- assertVisible:
+    id: "message-box"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 10000
+- takeScreenshot: rotate-drawer
+- tapOn: "Long chat, .*"
+- assertVisible:
+    id: "message-box"
+- takeScreenshot: rotate-back

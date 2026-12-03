@@ -1,0 +1,17 @@
+# Break it (1/2): a reply streams; sim-check.ts then restarts the server.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady restart test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- takeScreenshot: restart-before

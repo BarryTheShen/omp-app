@@ -1,0 +1,134 @@
+/**
+ * The dashboard, as the omp app's on a phone (`docs/using.md`, "The dashboard"): a bar at its top goes to each part,
+ * one part on screen at a time. Opened from the gauge at the foot of the chat list, which counts what waits for you
+ * here.
+ */
+import type { AppClient } from "@omp-app/client";
+import type {
+  FolderPath,
+  ThreadId,
+  WorkspaceRelativePath,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
+import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { BriefingPart } from "./dashboard/BriefingPart";
+import { ChatsPart } from "./dashboard/ChatsPart";
+import { OverviewPart } from "./dashboard/OverviewPart";
+import { QuestionsPart } from "./dashboard/QuestionsPart";
+import { TasksPart } from "./dashboard/TasksPart";
+import { TodoPart } from "./dashboard/TodoPart";
+import { UsagePart } from "./dashboard/UsagePart";
+import { colors } from "./theme";
+import { WorkbenchScreen } from "./WorkbenchScreen";
+
+const PARTS = ["Overview", "Workbench", "Questions", "Chats", "Tasks", "To do", "Usage"] as const;
+type Part = (typeof PARTS)[number];
+
+export function DashboardScreen({
+  client,
+  onOpenChat,
+  onOpenThread,
+  onOpenFile,
+}: {
+  client: AppClient;
+  onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
+  /** A thread, with the folder of the chat that owns it (where its file links start). */
+  onOpenThread: (thread: WorkThreadSummary, folder: FolderPath | null) => void;
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+}) {
+  const [part, setPart] = useState<Part>("Overview");
+  const running = useRunningChats(client);
+  const { list } = useWorkThreadList(client);
+  return (
+    <View style={styles.screen}>
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.barArea}
+        contentContainerStyle={styles.bar}
+        accessibilityRole="tablist"
+      >
+        {PARTS.map((each) => (
+          <Pressable
+            key={each}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: each === part }}
+            onPress={() => setPart(each)}
+            style={[styles.tab, each === part && styles.tabOn]}
+          >
+            <Text style={[styles.tabText, each === part && styles.tabTextOn]}>{each}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {part === "Workbench" ? (
+        <WorkbenchScreen
+          client={client}
+          chatId={null}
+          onOpenChat={onOpenChat}
+          onOpen={(thread) =>
+            onOpenThread(
+              thread,
+              list?.chats?.find((each) => each.threadId === thread.owner)?.folder ?? null,
+            )
+          }
+        />
+      ) : (
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          key={part}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+        >
+          {part === "Overview" ? (
+            <>
+              <BriefingPart
+                list={list}
+                onOpenThread={(thread) =>
+                  onOpenThread(
+                    thread,
+                    list?.chats?.find((each) => each.threadId === thread.owner)?.folder ?? null,
+                  )
+                }
+              />
+              <OverviewPart client={client} running={running} />
+            </>
+          ) : null}
+          {part === "Questions" ? (
+            <QuestionsPart client={client} onOpenChat={onOpenChat} onOpenFile={onOpenFile} />
+          ) : null}
+          {part === "Chats" ? (
+            <ChatsPart client={client} running={running} onOpenChat={onOpenChat} />
+          ) : null}
+          {part === "Tasks" ? (
+            <TasksPart client={client} running={running} onOpenChat={onOpenChat} />
+          ) : null}
+          {part === "To do" ? <TodoPart client={client} onOpenChat={onOpenChat} /> : null}
+          {part === "Usage" ? <UsagePart client={client} running={running} /> : null}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  barArea: {
+    flexGrow: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  bar: { gap: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  tab: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
+  tabOn: { backgroundColor: colors.accent },
+  tabText: { color: colors.text, fontSize: 14, fontWeight: "500" },
+  tabTextOn: { color: colors.onAccent, fontWeight: "600" },
+});

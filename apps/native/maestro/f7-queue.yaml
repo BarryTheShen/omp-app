@@ -1,0 +1,56 @@
+# The queue and pause: while omp answers, a queued message shows as a row with Edit (which takes it back into the box);
+# ⏸ pauses the chat (the paused row with Resume), ▶ resumes it; a touch and hold on ↑ offers Queue for later.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_held queue rows"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- tapOn:
+    id: "message-box"
+- inputText: "queued one"
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "Edit queued message: queued one"
+    timeout: 15000
+- takeScreenshot: f7-queued
+- tapOn: "Edit queued message: queued one"
+- extendedWaitUntil:
+    notVisible: "Edit queued message: queued one"
+    timeout: 15000
+- assertVisible:
+    id: "message-box"
+    text: "queued one"
+- eraseText: 20
+- tapOn: "Pause"
+- extendedWaitUntil:
+    visible: "Paused"
+    timeout: 15000
+- takeScreenshot: f7-paused
+- tapOn:
+    text: "Resume"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "Paused"
+    timeout: 15000
+- tapOn:
+    id: "message-box"
+- inputText: "later please"
+- longPressOn: "Queue"
+- extendedWaitUntil:
+    visible: "Queue this message for later"
+    timeout: 10000
+- assertVisible: "When this chat is free"
+- takeScreenshot: f7-later
+- tapOn: "Cancel"
+- eraseText: 20
+- tapOn: "Stop"

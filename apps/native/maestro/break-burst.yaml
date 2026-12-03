@@ -1,0 +1,61 @@
+# Break it: ten messages typed and queued fast while omp answers; all ten wait, then reach omp in order (checked on the server).
+# The reply is held until sim-check releases it after this flow, so a slow machine's typing cannot outlast it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_held burst test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- tapOn:
+    id: "message-box"
+- inputText: "burst 1"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 2"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 3"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 4"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 5"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 6"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 7"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 8"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 9"
+- tapOn: "Queue"
+- tapOn:
+    id: "message-box"
+- inputText: "burst 10"
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "10 messages wait for the reply's end"
+    timeout: 15000
+- takeScreenshot: burst-queued

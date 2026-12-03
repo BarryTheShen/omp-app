@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { silentAbort } from "../vendor/collab-web/components/transcript/Transcript";
+import { silentAbort } from "../vendor/collab-web/lib/abort";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
@@ -95,6 +95,16 @@ export function leadTitle(text: string): string {
     .replace(/(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1")
     .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
     .replaceAll("`", "");
+}
+
+/** "bash 3 · read 2 · edit 1": a group's calls by tool, most used first (its title without a lead-in or a running call). */
+export function countsByTool(names: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => (count === 1 ? name : `${name} ${count}`))
+    .join(" · ");
 }
 
 /** A `!` or `$` run omp saved in the session (its `bashExecution` and `pythonExecution` messages). */

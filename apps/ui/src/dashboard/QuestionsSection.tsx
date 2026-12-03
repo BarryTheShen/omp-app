@@ -1,66 +1,12 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  ChatSessionPort,
-  type OpenQuestionsChat,
-  OpenQuestionsList,
-  QuestionsPort,
-} from "@omp-app/contracts";
+import { ChatSessionPort } from "@omp-app/contracts";
 import { isOmpQuestion } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
 import { OmpQuestionCard } from "../chat/HostRequests";
-import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
 import { LinkPlace } from "../links/LinkEngine";
-import { problemWords } from "./problems";
-
-const LATER = "Questions from every chat come with the next server update.";
-
-/** The list as this browser saw it last: shown at once, after a reload too, while it is read again. */
-const kept = lastSeen<OpenQuestionsList>("open-questions", (stored) => {
-  const parsed = OpenQuestionsList.safeParse(stored);
-  return parsed.success ? parsed.data : undefined;
-});
-
-/** Every chat's questions that wait, read again each time the server says they changed. */
-function useOpenQuestions(client: AppClient): {
-  readonly chats: readonly OpenQuestionsChat[] | null;
-  readonly problem: string | null;
-} {
-  const [chats, setChats] = useState<readonly OpenQuestionsChat[] | null>(
-    () => kept.get()?.chats ?? null,
-  );
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const read = (): void => {
-      client
-        .port(QuestionsPort)
-        .list({})
-        .then(
-          (listed) => {
-            if (!active) return;
-            kept.set(listed);
-            setChats(listed.chats);
-            setProblem(null);
-          },
-          (failure: unknown) =>
-            active && setProblem(problemWords(failure, LATER, "read the questions")),
-        );
-    };
-    read();
-    const stop = follow(client.subscribe(QuestionsPort, "changed"), read);
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [client]);
-  return { chats, problem };
-}
-
-const folderName = (folder: string | null): string | null =>
-  folder === null ? null : (folder.split("/").filter(Boolean).at(-1) ?? folder);
+import { folderName, useOpenQuestions } from "./openQuestions";
 
 /**
  * omp's questions that stop a chat until you answer, in every chat, each chat's under its name, as above the chat's

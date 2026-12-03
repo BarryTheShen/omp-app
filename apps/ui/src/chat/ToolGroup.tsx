@@ -10,7 +10,7 @@ import {
   resolveToolRenderer,
   type ToolRenderHost,
 } from "../vendor/collab-web/tool-render";
-import { type GroupItem, leadTitle } from "./rows";
+import { countsByTool, type GroupItem, leadTitle } from "./rows";
 
 type Call = Extract<GroupItem, { readonly kind: "call" }>;
 
@@ -37,16 +37,6 @@ function NowRunning({
 
 /** The groups opened in this page, by key: a group scrolled out of view and back keeps its state. */
 const opened = new Set<string>();
-
-/** "bash 3 · read 2 · edit 1": the calls by tool, most used first. */
-function countsByTool(names: readonly string[]): string {
-  const counts = new Map<string, number>();
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, count]) => (count === 1 ? name : `${name} ${count}`))
-    .join(" · ");
-}
 
 /**
  * A run of tool calls as one card (`groupToolRuns`): how many, by which tools, the call running now and how many

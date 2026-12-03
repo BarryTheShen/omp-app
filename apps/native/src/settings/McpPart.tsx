@@ -1,0 +1,298 @@
+/**
+ * Tools → MCP servers, as the web app's (`apps/ui/src/settings/McpServers.tsx`): every server in your MCP file and the
+ * folder's, each with how omp reaches it, where it is kept, its state in the chat on screen, an on/off switch, Test,
+ * Sign in again (an address that signs in through a page), Edit and Remove; Add a server opens the editor. Writes go
+ * through omp's own config code, then the chat on screen reads its servers again (`/mcp reload`). Servers omp found
+ * elsewhere can be turned on or off here, not changed.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  type FolderPath,
+  type McpCommandServerSummary,
+  McpConfigPort,
+  type McpConfigServer,
+} from "@omp-app/contracts";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Switch, Text, View } from "react-native";
+import { reachWords } from "../../../ui/src/settings/mcpForm";
+import {
+  commandable,
+  MCP_KIND_WORDS,
+  MCP_STATUS_WORDS,
+  signedInWords,
+} from "../../../ui/src/settings/mcpWords";
+import { Button, Dot, kit } from "../dashboard/kit";
+import { useFocusedChat } from "../focusedChat";
+import { colors } from "../theme";
+import { Section } from "../UsageTab";
+import { failureWords } from "./app/kit";
+import { McpEditorSheet, type McpSave } from "./McpEditorSheet";
+import { SignInProgress } from "./SignInPart";
+
+const STATUS_COLOR: Readonly<Record<McpCommandServerSummary["status"], string>> = {
+  configured: colors.muted,
+  connecting: colors.warning,
+  ready: "#5fb878",
+  error: colors.danger,
+  disabled: colors.muted,
+};
+
+export function McpPart({ client, folder }: { client: AppClient; folder: FolderPath }) {
+  const chat = useFocusedChat();
+  const [servers, setServers] = useState<readonly McpConfigServer[] | null>(null);
+  const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [tested, setTested] = useState<Readonly<Record<string, string>>>({});
+  const [signing, setSigning] = useState<string | null>(null);
+  const [editor, setEditor] = useState<{
+    readonly key: number;
+    readonly open: boolean;
+    readonly editing: McpConfigServer | null;
+  }>({ key: 0, open: false, editing: null });
+
+  const read = useCallback(async (): Promise<void> => {
+    const [files, running] = await Promise.allSettled([
+      client.port(McpConfigPort).servers({ folder }),
+      chat === null ? Promise.resolve([]) : chat.mcpServers(),
+    ]);
+    if (files.status === "fulfilled") setServers(files.value.servers);
+    else {
+      setServers((shown) => shown ?? []);
+      setProblem(`omp's MCP files could not be read: ${failureWords(files.reason)}`);
+    }
+    setLive(running.status === "fulfilled" ? running.value : []);
+  }, [client, folder, chat]);
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  const changed = async (what: string): Promise<void> => {
+    const reload = chat === null ? null : await chat.mcpReload().catch(() => null);
+    setDone(
+      reload?.message === "MCP servers reloaded."
+        ? `${what} This chat has read its MCP servers again.`
+        : `${what} Chats started from now on use it.`,
+    );
+    await read();
+  };
+  const act = async (key: string, run: () => Promise<string>): Promise<void> => {
+    setBusy(key);
+    setProblem(null);
+    setDone(null);
+    try {
+      await changed(await run());
+    } catch (failure) {
+      setProblem(failureWords(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const save = async (change: McpSave): Promise<void> => {
+    await client.port(McpConfigPort).save({ folder, ...change });
+    setProblem(null);
+    await changed(change.previousName === null ? `${change.name} added.` : `${change.name} saved.`);
+  };
+  const setEnabled = (
+    key: string,
+    scope: McpConfigServer["scope"],
+    name: string,
+    enabled: boolean,
+  ): void =>
+    void act(key, async () => {
+      await client.port(McpConfigPort).setEnabled({ folder, scope, name, enabled });
+      return enabled ? `${name} turned on.` : `${name} turned off.`;
+    });
+  const test = (key: string, name: string, scope: McpConfigServer["scope"]): void => {
+    if (chat === null) return;
+    setBusy(key);
+    setTested(({ [key]: _gone, ...rest }) => rest);
+    chat
+      .mcpTest(name, scope)
+      .then(
+        (result) => result.message ?? "Connected.",
+        (failure: unknown) => `Not connected: ${failureWords(failure)}`,
+      )
+      .then((answer) => setTested((shown) => ({ ...shown, [key]: answer })))
+      .finally(() => {
+        setBusy(null);
+        void read();
+      });
+  };
+  const signInAgain = (name: string): void => {
+    if (chat === null) return;
+    setSigning(name);
+    setProblem(null);
+    setDone(null);
+    chat
+      .mcpReauth(name)
+      .then((result) => {
+        if (result.cancelled) setDone(`Sign-in to ${name} cancelled.`);
+        else if (result.status === "disconnected")
+          setProblem(`Signed in to ${name} again, but it did not connect.`);
+        else setDone(signedInWords(name, result.status));
+        void read();
+      })
+      .catch((failure: unknown) =>
+        setProblem(`Could not sign in to ${name}: ${failureWords(failure)}`),
+      )
+      .finally(() => setSigning(null));
+  };
+  const remove = (server: McpConfigServer): void =>
+    Alert.alert(
+      `Remove ${server.name}?`,
+      `omp drops it from ${server.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its settings and keys. To have it back, add it again.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () =>
+            void act(`${server.scope}\u0000${server.name}`, async () => {
+              await client
+                .port(McpConfigPort)
+                .remove({ folder, scope: server.scope, name: server.name });
+              return `${server.name} removed.`;
+            }),
+        },
+      ],
+    );
+  const openEditor = (editing: McpConfigServer | null): void =>
+    setEditor((shown) => ({ key: shown.key + 1, open: true, editing }));
+  const elsewhere = live.filter(
+    (server) => !(servers ?? []).some((saved) => saved.name === server.name),
+  );
+
+  return (
+    <Section title="MCP servers">
+      <Text style={kit.muted}>
+        Programs that give omp more tools. Yours reach every folder; a folder's own reach the chats
+        in it.
+        {chat === null ? " Open a chat to see which connect." : ""}
+      </Text>
+      <View style={kit.row}>
+        <Button label="Add a server" onPress={() => openEditor(null)} />
+      </View>
+      {servers === null ? null : servers.length === 0 && elsewhere.length === 0 ? (
+        <Text style={kit.muted}>
+          No MCP servers yet. Add one, or paste its JSON from the server's page.
+        </Text>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {servers.map((server) => {
+            const key = `${server.scope}\u0000${server.name}`;
+            const state =
+              live.find((each) => each.name === server.name && each.scope === server.scope) ??
+              live.find((each) => each.name === server.name);
+            const on = server.config.enabled !== false;
+            const status = !on ? "disabled" : (state?.status ?? null);
+            return (
+              <View key={key} style={kit.card} accessibilityLabel={server.name}>
+                <View style={kit.row}>
+                  {status === null ? null : <Dot color={STATUS_COLOR[status]} />}
+                  <View style={kit.grow}>
+                    <Text style={kit.text}>{server.name}</Text>
+                    <Text style={kit.note}>
+                      {MCP_KIND_WORDS[server.config.type]} ·{" "}
+                      {server.scope === "user" ? "every folder" : "this folder"}
+                      {status === null
+                        ? chat === null
+                          ? ""
+                          : " · not in this chat yet"
+                        : MCP_STATUS_WORDS[status] === null
+                          ? ""
+                          : ` · ${MCP_STATUS_WORDS[status]}`}
+                    </Text>
+                    <Text style={kit.note} numberOfLines={2}>
+                      {reachWords(server.config)}
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel={`${server.name} on`}
+                    value={on}
+                    disabled={busy !== null}
+                    trackColor={{ true: colors.accent }}
+                    onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
+                  />
+                </View>
+                <View style={[kit.row, { flexWrap: "wrap" }]}>
+                  {chat !== null && on && commandable(server.name) ? (
+                    <Button
+                      label={busy === key ? "Testing…" : "Test"}
+                      accessibilityLabel={`Test ${server.name}`}
+                      disabled={busy !== null}
+                      onPress={() => test(key, server.name, server.scope)}
+                    />
+                  ) : null}
+                  {chat !== null &&
+                  on &&
+                  server.config.type !== "stdio" &&
+                  commandable(server.name) ? (
+                    <Button
+                      label={signing === server.name ? "Waiting…" : "Sign in again"}
+                      disabled={signing !== null}
+                      onPress={() => signInAgain(server.name)}
+                    />
+                  ) : null}
+                  <Button
+                    label="Edit"
+                    accessibilityLabel={`Edit ${server.name}`}
+                    disabled={busy !== null}
+                    onPress={() => openEditor(server)}
+                  />
+                  <Button
+                    label="Remove"
+                    accessibilityLabel={`Remove ${server.name}`}
+                    disabled={busy !== null}
+                    onPress={() => remove(server)}
+                  />
+                </View>
+                {tested[key] === undefined ? null : <Text style={kit.muted}>{tested[key]}</Text>}
+              </View>
+            );
+          })}
+          {elsewhere.map((server) => {
+            const key = `elsewhere\u0000${server.name}`;
+            const words = MCP_STATUS_WORDS[server.status];
+            return (
+              <View key={key} style={kit.card} accessibilityLabel={server.name}>
+                <View style={kit.row}>
+                  <Dot color={STATUS_COLOR[server.status]} />
+                  <View style={kit.grow}>
+                    <Text style={kit.text}>{server.name}</Text>
+                    <Text style={kit.note}>
+                      {MCP_KIND_WORDS[server.transport]}
+                      {words === null ? "" : ` · ${words}`}
+                    </Text>
+                    <Text style={kit.note}>
+                      Found by omp in another app's settings: it can be turned on or off here.
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel={`${server.name} on`}
+                    value={server.enabled}
+                    disabled={busy !== null}
+                    trackColor={{ true: colors.accent }}
+                    onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+      {signing !== null && chat !== null ? <SignInProgress chat={chat} name={signing} /> : null}
+      {done !== null && signing === null ? <Text style={kit.muted}>{done}</Text> : null}
+      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+      <McpEditorSheet
+        key={editor.key}
+        visible={editor.open}
+        onClose={() => setEditor((shown) => ({ ...shown, open: false }))}
+        editing={editor.editing}
+        hasFolder
+        onSave={save}
+      />
+    </Section>
+  );
+}

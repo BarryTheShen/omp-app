@@ -19,7 +19,8 @@ import { pauseAllChats } from "../chat/pauseAll";
 import type { ChatModel } from "../chat/store";
 import { mentionText } from "../chat/triggers";
 import { focusNewTodo, showTodoList } from "../dashboard/waiting";
-import { debugLogFailureText, saveDebugLog, savedDebugLogText } from "../debugLog";
+import { saveDebugLog, savedDebugLogText } from "../debugLog";
+import { debugLogFailureText } from "../debugLogWords";
 import {
   type Bridge,
   type DesktopServers,
@@ -37,7 +38,8 @@ import { PANELS } from "../panels/registry";
 import { setSetupOpen } from "../setup/open";
 import { snippet, useMeaningSearch } from "../sidebar/meaning";
 import type { ChatList } from "../sidebar/useChatList";
-import { setSystemTheme, setThemeChoice, setThemeMode, THEMES } from "../theme/theme";
+import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
+import { THEMES } from "../theme/themes";
 import { startTour } from "../tour/runner";
 import { TOURS } from "../tour/tours";
 import type { OpenHow, WorkspaceCommand, WorkspaceHandle } from "../workspace/Workspace";

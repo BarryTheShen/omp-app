@@ -21,8 +21,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DEVICE_KIND_WORDS } from "../pairing/device-name";
-import { panelInside, panelWarning } from "../pairing/framed-by";
+import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
+import { panelInside, panelWarning } from "../pairing/panelWords";
 import { Qr } from "../pairing/Qr";
 import { relTime } from "../vendor/collab-web/lib/format";
 

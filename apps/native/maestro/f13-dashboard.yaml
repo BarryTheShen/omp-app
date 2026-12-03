@@ -1,0 +1,119 @@
+# The dashboard, from the gauge at the foot of the chat list: Overview (spending, chats by what they do, Statistics),
+# every chat's Workbench (the briefing, threads under their chat's name; a thread opens over it), Questions from every
+# chat, the running chats, Tasks (one queued and removed), the to-do list (added, ticked, undone, removed) and Usage
+# (a rule made and removed).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- assertVisible: "Chats by what they do"
+- scrollUntilVisible:
+    element: "Statistics"
+    direction: DOWN
+- takeScreenshot: f13-overview
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Briefing"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- takeScreenshot: f13-workbench
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible: "Open its chat"
+    timeout: 20000
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Briefing"
+    timeout: 10000
+- tapOn: "Questions"
+- extendedWaitUntil:
+    visible: "No chat is stopped waiting for you.*|Questions from .*"
+    timeout: 20000
+- takeScreenshot: f13-questions
+- tapOn:
+    text: "Chats"
+    index: 0
+- extendedWaitUntil:
+    visible: "(Pause|Continue|Open) .*|No chat is running now."
+    timeout: 20000
+- takeScreenshot: f13-chats
+- tapOn: "Tasks"
+- extendedWaitUntil:
+    visible: "New task"
+    timeout: 20000
+- tapOn: "New task"
+- tapOn:
+    id: "task-message"
+- inputText: "Phone task for later"
+- tapOn: "At a time"
+- tapOn: "In an hour"
+- tapOn: "Queue it"
+- extendedWaitUntil:
+    visible: "Task: Phone task for later"
+    timeout: 20000
+- takeScreenshot: f13-tasks
+- tapOn: "Remove task"
+- extendedWaitUntil:
+    notVisible: "Task: Phone task for later"
+    timeout: 20000
+- tapOn:
+    text: "To do"
+    index: 0
+- tapOn:
+    id: "todo-title"
+- inputText: "Buy a phone case"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "Done: Buy a phone case"
+- extendedWaitUntil:
+    visible: "You marked done “Buy a phone case”.*"
+    timeout: 20000
+- takeScreenshot: f13-todo
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "More for Buy a phone case"
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible: "Done: Buy a phone case"
+    timeout: 20000
+- tapOn: "Usage"
+- extendedWaitUntil:
+    visible: "Usage windows"
+    timeout: 20000
+- takeScreenshot: f13-usage
+- scrollUntilVisible:
+    element: "New rule"
+    direction: DOWN
+- tapOn: "New rule"
+- scrollUntilVisible:
+    element: "Save rule"
+    direction: DOWN
+- tapOn: "Save rule"
+- extendedWaitUntil:
+    visible: "Day hours on"
+    timeout: 20000
+- takeScreenshot: f13-rule
+- tapOn: "Remove Day hours"
+- extendedWaitUntil:
+    notVisible: "Day hours on"
+    timeout: 20000

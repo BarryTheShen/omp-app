@@ -1,0 +1,47 @@
+/** omp's model hub through the chat on screen, read again after each change. */
+import type { ModelHub } from "@omp-app/contracts/chat-host";
+import { useCallback, useEffect, useState } from "react";
+import type { NativeChat } from "../../chat";
+import { useFocusedChat } from "../../focusedChat";
+import { failureWords } from "../app/kit";
+
+export interface Hub {
+  readonly chat: NativeChat | null;
+  readonly hub: ModelHub | null;
+  readonly problem: string | null;
+  /** omp's line for the last change. */
+  readonly said: string | null;
+  /** Runs a change, then reads the hub again; its answer (omp's line) shows as `said`. */
+  readonly change: (run: (chat: NativeChat) => Promise<string>) => void;
+  readonly busy: boolean;
+}
+
+export function useHub(): Hub {
+  const chat = useFocusedChat();
+  const [hub, setHub] = useState<ModelHub | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const read = useCallback(async (): Promise<void> => {
+    if (chat === null) return;
+    try {
+      setHub(await chat.modelHub());
+    } catch (failure) {
+      setProblem(`omp's models could not be read: ${failureWords(failure)}`);
+    }
+  }, [chat]);
+  useEffect(() => {
+    void read();
+  }, [read]);
+  const change = (run: (chat: NativeChat) => Promise<string>): void => {
+    if (chat === null) return;
+    setBusy(true);
+    setProblem(null);
+    setSaid(null);
+    run(chat)
+      .then(setSaid, (failure: unknown) => setProblem(failureWords(failure)))
+      .then(read)
+      .finally(() => setBusy(false));
+  };
+  return { chat, hub, problem, said, change, busy };
+}

@@ -1,0 +1,39 @@
+# Settings (the gear at the foot of the chat list): omp's tabs, one on its own screen; a switch changed shows its dot
+# and Reset, Reset takes it back out of the settings file; the search finds a setting by its words.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance.*"
+    timeout: 20000
+- takeScreenshot: f14-settings
+- tapOn: "Appearance.*"
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 20000
+- tapOn:
+    id: "setting-colorBlindMode"
+- extendedWaitUntil:
+    visible: "Reset Color-Blind Mode"
+    timeout: 20000
+- takeScreenshot: f14-changed
+- tapOn: "Reset Color-Blind Mode"
+- extendedWaitUntil:
+    notVisible: "Reset Color-Blind Mode"
+    timeout: 20000
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- tapOn: "Search the settings"
+- inputText: "inline images"
+- extendedWaitUntil:
+    visible: "Show Inline Images"
+    timeout: 10000
+- takeScreenshot: f14-search

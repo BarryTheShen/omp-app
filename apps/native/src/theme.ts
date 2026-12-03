@@ -1,0 +1,86 @@
+/**
+ * The app's colours: the theme picked in the look every device shares (Settings → App in the web app), read from the
+ * web app's own stylesheet (`themeCss.ts`) and kept on the phone (`themeBoot.ts`). Screens read them as their styles
+ * are made, as each module loads, so `themeBoot.ts` sets them before any screen loads; a new theme takes a reload.
+ */
+export interface Colors {
+  /** Behind everything: the chat, the lists (the web app's `--panel`). */
+  background: string;
+  /** Cards, the message box, raised rows (`--card`). */
+  surface: string;
+  /** Lines between things (`--l3`). */
+  border: string;
+  text: string;
+  /** Secondary words (`--t3`). */
+  muted: string;
+  accent: string;
+  /** Words on an accent fill. */
+  onAccent: string;
+  danger: string;
+  /** A chat that waits for you (`--warn-ink`). */
+  warning: string;
+}
+
+export type ThemeMode = "dark" | "light";
+
+/** Before any theme was kept: the app's first look. */
+const FIRST: Colors = {
+  background: "#14171c",
+  surface: "#1d2128",
+  border: "#2c323c",
+  text: "#d7dce4",
+  muted: "#8b93a1",
+  accent: "#c98a1a",
+  onAccent: "#14171c",
+  danger: "#e5766b",
+  warning: "#e2a83b",
+};
+
+export const colors: Colors = { ...FIRST };
+
+let mode: ThemeMode = "dark";
+
+/** Light or dark: the status bar's words and the frosted surfaces follow it. */
+export const themeMode = (): ThemeMode => mode;
+
+/** Takes a theme for the styles made from now on (`themeBoot.ts`, before the screens load). */
+export function applyTheme(theme: {
+  readonly mode: ThemeMode;
+  readonly colors: Colors;
+  readonly web?: Readonly<Record<string, string>>;
+}): void {
+  Object.assign(colors, theme.colors);
+  mode = theme.mode;
+  takeWebLook(theme.web);
+}
+
+let web: Readonly<Record<string, string>> | null = null;
+
+/** The theme's colours for the app's web views (`NativeTheme.web`); none: they take the phone's own colours. */
+export function takeWebLook(next: Readonly<Record<string, string>> | undefined): void {
+  web = next ?? null;
+}
+
+/** Whether the theme shown came with its web views' colours (one kept before them did not). */
+export const hasWebLook = (): boolean => web !== null;
+
+/**
+ * The colours a web view in the app (a tool step's view) draws with: CSS custom properties by the names its stylesheets
+ * read. The theme's own when kept, else the nearest of the phone's colours (no code colours: code shows in one colour).
+ */
+export function webLook(): Readonly<Record<string, string>> {
+  return (
+    web ?? {
+      "--fg": colors.text,
+      "--fg-muted": colors.muted,
+      "--fg-faint": colors.muted,
+      "--accent": colors.accent,
+      "--warn": colors.warning,
+      "--err": colors.danger,
+      "--bad-ink": colors.danger,
+      "--border": colors.border,
+      "--bg-raised": colors.surface,
+      "--panel": colors.background,
+    }
+  );
+}

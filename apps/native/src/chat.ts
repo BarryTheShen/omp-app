@@ -1,0 +1,1264 @@
+/**
+ * One chat, open on the server and followed live: the web app's open (`apps/ui/src/chat/controller.ts` `#open`) without
+ * what only a browser pane does (panes kept, embeds, subagents, side questions, perf marks). Its state is the web app's
+ * own `ChatStore`, read by React with `useSyncExternalStore`.
+ *
+ * Order, as the web app's: the server's open goes out first, then the file's window is read; the subscription follows
+ * the window, from the first event the server holds (`afterSeq: 0`), so nothing between them is lost; the replay applies
+ * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
+ */
+import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { AppClient, AppClientSubscription } from "@omp-app/client";
+import {
+  AppFailure,
+  AppPort,
+  type ChatSessionClient,
+  type ChatSessionEvent,
+  ChatSessionPort,
+  type EntryId,
+  type FileSearchCandidate,
+  FileSearchPort,
+  type FolderPath,
+  type McpCommandActionResult,
+  type McpCommandScope,
+  type McpCommandServerSummary,
+  McpCommandsPort,
+  SessionFilePath,
+  SessionFileStore,
+  SharesPort,
+  type StatsChat,
+  StatsPort,
+  type SubagentReadResult,
+  TasksPort,
+  type TaskWhen,
+  type ThreadId,
+  type UsageBudgetsResult,
+  UsageLimitStore,
+  type UsageLimitsResult,
+  type UsageSharesResult,
+} from "@omp-app/contracts";
+import {
+  type AssignModelRoleParams,
+  type ChatHostCommand,
+  type ChatHostImage,
+  type ChatHostMethod,
+  type ChatHostMethodMap,
+  type ClearModelRoleParams,
+  type ExtensionCompletion,
+  type HostDialogAnswer,
+  isHostDialogRequest,
+  type JobDetail,
+  type JobList,
+  type LoginProvider,
+  type LoginResult,
+  type McpReauthResult,
+  type ModelHub,
+  type PlanFile,
+  type ProviderAccounts,
+  type RoleModel,
+  type SearchEngine,
+  type SearchEngines,
+  type SearchTest,
+  ThinkingLevelParams,
+} from "@omp-app/contracts/chat-host";
+import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
+import { ChatDraft } from "../../ui/src/chat/drafts";
+import { pauseAllChats } from "../../ui/src/chat/pauseAll";
+import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
+import type { ShellRun } from "../../ui/src/chat/triggers";
+import { follow } from "../../ui/src/follow";
+import { keepShareLink } from "../../ui/src/shares/link";
+import { stepDone } from "./appTimes";
+
+/** A thinking level omp takes: `off`, then the model's own. */
+export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
+
+/** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
+const WINDOW_BYTES = 128 * 1024;
+/**
+ * A window read while the rows do not yet fill the screen: a chat of long tool runs holds few rows in 128 KB (its
+ * steps fold into one group), and window after window took about 5 s to fill the screen (2026-12-02).
+ */
+export const FILL_WINDOW_BYTES = 1024 * 1024;
+/**
+ * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
+ * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
+ * what no card draws (2026-12-03).
+ */
+const OUTPUT_BYTES = 2 * 1024;
+
+/** A chat on the server's list (with its folder, when known), or a new one in a folder. */
+export type ChatTarget =
+  | { readonly kind: "existing"; readonly threadId: ThreadId; readonly folder: FolderPath | null }
+  | { readonly kind: "new"; readonly folder: FolderPath };
+
+/** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
+const operationId = (): string =>
+  `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+export class NativeChat {
+  readonly store = new ChatStore();
+  /** What is typed in this chat's box, kept on the phone and on the server (the web's `ChatDraft`). */
+  readonly draft: ChatDraft;
+  /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
+  readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
+  #threadId: ThreadId | null;
+  #sessionFile: string | null = null;
+  /** Opened tool cards' whole results, by call id (`wholeResult`). */
+  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
+  #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
+  #live = false;
+  #disposed = false;
+  /** omp answered that it has no roles to switch between (`get_role_models` unknown): not asked again. */
+  #noRoles = false;
+  #viewHeld = false;
+  #replayEndedTurn = false;
+  /**
+   * Where omp continues when it is not the file's last entry: the entry an Edit moved back to (in this app or another
+   * window), or null for before the first one. The window is read from there, as the web app's (`#followLeaf`).
+   */
+  #leaf: string | null | undefined = undefined;
+  #stopLinkWatch: () => void;
+  #stopResync: () => void;
+  /** Stops following when the app continues this chat by itself after a usage limit. */
+  #stopContinue: () => void = () => {};
+  /** Stops following this chat's usage pause. */
+  #stopUsagePause: () => void = () => {};
+  /** Stops following the services this chat shared, and each one's link kept ready. */
+  #stopShares: () => void = () => {};
+  readonly #shareLinks = new Map<string, ReturnType<typeof keepShareLink>>();
+  /** omp's `/` commands, read once, then kept current by omp's `available_commands`. */
+  #commands: Promise<readonly ChatHostCommand[]> | null = null;
+  /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
+  #opening: Promise<void> | null = null;
+  readonly #gone = new Set<(unsent: string | null) => void>();
+  readonly #moved = new Set<(threadId: ThreadId) => void>();
+  /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
+  #openedAt = 0;
+  readonly #marks: Record<string, number> = {};
+
+  constructor(
+    readonly client: AppClient,
+    private readonly target: ChatTarget,
+  ) {
+    this.#threadId = target.kind === "existing" ? target.threadId : null;
+    // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
+    // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
+    this.draft =
+      target.kind === "existing"
+        ? new ChatDraft(client, target.threadId)
+        : ChatDraft.forNewChat(client, "phone");
+    this.#stopLinkWatch = this.#holdAcrossLinks();
+    // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
+    // is read again from the file and the chat's state.
+    this.#stopResync = client.onResync((event) => {
+      const threadId = this.#threadId;
+      if (!this.#live || this.#disposed || threadId === null) return;
+      if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
+      this.#catchUpLive();
+      this.#refreshWindow();
+      this.#readState()
+        .then(() => stepDone("chat_read"))
+        .catch(() => undefined);
+    });
+  }
+
+  /**
+   * Hears that this new chat no longer exists on the server (it had no message yet when the server restarted, so it has
+   * no file to come back from): the screen starts a new one in its place, with `unsent` (the message that found it
+   * gone, if one did) in its box. Returns what stops it.
+   */
+  onGone(listener: (unsent: string | null) => void): () => void {
+    this.#gone.add(listener);
+    return () => this.#gone.delete(listener);
+  }
+
+  /**
+   * The chat's id changed on the server (a new chat's kept-ready id gives way to its own as its first reply starts):
+   * whoever holds the id (the screen's list, the chat kept for the next launch) takes the new one. Returns what stops it.
+   */
+  onMoved(listener: (threadId: ThreadId) => void): () => void {
+    this.#moved.add(listener);
+    return () => this.#moved.delete(listener);
+  }
+
+  /** A new chat with nothing in it yet, which the server lost. */
+  #lostEmpty(failure: unknown): boolean {
+    return (
+      this.target.kind === "new" &&
+      this.store.getSnapshot().entries.length === 0 &&
+      failure instanceof AppFailure &&
+      failure.appError.code === "not_found"
+    );
+  }
+
+  /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
+  get threadId(): ThreadId | null {
+    return this.#threadId;
+  }
+
+  /**
+   * Opens the chat: its view on the server, its file's last window, its events and state. A failed open leaves nothing
+   * held, so it can be tried again.
+   */
+  open(): Promise<void> {
+    this.#opening = this.#open().catch(async (failure: unknown) => {
+      const subscription = this.#subscription;
+      this.#subscription = null;
+      this.#live = false;
+      await subscription?.unsubscribe().catch(() => undefined);
+      await this.#release();
+      throw failure;
+    });
+    return this.#opening;
+  }
+
+  /** Waits for an open under way that has not given the chat its id yet (a message sent at once into a new chat). */
+  async #whenOpen(): Promise<void> {
+    if (this.#threadId === null) await this.#opening?.catch(() => undefined);
+  }
+
+  async #open(): Promise<void> {
+    this.#openedAt = performance.now();
+    const chat = this.#chat();
+    const opened = await chat.open(
+      this.target.kind === "existing"
+        ? { threadId: this.target.threadId }
+        : { folderPath: this.target.folder, start: "new" },
+    );
+    this.#viewHeld = true;
+    this.#threadId = opened.threadId;
+    if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
+    this.#mark("open_ms");
+    if (this.#disposed) return this.#release();
+    this.#sessionFile = opened.sessionFile;
+    await this.#readWindow();
+    this.#mark("file_window_ms");
+    if (this.#disposed) return this.#release();
+    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
+      scope: opened.threadId,
+      afterSeq: 0,
+      onEvent: (payload) => this.#onEvent(payload),
+    });
+    const setup = Promise.all([
+      chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
+      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      this.#readState(),
+      this.#readPlanMode().catch(() => undefined),
+      // omp follows it with `goal_updated` from here on.
+      this.#readGoal().catch(() => undefined),
+    ]);
+    setup.catch(() => undefined);
+    this.#subscription = await subscribing;
+    if (this.#disposed) {
+      await this.#subscription.unsubscribe();
+      return;
+    }
+    this.#live = true;
+    this.#mark("subscribed_ms");
+    // What came neither in the window nor in the replay (a turn that ended between them, or a history the server no
+    // longer holds) is read from the file once more; a reply still running whose start the server let go comes as
+    // omp has it so far.
+    if (this.#subscription.historyLost) this.#catchUpLive();
+    if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
+      this.#refreshWindow();
+    await setup;
+    if (this.#disposed) return;
+    this.store.setPhase("live");
+    this.#mark("live_ms");
+    this.#reportTimes();
+    this.#followContinue();
+    this.#followUsagePause();
+    this.#followShares();
+    chat
+      .openRequests({ threadId: opened.threadId })
+      .then((open) => {
+        if (!this.#disposed)
+          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * Sends a message, as the web app does: to an idle chat it starts a reply (shown at once, before omp starts it); while
+   * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue). Pictures
+   * go to the model with it. Sent while a new chat's omp still starts (which can take many seconds), it shows at once
+   * too, and goes again if it fails or starts no reply.
+   */
+  async send(
+    text: string,
+    mode: "steer" | "followUp" = "steer",
+    images: readonly ChatHostImage[] = [],
+  ): Promise<void> {
+    const early =
+      this.#threadId === null && this.#opening !== undefined && !this.store.getSnapshot().working;
+    if (early) this.store.sendStarted(text, images);
+    try {
+      await this.#sendOpen(text, mode, images, early);
+    } catch (failure) {
+      if (early) this.store.takeBackSent();
+      throw failure;
+    }
+  }
+
+  async #sendOpen(
+    text: string,
+    mode: "steer" | "followUp",
+    images: readonly ChatHostImage[],
+    shown: boolean,
+  ): Promise<void> {
+    await this.#whenOpen();
+    const message = { text, ...(images.length > 0 ? { images: [...images] } : {}) };
+    if (!shown && this.store.getSnapshot().working) {
+      await this.#request("prompt", { ...message, streamingBehavior: mode });
+      return;
+    }
+    const prompt = async (): Promise<void> => {
+      const asked = this.store.activityMark.turn;
+      const answer = await this.#request("prompt", message);
+      // Shown already: it stays when a reply follows; a command that took it starts none.
+      if (shown) {
+        if (!answer.resultFollows) this.store.takeBackSent();
+        return;
+      }
+      if (
+        answer.resultFollows &&
+        this.store.activityMark.turn === asked &&
+        this.store.getSnapshot().pausedAt === null
+      )
+        this.store.sendStarted(text, images);
+    };
+    try {
+      await prompt();
+    } catch (failure) {
+      if (!(failure instanceof AppFailure)) throw failure;
+      if (failure.appError.code === "agent_busy") {
+        // A reply this app did not see start runs: the message joins it.
+        if (shown) this.store.takeBackSent();
+        this.store.markWorking();
+        await this.#request("prompt", { ...message, streamingBehavior: mode });
+        return;
+      }
+      // A new chat with nothing in it that the server lost (it restarted): a new one takes its place on the screen,
+      // with this message in its box.
+      if (this.#lostEmpty(failure)) {
+        if (shown) this.store.takeBackSent();
+        for (const listener of [...this.#gone]) listener(text);
+        return;
+      }
+      // The chat's omp ended (idle, or the server restarted): opened again, the message goes to the new omp.
+      const gone = failure.appError.code === "not_found" || failure.appError.code === "omp_exited";
+      if (!gone || this.#threadId === null) throw failure;
+      await this.#chat().open({ threadId: this.#threadId });
+      this.#viewHeld = true;
+      await prompt();
+    }
+  }
+
+  /** The chat's own folder on the server (omp's `local://`), where a message's files are uploaded. */
+  async localFolder(): Promise<FolderPath> {
+    await this.#whenOpen();
+    const answer = await this.#request("local_folder", {});
+    return answer.folder as FolderPath;
+  }
+
+  /**
+   * Edit: rewinds the chat to just before one of your messages, as omp's tree does, and returns the message's text and
+   * pictures for the box; the transcript shows the chat up to that point. Sending starts a new branch there; the old one
+   * stays in the session. Null when omp cancelled it.
+   */
+  async rewind(
+    entryId: string,
+  ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
+    await this.#whenOpen();
+    const result = await this.#request("navigate_tree", { entryId });
+    if (result.cancelled) return null;
+    // omp's `leaf_changed` may have come first and read the window from there already.
+    if (this.#leaf !== result.leafId) {
+      this.#leaf = result.leafId;
+      await this.#readWindow();
+    }
+    return { text: result.editorText ?? "", images: result.editorImages ?? [] };
+  }
+
+  /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
+  async stop(): Promise<string[]> {
+    await this.#whenOpen();
+    const restored = await this.#request("abort_and_restore_queue", {});
+    return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
+  }
+
+  /**
+   * Holds every agent of the chat (main, subagents, advisor) at its next step, as omp's `/pause` does: a reply or tool
+   * already under way finishes, nothing new starts. Every viewer hears it (`pause_changed`).
+   */
+  async pause(): Promise<void> {
+    await this.#whenOpen();
+    if (this.#threadId === null) return;
+    await this.#request("pause", {});
+  }
+
+  /** Releases the pause: held agents go on, and queued messages send. */
+  async resume(): Promise<void> {
+    if (this.#threadId === null) return;
+    await this.#request("resume", {});
+  }
+
+  /** Takes a queued message back out of its queue, with its pictures; null when omp already delivered it. */
+  async takeQueued(
+    message: string,
+    queue: "steering" | "followUp",
+  ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
+    const result = await this.#request("remove_queued_message", { message, queue });
+    if (!result.removed) return null;
+    return { text: result.text, images: result.images ?? [] };
+  }
+
+  /**
+   * One page of a subagent's transcript, its whole lines from `fromByte` on, running or ended (the Agent Hub's): the
+   * server reads it beside the chat's file.
+   */
+  agentTranscript(sessionFile: string, fromByte: number): Promise<SubagentReadResult> {
+    return this.client
+      .port(SessionFileStore)
+      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), fromByte });
+  }
+
+  /** The chat's background jobs, running and recent (the Jobs tab); null when omp keeps none for it. */
+  async jobs(): Promise<JobList | null> {
+    await this.#whenOpen();
+    if (this.#threadId === null) return null;
+    return (await this.#request("get_jobs", {})).jobs;
+  }
+
+  /** One background job's command, output and exit code; null once omp no longer keeps it. */
+  async inspectJob(jobId: string): Promise<JobDetail | null> {
+    return (await this.#request("inspect_job", { jobId })).job;
+  }
+
+  /** Cancels one of the chat's own running background jobs; false when it no longer runs. */
+  async cancelJob(jobId: string): Promise<boolean> {
+    return (await this.#request("cancel_job", { jobId })).cancelled;
+  }
+
+  /** Pauses or resumes every chat the server runs (omp's `/pause` in each); says what came of it. */
+  pauseEveryChat(paused: boolean): Promise<string> {
+    return pauseAllChats(this.client, paused);
+  }
+
+  /**
+   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
+   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams in.
+   */
+  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+    await this.#whenOpen();
+    const { record } = await this.#request("btw", {
+      question,
+      ...(recordId === undefined ? {} : { recordId }),
+    });
+    this.btw.asked(record);
+    return record;
+  }
+
+  /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
+  async cancelBtw(recordId: string): Promise<boolean> {
+    return (await this.#request("btw_cancel", { recordId })).cancelled;
+  }
+
+  /** Reads the chat's side questions, as omp keeps them (omp's terminal may have asked some). */
+  async loadBtw(): Promise<void> {
+    await this.#whenOpen();
+    if (this.#threadId === null) {
+      this.btw.setRecords([]);
+      return;
+    }
+    const { records } = await this.#request("get_btw_history", {});
+    if (!this.#disposed) this.btw.setRecords(records);
+  }
+
+  /** omp's hard kill of a running subagent; false when it was no longer running. */
+  async cancelSubagent(subagentId: string): Promise<boolean> {
+    return (await this.#request("cancel_subagent", { subagentId })).cancelled;
+  }
+
+  /** Sends a message to a running subagent; resolves once omp has taken it. */
+  async steerSubagent(subagentId: string, message: string): Promise<void> {
+    await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** omp's model hub for this chat: its roles with the model each resolves to, the models, the presets. */
+  async modelHub(): Promise<ModelHub> {
+    await this.#whenOpen();
+    return await this.#request("get_model_hub", {});
+  }
+
+  /** Gives a role a model, as omp's hub does: `default` also switches this chat; the line omp shows for it. */
+  async assignRole(
+    params: AssignModelRoleParams,
+  ): Promise<{ readonly applied: boolean; readonly status: string }> {
+    return await this.#request("assign_model_role", params);
+  }
+
+  /** Clears a role's setting; the lines omp shows for it (a second when this chat switched). */
+  async clearRole(params: ClearModelRoleParams): Promise<readonly string[]> {
+    const { status, switchedTo } = await this.#request("clear_model_role", params);
+    return switchedTo === null ? [status] : [status, `Default model: ${switchedTo}`];
+  }
+
+  /** Sets a role's fallback chain (an empty chain clears it); the line omp shows for it. */
+  async setRoleFallbacks(role: string, chain: readonly string[]): Promise<string> {
+    return (await this.#request("set_role_fallbacks", { role, chain: [...chain] })).status;
+  }
+
+  /** Saves, switches to or deletes one of omp's model presets; omp's line, and whether it went through whole. */
+  async modelPreset(
+    action: "save" | "apply" | "delete",
+    name: string,
+  ): Promise<{ readonly status: string; readonly clean: boolean }> {
+    if (action === "save") {
+      const { status } = await this.#request("save_model_preset", { name });
+      return { status, clean: true };
+    }
+    if (action === "apply") return await this.#request("apply_model_preset", { name });
+    const { status, deleted } = await this.#request("delete_model_preset", { name });
+    return { status, clean: deleted };
+  }
+
+  /** omp's search engines, where each one's key comes from, and the order a search tries them in. */
+  async searchEngines(): Promise<SearchEngines> {
+    await this.#whenOpen();
+    return await this.#request("get_search_engines", {});
+  }
+
+  /** Saves a key for a search engine in omp's store (replacing the keys before it); the engine after. */
+  async setSearchKey(engine: string, key: string): Promise<SearchEngine> {
+    return (await this.#request("set_search_key", { engine, key })).engine;
+  }
+
+  /** Removes the keys stored for a search engine; the engine after and how many keys went. */
+  async removeSearchKey(
+    engine: string,
+  ): Promise<{ readonly engine: SearchEngine; readonly removed: number }> {
+    return await this.#request("remove_search_key", { engine });
+  }
+
+  /** One real search with the engine alone. */
+  async testSearch(engine: string): Promise<SearchTest> {
+    return await this.#request("test_search", { engine });
+  }
+
+  /** A `!` or `$` run: omp runs it and records it in the chat; its start and end, with omp's result, come as events. */
+  async runShell(run: ShellRun): Promise<void> {
+    await this.#whenOpen();
+    this.store.expectShell(run.input, run.excludeFromContext);
+    const excluded = run.excludeFromContext ? { excludeFromContext: true } : {};
+    if (run.method === "bash") await this.#request("bash", { command: run.input, ...excluded });
+    else await this.#request("python", { code: run.input, ...excluded });
+  }
+
+  /** Stops the running `!` command; omp records it as cancelled. */
+  async stopShell(): Promise<void> {
+    await this.#request("abort_bash", {});
+  }
+
+  /** omp's sign-in providers, and whether each has a sign-in stored. */
+  async loginProviders(): Promise<readonly LoginProvider[]> {
+    await this.#whenOpen();
+    return (await this.#request("get_login_providers", {})).providers;
+  }
+
+  /**
+   * Signs in to a provider through this chat's omp: omp sends the page to open (the store's `signIn`) and may ask for
+   * a code as one of its questions; this ends when the sign-in does, and answers whether it was cancelled.
+   */
+  async login(providerId: string): Promise<LoginResult> {
+    await this.#whenOpen();
+    try {
+      return await this.#request("login", { providerId });
+    } finally {
+      this.store.clearSignIn();
+    }
+  }
+
+  /** Stops the sign-in running in this chat, a provider's or an MCP server's; answers whether one ran. */
+  async cancelSignIn(): Promise<boolean> {
+    return (await this.#request("cancel_sign_in", {})).cancelled;
+  }
+
+  /** The accounts omp stores for a provider, and another source of its sign-in when there is one. */
+  async providerAccounts(providerId: string): Promise<ProviderAccounts> {
+    await this.#whenOpen();
+    return await this.#request("get_provider_accounts", { providerId });
+  }
+
+  /** Signs one stored account out of omp; answers whether it was still stored, and the provider's accounts after. */
+  async logoutAccount(
+    providerId: string,
+    credentialId: number,
+  ): Promise<ProviderAccounts & { readonly removed: boolean }> {
+    return await this.#request("logout_account", { providerId, credentialId });
+  }
+
+  /** omp's MCP servers as this chat's omp lists them (its `/mcp list`); none before the chat is open. */
+  async mcpServers(): Promise<readonly McpCommandServerSummary[]> {
+    const threadId = this.#threadId;
+    if (threadId === null) return [];
+    return (await this.client.port(McpCommandsPort).servers({ threadId })).servers;
+  }
+
+  /** Signs in to an MCP server again through this chat's omp: its page to open, then the address the browser ends on. */
+  async mcpReauth(name: string): Promise<McpReauthResult> {
+    try {
+      return await this.#request("mcp_reauth", { name });
+    } finally {
+      this.store.clearSignIn();
+    }
+  }
+
+  /** Tests an MCP server through this chat's omp (`/mcp test`): it connects and counts the server's tools. */
+  async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
+    const threadId = this.#threadId;
+    if (threadId === null)
+      throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
+    return await this.client
+      .port(McpCommandsPort)
+      .action({ threadId, operationId: operationId(), operation: "test", name, scope });
+  }
+
+  /** Has this chat's omp read its MCP servers again (`/mcp reload`); null before the chat is open. */
+  async mcpReload(): Promise<McpCommandActionResult | null> {
+    const threadId = this.#threadId;
+    if (threadId === null) return null;
+    return await this.client
+      .port(McpCommandsPort)
+      .action({ threadId, operationId: operationId(), operation: "reload" });
+  }
+
+  /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
+  async queueTask(text: string, when: TaskWhen): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("Send a first message, then queue more for later.");
+    await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+  }
+
+  /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */
+  async answer(id: string, answer: HostDialogAnswer): Promise<void> {
+    await this.#whenOpen();
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("The chat is not open yet.");
+    await this.#chat().answer({ threadId, id, answer });
+    this.store.removeRequest(id);
+  }
+
+  /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
+  async loadOlder(byteBudget = WINDOW_BYTES): Promise<void> {
+    const snapshot = this.store.getSnapshot();
+    const before = this.store.oldestId;
+    if (
+      this.#sessionFile === null ||
+      before === null ||
+      !snapshot.hasOlder ||
+      snapshot.olderLoad === "loading"
+    )
+      return;
+    this.store.setOlderLoad("loading");
+    const asked = performance.now();
+    try {
+      const window = await this.client.port(SessionFileStore).readEntryWindow({
+        sessionFile: this.#sessionFile,
+        before: before as EntryId,
+        byteBudget,
+        outputBytes: OUTPUT_BYTES,
+      });
+      if (this.#disposed) return;
+      const read = performance.now();
+      this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+      this.store.setOlderLoad("idle");
+      // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
+      // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
+      void this.client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            read_ms: Math.round(read - asked),
+            stored_ms: Math.round(performance.now() - read),
+            entries: window.entries.length,
+            // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
+            // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
+            kb: Math.round(JSON.stringify(window.entries).length / 1024),
+            budget_kb: Math.round(byteBudget / 1024),
+            shown: this.store.getSnapshot().entries.length,
+          },
+          gaps: [],
+          supported: ["older-load", "native", "react-native"],
+        })
+        .catch(() => undefined);
+    } catch {
+      if (!this.#disposed) this.store.setOlderLoad("failed");
+    }
+  }
+
+  /**
+   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
+   * file, once per call. Undefined while the call's result is not in the chat's entries.
+   */
+  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
+    const known = this.#wholeResults.get(toolCallId);
+    if (known !== undefined) return known;
+    const entry = this.store
+      .getSnapshot()
+      .entries.find(
+        (each) =>
+          each.type === "message" &&
+          each.message.role === "toolResult" &&
+          each.message.toolCallId === toolCallId,
+      );
+    const sessionFile = this.#sessionFile;
+    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
+      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeResults.delete(toolCallId));
+    this.#wholeResults.set(toolCallId, read);
+    return read;
+  }
+
+  /**
+   * What the model menu lists, as the web app's: omp's models, each provider's newest first, and the ones omp used most
+   * recently (`provider/id`, newest first).
+   */
+  async modelMenu(): Promise<{
+    readonly models: readonly ChatModel[];
+    readonly recent: readonly string[];
+  }> {
+    await this.#whenOpen();
+    const menu = await this.#request("get_model_menu", {});
+    return {
+      models: menu.models.map((model) => ({
+        provider: model.provider,
+        id: model.modelId,
+        name: model.name,
+      })),
+      recent: menu.recent,
+    };
+  }
+
+  async setModel(model: ChatModel): Promise<void> {
+    await this.#whenOpen();
+    const chosen = await this.#request("set_model", {
+      provider: model.provider,
+      modelId: model.id,
+    });
+    this.store.setModel(toChatModel(chosen));
+  }
+
+  /**
+   * omp's roles Ctrl+P switches between, each with its model, and the live model's role, into the store: the model
+   * menu's Roles and its rows' role tags (as the web app's `refreshRoles`).
+   */
+  async refreshRoles(): Promise<void> {
+    if (this.#noRoles) return;
+    await this.#whenOpen();
+    try {
+      const roles = await this.#request("get_role_models", {});
+      if (!this.#disposed) this.store.setRole(roles.current, roles.roles);
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
+        throw failure;
+      this.#noRoles = true;
+    }
+  }
+
+  /** Switches the chat to a role's model and level, as omp's Ctrl+P does (the web app's `applyRole`). */
+  async applyRole(role: RoleModel): Promise<void> {
+    await this.#whenOpen();
+    try {
+      const used = await this.#request("use_role_model", { role: role.role });
+      if (used !== null)
+        this.store.switchRole(
+          [],
+          used.role,
+          { provider: used.provider, id: used.modelId, name: used.name },
+          used.thinkingLevel,
+        );
+      await this.refreshRoles();
+      return;
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
+        throw failure;
+    }
+    await this.setModel({ provider: role.provider, id: role.modelId, name: role.name });
+    const level = ThinkingLevelParams.safeParse({ level: role.thinkingLevel });
+    if (level.success && level.data.level !== "inherit") await this.setThinking(level.data.level);
+    await this.refreshRoles();
+  }
+
+  /** The thinking levels omp offers for the chat's model: `off`, then the model's own, in their order. */
+  async thinkingLevels(): Promise<readonly ThinkingLevelName[]> {
+    await this.#whenOpen();
+    const { levels } = await this.#request("get_available_thinking_levels", {});
+    return levels.map((level): ThinkingLevelName => `${level}`);
+  }
+
+  async setThinking(level: ThinkingLevelName): Promise<void> {
+    await this.#whenOpen();
+    await this.#request("set_thinking_level", { level });
+    this.store.setThinkingLevel(level);
+  }
+
+  /**
+   * Turns omp's plan mode on or off, shown at once; omp's answer decides (it refuses while work runs or a goal is
+   * active, and the state shown goes back to omp's).
+   */
+  async setPlanMode(enabled: boolean): Promise<void> {
+    await this.#whenOpen();
+    const shown = this.store.getSnapshot().planMode;
+    if (shown !== null) this.store.setPlanMode({ ...shown, enabled });
+    try {
+      this.store.setPlanMode(await this.#request("set_plan_mode", { enabled }));
+    } catch (failure) {
+      this.#readPlanMode().catch(() => undefined);
+      throw failure;
+    }
+  }
+
+  /** A plan file's text, for the review. */
+  async readPlan(planFilePath: string): Promise<PlanFile> {
+    await this.#whenOpen();
+    return this.#request("get_plan", { planFilePath });
+  }
+
+  /** omp's "Approve and keep context": plan mode ends, and the run on the plan starts in this chat. */
+  async approvePlan(proposal: PlanProposal): Promise<void> {
+    await this.#whenOpen();
+    await this.#request("approve_plan", {
+      planFilePath: proposal.planFilePath,
+      title: proposal.title,
+    });
+    this.store.clearProposal();
+    await this.#readPlanMode();
+  }
+
+  async #readPlanMode(): Promise<void> {
+    const status = await this.#request("get_plan_mode", {});
+    if (!this.#disposed) this.store.setPlanMode(status);
+  }
+
+  async #readGoal(): Promise<void> {
+    const answer = await this.#request("goal", { op: "get" });
+    if (!this.#disposed) this.store.setGoal(answer.goal);
+  }
+
+  /** omp's goal mode: create (with its objective, and a token budget if given), pause, resume or drop the chat's goal. */
+  async goal(
+    op: "create" | "pause" | "resume" | "drop",
+    objective?: string,
+    tokenBudget?: number,
+  ): Promise<void> {
+    await this.#whenOpen();
+    const answer = await this.#request("goal", {
+      op,
+      ...(objective === undefined ? {} : { objective }),
+      ...(tokenBudget === undefined ? {} : { token_budget: tokenBudget }),
+    });
+    this.store.setGoal(answer.goal);
+  }
+
+  /** omp's `/` commands for this chat, read once and then kept current by omp's `available_commands`. */
+  commands(): Promise<readonly ChatHostCommand[]> {
+    if (this.#commands === null) {
+      const read = this.#whenOpen()
+        .then(() => this.#request("get_available_commands", {}))
+        // `/btw` too, after omp's own commands: omp lists it for its terminal only, and the app runs it.
+        .then((result) => withBtwCommand(result.commands));
+      // A failed read is tried again next time.
+      read.catch(() => {
+        if (this.#commands === read) this.#commands = null;
+      });
+      this.#commands = read;
+    }
+    return this.#commands;
+  }
+
+  /** Files and folders of the chat's folder that match an `@` mention (none when its folder is not known). */
+  async searchFiles(query: string): Promise<readonly FileSearchCandidate[]> {
+    const folder = this.target.folder;
+    if (folder === null) return [];
+    const found = await this.client.port(FileSearchPort).search({ folder, query, limit: 30 });
+    return found.results;
+  }
+
+  /**
+   * omp's extensions' rows for an `@` mention at the caret (a note app's pages, say), as the web app asks them; none
+   * before the chat exists or when omp cannot answer.
+   */
+  async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
+    if (this.#threadId === null) return [];
+    try {
+      return (await this.#request("extension_completions", { text, caret })).items;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Retry on a failed request: omp's own `/retry`, the last failed turn again (as the web app's). */
+  retry(): Promise<void> {
+    return this.send("/retry");
+  }
+
+  /** "Don't continue": the app leaves this chat stopped after its usage limit (#2781). */
+  async cancelContinue(): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) return;
+    await this.client.port(ChatSessionPort).cancelContinue({ threadId });
+  }
+
+  /**
+   * When the app continues this chat by itself after a usage limit (#2781): read once, then followed, as the web app's.
+   * A change heard before the read answers is newer than it. A chat whose folder is not known has no such line.
+   */
+  #followContinue(): void {
+    const folder = this.target.folder;
+    this.#stopContinue();
+    if (folder === null) return;
+    let heard = false;
+    this.#stopContinue = follow(
+      this.client.subscribe(SessionFileStore, "continueChanged"),
+      (change) => {
+        if (change.id !== this.#threadId) return;
+        heard = true;
+        this.store.setContinuesAt(change.continuesAt);
+      },
+    );
+    this.client
+      .port(SessionFileStore)
+      .listContinuing({ folder })
+      .then((listed) => {
+        if (this.#disposed || heard) return;
+        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+        this.store.setContinuesAt(mine?.continuesAt ?? null);
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * A service this chat started is shared by itself, as the web's chat follows it (#2788): the chat gets a row that says
+   * so, with Open on a one-time link kept ready; when the shares change each link is made again, so a row whose share
+   * ended says so at once (#2836).
+   */
+  #followShares(): void {
+    this.#stopShares();
+    const stopShared = follow(this.client.subscribe(SharesPort, "sharedForChat"), (shared) => {
+      if (shared.threadId !== this.#threadId || this.#shareLinks.has(shared.share.id)) return;
+      this.store.addShareNotice(
+        `${shared.program ?? "A service"} is listening on port ${shared.share.port}. It opens on your paired devices.`,
+        shared.share.id,
+      );
+      this.#shareLinks.set(
+        shared.share.id,
+        keepShareLink(this.client, shared.share.id, (url, ended) =>
+          this.store.setShareLink(shared.share.id, url, ended),
+        ),
+      );
+    });
+    const stopChanged = follow(this.client.subscribe(SharesPort, "changed"), () => {
+      for (const link of this.#shareLinks.values()) link.refresh();
+    });
+    this.#stopShares = () => {
+      stopShared();
+      stopChanged();
+    };
+  }
+
+  /** A share's link in the chat was followed: its ticket is taken, so a new one is made. */
+  shareLinkUsed(shareId: string): void {
+    this.#shareLinks.get(shareId)?.used();
+  }
+
+  /**
+   * This chat's usage pause (#2781): read once, then followed, as the continue above. A chat a usage rule or its own
+   * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
+   */
+  #followUsagePause(): void {
+    const folder = this.target.folder;
+    this.#stopUsagePause();
+    if (folder === null) return;
+    let heard = false;
+    this.#stopUsagePause = follow(
+      this.client.subscribe(SessionFileStore, "usagePauseChanged"),
+      (change) => {
+        if (change.id !== this.#threadId) return;
+        heard = true;
+        this.store.setUsagePause(
+          change.percent === null && change.hold === null
+            ? null
+            : { percent: change.percent, hold: change.hold },
+        );
+      },
+    );
+    this.client
+      .port(SessionFileStore)
+      .listUsagePauses({ folder })
+      .then(async (listed) => {
+        if (this.#disposed || heard) return;
+        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+        if (mine !== undefined) {
+          this.store.setUsagePause({ percent: mine.percent, hold: mine.hold });
+          return;
+        }
+        const queued = await this.client
+          .port(ChatSessionPort)
+          .usageQueue({})
+          .catch(() => null);
+        if (this.#disposed || heard) return;
+        const held = queued?.chats.find((chat) => chat.id === this.#threadId);
+        this.store.setUsagePause(held === undefined ? null : { percent: null, hold: held.hold });
+      })
+      .catch(() => undefined);
+  }
+
+  /** The chat's numbers as omp's `/session` counts them, and the last reply's speed. */
+  async usage(): Promise<{
+    readonly stats: ChatHostMethodMap["get_session_stats"]["result"];
+    readonly tokensPerSecond: number | null;
+  }> {
+    const [stats, state] = await Promise.all([
+      this.#request("get_session_stats", {}),
+      this.#request("get_state", {}),
+    ]);
+    return { stats, tokensPerSecond: state.tokensPerSecond };
+  }
+
+  /** The chat's whole history in omp's statistics (its subagents' included); null while they hold nothing of it. */
+  async wholeChat(file: string): Promise<StatsChat | null> {
+    return (await this.client.port(StatsPort).chat({ file })).chat;
+  }
+
+  /** Marks this chat to pause when its provider's 5-hour usage reaches `percent`, or unmarks it (`null`). */
+  async setUsagePause(percent: number | null): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null)
+      throw new Error("Send a first message, then set the chat's usage pause.");
+    await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
+  }
+
+  /** Each provider's 5-hour window split among the chats that used it, an estimate. */
+  usageShares(): Promise<UsageSharesResult> {
+    return this.client.port(ChatSessionPort).usageShares({});
+  }
+
+  /** The chats' own budgets, as the server keeps them. */
+  usageBudgets(): Promise<UsageBudgetsResult> {
+    return this.client.port(ChatSessionPort).usageBudgets({});
+  }
+
+  /** Gives this chat its own budget: it pauses once its part of its provider's 5-hour window reaches `percent`. */
+  async setUsageBudget(percent: number | null): Promise<void> {
+    const threadId = this.#threadId;
+    if (threadId === null) throw new Error("Send a first message, then give the chat a budget.");
+    await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
+  }
+
+  /** Hears each new reading of the accounts' limits; returns the stop. */
+  followLimits(listener: (limits: UsageLimitsResult) => void): () => void {
+    return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
+  }
+
+  async dispose(): Promise<void> {
+    this.#disposed = true;
+    this.draft.dispose();
+    this.#stopLinkWatch();
+    this.#stopResync();
+    this.#stopContinue();
+    this.#stopUsagePause();
+    this.#stopShares();
+    for (const link of this.#shareLinks.values()) link.stop();
+    this.#shareLinks.clear();
+    const subscription = this.#subscription;
+    this.#subscription = null;
+    await subscription?.unsubscribe().catch(() => undefined);
+    await this.#release();
+    this.store.dispose();
+  }
+
+  #mark(step: string): void {
+    this.#marks[step] = Math.round(performance.now() - this.#openedAt);
+  }
+
+  /**
+   * The open's steps into the server's log as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the
+   * two apps' opens compare from the same log.
+   */
+  #reportTimes(): void {
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: {
+          ...this.#marks,
+          new_chat: this.target.kind === "new" ? 1 : 0,
+          entries: this.store.getSnapshot().entries.length,
+        },
+        gaps: [],
+        supported: ["chat-open", "native", "react-native"],
+      })
+      .catch(() => undefined);
+  }
+
+  #chat(): ChatSessionClient {
+    // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
+    return this.client.port(ChatSessionPort) as ChatSessionClient;
+  }
+
+  #request<M extends ChatHostMethod>(
+    method: M,
+    params: ChatHostMethodMap[M]["params"],
+  ): Promise<ChatHostMethodMap[M]["result"]> {
+    const threadId = this.#threadId;
+    if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
+    return this.#chat().request({ threadId, method, params });
+  }
+
+  async #readState(): Promise<void> {
+    const asked = this.store.activityMark;
+    const state = await this.#request("get_state", {});
+    if (this.#disposed) return;
+    this.store.setState(state, asked);
+    // An Edit made before this chat opened (or in another window) still decides where the chat continues.
+    if (state.leafId !== undefined && state.leafAtEnd !== undefined)
+      this.#followLeaf(state.leafId, state.leafAtEnd);
+  }
+
+  /**
+   * What omp has of a reply so far, when the server's replay no longer held its start (a long reply; the app opened, or
+   * its link came back, during it): its next updates add to it. Without it the reply showed nothing until it ended. A
+   * host from before it has nothing to give.
+   */
+  #catchUpLive(): void {
+    this.#request("live_events", {}).then(
+      (answer) => {
+        if (this.#disposed) return;
+        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
+      },
+      () => undefined,
+    );
+  }
+
+  /** Shows the chat from where omp continues: the file's last entry, or the entry an Edit moved back to. */
+  #followLeaf(leafId: string | null, atEnd: boolean): void {
+    const next = atEnd ? undefined : leafId;
+    if (next === this.#leaf) return;
+    this.#leaf = next;
+    this.#refreshWindow();
+  }
+
+  async #readWindow(): Promise<void> {
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) return;
+    // Moved back to before the first entry: nothing to show from there.
+    if (this.#leaf === null) {
+      if (!this.#disposed) this.store.setWindow([], false);
+      return;
+    }
+    try {
+      const window = await this.client.port(SessionFileStore).readEntryWindow({
+        sessionFile,
+        ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
+        byteBudget: WINDOW_BYTES,
+        outputBytes: OUTPUT_BYTES,
+        prepareOlder: true,
+      });
+      // The file's end: what came by events after it stays until the file holds it too.
+      if (!this.#disposed)
+        this.store.setWindow(
+          window.entries as unknown as SessionEntry[],
+          window.hasOlder,
+          this.#leaf === undefined,
+        );
+    } catch (failure) {
+      // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
+      if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      if (!this.#disposed) this.store.setWindow([], false, true);
+    }
+  }
+
+  #refreshWindow(): void {
+    this.#readWindow().catch(() => undefined);
+  }
+
+  #onEvent(payload: ChatSessionEvent): void {
+    if (payload.kind === "moved") {
+      this.#threadId = payload.threadId;
+      this.draft.keepFor(payload.threadId);
+      this.#sessionFile = payload.sessionFile;
+      this.btw.reset();
+      for (const listener of [...this.#moved]) listener(payload.threadId);
+    }
+    // A side question's answer redraws its tab only, not the chat.
+    if (payload.kind === "event" && this.btw.apply(payload.event)) return;
+    this.store.apply(payload, !this.#live);
+    if (payload.kind === "host_request") {
+      if (this.#live && isHostDialogRequest(payload.request))
+        this.store.addRequest(payload.request);
+      return;
+    }
+    if (payload.kind !== "event") return;
+    // A new turn is written on from the branch's end, which makes it the file's last entry again.
+    if (payload.event.type === "agent_start") this.#leaf = undefined;
+    if (payload.event.type === "available_commands")
+      this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
+    if (!this.#live) {
+      if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
+      return;
+    }
+    if (payload.event.type === "agent_end") this.#refreshWindow();
+    if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
+    // An Edit in any window moved where omp continues.
+    if (payload.event.type === "leaf_changed")
+      this.#followLeaf(payload.event.leafId, payload.event.atEnd);
+    if (payload.event.type === "session_settled") this.#readPlanMode().catch(() => undefined);
+  }
+
+  /**
+   * A link that drops loses the view it held (the server's `releaseConnection`); the client resumes the subscription on
+   * the new link by itself. Once open again, the chat takes its view back and reads its file and state again, for what
+   * happened while the link was down.
+   */
+  #holdAcrossLinks(): () => void {
+    let away = false;
+    return this.client.onConnectionState((event) => {
+      if (event.state !== "open") {
+        if (this.#live) this.store.setPhase("reconnecting");
+        this.#viewHeld = false;
+        away = true;
+        return;
+      }
+      const threadId = this.#threadId;
+      if (!away || this.#disposed || !this.#live || threadId === null) return;
+      away = false;
+      void this.#chat()
+        .open({ threadId })
+        .then(() => {
+          this.#viewHeld = true;
+          if (this.#disposed) return this.#release();
+          this.#refreshWindow();
+          this.store.setPhase("live");
+          return this.#readState();
+        })
+        .catch((failure: unknown) => {
+          if (this.#lostEmpty(failure)) for (const listener of [...this.#gone]) listener(null);
+        });
+    });
+  }
+
+  async #release(): Promise<void> {
+    const threadId = this.#threadId;
+    if (!this.#viewHeld || threadId === null) return;
+    this.#viewHeld = false;
+    await this.#chat()
+      .close({ threadId })
+      .catch(() => undefined);
+  }
+}

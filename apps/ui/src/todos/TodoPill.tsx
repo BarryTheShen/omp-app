@@ -1,7 +1,8 @@
 import { ListChecks } from "lucide-react";
 import type { ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { currentTask, finished, TodoList, type TodoPhases } from "./TodoList";
+import { currentTask, finished, type TodoPhases } from "./progress";
+import { TodoList } from "./TodoList";
 
 /**
  * Above the message box while omp keeps a todo list: how many tasks are done and the one it works on; it opens the

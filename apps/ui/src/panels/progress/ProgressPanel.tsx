@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
 import { GoalDetails } from "../../goal/GoalDetails";
 import { KEYS, keycap } from "../../keys/table";
-import { currentTask, finished, TodoList } from "../../todos/TodoList";
+import { currentTask, finished } from "../../todos/progress";
+import { TodoList } from "../../todos/TodoList";
 
 function Section({
   title,

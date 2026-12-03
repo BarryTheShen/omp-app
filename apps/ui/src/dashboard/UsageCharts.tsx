@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
-import { type RunningChat, type UsageHistoryResult, UsageLimitStore } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import type { RunningChat } from "@omp-app/contracts";
+import type { ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
   type ChartConfig,
@@ -10,36 +10,11 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
-import { follow } from "../follow";
 import { partWords, spendWords } from "../panels/usage/usage-words";
-import { useShares } from "./ChatsSection";
+import { useHistory, useShares } from "./chatsUsage";
 import { seriesColor } from "./palette";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-/** Each window's readings over the day, read once and again at each fresh reading of the limits. */
-function useHistory(client: AppClient): UsageHistoryResult | null {
-  const [history, setHistory] = useState<UsageHistoryResult | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const read = (): void => {
-      client
-        .port(UsageLimitStore)
-        .history({})
-        .then(
-          (found) => alive && setHistory(found),
-          () => undefined,
-        );
-    };
-    read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
-  return history;
-}
 
 /**
  * Each window's use over the last day (#15), from the server's readings: one line a window, its percent at each

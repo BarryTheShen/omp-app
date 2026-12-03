@@ -1,0 +1,30 @@
+# A new chat: the message box sends, the message shows at once, and omp's fake model answers (checked on the server).
+appId: app.ompapp.native
+---
+# Each flow starts from a fresh launch: the app opens into its newest chat.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "hello from the native app"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "hello from the native app"
+    timeout: 10000
+# omp works (Stop), then is done (Send again); sim-check.ts reads the answer ("pong") from the server.
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+    optional: true
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 90000
+- takeScreenshot: sent

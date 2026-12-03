@@ -1,7 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { debugLogFailureText, saveDebugLog, savedDebugLogText } from "../debugLog";
+import { saveDebugLog, savedDebugLogText } from "../debugLog";
+import { debugLogFailureText } from "../debugLogWords";
 
 type Saving =
   | { readonly kind: "idle" }

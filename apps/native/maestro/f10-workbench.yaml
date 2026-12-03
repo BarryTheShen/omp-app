@@ -1,0 +1,68 @@
+# Workbench in full: New thread (title, kind), the thread's head (kind, tags, Close and Reopen), the Open and Closed
+# tabs, the search, and the box that opens a thread from what is typed.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "workbench please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: ".*, chat menu"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Open 0"
+    timeout: 20000
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "Title"
+    timeout: 10000
+- inputText: "Phone made thread"
+- tapOn: "Bug"
+- takeScreenshot: f10-new
+- tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Kind: Bug"
+    timeout: 20000
+- tapOn: "Add a tag"
+- extendedWaitUntil:
+    visible: "New tag"
+    timeout: 10000
+- inputText: "ios"
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Remove tag ios"
+    timeout: 15000
+- takeScreenshot: f10-thread
+- tapOn: "Close thread"
+- extendedWaitUntil:
+    visible: "Reopen"
+    timeout: 15000
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Closed 1"
+    timeout: 15000
+- tapOn: "Closed 1"
+- assertVisible: "Phone made thread.*"
+- tapOn:
+    id: "workbench-message"
+- inputText: "Check the sign-in page"
+- tapOn: "Open a thread for it"
+- extendedWaitUntil:
+    visible: "Kind: New"
+    timeout: 20000
+- tapOn: "Workbench"
+- tapOn: "Search threads"
+- inputText: "tag:ios"
+- extendedWaitUntil:
+    visible: "Closed 1"
+    timeout: 10000
+- assertVisible: "Open 0"
+- takeScreenshot: f10-search

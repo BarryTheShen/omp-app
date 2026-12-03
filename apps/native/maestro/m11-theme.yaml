@@ -1,0 +1,32 @@
+# The look's theme on the phone: the check set the shared look's dark theme to Catppuccin Mocha. At launch the app reads
+# it, keeps its colours and reloads; Settings → App → Look then names it, and the screens are in its colours.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+# The reload after the look was read (within a few seconds of launch).
+- waitForAnimationToEnd:
+    timeout: 12000
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- takeScreenshot: theme-mocha-chat
+# The reload can come after "Chats" first shows, closing the drawer just opened (run 46826536840): opened again until
+# its Settings shows.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: "Chats"
+      - extendedWaitUntil:
+          visible: "Settings"
+          timeout: 5000
+- takeScreenshot: theme-mocha-drawer
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "Theme: Catppuccin Mocha"
+    timeout: 20000
+- takeScreenshot: theme-mocha-settings

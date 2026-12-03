@@ -1,0 +1,21 @@
+# A chat opens a Workbench thread (the fake model calls omp-app's thread_open tool).
+appId: app.ompapp.native
+---
+# Each flow starts from a fresh launch: the app opens into its newest chat.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: 'call_tool thread_open {"title":"Native check","kind":"task","text":"Check the **native** Workbench"}'
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+    optional: true
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 90000

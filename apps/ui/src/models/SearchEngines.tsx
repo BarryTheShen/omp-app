@@ -17,6 +17,7 @@ import {
   engineGroups,
   keylessNote,
   keyWords,
+  otherKeyWords,
   standingOf,
   testWords,
 } from "./search";
@@ -48,22 +49,6 @@ function Dot({ standing }: { readonly standing: EngineStanding | null }): ReactN
       className={`size-2 shrink-0 rounded-full ${standing === null ? "bg-l2" : DOTS[standing]}`}
     />
   );
-}
-
-/** Where a key that is not stored in omp comes from, and whether a key saved here takes its place (omp's order). */
-function otherKeyWords(engine: SearchEngine): string | null {
-  switch (engine.key?.from) {
-    case "environment":
-      return `Its key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
-    case "config":
-      return "Its key comes from omp's models.yml, which omp uses before a key saved here.";
-    case "runtime":
-      return "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.";
-    case "signed_in":
-      return "omp uses the sign-in before a key saved here.";
-    default:
-      return null;
-  }
 }
 
 /**

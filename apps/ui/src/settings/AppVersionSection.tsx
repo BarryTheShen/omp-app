@@ -3,16 +3,10 @@ import { APP_RELEASES, AppPort, type AppUpdates, isNewerRelease } from "@omp-app
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
-import { serverUpdate } from "./appUpdates";
+import { serverUpdate, versionWords } from "./appUpdates";
 
 /** How often an update under way is read again. */
 const FOLLOW_MS = 3_000;
-
-/** A version as said: a server run from its source says "dev" (`omp-app.ts`) or its package's "0.0.0" (`dev.ts`). */
-const versionWords = (version: string): string =>
-  version === "dev" || version === "0.0.0"
-    ? "a development build of omp-app"
-    : `omp-app ${version}`;
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);

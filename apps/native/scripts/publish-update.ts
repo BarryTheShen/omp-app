@@ -1,0 +1,113 @@
+/**
+ * Publishes the iPhone app's JavaScript as an update over the air, on the server's own computer: the server serves it
+ * (`packages/server/src/app-updates/route.ts`) to the paired phones whose installed build has the same runtime version.
+ *
+ *   bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--data <server data folder>]
+ *
+ * - The runtime version is the fingerprint of the app's native side (`expo-updates runtimeversion:resolve`); it must equal
+ *   the one in the installed .ipa (its Expo.plist), or the phone would never take the update: a change of native code
+ *   needs a new .ipa, and the script says so and stops.
+ * - `expo export` makes the bundle and assets, `expo config` the public config the manifest carries; both go into a new
+ *   folder `<data>/app-updates/<runtime>/<now, ms>/`, renamed into place whole, so the server never serves half of one.
+ * - The newest five updates of a runtime are kept; each publish is a line in `<data>/app-updates/publish.log`.
+ * Nothing goes over the network: the server signs each manifest with its key when it serves it.
+ */
+import { spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+const KEEP = 5;
+const app = resolve(import.meta.dir, "..");
+
+function flag(name: string): string | undefined {
+  const at = process.argv.indexOf(`--${name}`);
+  return at === -1 ? undefined : process.argv[at + 1];
+}
+
+function run(command: string, args: readonly string[], cwd = app): string {
+  const done = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (done.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} failed:\n${done.stderr || done.stdout}`);
+  }
+  return done.stdout;
+}
+
+/**
+ * The runtime version an installed build was made with: `EXUpdatesRuntimeVersion` in its Expo.plist, or, with the
+ * fingerprint policy, the file it names (`file:fingerprint` → `EXUpdates.bundle/fingerprint`, written at build time).
+ */
+function runtimeOfIpa(ipa: string): string {
+  const listing = run("unzip", ["-Z1", ipa]).split("\n");
+  const plist = listing.find((path) => /^Payload\/[^/]+\.app\/Expo\.plist$/.test(path));
+  if (plist === undefined)
+    throw new Error(`${ipa} has no Expo.plist: it was built without expo-updates.`);
+  const text = run("unzip", ["-p", ipa, plist]);
+  const value = /<key>EXUpdatesRuntimeVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(text)?.[1];
+  if (value === undefined) throw new Error(`${ipa}'s Expo.plist names no runtime version.`);
+  if (!value.startsWith("file:")) return value;
+  const file = `${plist.slice(0, -"Expo.plist".length)}EXUpdates.bundle/${value.slice("file:".length)}`;
+  if (!listing.includes(file)) throw new Error(`${ipa} has no ${file}, which its Expo.plist names.`);
+  return run("unzip", ["-p", ipa, file]).trim();
+}
+
+const ipa = flag("ipa");
+if (ipa === undefined) {
+  console.error("Name the installed build: --ipa <path to its .ipa>");
+  process.exit(2);
+}
+const data = resolve(
+  flag("data") ?? process.env.OMP_APP_DATA_DIR ?? join(homedir(), ".omp/agent/app"),
+);
+const updates = join(data, "app-updates");
+
+const resolved = JSON.parse(
+  run("bun", ["x", "expo-updates", "runtimeversion:resolve", "--platform", "ios"]),
+) as {
+  runtimeVersion: string;
+};
+const runtime = resolved.runtimeVersion;
+const installed = runtimeOfIpa(ipa);
+if (runtime !== installed) {
+  console.error(
+    `This code's native side (${runtime}) is not the installed build's (${installed}): native code changed since that ` +
+      "build, so it needs a new .ipa, not an update.",
+  );
+  process.exit(1);
+}
+
+mkdirSync(join(updates, runtime), { recursive: true });
+const staging = mkdtempSync(join(updates, runtime, ".publishing-"));
+try {
+  run("bun", ["x", "expo", "export", "--platform", "ios", "--output-dir", staging]);
+  writeFileSync(
+    join(staging, "expoConfig.json"),
+    run("bun", ["x", "expo", "config", "--type", "public", "--json"]),
+  );
+  const published = String(Date.now());
+  renameSync(staging, join(updates, runtime, published));
+  const commit = run("git", ["rev-parse", "--short", "HEAD"]).trim();
+  const dirty =
+    run("git", ["status", "--porcelain", "--", "."]).trim() === "" ? "" : " (with local changes)";
+  appendFileSync(
+    join(updates, "publish.log"),
+    `${new Date().toISOString()} runtime=${runtime} update=${published} commit=${commit}${dirty}\n`,
+  );
+  const kept = readdirSync(join(updates, runtime))
+    .filter((name) => /^\d+$/.test(name))
+    .sort((a, b) => Number(b) - Number(a));
+  for (const old of kept.slice(KEEP))
+    rmSync(join(updates, runtime, old), { recursive: true, force: true });
+  console.log(`Published update ${published} for runtime ${runtime} (commit ${commit}${dirty}).`);
+} catch (failure) {
+  rmSync(staging, { recursive: true, force: true });
+  throw failure;
+}

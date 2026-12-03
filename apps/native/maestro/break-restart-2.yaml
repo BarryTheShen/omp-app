@@ -1,0 +1,15 @@
+# Break it (2/2): after the server restarted, the app reconnects by itself and is idle again (the reply went on or
+# ended, depending on whether the chat outlived the restart), and a new message goes through (checked on the server).
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 150000
+- takeScreenshot: restart-after
+- tapOn:
+    id: "message-box"
+- inputText: "hello after restart"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "hello after restart"
+    timeout: 15000

@@ -75,6 +75,26 @@ describe("settings rows", () => {
     ]);
     expect(shown(extra, () => undefined, folderSets)).toBe(false);
     expect(shown(extra, () => undefined, none)).toBe(true);
+    // omp's other folder-only lists and the prediction alternatives (omp's `settings-ui.ts`), once unknown here.
+    const restricted = def({
+      key: "tools.restrictedFolders",
+      type: "array",
+      condition: "restrictedFoldersNotProject",
+    });
+    const restrictedInFolder: Entries = new Map([
+      ["tools.restrictedFolders", plain("tools.restrictedFolders", ["/x"], "project")],
+    ]);
+    expect(shown(restricted, () => undefined, restrictedInFolder)).toBe(false);
+    expect(shown(restricted, () => undefined, none)).toBe(true);
+    const alternatives = def({
+      key: "composer.predictionAlternatives",
+      type: "number",
+      condition: "composerPredictionsEnabled",
+    });
+    const predictions = (on: unknown) => (key: string) =>
+      key === "composer.predictions" ? on : undefined;
+    expect(shown(alternatives, predictions(false), none)).toBe(false);
+    expect(shown(alternatives, predictions(true), none)).toBe(true);
     expect(shown(def({ key: "x", condition: "someNewCondition" }), () => undefined, none)).toBe(
       true,
     );

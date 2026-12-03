@@ -5,7 +5,6 @@ import {
   McpConfigPort,
   type McpConfigServer,
 } from "@omp-app/contracts";
-import type { McpReauthResult } from "@omp-app/contracts/chat-host";
 import { Plus } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
@@ -23,6 +22,12 @@ import { Switch } from "@/components/ui/switch";
 import type { ChatController } from "../chat/controller";
 import { type McpSave, McpServerEditor } from "./McpServerEditor";
 import { reachWords } from "./mcpForm";
+import {
+  commandable,
+  MCP_KIND_WORDS as KIND_WORDS,
+  MCP_STATUS_WORDS,
+  signedInWords,
+} from "./mcpWords";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
@@ -35,25 +40,12 @@ const TOUCH = "max-sm:h-11 tablet:h-11";
 const STATUS: Readonly<
   Record<McpCommandServerSummary["status"], { readonly words: string | null; readonly dot: string }>
 > = {
-  // omp's `/mcp list` says only "configured" for a server that is on: its switch says that already.
-  configured: { words: null, dot: "bg-t4" },
-  connecting: { words: "connecting", dot: "bg-warn" },
-  ready: { words: "connected", dot: "bg-ok" },
-  error: { words: "failed", dot: "bg-bad" },
-  disabled: { words: "off", dot: "bg-t4" },
+  configured: { words: MCP_STATUS_WORDS.configured, dot: "bg-t4" },
+  connecting: { words: MCP_STATUS_WORDS.connecting, dot: "bg-warn" },
+  ready: { words: MCP_STATUS_WORDS.ready, dot: "bg-ok" },
+  error: { words: MCP_STATUS_WORDS.error, dot: "bg-bad" },
+  disabled: { words: MCP_STATUS_WORDS.disabled, dot: "bg-t4" },
 };
-
-const KIND_WORDS = { stdio: "Command", http: "HTTP", sse: "SSE" } as const;
-
-/** What a sign-in ended with, by the server's connection after it. */
-function signedInWords(name: string, status: McpReauthResult["status"]): string {
-  if (status === "connected") return `Signed in to ${name} again; it is connected.`;
-  if (status === "connecting") return `Signed in to ${name} again; it is connecting.`;
-  return `Signed in to ${name} again.`;
-}
-
-/** `/mcp` commands take no spaces in a name (`McpCommandServerName`); omp's files do. */
-const commandable = (name: string): boolean => !name.includes(" ");
 
 /**
  * omp's MCP servers in Settings → Tools (#16): every server in your MCP file and this folder's, each with how omp

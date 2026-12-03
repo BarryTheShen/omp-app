@@ -16,24 +16,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isImeEnter } from "../keys/ime";
 import type { SettingDef } from "./data";
+import { type Choice, choicesOf, segmented } from "./model";
 
 /** Saves a value, or `"unset"` takes the setting out of the file (omp's default again). */
 type Write = (value: ConfigWriteValue | "unset") => void;
-
-interface Choice {
-  readonly value: string;
-  readonly label: string;
-}
-
-/** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
-function choicesOf(def: SettingDef): readonly Choice[] {
-  return def.choices ?? (def.values ?? def.items ?? []).map((value) => ({ value, label: value }));
-}
-
-/** A control that takes the row's width, under its words (lists and JSON). */
-export function wide(def: SettingDef): boolean {
-  return !def.secret && (def.type === "array" || def.type === "record");
-}
 
 /** Esc in a field puts back the value in force, and keeps the settings open while it does. */
 function revertOnEscape(event: KeyboardEvent, changed: boolean, revert: () => void): void {
@@ -111,7 +97,7 @@ function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode
     if (next !== current)
       write({ secret: false, value: def.type === "number" ? Number(next) : next });
   };
-  if (choices.length <= 3 && choices.every((choice) => choice.label.length <= 14)) {
+  if (segmented(choices)) {
     return (
       <ToggleGroup
         aria-label={def.label}

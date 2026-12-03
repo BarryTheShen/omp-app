@@ -1,0 +1,38 @@
+# A failed request is one strip: "The request failed", a long error in four lines (all of it on a tap), Retry, Copy
+# error and Switch model, which opens the ＋ sheet with the model row. Ends on an ordinary chat (see break-hard).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "provider_failure_long strip"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "The request failed"
+    timeout: 120000
+- assertVisible: "Show all of it"
+- assertVisible: "Retry"
+- assertVisible: "Copy error"
+- takeScreenshot: f5-strip
+- tapOn: "Switch model"
+- extendedWaitUntil:
+    visible: "Model, .*"
+    timeout: 10000
+- takeScreenshot: f5-switch-model
+- swipe:
+    start: "50%,30%"
+    end: "50%,95%"
+    duration: 300
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "after the strip"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000

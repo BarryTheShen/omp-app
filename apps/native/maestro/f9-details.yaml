@@ -1,0 +1,87 @@
+# The chat's details: the chat menu opens them; each tab shows (Usage, Agents, Progress, Jobs, Workbench, Questions,
+# Files, Ports, Browser, Agent access; the tab bar brings each one chosen to its start, and the next ones into view);
+# /btw in the box asks a side question and opens it there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "details please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: ".*, chat menu"
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Todos"
+    timeout: 10000
+- assertVisible: "Set a goal…"
+- takeScreenshot: f9-progress
+- tapOn: "Usage"
+# The tab opens on this chat's figures; the accounts' windows are further down.
+- extendedWaitUntil:
+    visible: "In its context now"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Your accounts"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "This chat"
+    direction: UP
+- takeScreenshot: f9-usage
+- tapOn: "Agents"
+- assertVisible: "No subagents in this chat yet. omp starts them with its task tool."
+- tapOn: "Jobs"
+- extendedWaitUntil:
+    visible: "No background jobs"
+    timeout: 10000
+- assertVisible: "Pause all chats"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "No open thread in this chat."
+    timeout: 15000
+- takeScreenshot: f9-workbench
+- tapOn: "Questions"
+- extendedWaitUntil:
+    visible: "No side questions yet"
+    timeout: 15000
+- takeScreenshot: f9-questions
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "New file"
+    timeout: 15000
+- takeScreenshot: f9-files
+- tapOn: "Ports"
+- extendedWaitUntil:
+    visible: "(Started by your chats, or shared|This server can't share pages yet.*)"
+    timeout: 15000
+- takeScreenshot: f9-ports
+- tapOn: "Browser"
+- extendedWaitUntil:
+    visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
+    timeout: 15000
+- takeScreenshot: f9-browser
+- tapOn: "Agent access"
+- extendedWaitUntil:
+    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    timeout: 15000
+- takeScreenshot: f9-access
+- tapOn: "Close the details"
+- tapOn:
+    id: "message-box"
+- inputText: "/btw what did you say?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "All questions"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Copy answer"
+    timeout: 120000
+- takeScreenshot: f9-btw
+- tapOn: "Close the details"

@@ -1,0 +1,144 @@
+import type { AppClient, ConnectionState } from "@omp-app/client";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { resumed, stepDone, timeWith } from "./src/appTimes";
+import { lookForBundleUpdate } from "./src/bundleUpdates";
+import { connect } from "./src/connection";
+import { crumb, reportWith } from "./src/diagnostics";
+import { watchLink } from "./src/linkWatch";
+import { Navigator } from "./src/Navigator";
+import { PairScreen } from "./src/PairScreen";
+import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
+import { colors, themeMode } from "./src/theme";
+import { useThemeSync } from "./src/useThemeSync";
+
+export default function App() {
+  // undefined while the Keychain is read; null when the app is paired with no server.
+  const [server, setServer] = useState<SavedServer | null | undefined>(undefined);
+  // Why the app is back at pairing, when the server ended it (this iPhone removed there).
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadServer().then(
+      (saved) => {
+        setServer(saved);
+        // Saved before the background check: kept again, readable with the phone locked.
+        if (saved !== null) saveServer(saved).catch(() => undefined);
+      },
+      () => setServer(null),
+    );
+  }, []);
+
+  const paired = useCallback((next: SavedServer) => {
+    setNotice(null);
+    saveServer(next).then(
+      () => setServer(next),
+      () => setServer(next),
+    );
+  }, []);
+
+  const forget = useCallback((why: string | null = null) => {
+    setNotice(why);
+    forgetServer().finally(() => setServer(null));
+  }, []);
+
+  return (
+    // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.
+    <GestureHandlerRootView style={styles.app}>
+      <SafeAreaProvider>
+        {server === undefined || server === null ? (
+          <SafeAreaView style={styles.app}>
+            {server === undefined ? (
+              <ActivityIndicator style={styles.app} color={colors.muted} />
+            ) : (
+              <PairScreen onPaired={paired} notice={notice} />
+            )}
+          </SafeAreaView>
+        ) : (
+          <Connected server={server} onForget={forget} />
+        )}
+        <StatusBar style={themeMode() === "light" ? "dark" : "light"} />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+/** The link to a paired server, for as long as the app is paired with it. */
+function Connected({
+  server,
+  onForget,
+}: {
+  server: SavedServer;
+  onForget: (why?: string | null) => void;
+}) {
+  const [client, setClient] = useState<AppClient | null>(null);
+  const [state, setState] = useState<ConnectionState>("connecting");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    const next = connect(server);
+    timeWith(next);
+    reportWith(next);
+    setClient(next);
+    setState(next.connectionState);
+    const stop = next.onConnectionState((event) => {
+      if (event.refusal === "unpaired") {
+        onForget("This iPhone is no longer paired with the server. Pair it again.");
+        return;
+      }
+      if (event.state === "open") stepDone("connected");
+      crumb(`link ${event.state}${event.error ? `: ${event.error.message.slice(0, 80)}` : ""}`);
+      setState(event.state);
+      setProblem(event.error?.message ?? null);
+    });
+    // Each return from the background is timed as its own phase (`appTimes.ts`).
+    let away = false;
+    const watch = AppState.addEventListener("change", (now) => {
+      if (now === "background") away = true;
+      else if (now === "active" && away) {
+        away = false;
+        resumed();
+        lookForBundleUpdate();
+      }
+    });
+    return () => {
+      watch.remove();
+      stop();
+      next.dispose();
+    };
+  }, [server, onForget]);
+
+  const askToForget = useCallback(() => {
+    Alert.alert(
+      new URL(server.origin).host,
+      "Forget this server? The app pairs again before it can reach it.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Forget", style: "destructive", onPress: () => onForget() },
+      ],
+    );
+  }, [server, onForget]);
+
+  // The link checked when the app comes back to the front and every 30 s while it is there (`linkWatch.ts`).
+  useEffect(() => (client === null ? undefined : watchLink(client)), [client]);
+  // The look every device shares picks the theme; a new one shows after a reload (`useThemeSync`).
+  useThemeSync(client, server.origin);
+
+  if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
+  return (
+    <Navigator
+      client={client}
+      state={state}
+      problem={problem}
+      origin={server.origin}
+      onForget={askToForget}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  app: { flex: 1, backgroundColor: colors.background },
+});

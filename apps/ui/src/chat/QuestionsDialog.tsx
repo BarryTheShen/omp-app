@@ -11,55 +11,26 @@ import { KEYS, keycap } from "../keys/table";
 import { useSidewaysRow } from "../sidewaysRow";
 import { matchesHotkey } from "../tour/keys";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
-
-type Question = AskDialog["questions"][number];
-
-/** What is chosen for one question: its options, a typed answer (Other…), and a note on the answer. */
-interface Chosen {
-  readonly picked: readonly string[];
-  /** The typed answer; undefined while Other… is not chosen. */
-  readonly typed: string | undefined;
-  /** The note; undefined while there is none. */
-  readonly note: string | undefined;
-}
-
-const NONE: Chosen = { picked: [], typed: undefined, note: undefined };
+import {
+  type AskQuestion,
+  answerSummary,
+  askAnswer,
+  type Chosen,
+  canSubmitAsk,
+  clock,
+  goOnStep,
+  isAnswered,
+  NOTHING_CHOSEN,
+  questionName,
+  reviewLine,
+  useSecondsLeft,
+} from "./asks";
 
 /** The radio value of Other…: no option of omp's can have it, as omp reserves its own rows' labels. */
 const OTHER = "\u0000other";
 
 /** A choice's row, all of it its target: on a phone 44 px for one line (#2816), the mark beside its first line. */
 const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
-
-const answered = (chosen: Chosen | undefined): boolean =>
-  chosen !== undefined && (chosen.picked.length > 0 || (chosen.typed ?? "").trim() !== "");
-
-/** A question's name on its tab and in Review, as omp names it: its header, else its id, else Q1, Q2… */
-const tabName = (question: Question, index: number): string =>
-  question.header?.trim() || question.id.trim() || `Q${index + 1}`;
-
-/** An answer in a few words for Review: the options chosen and the typed answer, or Unanswered. */
-function summary(chosen: Chosen): string {
-  const parts = [...chosen.picked];
-  const typed = chosen.typed?.trim();
-  if (typed) parts.push(typed);
-  return parts.length === 0 ? "Unanswered" : parts.join(", ");
-}
-
-/** Seconds left of omp's Ask Timeout, counted from when the questions showed; undefined without one. */
-export function useSecondsLeft(timeout: number | undefined): number | undefined {
-  const [deadline] = useState(() => (timeout === undefined ? undefined : Date.now() + timeout));
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [deadline]);
-  return deadline === undefined ? undefined : Math.max(0, Math.ceil((deadline - now) / 1000));
-}
-
-export const clock = (seconds: number): string =>
-  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /**
  * omp's questions (#2795), as omp's own question dialog asks them: one question at a time, a tab for each and a Review
@@ -89,7 +60,9 @@ export function QuestionsDialog({
   /** The Review tab's index; with one question there is none. */
   const reviewTab = count > 1 ? count : null;
   const [tab, setTab] = useState(0);
-  const [chosen, setChosen] = useState<readonly Chosen[]>(() => questions.map(() => NONE));
+  const [chosen, setChosen] = useState<readonly Chosen[]>(() =>
+    questions.map(() => NOTHING_CHOSEN),
+  );
   const [highlight, setHighlight] = useState<readonly number[]>(() =>
     questions.map((question) => question.recommended ?? 0),
   );
@@ -131,29 +104,13 @@ export function QuestionsDialog({
   };
 
   /** Sends `all`: the answers as chosen, or as a keystroke has just chosen them (state not yet on screen). */
-  const submit = (all: readonly Chosen[] = chosen): void =>
-    onAnswer({
-      answers: questions.map((question, index) => {
-        const current = all[index] ?? NONE;
-        const typed = current.typed?.trim();
-        const note = current.note?.trim();
-        return {
-          id: question.id,
-          selectedOptions: [...current.picked],
-          ...(typed ? { customInput: typed } : {}),
-          ...(note ? { note } : {}),
-        };
-      }),
-    });
+  const submit = (all: readonly Chosen[] = chosen): void => onAnswer(askAnswer(questions, all));
 
   const skip = (): void => onAnswer({ cancelled: true });
 
-  const onLastStep = tab === reviewTab || (reviewTab === null && tab === count - 1);
+  const onLastStep = goOnStep(questions, chosen, tab).last;
   /** A lone single-answer question needs an answer: sent empty, omp reads it as skipped. */
-  const canSubmit = (all: readonly Chosen[] = chosen): boolean => {
-    const only = questions[0];
-    return !(count === 1 && only !== undefined && only.multi !== true && !answered(all[0]));
-  };
+  const canSubmit = (all: readonly Chosen[] = chosen): boolean => canSubmitAsk(questions, all);
 
   /** Next, or Submit on the last question and on Review. */
   const primary = (all: readonly Chosen[] = chosen): void => {
@@ -162,12 +119,11 @@ export function QuestionsDialog({
   };
 
   /** The question on screen has no answer yet: the button to go on skips it (#2804), a lone question too. */
-  const skipsThis = tab < count && !answered(chosen[tab]);
+  const goOnLabel = goOnStep(questions, chosen, tab).label;
   const goOn = (): void => {
-    if (skipsThis && onLastStep) skip();
+    if (goOnLabel === "Skip" && onLastStep) skip();
     else primary();
   };
-  const goOnLabel = skipsThis ? "Skip" : onLastStep ? "Submit" : "Next";
 
   /** A single answer's option chosen: the answers with it, which the caller may send at once. */
   const choose = (index: number, label: string): readonly Chosen[] => {
@@ -340,10 +296,10 @@ export function QuestionsDialog({
             aria-label="Questions"
             className="row-scroll flex shrink-0 gap-1 border-b border-l2 px-2 pt-1.5"
           >
-            {[...questions.map((question, index) => tabName(question, index)), "Review"].map(
+            {[...questions.map((question, index) => questionName(question, index)), "Review"].map(
               (name, index) => {
                 const selected = index === tab;
-                const done = index < count && answered(chosen[index]);
+                const done = index < count && isAnswered(chosen[index]);
                 return (
                   <button
                     // biome-ignore lint/suspicious/noArrayIndexKey: the questions' order is their identity
@@ -368,7 +324,7 @@ export function QuestionsDialog({
         )}
         <div
           role="tabpanel"
-          aria-label={current === undefined ? "Review" : tabName(current, tab)}
+          aria-label={current === undefined ? "Review" : questionName(current, tab)}
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-3"
         >
           {current === undefined ? (
@@ -377,7 +333,7 @@ export function QuestionsDialog({
             <QuestionBody
               key={tab}
               question={current}
-              chosen={chosen[tab] ?? NONE}
+              chosen={chosen[tab] ?? NOTHING_CHOSEN}
               highlight={highlight[tab] ?? 0}
               lone={reviewTab === null}
               onHighlight={(at) =>
@@ -464,7 +420,7 @@ function QuestionBody({
   onNote,
   onRemoveNote,
 }: {
-  readonly question: Question;
+  readonly question: AskQuestion;
   readonly chosen: Chosen;
   readonly highlight: number;
   /** The only question: its header shows above it, as there are no tabs. */
@@ -629,25 +585,22 @@ function Review({
   readonly chosen: readonly Chosen[];
   readonly onOpen: (index: number) => void;
 }): ReactNode {
-  const unanswered = questions.filter((_, index) => !answered(chosen[index])).length;
+  const { unanswered, words } = reviewLine(questions, chosen);
   return (
     <>
       <p className="text-sm">
         {unanswered === 0 ? (
-          <span className="text-t2">All answered · Submit sends them</span>
+          <span className="text-t2">{words}</span>
         ) : (
           <>
             <span className="text-warn-ink">{unanswered} unanswered</span>
-            <span className="text-t2">
-              {" "}
-              · Submit still sends {unanswered === questions.length ? "the questions" : "the rest"}
-            </span>
+            <span className="text-t2"> · {words}</span>
           </>
         )}
       </p>
       <dl className="flex flex-col gap-1.5">
         {questions.map((question, index) => {
-          const current = chosen[index] ?? NONE;
+          const current = chosen[index] ?? NOTHING_CHOSEN;
           const note = current.note?.trim();
           return (
             <div key={question.id} className="flex min-w-0 flex-col">
@@ -657,13 +610,13 @@ function Review({
                   className="text-left text-xs wrap-anywhere text-t3 hover:text-t1"
                   onClick={() => onOpen(index)}
                 >
-                  {tabName(question, index)}: {question.question}
+                  {questionName(question, index)}: {question.question}
                 </button>
               </dt>
               <dd
-                className={cn("wrap-anywhere text-sm", answered(current) ? "text-t1" : "text-t3")}
+                className={cn("wrap-anywhere text-sm", isAnswered(current) ? "text-t1" : "text-t3")}
               >
-                {summary(current)}
+                {answerSummary(current)}
                 {note && <span className="text-t3"> · note: {note}</span>}
               </dd>
             </div>

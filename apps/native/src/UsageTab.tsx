@@ -1,0 +1,749 @@
+/**
+ * The chat's usage, as the omp app's Usage tab shows it: this chat's numbers (how full its context is, the whole chat
+ * from omp's statistics, what is in its context now, its tokens, the last reply's speed), its usage pause and its own
+ * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats; the dashboard shows
+ * them too).
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  ChatSessionPort,
+  type StatsChat,
+  USAGE_PAUSE_DEFAULT_PERCENT,
+  type UsageLimitProvider,
+  UsageLimitStore,
+  type UsageLimitsResult,
+  type UsageLimitWindow,
+  type UsageSharesResult,
+} from "@omp-app/contracts";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { percentOf } from "../../ui/src/dashboard/usageControl";
+import { follow } from "../../ui/src/follow";
+import {
+  barPercent,
+  combinedShare,
+  limitTone,
+  partWords,
+  resetsInWords,
+  spendWords,
+} from "../../ui/src/panels/usage/usage-words";
+import type { NativeChat } from "./chat";
+import { colors } from "./theme";
+
+/** How often the chat's numbers are read again while its turn runs. */
+const DURING_TURN_EVERY_MS = 10_000;
+/** How often its whole history is read again while its turn runs (each read has omp's statistics read the chats). */
+const WHOLE_DURING_TURN_EVERY_MS = 60_000;
+/** The whole chat is read once more this long after the read at a turn's end (omp's statistics may be a turn behind). */
+const WHOLE_AFTER_TURN_AGAIN_MS = 20_000;
+/** A chat's own budget, as the web app offers it first (`UsagePanel.tsx`). */
+const BUDGET_DEFAULT_PERCENT = 40;
+const CLOCK_EVERY_MS = 60_000;
+
+const say = (failure: unknown): string =>
+  failure instanceof Error ? failure.message : String(failure);
+const count = (value: number): string => value.toLocaleString();
+/** A big number in brief: 545.6K, 14.6M. */
+const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+type ChatUsage = Awaited<ReturnType<NativeChat["usage"]>>;
+
+export function UsageTab({ chat }: { chat: NativeChat }) {
+  return (
+    <>
+      <Section title="This chat">
+        <ChatUsageSection chat={chat} />
+      </Section>
+      <Section title="Pause at the limit">
+        <UsagePauseSection chat={chat} />
+      </Section>
+      <Section title="Its own budget">
+        <UsageBudgetSection chat={chat} />
+      </Section>
+      <Section title="Your accounts">
+        <AccountsSection client={chat.client} />
+      </Section>
+    </>
+  );
+}
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+/** A list of figures under a heading, as the web app's `Numbers`; rows that are `false` are left out. */
+function Numbers({
+  title,
+  rows,
+  note,
+}: {
+  title: string;
+  rows: readonly (readonly [string, string] | false)[];
+  note?: string;
+}) {
+  return (
+    <View style={styles.numbers}>
+      <Text style={styles.numbersTitle}>{title}</Text>
+      {rows.map((row) =>
+        row === false ? null : (
+          <View key={row[0]} style={styles.figure}>
+            <Text style={styles.figureName}>{row[0]}</Text>
+            <Text style={styles.figureValue}>{row[1]}</Text>
+          </View>
+        ),
+      )}
+      {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
+    </View>
+  );
+}
+
+export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warning" | "danger" }) {
+  const color =
+    tone === "danger" ? colors.danger : tone === "warning" ? colors.warning : colors.accent;
+  return (
+    <View style={styles.track}>
+      <View style={[styles.fill, { width: `${barPercent(percent)}%`, backgroundColor: color }]} />
+    </View>
+  );
+}
+
+/** The chat's numbers: read when shown, every 10 s while a turn runs, and when the turn ends or the model changes. */
+function ChatUsageSection({ chat }: { chat: NativeChat }) {
+  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  const live = snapshot.phase === "live";
+  const working = snapshot.working;
+  const model = snapshot.model === null ? "" : `${snapshot.model.provider}/${snapshot.model.id}`;
+  const [usage, setUsage] = useState<ChatUsage | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed model is read again too
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      chat
+        .usage()
+        .then(
+          (found) => {
+            if (!alive) return;
+            setUsage(found);
+            setProblem(null);
+          },
+          (failure: unknown) =>
+            alive && setProblem(`Could not read this chat's usage: ${say(failure)}`),
+        )
+        .finally(() => {
+          reading = false;
+        });
+    };
+    read();
+    const timer = working ? setInterval(read, DURING_TURN_EVERY_MS) : undefined;
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [chat, live, working, model]);
+  const whole = useWholeChat(chat, usage?.stats.sessionFile, working);
+  if (usage === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
+  const { stats, tokensPerSecond } = usage;
+  const context = stats.contextUsage;
+  const premium = Math.round((stats.premiumRequests + Number.EPSILON) * 100) / 100;
+  return (
+    <>
+      {context === undefined ? null : (
+        <View
+          style={styles.gauge}
+          accessibilityLabel={`Context used: ${context.percent.toFixed(1)}%`}
+        >
+          <View style={styles.figure}>
+            <Text style={styles.text}>Context</Text>
+            <Text style={styles.text}>{context.percent.toFixed(1)}%</Text>
+          </View>
+          <Bar percent={context.percent} tone="normal" />
+          <Text style={styles.note}>
+            {short.format(context.tokens)} of {short.format(context.contextWindow)} tokens in the
+            model's window
+          </Text>
+        </View>
+      )}
+      {stats.sessionFile === undefined || stats.sessionFile === "" ? null : (
+        <WholeChatNumbers whole={whole} />
+      )}
+      <Numbers
+        title="In its context now"
+        rows={[
+          stats.cost > 0 && ["Spent", spendWords(stats.cost)],
+          premium > 0 && ["Premium requests", premium.toLocaleString()],
+          ["Your messages", count(stats.userMessages)],
+          ["omp's replies", count(stats.assistantMessages)],
+          ["Tool calls", count(stats.toolCalls)],
+        ]}
+      />
+      <Numbers
+        title="Tokens in its context now"
+        rows={[
+          ["New input", short.format(stats.tokens.input)],
+          stats.tokens.cacheRead > 0 && [
+            "Read from the cache",
+            short.format(stats.tokens.cacheRead),
+          ],
+          stats.tokens.cacheWrite > 0 && [
+            "Written to the cache",
+            short.format(stats.tokens.cacheWrite),
+          ],
+          ["Output", short.format(stats.tokens.output)],
+        ]}
+        {...(stats.tokens.cacheRead > 0
+          ? {
+              note: "Each reply sends the conversation to the model again; what it had before comes from the cache, which costs less than new input. So the cache's count grows with every reply.",
+            }
+          : {})}
+      />
+      {tokensPerSecond === null ? null : (
+        <Numbers
+          title="Last reply"
+          rows={[["Speed", `${tokensPerSecond.toFixed(1)} tokens a second`]]}
+        />
+      )}
+      <Text style={styles.note}>
+        In its context now: omp's /session figures. When omp compacts a chat, a summary takes the
+        place of its older messages; the whole chat still counts them.
+      </Text>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </>
+  );
+}
+
+type WholeChat = { readonly chat: StatsChat | null } | { readonly problem: string };
+
+/** The chat's whole history from omp's statistics: read when shown, every minute while a turn runs, and after it ends. */
+function useWholeChat(
+  chat: NativeChat,
+  file: string | undefined,
+  working: boolean,
+): WholeChat | undefined {
+  const [read, setRead] = useState<{ readonly file: string; readonly whole: WholeChat } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (file === undefined || file === "") return;
+    let alive = true;
+    let reading = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const readWhole = (then?: () => void) => {
+      if (reading) return;
+      reading = true;
+      chat
+        .wholeChat(file)
+        .then(
+          (found) => alive && setRead({ file, whole: { chat: found } }),
+          (failure: unknown) => alive && setRead({ file, whole: { problem: say(failure) } }),
+        )
+        .finally(() => {
+          reading = false;
+          if (alive) then?.();
+        });
+    };
+    readWhole(
+      working
+        ? undefined
+        : () => {
+            again = setTimeout(() => readWhole(), WHOLE_AFTER_TURN_AGAIN_MS);
+          },
+    );
+    const timer = working ? setInterval(() => readWhole(), WHOLE_DURING_TURN_EVERY_MS) : undefined;
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      clearTimeout(again);
+    };
+  }, [chat, file, working]);
+  return read !== null && read.file === file ? read.whole : undefined;
+}
+
+function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
+  const title = "The whole chat";
+  if (whole === undefined) return <Numbers title={title} rows={[]} note="Counting…" />;
+  if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
+  const { chat } = whole;
+  if (chat === null)
+    return (
+      <Numbers title={title} rows={[]} note="omp's statistics hold nothing of this chat yet." />
+    );
+  const unpriced =
+    chat.unpriced === 0
+      ? ""
+      : `; ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are left out`;
+  return (
+    <Numbers
+      title={title}
+      rows={[
+        ["Spent", spendWords(chat.cost)],
+        ["omp's replies", count(chat.requests)],
+        ["Tool calls", count(chat.toolCalls)],
+        chat.subagents > 0 && ["Subagents", count(chat.subagents)],
+        ["Tokens", short.format(chat.tokens)],
+      ]}
+      note={`With its subagents, as omp's statistics count it${unpriced}.`}
+    />
+  );
+}
+
+/** A switch and a percent, as the usage pause and the budget take them. */
+function PercentSetting({
+  label,
+  fieldLabel,
+  on,
+  shown,
+  disabled,
+  onSwitch,
+  onType,
+  onCommit,
+}: {
+  label: string;
+  fieldLabel: string;
+  on: boolean;
+  shown: string;
+  disabled: boolean;
+  onSwitch: (on: boolean) => void;
+  onType: (text: string) => void;
+  onCommit: () => void;
+}) {
+  return (
+    <>
+      <View style={styles.figure}>
+        <Text style={[styles.text, styles.grow]}>{label}</Text>
+        <Switch
+          value={on}
+          disabled={disabled}
+          onValueChange={onSwitch}
+          accessibilityLabel={label}
+          trackColor={{ true: colors.accent, false: colors.border }}
+        />
+      </View>
+      <View style={styles.percentRow}>
+        <Text style={styles.muted}>At</Text>
+        <TextInput
+          style={styles.percent}
+          value={shown}
+          editable={!disabled}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          accessibilityLabel={fieldLabel}
+          onChangeText={onType}
+          onBlur={onCommit}
+          onSubmitEditing={onCommit}
+        />
+        <Text style={[styles.muted, styles.grow]}>% of its provider's 5-hour window</Text>
+      </View>
+    </>
+  );
+}
+
+function UsagePauseSection({ chat }: { chat: NativeChat }) {
+  const usagePause = useSyncExternalStore(
+    chat.store.subscribe,
+    () => chat.store.getSnapshot().usagePause,
+  );
+  const saved = chat.threadId !== null;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const marked = usagePause !== null && usagePause.percent !== null;
+  const shown = draft ?? String(usagePause?.percent ?? USAGE_PAUSE_DEFAULT_PERCENT);
+  const set = (percent: number | null) => {
+    setBusy(true);
+    setProblem(null);
+    chat
+      .setUsagePause(percent)
+      .then(
+        () => setDraft(null),
+        (failure: unknown) => setProblem(`Not set: ${say(failure)}`),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <PercentSetting
+        label="Pause this chat at its usage limit"
+        fieldLabel="Pause at this percent"
+        on={marked}
+        shown={shown}
+        disabled={!saved || busy}
+        onSwitch={(on) => {
+          if (!on) return set(null);
+          const percent = percentOf(shown);
+          if (percent === null) setProblem("Type a whole number from 1 to 100.");
+          else set(percent);
+        }}
+        onType={(text) => {
+          setDraft(text);
+          setProblem(null);
+        }}
+        onCommit={() => {
+          if (draft === null) return;
+          const percent = percentOf(draft);
+          if (percent === null) setProblem("Type a whole number from 1 to 100.");
+          else if (marked && percent !== usagePause.percent) set(percent);
+          else if (marked) setDraft(null);
+        }}
+      />
+      <Text style={styles.note}>
+        There, its agents hold at their next step, as with /pause, and the chat goes on when the
+        window resets.
+      </Text>
+      {usagePause?.hold != null && !budgetHold(usagePause.hold) ? (
+        <Text style={styles.warn}>
+          Paused {holdLimitWords(usagePause.percent, usagePause.hold)} ·{" "}
+          {holdResumeWords(usagePause.percent, usagePause.hold)}
+        </Text>
+      ) : null}
+      {saved ? null : (
+        <Text style={styles.note}>Send a first message, then this chat can be marked.</Text>
+      )}
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </>
+  );
+}
+
+function UsageBudgetSection({ chat }: { chat: NativeChat }) {
+  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  const saved = chat.threadId !== null;
+  const provider = snapshot.model?.provider ?? null;
+  const hold = snapshot.usagePause?.hold ?? null;
+  const [shares, setShares] = useState<UsageSharesResult | null>(null);
+  const [budget, setBudget] = useState<number | null | undefined>(undefined);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const readParts = () =>
+      chat.usageShares().then(
+        (read) => alive && setShares(read),
+        (failure: unknown) => alive && setProblem(say(failure)),
+      );
+    void readParts();
+    chat.usageBudgets().then(
+      (read) =>
+        alive &&
+        setBudget(read.budgets.find((each) => each.threadId === chat.threadId)?.percent ?? null),
+      (failure: unknown) => alive && setProblem(say(failure)),
+    );
+    const stop = chat.followLimits(() => void readParts());
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [chat]);
+  const window =
+    provider === null ? undefined : shares?.providers.find((each) => each.providerId === provider);
+  const part = window?.chats.find((each) => each.threadId === chat.threadId);
+  const set = budget !== undefined && budget !== null;
+  const shown = draft ?? String(budget ?? BUDGET_DEFAULT_PERCENT);
+  const save = (percent: number | null) => {
+    setBusy(true);
+    setProblem(null);
+    chat
+      .setUsageBudget(percent)
+      .then(
+        () => {
+          setBudget(percent);
+          setDraft(null);
+        },
+        (failure: unknown) => setProblem(`Not set: ${say(failure)}`),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      {saved && provider !== null && shares !== null ? (
+        <Text style={styles.text}>
+          {window === undefined
+            ? `No reading of ${provider}'s 5-hour window yet: the part counts from the next one.`
+            : part === undefined
+              ? `No part of ${provider}'s 5-hour window counted for this chat yet.`
+              : `This chat used about ${partWords(part.share)} of ${provider}'s 5-hour window (${spendWords(part.cost)}).`}
+        </Text>
+      ) : null}
+      <PercentSetting
+        label="Pause this chat after its own part"
+        fieldLabel="Pause after this chat's own percent"
+        on={set}
+        shown={shown}
+        disabled={!saved || busy || budget === undefined}
+        onSwitch={(on) => {
+          if (!on) return save(null);
+          const percent = percentOf(shown);
+          if (percent === null) setProblem("Type a whole number from 1 to 100.");
+          else save(percent);
+        }}
+        onType={(text) => {
+          setDraft(text);
+          setProblem(null);
+        }}
+        onCommit={() => {
+          if (draft === null) return;
+          const percent = percentOf(draft);
+          if (percent === null) setProblem("Type a whole number from 1 to 100.");
+          else if (set && percent !== budget) save(percent);
+          else if (set) setDraft(null);
+        }}
+      />
+      <Text style={styles.note}>
+        Its part is an estimate: the window's growth between the app's readings, split by what each
+        chat spent. There its agents hold at their next step, as with /pause, and it goes on when
+        the window resets.
+      </Text>
+      {hold !== null && budgetHold(hold) ? (
+        <Text style={styles.warn}>
+          Paused at its own {budget ?? ""}% · {holdResumeWords(null, hold)}
+        </Text>
+      ) : null}
+      {saved ? null : (
+        <Text style={styles.note}>Send a first message, then this chat can have a budget.</Text>
+      )}
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </>
+  );
+}
+
+/**
+ * Your accounts' usage limits, followed as omp reads them again; `now` moves every minute, so "resets in" words stay
+ * true.
+ */
+export function useLimits(client: AppClient): {
+  result: UsageLimitsResult | null;
+  problem: string | null;
+  now: Date;
+} {
+  const [result, setResult] = useState<UsageLimitsResult | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let alive = true;
+    const show = (found: UsageLimitsResult) => {
+      if (!alive) return;
+      setResult(found);
+      setProblem(null);
+      setNow(new Date());
+    };
+    const stop = follow(client.subscribe(UsageLimitStore, "changed"), show);
+    client
+      .port(UsageLimitStore)
+      .read({})
+      .then(show)
+      .catch(
+        (failure: unknown) =>
+          alive && setProblem(`Could not read your accounts' usage: ${say(failure)}`),
+      );
+    const timer = setInterval(() => setNow(new Date()), CLOCK_EVERY_MS);
+    return () => {
+      alive = false;
+      stop();
+      clearInterval(timer);
+    };
+  }, [client]);
+  return { result, problem, now };
+}
+
+/** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
+export function AccountsSection({ client }: { client: AppClient }) {
+  const { result, problem, now } = useLimits(client);
+  if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
+  if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
+  const fetched = new Date(result.fetchedAt);
+  return (
+    <>
+      {result.providers.length === 0 ? (
+        <Text style={styles.muted}>omp reports no usage limits for your accounts.</Text>
+      ) : null}
+      {result.providers.map((provider) => (
+        <ProviderLimits key={provider.providerId} client={client} provider={provider} now={now} />
+      ))}
+      {Number.isNaN(fetched.getTime()) ? null : (
+        <Text style={styles.note}>
+          Updated {fetched.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </Text>
+      )}
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </>
+  );
+}
+
+function ProviderLimits({
+  client,
+  provider,
+  now,
+}: {
+  client: AppClient;
+  provider: UsageLimitProvider;
+  now: Date;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pausing, setPausing] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const accounts = provider.accounts ?? [];
+  const pause = (paused: boolean) => {
+    setPausing(true);
+    setSaid(null);
+    client
+      .port(ChatSessionPort)
+      .pauseProvider({ providerId: provider.providerId, paused })
+      .then(
+        ({ chats }) =>
+          setSaid(
+            chats === 0
+              ? `No chat runs on ${provider.providerId} now.`
+              : `${paused ? "Paused" : "Continued"} ${chats === 1 ? "1 chat" : `${chats} chats`}.`,
+          ),
+        (failure: unknown) => setSaid(`Not done: ${say(failure)}`),
+      )
+      .finally(() => setPausing(false));
+  };
+  return (
+    <View style={styles.provider}>
+      <View style={styles.figure}>
+        <Text style={[styles.providerName, styles.grow]} numberOfLines={1}>
+          {provider.providerId}
+        </Text>
+        {accounts.length > 1 ? (
+          <Pressable accessibilityRole="button" onPress={() => setOpen(!open)} hitSlop={8}>
+            <Text style={styles.link}>{open ? "Hide each account" : "Each account"}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {provider.windows.map((window) => (
+        <LimitBar key={window.label} name={provider.providerId} window={window} now={now} />
+      ))}
+      <View style={styles.buttons}>
+        <Button label="Pause chats" disabled={pausing} onPress={() => pause(true)} />
+        <Button label="Continue chats" disabled={pausing} onPress={() => pause(false)} />
+      </View>
+      {said === null ? null : <Text style={styles.note}>{said}</Text>}
+      {open
+        ? accounts.map((account) => (
+            <View key={account.label} style={styles.account}>
+              <Text style={styles.accountName}>{account.label}</Text>
+              {account.windows.map((window) => (
+                <LimitBar
+                  key={window.label}
+                  name={`${provider.providerId} ${account.label}`}
+                  window={{ ...window, accounts: 1 }}
+                  now={now}
+                />
+              ))}
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
+
+/** One usage window: the share used, and when it resets; a window two or more accounts report reads combined. */
+function LimitBar({ name, window, now }: { name: string; window: UsageLimitWindow; now: Date }) {
+  const combined = combinedShare(window);
+  const percent = combined?.percent ?? window.usedPercent;
+  const known = Number.isFinite(percent);
+  const percentText = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
+  const reset = resetsInWords(window.resetsAt, now);
+  const below =
+    combined !== null
+      ? `${combined.left} · ${reset} for the fullest`
+      : window.accounts > 1
+        ? `${reset} (the fullest of ${window.accounts} accounts)`
+        : reset;
+  return (
+    <View
+      style={styles.limit}
+      accessibilityLabel={`${name}, ${window.label.toLowerCase()} limit: ${percentText}, ${below}`}
+    >
+      <View style={styles.figure}>
+        <Text style={styles.text}>{window.label}</Text>
+        <Text style={styles.text}>{percentText}</Text>
+      </View>
+      <Bar percent={percent} tone={limitTone(percent)} />
+      <Text style={styles.note}>{below}</Text>
+    </View>
+  );
+}
+
+function Button({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.button, (pressed || disabled) && styles.pressed]}
+    >
+      <Text style={styles.buttonText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: {
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  sectionTitle: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  text: { color: colors.text, fontSize: 14 },
+  muted: { color: colors.muted, fontSize: 14 },
+  note: { color: colors.muted, fontSize: 12 },
+  warn: { color: colors.warning, fontSize: 13 },
+  problem: { color: colors.danger, fontSize: 13 },
+  grow: { flex: 1 },
+  gauge: { gap: 6 },
+  numbers: { gap: 4 },
+  numbersTitle: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  figure: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  figureName: { color: colors.muted, fontSize: 14 },
+  figureValue: { color: colors.text, fontSize: 14, fontVariant: ["tabular-nums"] },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden" },
+  fill: { height: 6, borderRadius: 3 },
+  percentRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  percent: {
+    width: 64,
+    textAlign: "right",
+    color: colors.text,
+    fontSize: 15,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+  },
+  provider: { gap: 8, paddingVertical: 4 },
+  providerName: { color: colors.text, fontSize: 14, fontWeight: "600" },
+  link: { color: colors.accent, fontSize: 13 },
+  limit: { gap: 4 },
+  account: { gap: 6, paddingLeft: 12, borderLeftWidth: 1, borderLeftColor: colors.border },
+  accountName: { color: colors.muted, fontSize: 12, fontWeight: "600" },
+  buttons: { flexDirection: "row", gap: 8 },
+  button: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+  },
+  pressed: { opacity: 0.6 },
+  buttonText: { color: colors.text, fontSize: 14, fontWeight: "500" },
+});

@@ -1,13 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type SpeechLanguage,
-  type SpeechServer,
-  type SpeechServerApi,
-  type SpeechServerInput,
-  type SpeechSettings,
-  type SpeechTestResult,
-  SpeechToTextPort,
-} from "@omp-app/contracts";
+import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
 import { Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,50 +14,17 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { canCapture } from "../voice/capture";
 import { RecentRecordings } from "../voice/RecentRecordings";
+import {
+  APIS,
+  type Draft,
+  draftOf,
+  inputOf,
+  KEEP,
+  LANGUAGES,
+  newDraft,
+  SERVERS_MAX,
+} from "../voice/serverDrafts";
 import { useVoiceSettings } from "../voice/useVoice";
-
-const LANGUAGES: readonly { value: SpeechLanguage; label: string }[] = [
-  { value: "auto", label: "Any language" },
-  { value: "zh-en", label: "Chinese and English (mixed)" },
-  { value: "zh", label: "Chinese" },
-  { value: "en", label: "English" },
-];
-const APIS: readonly { value: SpeechServerApi; label: string }[] = [
-  { value: "chat-audio", label: "Chat with audio (llama.cpp)" },
-  { value: "transcriptions", label: "Transcriptions (vLLM, OpenAI)" },
-];
-const KEEP: readonly { value: string; label: string }[] = [
-  { value: "7", label: "7 days" },
-  { value: "14", label: "14 days" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
-];
-
-/** A server being edited: its fields, and a key typed in (empty keeps the kept one). */
-interface Draft {
-  readonly id: string;
-  readonly name: string;
-  readonly url: string;
-  readonly api: SpeechServerApi;
-  readonly model: string;
-  readonly hasKey: boolean;
-  readonly key: string;
-  readonly removeKey: boolean;
-}
-
-const draftOf = (server: SpeechServer): Draft => ({ ...server, key: "", removeKey: false });
-
-function inputOf(draft: Draft): SpeechServerInput {
-  const { id, name, url, api, model } = draft;
-  return {
-    id,
-    name: name.trim() === "" ? id : name.trim(),
-    url: url.trim(),
-    api,
-    model: model.trim(),
-    ...(draft.key !== "" ? { key: draft.key } : draft.removeKey ? { key: null } : {}),
-  };
-}
 
 function Choice<T extends string>({
   label,
@@ -278,22 +237,8 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
             type="button"
             size="sm"
             variant="outline"
-            disabled={servers.length >= 4}
-            onClick={() =>
-              setDrafts([
-                ...servers,
-                {
-                  id: crypto.randomUUID().slice(0, 8),
-                  name: "",
-                  url: "",
-                  api: "chat-audio",
-                  model: "",
-                  hasKey: false,
-                  key: "",
-                  removeKey: false,
-                },
-              ])
-            }
+            disabled={servers.length >= SERVERS_MAX}
+            onClick={() => setDrafts([...servers, newDraft(crypto.randomUUID().slice(0, 8))])}
           >
             <Plus /> Add a server
           </Button>

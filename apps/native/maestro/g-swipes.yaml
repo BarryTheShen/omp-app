@@ -1,0 +1,42 @@
+# Gestures: a swipe right from the middle of the chat opens the chat list, a swipe left closes it; in Workbench a swipe
+# right from the middle goes back to the chat.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 60000
+- swipe:
+    start: "45%,45%"
+    end: "95%,45%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Search chats"
+    timeout: 10000
+- takeScreenshot: g-open
+- swipe:
+    start: "75%,45%"
+    end: "5%,45%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "Search chats"
+    timeout: 10000
+- tapOn: ".*, chat menu"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Workbench"
+    timeout: 20000
+- assertNotVisible:
+    id: "message-box"
+- swipe:
+    start: "40%,50%"
+    end: "95%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 10000
+- assertNotVisible: "Search chats"
+- takeScreenshot: g-back

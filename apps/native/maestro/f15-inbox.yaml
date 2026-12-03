@@ -1,0 +1,37 @@
+# The inbox: a chat's reply that ends while you are in another chat is a "Done" row under the bell at the foot of the
+# chat list; the row goes back to that chat, which clears it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady inbox test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+# Away to another chat while it answers.
+- tapOn: "Chats"
+- tapOn: "Start a new chat"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Inbox: .*"
+    timeout: 180000
+- tapOn: "Inbox: .*"
+- extendedWaitUntil:
+    visible: "stream_steady inbox test, Done"
+    timeout: 10000
+- takeScreenshot: f15-inbox
+- tapOn: "stream_steady inbox test, Done"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 20000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 10000

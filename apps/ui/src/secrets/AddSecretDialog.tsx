@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { markSavedHere } from "./secrets";
+import { markSavedHere } from "./useSecrets";
 
 /** A finger's 44 pt on a phone or tablet. */
 const TOUCH = "max-sm:h-11 tablet:h-11";

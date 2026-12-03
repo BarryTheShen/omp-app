@@ -1,0 +1,556 @@
+/**
+ * One Workbench thread, as the omp app shows it: its head (state, kind, tags, steps, links, the thread it is part of and
+ * its sub-threads, Close or Reopen), its timeline (the chat's updates as Markdown with their pictures, every event in a
+ * line, what the person wrote), its questions answered in place (the answers go to the chat once each has one, or
+ * sooner with Send now), and a box for words and pictures over the keyboard. It goes to the chat that owns the thread.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  type FolderPath,
+  type ThreadId,
+  type WorkspaceRelativePath,
+  type WorkThreadAnswer,
+  type WorkThreadEntry,
+  type WorkThreadQuestion,
+  type WorkThreadSummary,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
+import { useNavigation } from "@react-navigation/native";
+import { FlashList, useRecyclingState } from "@shopify/flash-list";
+import { useEffect } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
+import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+import { ago } from "./ChatDrawer";
+import { EntryImages } from "./EntryImages";
+import { useFocusedChat } from "./focusedChat";
+import { useKeyboardRoom } from "./keyboard";
+import { LinkPlace } from "./links";
+import { Md } from "./Rows";
+import { ThreadBox } from "./ThreadBox";
+import { LinkLine, ThreadHead } from "./ThreadHead";
+import { colors } from "./theme";
+import { useThread } from "./workbench";
+
+type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
+type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
+
+export function ThreadScreen({
+  client,
+  id,
+  chatId,
+  folder,
+  onOpenThread,
+  onOpenChat,
+  onOpenFile,
+}: {
+  client: AppClient;
+  id: WorkThreadSummary["id"];
+  /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
+  chatId: ThreadId | null;
+  /**
+   * Where a thread's file links start: that chat's folder (used only for a thread it owns), or from the dashboard the
+   * folder of the chat that owns the thread.
+   */
+  folder: FolderPath | null;
+  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenChat: (threadId: ThreadId) => void;
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+}) {
+  const { summary, entries, reread, problem } = useThread(client, id);
+  // The top bar's title follows the thread's: a rename (here, on another device or by the chat) shows there too.
+  const navigation = useNavigation();
+  const title = summary?.title;
+  useEffect(() => {
+    if (title !== undefined) navigation.setOptions({ title });
+  }, [navigation, title]);
+  const { list } = useWorkThreadList(client);
+  const insets = useSafeAreaInsets();
+  // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
+  const room = useKeyboardRoom(insets.bottom, 4);
+  // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
+  const answers = new Map<string, AnswerEntry>();
+  for (const entry of entries)
+    if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
+  const asks = asksIn(entries);
+  const shown = entries.filter((entry) => entry.type !== "answer");
+  const owner = summary?.owner ?? null;
+  // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
+  const focused = useFocusedChat();
+  const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
+  const send = async (
+    text: string,
+    images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
+  ) => {
+    await client
+      .port(WorkThreadsPort)
+      .message({ id, text, ...(images.length === 0 ? {} : { images }) });
+  };
+
+  return (
+    <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
+      <Animated.View style={[styles.screen, room.screenStyle]}>
+        <FlashList<WorkThreadEntry>
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          data={shown}
+          keyExtractor={(entry) => entry.id}
+          getItemType={(entry) => entry.type}
+          // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
+          // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
+          initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
+          maintainVisibleContentPosition={{
+            autoscrollToBottomThreshold: 0.1,
+            animateAutoScrollToBottom: false,
+          }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={
+            summary === null ? (
+              problem === null ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void reread().catch(() => undefined)}
+                  style={styles.head}
+                >
+                  <Text style={styles.problem}>{problem} Tap to retry.</Text>
+                </Pressable>
+              )
+            ) : (
+              <ThreadHead
+                client={client}
+                summary={summary}
+                entries={entries}
+                threads={list?.threads ?? []}
+                chatId={chatId}
+                onOpenThread={onOpenThread}
+                onOpenChat={onOpenChat}
+              />
+            )
+          }
+          renderItem={({ item }) => (
+            <EntryView
+              client={client}
+              threadId={id}
+              owner={owner}
+              entry={item}
+              answers={answers}
+              sent={asks.get(item.id)?.sent ?? null}
+              onOpenChat={onOpenChat}
+            />
+          )}
+        />
+        <Animated.View style={room.homeStyle}>
+          <ThreadBox
+            client={client}
+            box="thread"
+            label="Write in the thread"
+            placeholder="Reply in the thread…"
+            sendLabel="Send reply"
+            hint=""
+            kept={`reply:${id}`}
+            onSend={send}
+            chat={mentionChat}
+            testID="thread-reply"
+          />
+        </Animated.View>
+      </Animated.View>
+    </LinkPlace>
+  );
+}
+
+function EntryView({
+  client,
+  threadId,
+  owner,
+  entry,
+  answers,
+  sent,
+  onOpenChat,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  owner: ThreadId | null;
+  entry: WorkThreadEntry;
+  answers: ReadonlyMap<string, AnswerEntry>;
+  /** For an ask: the questions already sent to the chat. */
+  sent: ReadonlySet<string> | null;
+  onOpenChat: (threadId: ThreadId) => void;
+}) {
+  const head = (
+    <Text style={styles.by}>
+      {authorName(entry.by, owner)} · {ago(new Date(entry.at).toISOString())}
+    </Text>
+  );
+  /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */
+  const event = (words: string) => (
+    <Text style={styles.line}>
+      {authorName(entry.by, owner)} {words}
+    </Text>
+  );
+  switch (entry.type) {
+    case "created":
+      return entry.text.trim() === "" && (entry.images?.length ?? 0) === 0 ? (
+        event("opened it")
+      ) : (
+        <View style={styles.entry}>
+          {head}
+          {entry.text.trim() === "" ? null : <Md text={entry.text} selectable />}
+          {(entry.images?.length ?? 0) === 0 ? null : (
+            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+          )}
+        </View>
+      );
+    case "update":
+      return (
+        <View style={styles.entry}>
+          {head}
+          <Md text={entry.text} selectable />
+          {entry.progress === undefined ? null : (
+            <Text style={styles.meta}>
+              {entry.progress.done} of {entry.progress.total} steps done
+            </Text>
+          )}
+        </View>
+      );
+    case "progress":
+      return event(
+        `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
+      );
+    case "message":
+      return entry.by.kind === "person" ? (
+        <View style={styles.mineWrap}>
+          <View style={styles.mine}>
+            {entry.text === "" ? null : <Md text={entry.text} bubble selectable />}
+            {(entry.images?.length ?? 0) === 0 ? null : (
+              <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+            )}
+          </View>
+        </View>
+      ) : (
+        <View style={styles.entry}>
+          {head}
+          <Md text={entry.text} selectable />
+          {(entry.images?.length ?? 0) === 0 ? null : (
+            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+          )}
+        </View>
+      );
+    case "question": {
+      const waiting = entry.questions.filter(
+        (question) =>
+          !(sent?.has(question.id) ?? false) &&
+          answers.get(`${entry.id}:${question.id}`) === undefined,
+      ).length;
+      const ready = entry.questions.filter(
+        (question) =>
+          !(sent?.has(question.id) ?? false) &&
+          answers.get(`${entry.id}:${question.id}`) !== undefined,
+      ).length;
+      return (
+        <View style={styles.entry}>
+          {head}
+          {entry.questions.map((question) => (
+            <QuestionView
+              key={question.id}
+              client={client}
+              threadId={threadId}
+              ask={entry}
+              question={question}
+              answered={answers.get(`${entry.id}:${question.id}`)?.answer ?? null}
+            />
+          ))}
+          {waiting > 0 && ready > 0 ? (
+            <SendNow
+              client={client}
+              threadId={threadId}
+              ask={entry.id}
+              ready={ready}
+              total={entry.questions.length}
+            />
+          ) : null}
+        </View>
+      );
+    }
+    case "sent":
+      return <Text style={styles.line}>Answers sent to the chat</Text>;
+    case "link":
+      return (
+        <View style={styles.linkLine}>
+          <Text style={styles.lineText}>{authorName(entry.by, owner)} linked </Text>
+          <LinkLine link={entry.link} onOpenChat={onOpenChat} />
+        </View>
+      );
+    case "state":
+      return event(entry.state === "open" ? "reopened it" : "closed it");
+    case "kind":
+      return event(`made it a ${kindLabel(entry.kind)}`);
+    case "owner":
+      return event(entry.owner === null ? "left it to no chat" : "handed it to a chat");
+    case "tags":
+      return event(
+        entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
+      );
+    default:
+      return null;
+  }
+}
+
+/** Some of an ask's questions answered, others not: what is answered can go to the chat now. */
+function SendNow({
+  client,
+  threadId,
+  ask,
+  ready,
+  total,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: string;
+  ready: number;
+  total: number;
+}) {
+  const [problem, setProblem] = useRecyclingState<string | null>(null, [ask]);
+  return (
+    <View style={styles.sendNow}>
+      <Text style={styles.meta}>
+        {ready} of {total} answered
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() =>
+          client
+            .port(WorkThreadsPort)
+            .sendAnswers({ id: threadId, ask })
+            .catch((failure: unknown) =>
+              setProblem(failure instanceof Error ? failure.message : String(failure)),
+            )
+        }
+        style={({ pressed }) => [styles.button, styles.primary, pressed && styles.dim]}
+      >
+        <Text style={styles.primaryLabel}>
+          Send {ready} {ready === 1 ? "answer" : "answers"} now
+        </Text>
+      </Pressable>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </View>
+  );
+}
+
+/** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
+function QuestionView({
+  client,
+  threadId,
+  ask,
+  question,
+  answered,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: QuestionEntry;
+  question: WorkThreadQuestion;
+  answered: WorkThreadAnswer | null;
+}) {
+  // FlashList reuses this view for another question while scrolling: the state starts again for each question.
+  const [picked, setPicked] = useRecyclingState<readonly string[]>(
+    () =>
+      question.recommended === undefined
+        ? []
+        : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
+    [ask.id, question.id],
+  );
+  const [typed, setTyped] = useRecyclingState("", [ask.id, question.id]);
+  const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
+  const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
+
+  const send = async (answer: WorkThreadAnswer) => {
+    setSending(true);
+    setProblem(null);
+    try {
+      await client
+        .port(WorkThreadsPort)
+        .answer({ id: threadId, ask: ask.id, questionId: question.id, answer });
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (answered !== null)
+    return (
+      <View style={styles.question}>
+        <Text style={styles.questionText}>{question.question}</Text>
+        <Text style={styles.answered}>
+          {answered.skipped
+            ? "Skipped"
+            : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(
+                ", ",
+              )}
+        </Text>
+      </View>
+    );
+
+  return (
+    <View style={styles.question}>
+      {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
+      <Text style={styles.questionText}>{question.question}</Text>
+      {question.context === undefined ? null : <Md text={question.context} selectable />}
+      {question.options.map((option) => {
+        const on = picked.includes(option.label);
+        return (
+          <Pressable
+            key={option.label}
+            accessibilityRole={question.multi ? "checkbox" : "radio"}
+            accessibilityLabel={option.label}
+            accessibilityState={{ checked: on }}
+            onPress={() =>
+              setPicked((current) =>
+                question.multi
+                  ? on
+                    ? current.filter((label) => label !== option.label)
+                    : [...current, option.label]
+                  : [option.label],
+              )
+            }
+            style={[styles.option, on && styles.optionOn]}
+          >
+            <Text style={styles.mark}>{question.multi ? (on ? "☑" : "☐") : on ? "●" : "○"}</Text>
+            <View style={styles.optionWords}>
+              <Text style={styles.optionText}>{option.label}</Text>
+              {option.description === undefined ? null : (
+                <Text style={styles.meta}>{option.description}</Text>
+              )}
+            </View>
+          </Pressable>
+        );
+      })}
+      <TextInput
+        style={styles.input}
+        value={typed}
+        onChangeText={setTyped}
+        placeholder={question.options.length === 0 ? "Your answer" : "Other…"}
+        placeholderTextColor={colors.muted}
+        multiline
+        accessibilityLabel={question.options.length === 0 ? "Your answer" : "Other…"}
+      />
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      <View style={styles.buttons}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Skip"
+          disabled={sending}
+          onPress={() => void send({ picked: [], skipped: true })}
+          style={({ pressed }) => [styles.button, (pressed || sending) && styles.dim]}
+        >
+          <Text style={styles.quietLabel}>Skip</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Answer"
+          disabled={sending || (picked.length === 0 && typed.trim() === "")}
+          onPress={() =>
+            void send({
+              picked: [...picked],
+              ...(typed.trim() === "" ? {} : { typed: typed.trim() }),
+              skipped: false,
+            })
+          }
+          style={({ pressed }) => [
+            styles.button,
+            styles.primary,
+            (pressed || sending || (picked.length === 0 && typed.trim() === "")) && styles.dim,
+          ]}
+        >
+          <Text style={styles.primaryLabel}>Answer</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  head: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, gap: 3 },
+  title: { color: colors.text, fontSize: 20, fontWeight: "700" },
+  meta: { color: colors.muted, fontSize: 13 },
+  entry: { paddingHorizontal: 16, paddingVertical: 8, gap: 4 },
+  by: { color: colors.muted, fontSize: 12 },
+  line: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 5 },
+  mineWrap: { alignItems: "flex-end", paddingHorizontal: 16, paddingVertical: 6 },
+  mine: {
+    maxWidth: "86%",
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  question: {
+    gap: 6,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    marginTop: 4,
+  },
+  questionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  answered: { color: colors.accent, fontSize: 15 },
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  optionOn: { borderColor: colors.accent },
+  mark: { color: colors.accent, fontSize: 17, width: 20, textAlign: "center" },
+  optionWords: { flex: 1, paddingVertical: 8, gap: 2 },
+  optionText: { color: colors.text, fontSize: 16 },
+  input: {
+    color: colors.text,
+    backgroundColor: colors.background,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    fontSize: 16,
+    maxHeight: 140,
+  },
+  buttons: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },
+  button: {
+    minHeight: 40,
+    minWidth: 80,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primary: { backgroundColor: colors.accent },
+  dim: { opacity: 0.5 },
+  primaryLabel: { color: colors.onAccent, fontSize: 16, fontWeight: "600" },
+  quietLabel: { color: colors.accent, fontSize: 16 },
+  problem: { color: colors.danger, fontSize: 13 },
+  linkLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    paddingHorizontal: 16,
+    paddingVertical: 5,
+  },
+  lineText: { color: colors.muted, fontSize: 13 },
+  sendNow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+});

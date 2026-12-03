@@ -1,0 +1,10 @@
+# Break it (2/2): back from the background, the reply that ended meanwhile is there in full (Copy shows under a finished reply).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 60000
+- assertVisible: "Send"
+- takeScreenshot: background-back

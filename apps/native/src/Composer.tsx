@@ -1,0 +1,968 @@
+/**
+ * The message box, a floating card as in the ChatGPT and Claude apps: the text on top, one round button under it on
+ * the right. ↑ sends to an idle chat; while omp works ↑ queues (the message waits for the reply's end) and, with nothing
+ * typed, ■ stops (the queued messages come back into the box). A touch and hold on ↑ queues the message for later
+ * (when the chat is free, after its usage window resets, or at a time). While omp works, ⏸ pauses every agent at its
+ * next step (as `/pause`), ▶ resumes. The queued messages show above the box, each with Edit. A message that fails to
+ * send, or that Stop took back before omp started it, comes back too. What is typed is kept per chat (`draft`), across
+ * switching chats. Photos and files (＋) show above the text; a file uploads into the chat's folder at once, and Send
+ * waits for it.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  AppFailure,
+  type FolderPath,
+  type TaskWhen,
+  WorkspaceFilesPort,
+  WorkspaceRelativePath,
+  withAttached,
+} from "@omp-app/contracts";
+import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
+import * as Haptics from "expo-haptics";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  ActionSheetIOS,
+  Image,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { btwQuestion } from "../../ui/src/btw/btw";
+import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
+import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
+import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import { quickTimes } from "../../ui/src/chat/taskTime";
+import { shellRun } from "../../ui/src/chat/triggers";
+import { holdReason } from "../../ui/src/chat/usagePause";
+import { AddSecretSheet } from "./AddSecretSheet";
+import {
+  markersFor,
+  type PickedImage,
+  pickFiles,
+  pickImages,
+  sizeText,
+  uploadFile,
+} from "./attachments";
+import { BoxMenuPanel } from "./BoxMenuPanel";
+import { useBoxJumps } from "./boxJumps";
+import { chooseRow, type MenuRow } from "./boxMenu";
+import { ChatSheet } from "./ChatSheet";
+import type { NativeChat } from "./chat";
+import { Icon } from "./chrome";
+import { crumb } from "./diagnostics";
+import { useKeyboardRoom } from "./keyboard";
+import { ModelChip } from "./ModelChip";
+import { PausedRow, QueueRows } from "./QueueRows";
+import { QuickPanel } from "./QuickPanel";
+import { WorkingLine } from "./Rows";
+import { spokenAt } from "./spoken";
+import { colors } from "./theme";
+import { useBoxMenu } from "./useBoxMenu";
+import { MicButton, RecordingRow } from "./VoiceControls";
+import { keptEdit, snappedSelection } from "./wholePointers";
+
+/** omp's `/pause`: the box pauses the chat itself rather than sending it. */
+const PAUSE_TEXT = /^\/pause(?:\s|$)/;
+
+/** The input's height: one line at least, about seven at most (then it scrolls). */
+const INPUT_MIN = 24;
+const INPUT_MAX = 160;
+/** The ⚡ panel opens and closes in about the keyboard's time, easing out as it does. */
+const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
+
+/** `next` before `current` in the box, a blank line between. */
+const joined = (next: string, current: string): string =>
+  current === "" ? next : `${next}\n\n${current}`;
+
+/**
+ * Sends through `chat`, with the flight recorder's lines for it (never the words): whether it starts a turn or goes
+ * into one the app thinks runs, and how it ended. Messages sent after a server restart once went nowhere with nothing to
+ * tell which (test iPhone, 2026-12-02).
+ */
+async function recordedSend(
+  chat: NativeChat,
+  mode: "steer" | "followUp",
+  send: () => Promise<void>,
+): Promise<void> {
+  crumb(`send ${chat.store.getSnapshot().working ? mode : "new turn"}`);
+  try {
+    await send();
+    crumb("send ok");
+  } catch (error) {
+    crumb(`send failed ${error instanceof AppFailure ? error.appError.code : "error"}`);
+    throw error;
+  }
+}
+
+interface AttachedFile {
+  readonly kind: "file";
+  readonly key: string;
+  readonly folder: FolderPath;
+  /** The name in the chat's folder (another one when the folder held it). */
+  readonly name: string;
+  readonly size: number;
+  readonly sent: number;
+  readonly done: boolean;
+  readonly failed: string | null;
+}
+type Attached =
+  | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
+  | AttachedFile;
+
+/**
+ * What goes back into the box: an Edit's text and pictures (in place of what is there), or a mention from Files
+ * (`append`: after what is typed). `n` counts them, each applied once.
+ */
+export interface Refill {
+  readonly text: string;
+  readonly images: readonly ChatHostImage[];
+  readonly n: number;
+  readonly append?: boolean;
+}
+
+let attachments = 0;
+const nextKey = () => `attached-${++attachments}`;
+export function Composer({
+  client,
+  chat,
+  working,
+  queue,
+  draft,
+  onDraft,
+  model,
+  thinking,
+  planMode,
+  refill,
+  sheetAsked,
+  pausedAt,
+  held,
+  sent,
+  onBtw,
+  onRoles,
+}: {
+  client: AppClient;
+  chat: NativeChat;
+  working: boolean;
+  queue: ChatQueue;
+  /** What was typed in this chat before (the box starts with it). */
+  draft: string;
+  onDraft: (text: string) => void;
+  /** The chat's model, thinking level and plan mode: the empty box names the first two, ＋ changes all three. */
+  model: ChatModel | null;
+  thinking: string | null;
+  planMode: PlanModeStatus | null;
+  refill: Refill | null;
+  /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
+  sheetAsked: number;
+  /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
+  pausedAt: number | null;
+  held: readonly string[];
+  /** What was sent in this chat, oldest first: the quick panel's Sent. */
+  sent: readonly string[];
+  /** `/btw` was typed: the chat's side questions show (Details, Questions). */
+  onBtw: () => void;
+  /** omp's roles and models, from the ＋ sheet's model menu. */
+  onRoles: () => void;
+}) {
+  const [sheet, setSheet] = useState(false);
+  // The sheet opened from the model chip's All models…: straight on the model menu.
+  const [sheetPicking, setSheetPicking] = useState(false);
+  useEffect(() => {
+    if (sheetAsked > 0) setSheet(true);
+  }, [sheetAsked]);
+  const [text, setText] = useState(draft);
+  // Where the caret is (the `/` and `@` menu reads it), and where a chosen row puts it, held for one change.
+  const [caret, setCaret] = useState(draft.length);
+  const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
+  // The box as it is now, for a recording's words, which come back seconds after it was started.
+  const textNow = useRef(text);
+  textNow.current = text;
+  const caretNow = useRef(caret);
+  caretNow.current = caret;
+  const [secret, setSecret] = useState(false);
+  /** A saved secret's placeholder, in the box where the caret is. */
+  function insertAtCaret(inserted: string) {
+    const at = Math.min(caret, text.length);
+    setText(text.slice(0, at) + inserted + text.slice(at));
+    setCaret(at + inserted.length);
+    setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
+  }
+  /**
+   * The mention links an extension's row put in, as the box shows them (`@Label`) and what each stands for: the message
+   * goes out with the links back in place (`mentionLabels.ts`, as the web's box).
+   */
+  const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const menu = useBoxMenu(chat, text, caret, taken);
+  function choose(row: MenuRow) {
+    if (menu.trigger === null) return;
+    void Haptics.selectionAsync();
+    const chosen = chooseRow(text, menu.trigger, row);
+    const kept = new Map(taken);
+    const next = shortenMentions(chosen.text, chosen.caret, kept);
+    if (next.text !== chosen.text) setTaken(kept);
+    setText(next.text);
+    setCaret(next.caret);
+    setPlaceCaret({ start: next.caret, end: next.caret });
+  }
+  // Pointers stay one piece (`wholePointers.ts`): the latest text (a selection event can come before the box draws it)
+  // and where the caret was last, so an arrow steps over a pointer rather than into it.
+  const latestText = useRef(text);
+  latestText.current = text;
+  const lastCaret = useRef<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes. While the keyboard
+  // comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move (`panelStyle`).
+  const [quick, setQuick] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const box = useRef<TextInputInstance>(null);
+  // The input's height: its text's (24 to 160 pt), eased over 160 ms after the first measure. A box that dropped four
+  // lines in one frame after a send was a box-jump report (57 pt, 2026-12-02).
+  const inputHeight = useSharedValue(INPUT_MIN);
+  const measured = useRef(false);
+  const fitInput = (content: number) => {
+    const next = Math.min(Math.max(content, INPUT_MIN), INPUT_MAX);
+    if (!measured.current) {
+      measured.current = true;
+      inputHeight.value = next;
+    } else inputHeight.value = withTiming(next, { duration: 160 });
+  };
+  const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
+  // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
+  // The ⚡ panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
+  const panelHeight = useSharedValue(0);
+  const jumps = useBoxJumps(client, "chat", panelHeight);
+  const menuOpen = menu.trigger !== null;
+  useEffect(() => {
+    if (menuOpen) jumps.tag("menu");
+  }, [menuOpen, jumps]);
+  /** The ⚡ panel goes; the keyboard is coming (the box was focused), and takes its place. */
+  function closeQuick() {
+    if (!quick) return;
+    setClosing(true);
+    setQuick(false);
+  }
+  function toggleQuick() {
+    void Haptics.selectionAsync();
+    jumps.tag(quick ? "quick-close" : "quick-open");
+    if (quick) {
+      closeQuick();
+      box.current?.focus();
+      return;
+    }
+    Keyboard.dismiss();
+    setQuick(true);
+  }
+  /** A quick prompt, sent at once: a steer while omp works, the next message when it is idle. */
+  function sendQuick(prompt: string) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setProblem(null);
+    recordedSend(chat, "steer", () => chat.send(prompt, "steer")).catch((error: unknown) =>
+      setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  }
+  /** A prompt or an earlier message, put in the box to change before sending. */
+  function putQuick(words: string) {
+    setText((current) => (current.trim() === "" ? words : `${current.trimEnd()} ${words}`));
+    closeQuick();
+    box.current?.focus();
+  }
+  const [attached, setAttached] = useState<readonly Attached[]>([]);
+  const attachedNow = useRef(attached);
+  attachedNow.current = attached;
+  // An Edit: the box holds the message again, its pictures as chips, ready to change and send.
+  const applied = useRef(0);
+  useEffect(() => {
+    if (refill === null || refill.n === applied.current) return;
+    applied.current = refill.n;
+    if (refill.append === true) {
+      setText((was) =>
+        was === "" || /\s$/.test(was) ? `${was}${refill.text}` : `${was} ${refill.text}`,
+      );
+      return;
+    }
+    setText(refill.text);
+    setAttached(
+      refill.images.map(
+        (image): Attached => ({
+          kind: "image",
+          key: nextKey(),
+          picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+        }),
+      ),
+    );
+  }, [refill]);
+  const insets = useSafeAreaInsets();
+  // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
+  // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
+  const room = useKeyboardRoom(insets.bottom, 8);
+  /**
+   * How far the ⚡ panel is open: it opens when no keyboard leaves room for it, and closes after, over the keyboard's
+   * own time and curve (iOS's keyboard takes about 250 ms, easing out), so the box glides as it does with the keyboard:
+   * at 160 ms the box moved up to 71 pt in a frame (box-jump detector, 2026-12-02).
+   */
+  const panelOpen = useSharedValue(0);
+  useEffect(() => {
+    if (quick) panelOpen.value = withTiming(1, PANEL_TIMING);
+  }, [quick, panelOpen]);
+  useEffect(() => {
+    if (!closing) return;
+    // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
+    const done = () => {
+      setClosing(false);
+      panelOpen.value = withTiming(0, PANEL_TIMING);
+    };
+    const shown = Keyboard.addListener("keyboardDidShow", done);
+    const later = setTimeout(done, 700);
+    return () => {
+      shown.remove();
+      clearTimeout(later);
+    };
+  }, [closing, panelOpen]);
+  const bottomInset = insets.bottom;
+  // The panel takes the room the keyboard leaves, so the box stays where it is: the keyboard's full height less where
+  // it is now and less the home indicator's room the box keeps below.
+  useAnimatedReaction(
+    () => {
+      const keyboard = room.height.value;
+      const left = Math.max(0, room.full.value - keyboard - Math.max(bottomInset - keyboard, 0));
+      return Math.min(left, (room.full.value - bottomInset) * panelOpen.value);
+    },
+    (height) => {
+      panelHeight.value = height;
+    },
+  );
+  const panelStyle = useAnimatedStyle(() => ({ height: panelHeight.value }));
+  const uploading = attached.some(
+    (each) => each.kind === "file" && !each.done && each.failed === null,
+  );
+  const typed = text.trim() !== "" || attached.length > 0;
+
+  /**
+   * A touch and hold on Send: while omp works, "After this reply" (omp's follow-up queue, the web's Ctrl+Enter); and
+   * queue for later (#14), the typed words as a task for this chat.
+   */
+  function queueLater() {
+    const value = text.trim();
+    const afterReply = working ? ["After this reply"] : [];
+    const tasks: { label: string; when: TaskWhen }[] =
+      value === "" || attached.length > 0
+        ? []
+        : [
+            { label: "When this chat is free", when: { kind: "free" } },
+            { label: "After its usage window resets", when: { kind: "reset" } },
+            ...quickTimes(Date.now()).map((quick) => ({
+              label: quick.label,
+              when: { kind: "at", at: quick.at } as const,
+            })),
+          ];
+    if (afterReply.length === 0 && tasks.length === 0) {
+      setProblem("Queue for later takes typed words alone.");
+      return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: working ? "Send it later" : "Queue this message for later",
+        options: [...afterReply, ...tasks.map((choice) => choice.label), "Cancel"],
+        cancelButtonIndex: afterReply.length + tasks.length,
+      },
+      (index) => {
+        if (index < afterReply.length) {
+          void send("followUp");
+          return;
+        }
+        const choice = tasks[index - afterReply.length];
+        if (choice === undefined) return;
+        setProblem(null);
+        chat.queueTask(value, choice.when).then(
+          () => {
+            // Only what was queued leaves the box; anything typed since stays.
+            setText((now) => (now.trim() === value ? "" : now));
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          },
+          (error: unknown) =>
+            setProblem(`Not queued: ${error instanceof Error ? error.message : String(error)}`),
+        );
+      },
+    );
+  }
+
+  /** Edit on a queued message: out of omp's queue and back into the box, with its pictures. */
+  function takeBack(message: string, queueName: "steering" | "followUp") {
+    setProblem(null);
+    chat.takeQueued(message, queueName).then(
+      (taken) => {
+        if (taken === null) return;
+        setText((current) => joined(taken.text, current));
+        setAttached((current) => [
+          ...taken.images.map(
+            (image): Attached => ({
+              kind: "image",
+              key: nextKey(),
+              picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+            }),
+          ),
+          ...current,
+        ]);
+      },
+      (error: unknown) =>
+        setProblem(
+          `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
+  }
+
+  function pauseOrResume() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setProblem(null);
+    (pausedAt === null ? chat.pause() : chat.resume()).catch((error: unknown) =>
+      setProblem(
+        `${pausedAt === null ? "Not paused" : "Not resumed"}: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
+  }
+
+  // Paused by its usage pause: the paused row says at which limit and when the chat goes on, as the web's does.
+  const pauseReason = useSyncExternalStore(chat.store.subscribe, () => {
+    const usagePause = chat.store.getSnapshot().usagePause;
+    return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
+  });
+
+  const keep = useRef(onDraft);
+  keep.current = onDraft;
+  useEffect(() => keep.current(text), [text]);
+  // The chat's kept text (on the phone and on the server, as the web's box keeps it) comes back when the chat opens,
+  // unless something is in the box already; from then on every change is kept, and a text another device saved, sent or
+  // cleared shows here while the box still shows what the draft held.
+  /** The text the draft holds; null until it has been read. */
+  const draftHolds = useRef<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    const take = (next: string) => {
+      draftHolds.current = next;
+      setText(next);
+      setCaret(next.length);
+    };
+    void chat.draft.load().then((kept) => {
+      if (!active) return;
+      const typed = textNow.current;
+      if (typed === "") take(kept);
+      else {
+        draftHolds.current = typed;
+        if (typed !== kept) chat.draft.change(typed);
+      }
+      stop = chat.draft.follow((before, next) => {
+        if (textNow.current === before) take(next);
+      });
+    });
+    return () => {
+      active = false;
+      draftHolds.current = null;
+      stop?.();
+    };
+  }, [chat]);
+  useEffect(() => {
+    if (draftHolds.current === null || draftHolds.current === text) return;
+    draftHolds.current = text;
+    chat.draft.change(text);
+  }, [chat, text]);
+  // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
+  useEffect(
+    () => chat.store.onSendDropped((sent) => setText((current) => joined(sent.text, current))),
+    [chat],
+  );
+
+  const change = (key: string, next: Partial<AttachedFile>) =>
+    setAttached((list) =>
+      list.map((each) => (each.key === key && each.kind === "file" ? { ...each, ...next } : each)),
+    );
+
+  /**
+   * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
+   * does; each file starts uploading into the chat's folder at once.
+   */
+  async function attach(from: "library" | "camera" | "files") {
+    setProblem(null);
+    try {
+      if (from !== "files") {
+        const images = await pickImages(from);
+        if (images.length === 0) return;
+        const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
+        setAttached((list) => [
+          ...list,
+          ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
+        ]);
+        insertAtCaret(markersFor(text.slice(0, Math.min(caret, text.length)), first, images));
+        return;
+      }
+      const files = await pickFiles();
+      if (files.length === 0) return;
+      const folder = await chat.localFolder();
+      for (const file of files) {
+        const key = nextKey();
+        const reserved = new Set(
+          attachedNow.current.flatMap((each) => (each.kind === "file" ? [each.name] : [])),
+        );
+        setAttached((list) => [
+          ...list,
+          {
+            kind: "file",
+            key,
+            folder,
+            name: file.name,
+            size: file.size,
+            sent: 0,
+            done: false,
+            failed: null,
+          },
+        ]);
+        uploadFile(client, folder, file, {
+          reserved,
+          onName: (name) => change(key, { name }),
+          onProgress: (sent) => change(key, { sent }),
+        }).then(
+          () => change(key, { done: true }),
+          (error: unknown) =>
+            change(key, { failed: error instanceof Error ? error.message : String(error) }),
+        );
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /**
+   * Takes an attachment out of the box: a picture's marker goes with it and the later ones move up a number; an
+   * uploaded file goes from the chat's folder to the trash.
+   */
+  function detach(item: Attached) {
+    if (item.kind === "image") {
+      const gone =
+        attached
+          .filter((each) => each.kind === "image")
+          .findIndex((each) => each.key === item.key) + 1;
+      setText((now) =>
+        renumberImageMarkers(now, (n) => (n === gone ? null : n > gone ? n - 1 : n)),
+      );
+    }
+    setAttached((list) => list.filter((each) => each.key !== item.key));
+    if (item.kind === "file" && item.done)
+      void client
+        .port(WorkspaceFilesPort)
+        .trash({ folder: item.folder, path: WorkspaceRelativePath.parse(item.name) })
+        .catch(() => undefined);
+  }
+
+  async function send(mode: "steer" | "followUp") {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    jumps.tag("send");
+    const value = text;
+    const items = attached;
+    // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
+    // numbered 1..K in the text.
+    const pictures = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
+    const compacted = compactImageMarkers(value, pictures.length);
+    const images = compacted.keep.flatMap((place) => pictures[place] ?? []);
+    const files = items.flatMap((each) =>
+      each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
+    );
+    setText("");
+    setAttached([]);
+    setProblem(null);
+    // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
+    if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
+      pauseOrResume();
+      return;
+    }
+    // omp's `/btw`: a side question, answered beside the chat and kept out of it; `/btw` alone shows them.
+    const question = items.length === 0 ? btwQuestion(value) : null;
+    if (question !== null) {
+      if (question === "") {
+        onBtw();
+        return;
+      }
+      try {
+        const record = await chat.askBtw(question);
+        chat.btw.reveal(record.id);
+        onBtw();
+      } catch (error) {
+        setText((current) => joined(value, current));
+        setProblem(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+    // omp's `!` (bash) and `$` (Python) runs, recorded in the chat; doubled, kept out of the model's context.
+    const run = items.length === 0 ? shellRun(value) : null;
+    if (run !== null && run.input !== "") {
+      try {
+        await chat.runShell(run);
+      } catch (error) {
+        setText((current) => joined(value, current));
+        setProblem(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+    // The labels the box showed go out as their links again, which the extension reads.
+    const message = withAttached(expandMentions(compacted.text, taken), files);
+    try {
+      await recordedSend(chat, mode, () => chat.send(message, mode, images));
+      // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
+      if (pausedAt !== null) chat.store.holdMessage(message);
+    } catch (error) {
+      setText((current) => joined(value, current));
+      setAttached((current) => [...items, ...current]);
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function stop() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setProblem(null);
+    try {
+      const back = await chat.stop();
+      if (back.length > 0)
+        setText((current) => [...back, current].filter((part) => part !== "").join("\n\n"));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // As the web's box: Send while omp works steers it (omp takes it in without stopping); a touch and hold sends it
+  // after this reply instead (`queueLater`).
+  const action = !working
+    ? { label: "Send", run: () => void send("steer"), enabled: typed && !uploading }
+    : typed
+      ? { label: "Send", run: () => void send("steer"), enabled: !uploading }
+      : { label: "Stop", run: () => void stop(), enabled: true };
+  const stopping = action.label === "Stop";
+
+  return (
+    <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
+      {pausedAt === null ? (
+        <WorkingLine />
+      ) : (
+        <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
+      )}
+      <QueueRows queue={queue} onEdit={takeBack} />
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {menu.trigger === null ? null : (
+        <BoxMenuPanel
+          trigger={menu.trigger}
+          rows={menu.rows}
+          loading={menu.loading}
+          onChoose={choose}
+          onDismiss={menu.dismiss}
+        />
+      )}
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
+        {attached.length === 0 ? null : (
+          <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            {attached.map((item, index) => (
+              <View key={item.key} style={styles.attachment}>
+                {item.kind === "image" ? (
+                  <Image
+                    source={{ uri: item.picked.uri }}
+                    style={styles.thumb}
+                    accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
+                  />
+                ) : (
+                  <View style={styles.fileChip}>
+                    <Text style={styles.fileName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text
+                      style={[styles.fileState, item.failed !== null && styles.failed]}
+                      numberOfLines={1}
+                    >
+                      {item.failed !== null
+                        ? "Failed"
+                        : item.done
+                          ? sizeText(item.size)
+                          : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
+                    </Text>
+                  </View>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
+                  onPress={() => detach(item)}
+                  hitSlop={8}
+                  style={styles.remove}
+                >
+                  <Icon name="xmark" size={9} color={colors.background} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+        {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
+        <Animated.View style={inputHeightStyle}>
+          <TextInput
+            ref={box}
+            onFocus={closeQuick}
+            style={[styles.input, styles.inputFill]}
+            value={text}
+            onChangeText={(next) => {
+              setProblem(null);
+              const kept = keptEdit(latestText.current, next, taken.keys());
+              if (kept === null) {
+                latestText.current = next;
+                setText(next);
+                return;
+              }
+              latestText.current = kept.text;
+              setText(kept.text);
+              setCaret(kept.caret);
+              setPlaceCaret({ start: kept.caret, end: kept.caret });
+            }}
+            onContentSizeChange={({ nativeEvent }) => fitInput(nativeEvent.contentSize.height)}
+            selection={placeCaret ?? undefined}
+            onSelectionChange={({ nativeEvent }) => {
+              const { start, end } = nativeEvent.selection;
+              const snapped = snappedSelection(
+                start,
+                end,
+                latestText.current,
+                taken.keys(),
+                lastCaret.current,
+              );
+              lastCaret.current = snapped.end;
+              setCaret(snapped.end);
+              if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+              else if (placeCaret !== null) setPlaceCaret(null);
+            }}
+            placeholder="Ask omp"
+            placeholderTextColor={colors.muted}
+            multiline
+            accessibilityLabel="Message"
+            testID="message-box"
+          />
+        </Animated.View>
+        <RecordingRow client={client} owner="chat" />
+        <View style={styles.bar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="This chat's settings"
+            onPress={() => setSheet(true)}
+            hitSlop={8}
+            style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
+          >
+            <Icon name="plus" size={16} color={colors.text} />
+          </Pressable>
+          {planMode?.enabled === true ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Plan mode on; turn it off"
+              onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+            >
+              <Text style={styles.chipText}>Plan</Text>
+            </Pressable>
+          ) : null}
+          <ModelChip
+            chat={chat}
+            model={model}
+            thinking={thinking}
+            onAllModels={() => {
+              setSheetPicking(true);
+              setSheet(true);
+            }}
+            onRoles={onRoles}
+          />
+          <View style={styles.grow} />
+          <MicButton
+            client={client}
+            owner="chat"
+            onStart={() => {
+              jumps.tag("voice");
+              Keyboard.dismiss();
+            }}
+            onText={(spoken) => {
+              const next = spokenAt(textNow.current, caretNow.current, spoken);
+              setText(next.text);
+              setCaret(next.caret);
+              setPlaceCaret({ start: next.caret, end: next.caret });
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+            onPress={toggleQuick}
+            hitSlop={8}
+            style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+          >
+            <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+          </Pressable>
+          {working || pausedAt !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
+              onPress={pauseOrResume}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+            >
+              <Icon
+                name={pausedAt === null ? "pause.fill" : "play.fill"}
+                size={13}
+                color={colors.text}
+              />
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={action.label}
+            disabled={!action.enabled}
+            onPress={action.run}
+            onLongPress={stopping ? undefined : queueLater}
+            accessibilityHint={
+              stopping
+                ? undefined
+                : working
+                  ? "Touch and hold to send it after this reply, or later"
+                  : "Touch and hold to queue it for later"
+            }
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.button,
+              stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Icon
+              name={stopping ? "stop.fill" : "arrow.up"}
+              size={stopping ? 13 : 16}
+              color={stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted}
+            />
+          </Pressable>
+        </View>
+      </Animated.View>
+      {quick || closing ? (
+        <Animated.View style={panelStyle}>
+          <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+        </Animated.View>
+      ) : null}
+      <ChatSheet
+        chat={chat}
+        visible={sheet}
+        onClose={() => {
+          setSheet(false);
+          setSheetPicking(false);
+        }}
+        startPicking={sheetPicking}
+        onAttach={(from) => {
+          setSheet(false);
+          // The picker shows once the sheet has gone (one presented screen at a time on iOS).
+          setTimeout(() => void attach(from), 450);
+        }}
+        onSecret={() => {
+          setSheet(false);
+          setTimeout(() => setSecret(true), 450);
+        }}
+        model={model}
+        planMode={planMode}
+        onRoles={() => {
+          setSheet(false);
+          // The page opens once the sheet has gone (one presented screen at a time on iOS).
+          setTimeout(onRoles, 450);
+        }}
+      />
+      <AddSecretSheet
+        client={client}
+        visible={secret}
+        onClose={() => setSecret(false)}
+        intro="Its placeholder goes into your message where the cursor is."
+        onSaved={(saved) => {
+          if (saved.placeholder !== null) insertAtCaret(saved.placeholder);
+        }}
+      />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { paddingHorizontal: 10, paddingTop: 6, gap: 4 },
+  problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
+  card: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  input: { color: colors.text, fontSize: 17, paddingTop: 0 },
+  inputFill: { flex: 1 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
+  grow: { flex: 1 },
+  plus: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  chip: {
+    height: 30,
+    borderRadius: 15,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    backgroundColor: colors.border,
+  },
+  chipText: { color: colors.text, fontSize: 14, fontWeight: "600" },
+  button: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  go: { backgroundColor: colors.accent },
+  idle: { backgroundColor: colors.border },
+  stop: { backgroundColor: colors.text },
+  pressed: { opacity: 0.6 },
+  chips: { gap: 8, paddingBottom: 8 },
+  attachment: { paddingTop: 6, paddingRight: 6 },
+  thumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.border },
+  fileChip: {
+    width: 140,
+    height: 56,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+    backgroundColor: colors.border,
+    gap: 2,
+  },
+  fileName: { color: colors.text, fontSize: 13, fontWeight: "500" },
+  fileState: { color: colors.muted, fontSize: 12 },
+  failed: { color: colors.danger },
+  remove: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.text,
+  },
+});

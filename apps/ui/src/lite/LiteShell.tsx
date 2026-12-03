@@ -42,11 +42,11 @@ import {
   LITE_APP,
   setLiteTheme,
   setLiteThemeMode,
-  THEMES,
   useLiteTheme,
   useShownTheme,
   useSystemThemes,
 } from "../theme/theme";
+import { THEMES } from "../theme/themes";
 import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";

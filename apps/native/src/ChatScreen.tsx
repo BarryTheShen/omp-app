@@ -1,0 +1,877 @@
+/**
+ * One chat: its transcript in a native list that opens at its end, keeps the reader's place when older messages load
+ * above, and follows new output only while the reader is at the end (FlashList's `maintainVisibleContentPosition`).
+ * No title bar, as in the ChatGPT, Claude and Notion apps: ☰ (the chats), the chat's name (its menu) and ✎ (new chat)
+ * float over the transcript, and the message box floats over its end; the transcript scrolls under both.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  AppPort,
+  type FolderPath,
+  splitAppNotice,
+  splitHostContext,
+  type ThreadId,
+  type WorkspaceRelativePath,
+  type WorkThreadSummary,
+} from "@omp-app/contracts";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import * as Haptics from "expo-haptics";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Keyboard,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  buildRows,
+  groupToolRuns,
+  type TranscriptRow,
+  toolResults,
+  workingInGroup,
+} from "../../ui/src/chat/rows";
+import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
+import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { stepDone } from "./appTimes";
+import { Composer, type Refill } from "./Composer";
+import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
+import { Glass, Icon, RoundButton, TopFade } from "./chrome";
+import { DetailsPanel } from "./DetailsPanel";
+import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
+import { type FailureActions, FailureContext } from "./FailureStrip";
+import { setFocusedChat } from "./focusedChat";
+import { useKeyboardRoom } from "./keyboard";
+import { LinkPlace } from "./links";
+import { useLookPrefs } from "./lookPrefs";
+import { useMentions } from "./mention";
+import { PlanCard } from "./PlanCard";
+import { PopMenu, type PopMenuItem } from "./PopMenu";
+import type { DetailsTab } from "./panelTabs";
+import { QuestionCard } from "./Questions";
+import { RightPanel, useRightPanel } from "./RightPanel";
+import {
+  ActivityContext,
+  AgentsContext,
+  EditContext,
+  NoticeActionsContext,
+  ReaderToggleContext,
+  RowView,
+  SelectTextContext,
+  ShellStopContext,
+  WholeResultContext,
+} from "./Rows";
+import { ToastLine } from "./ToastLine";
+import { colors } from "./theme";
+
+/** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
+const FOLLOW_WITHIN = 0.1;
+const FOLLOW_AT_LEAST = 120;
+/** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
+const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
+
+/** The day a chat began, as the web's transcript says it above its first entry. */
+const START_DATE = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+function beginningWords(firstAt: string | undefined): string {
+  const began = firstAt === undefined ? null : new Date(firstAt);
+  return began === null || Number.isNaN(began.getTime())
+    ? "Beginning of the chat"
+    : `Beginning of the chat · ${START_DATE.format(began)}`;
+}
+
+export function ChatScreen({
+  client,
+  target,
+  title,
+  status,
+  onReconnect,
+  onMenu,
+  onNew,
+  onThread,
+  onWorkbench,
+  onFiles,
+  onOpenFile,
+  onOpenThread,
+  onOpenChat,
+  onServer,
+  onRoles,
+  draft,
+  onDraft,
+  onGone,
+  onDetails,
+}: {
+  client: AppClient;
+  target: ChatTarget;
+  title: string;
+  /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
+  status: string | null;
+  /**
+   * While the link is reconnecting: tries again at once (the web banner's Reconnect now). The name's chip then does
+   * that instead of opening the chat's menu, and says so.
+   */
+  onReconnect: (() => void) | null;
+  onMenu: () => void;
+  onNew: () => void;
+  /** The chat's id once the server gave it (a new chat gets one when it opens). */
+  onThread: (threadId: ThreadId) => void;
+  onWorkbench: (threadId: ThreadId) => void;
+  /** The chat folder's files (Files in the chat's menu). */
+  onFiles: (folder: FolderPath) => void;
+  /** A link in the chat to one of its folder's files. */
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** A Workbench thread (from the details' Workbench tab). */
+  onOpenThread: (thread: WorkThreadSummary) => void;
+  /** Another chat (from the details' Agent access tab). */
+  onOpenChat: (threadId: ThreadId) => void;
+  onServer: () => void;
+  /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
+  onRoles: () => void;
+  /** What was typed in this chat before, and where what is typed now is kept. */
+  draft: string;
+  onDraft: (text: string) => void;
+  /** The server lost this new, empty chat (it restarted): a new one takes its place, `unsent` in its box. */
+  onGone: (unsent: string | null) => void;
+  /**
+   * Whether the details panel is open (or being swiped in): the chats drawer's swipe is off meanwhile, so a swipe right
+   * on the dimmed strip beside the panel closes the panel instead of opening the chats (test iPhone, 2026-12-02).
+   */
+  onDetails: (open: boolean) => void;
+}) {
+  const chat = useMemo(() => new NativeChat(client, target), [client, target]);
+  // Settings signs in and runs MCP commands through the chat on screen.
+  useEffect(() => {
+    setFocusedChat(chat);
+    return () => setFocusedChat(null, chat);
+  }, [chat]);
+  const insets = useSafeAreaInsets();
+  // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
+  const [attempt, setAttempt] = useState(0);
+  const reportThread = useRef(onThread);
+  reportThread.current = onThread;
+  const reportGone = useRef(onGone);
+  reportGone.current = onGone;
+  useEffect(() => {
+    const stopGone = chat.onGone((unsent) => reportGone.current(unsent));
+    const stopMoved = chat.onMoved((threadId) => reportThread.current(threadId));
+    return () => {
+      stopGone();
+      stopMoved();
+      void chat.dispose();
+    };
+  }, [chat]);
+  useEffect(() => {
+    // Each Retry (or the link coming back after a failed open) is a new `attempt`.
+    void attempt;
+    let current = true;
+    setProblem(null);
+    chat.open().then(
+      () => {
+        if (current && chat.threadId !== null) reportThread.current(chat.threadId);
+      },
+      (error: unknown) => {
+        if (current) setProblem(error instanceof Error ? error.message : String(error));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [chat, attempt]);
+  const failed = problem !== null;
+  useEffect(() => {
+    if (!failed) return;
+    return client.onConnectionState((event) => {
+      if (event.state === "open") setAttempt((count) => count + 1);
+    });
+  }, [client, failed]);
+  const retry = () => setAttempt((count) => count + 1);
+
+  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  // Edit: the chat goes back to just before the message, and its text and pictures go into the box (`refill`).
+  const [refill, setRefill] = useState<Refill | null>(null);
+  const canEdit = !snapshot.working && snapshot.phase === "live";
+  const edit = (entryId: string) => {
+    chat.rewind(entryId).then(
+      (back) => {
+        if (back !== null)
+          setRefill((was) => ({ text: back.text, images: back.images, n: (was?.n ?? 0) + 1 }));
+      },
+      (error: unknown) =>
+        Alert.alert("Could not edit it", error instanceof Error ? error.message : String(error)),
+    );
+  };
+  // Mention in chat (Files): `@path ` goes into the box after what is typed.
+  const takeMention = useCallback(
+    (text: string) =>
+      setRefill((was) => ({ text, images: [], n: (was?.n ?? 0) + 1, append: true })),
+    [],
+  );
+  useMentions(takeMention);
+  // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (the ＋ sheet, `sheetAsked`).
+  const [sheetAsked, setSheetAsked] = useState(0);
+  const failureActions: FailureActions = {
+    continuesAt: snapshot.continuesAt,
+    retry: () => chat.retry(),
+    dontContinue: () => chat.cancelContinue(),
+    switchModel: () => setSheetAsked((asked) => asked + 1),
+  };
+  // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`). With grouping off
+  // (Settings → App → Look), each call is drawn in its reply, as the web's transcript does.
+  const groupKeys = useRef(new Map<string, string>()).current;
+  const { groupTools } = useLookPrefs();
+  const rows = useMemo(() => {
+    const plain = buildRows(snapshot);
+    return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
+  }, [snapshot, groupKeys, groupTools]);
+  const results = useMemo(
+    () => toolResults(snapshot.entries, snapshot.jobs),
+    [snapshot.entries, snapshot.jobs],
+  );
+  // What was sent in this chat, oldest first (the ⚡ panel's Sent): your messages, without notices or panel context.
+  const sent = useMemo(
+    () =>
+      snapshot.entries.flatMap((entry) => {
+        if (entry.type !== "message" || entry.message.role !== "user") return [];
+        const raw = contentText(entry.message.content);
+        if (splitAppNotice(raw) !== null) return [];
+        const words = splitHostContext(raw).text.trim();
+        return words === "" ? [] : [words];
+      }),
+    [snapshot.entries],
+  );
+
+  const list = useRef<FlashListRef<TranscriptRow>>(null);
+  // More than a screen above the end: the "jump to latest" button shows (as in the ChatGPT and Claude apps).
+  const [away, setAway] = useState(false);
+  /**
+   * Whether the reader is at the end: then whatever the chat grows by (a reply streaming, one that ended while the app
+   * was in the background, a window read again) keeps the end in view, once FlashList has laid it out. Only the reader's
+   * own scrolling and "jump to latest" change it: never the content growing, nor a scroll the app made itself.
+   */
+  const following = useRef(true);
+  /** From the reader's finger down until their scroll comes to rest (its momentum included). */
+  const dragging = useRef(false);
+  /**
+   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: while the list's first row is
+   * on screen and the file has more, earlier windows load, until rows fill the screen or none are left. Asked of the
+   * list itself each time (when the rows on screen change, when a load ends, and once more after the new rows are laid
+   * out): a chat whose turns fold into one "N tool calls" card gains no row from a window, and a remembered "first row
+   * seen" went stale there, leaving an empty screen above three rows (2026-12-02). Each check after a load is logged
+   * (`fill` in the server's log) with the room FlashList left above the first row (`getFirstItemOffset`, the header's
+   * included, so it is logged, not used).
+   */
+  const fillList = useCallback(
+    (after: "rows" | "load") => {
+      const shown = list.current;
+      if (shown === null) return;
+      const start = shown.computeVisibleIndices().startIndex;
+      const room = Math.round(shown.getFirstItemOffset());
+      const fill = start === 0;
+      if (after === "load")
+        void client
+          .port(AppPort)
+          .reportClientTrace({
+            marks: { start, room, rows: rows.length, fill: fill ? 1 : 0 },
+            gaps: [],
+            supported: ["fill", "native", "react-native"],
+          })
+          .catch(() => undefined);
+      if (fill) void chat.loadOlder(FILL_WINDOW_BYTES);
+    },
+    [chat, client, rows.length],
+  );
+  useEffect(() => {
+    if (snapshot.olderLoad !== "idle") return;
+    fillList("load");
+    const laidOut = setTimeout(() => fillList("load"), 250);
+    return () => clearTimeout(laidOut);
+  }, [snapshot.olderLoad, fillList]);
+  /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
+  const metrics = useRef({ offset: 0, content: 0, view: 0 });
+  /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
+  const readerToggled = useCallback(() => {
+    following.current = false;
+  }, []);
+  const settledAt = (nativeEvent: {
+    contentSize: { height: number };
+    contentOffset: { y: number };
+    layoutMeasurement: { height: number };
+  }) => {
+    const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
+    dragging.current = false;
+    following.current =
+      contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+      Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+  };
+  // A message of the reader's own (the newest one changed): back to following the end.
+  const newestOwn = useMemo(() => {
+    for (let at = snapshot.entries.length - 1; at >= 0; at--) {
+      const entry = snapshot.entries[at];
+      if (entry?.type === "message" && entry.message.role === "user") return entry.id;
+    }
+    return null;
+  }, [snapshot.entries]);
+  useEffect(() => {
+    if (newestOwn === null) return;
+    following.current = true;
+  }, [newestOwn]);
+  /**
+   * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
+   * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
+   * past its end: a jump during iOS's bounce back cut it short, a jitter at the bottom (2026-12-02).
+   */
+  const pinEnd = useCallback(() => {
+    if (!following.current || dragging.current) return;
+    const { offset, content, view } = metrics.current;
+    if (view > 0 && offset + view > content + 1) return;
+    list.current?.scrollToEnd({ animated: false });
+  }, []);
+  // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
+  useEffect(() => {
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state === "active") setTimeout(pinEnd, 300);
+    });
+    // The keyboard put away (a drag down) gives the list room the rows were not drawn in: the end again draws them.
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setTimeout(pinEnd, 50));
+    return () => {
+      watch.remove();
+      hidden.remove();
+    };
+  }, [pinEnd]);
+  /**
+   * The list laid out narrower or wider than the window, or its rows wider than the list: a scroll bar showed in the
+   * middle of the screen over rows of full width, under an empty top, until the next layout (2026-12-02). Each such
+   * layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's state,
+   * to find what lays it out so.
+   */
+  const { width: windowWidth } = useWindowDimensions();
+  const widths = useRef({ list: 0, content: 0, toldAt: 0 });
+  const checkWidths = (where: "layout" | "content") => {
+    const { list: listW, content: contentW, toldAt } = widths.current;
+    const off =
+      listW > 0 &&
+      (Math.abs(listW - windowWidth) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
+    if (!off || Date.now() - toldAt < 30_000) return;
+    widths.current.toldAt = Date.now();
+    void client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: {
+          list_w: Math.round(listW),
+          content_w: Math.round(contentW),
+          window_w: Math.round(windowWidth),
+          rows: snapshot.entries.length,
+        },
+        gaps: [],
+        supported: ["list-width", "native", `at-${where}`, `app-${AppState.currentState}`],
+      })
+      .catch(() => undefined);
+  };
+  const [selecting, setSelecting] = useState<string | null>(null);
+  // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
+  const [details, setDetails] = useState<DetailsTab | null>(null);
+  // A subagent a tool step's row asked to show: the details panel opens on Agents with it.
+  const [agentAsk, setAgentAsk] = useState<{ readonly id: string; readonly at: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    onDetails(details !== null);
+  }, [details, onDetails]);
+  useEffect(() => () => onDetails(false), [onDetails]);
+  // The details open on Progress while omp keeps a todo list or the chat has no agents, else on Agents. (No pill under
+  // the top bar says how far: that room is the transcript's, asked for on 2026-12-02.)
+  const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
+  // The details slide in from the right: a swipe left on the transcript, the ⓘ button, the menu.
+  const firstTab: DetailsTab =
+    lastDetailsTab() ?? (tasks.length > 0 || snapshot.agents.length === 0 ? "progress" : "agents");
+  // The panel opens on the tab it was left on, in any chat and after a relaunch.
+  useEffect(() => {
+    if (details !== null) rememberDetailsTab(details);
+  }, [details]);
+  const panel = useRightPanel(
+    () => setDetails((now) => now ?? firstTab),
+    () => setDetails(null),
+  );
+  // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
+  const [boxHeight, setBoxHeight] = useState(96);
+  // The box grew or shrank (the working line above it came or went): the end again, so its last row is not under it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new height of the box is the cue
+  useEffect(() => {
+    const timer = setTimeout(pinEnd, 50);
+    return () => clearTimeout(timer);
+  }, [boxHeight, pinEnd]);
+  const topHeight = insets.top + 58;
+
+  // The chat-name menu: the app's own (`PopMenu`), under the title.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuItems: PopMenuItem[] = [
+    { icon: "sidebar.right", label: "Details", onPress: () => setDetails(firstTab) },
+    ...(chat.threadId === null
+      ? []
+      : [
+          {
+            icon: "tray.full" as const,
+            label: "Workbench",
+            onPress: () => {
+              if (chat.threadId !== null) onWorkbench(chat.threadId);
+            },
+          },
+        ]),
+    ...(target.folder === null
+      ? []
+      : [
+          {
+            icon: "folder" as const,
+            label: "Files",
+            onPress: () => {
+              if (target.folder !== null) onFiles(target.folder);
+            },
+          },
+        ]),
+    {
+      icon: "rectangle.portrait.and.arrow.right",
+      label: "Forget server…",
+      onPress: onServer,
+      destructive: true,
+    },
+  ];
+  const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
+  // This chat's Workbench threads that wait on you (amber, counted) or have news (an accent dot), on the Details button,
+  // as the web's Workbench button shows them.
+  const { list: workList } = useWorkThreadList(client);
+  const here = chat.threadId;
+  const workWaiting = (workList?.threads ?? []).filter(
+    (thread) => here !== null && thread.owner === here && waitsOnYou(thread),
+  ).length;
+  const workLit = litOf(workWaiting > 0, newIn(here, workList?.threads ?? null) > 0);
+  const detailsBadge =
+    workLit === "waits"
+      ? ({ kind: "waits", count: workWaiting } as const)
+      : workLit === "news"
+        ? ({ kind: "news" } as const)
+        : null;
+  const agentLinks = useMemo(
+    () => ({
+      ids: agentIds,
+      open: (id: string) => {
+        setDetails("agents");
+        setAgentAsk({ id, at: Date.now() });
+      },
+    }),
+    [agentIds],
+  );
+  const noticeActions = useMemo(
+    () => ({
+      dismiss: (id: number) => chat.store.dismissNotice(id),
+      shareUsed: (shareId: string) => chat.shareLinkUsed(shareId),
+    }),
+    [chat],
+  );
+  const wholeResult = useCallback((toolCallId: string) => chat.wholeResult(toolCallId), [chat]);
+  const stopShell = (): void => {
+    chat.stopShell().catch(() => undefined);
+  };
+
+  return (
+    <SelectTextContext.Provider value={setSelecting}>
+      <LinkPlace folder={target.folder} onOpenFile={onOpenFile}>
+        <EditContext.Provider value={canEdit ? edit : null}>
+          <FailureContext.Provider value={failureActions}>
+            <ShellStopContext.Provider value={stopShell}>
+              <ActivityContext.Provider value={snapshot.activity}>
+                <NoticeActionsContext.Provider value={noticeActions}>
+                  <AgentsContext.Provider value={agentLinks}>
+                    <WholeResultContext.Provider value={wholeResult}>
+                      <ReaderToggleContext.Provider value={readerToggled}>
+                        {/* The list and the box move up with the keyboard; the box stays right above it. */}
+                        <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
+                          <View style={styles.listArea}>
+                            <GestureDetector gesture={panel.openSwipe}>
+                              <View style={styles.swipeArea}>
+                                {problem !== null && rows.length === 0 ? (
+                                  <View style={[styles.center, { paddingTop: topHeight }]}>
+                                    <Text style={styles.problem}>{problem}</Text>
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      onPress={retry}
+                                      hitSlop={10}
+                                    >
+                                      <Text style={styles.retry}>Retry</Text>
+                                    </Pressable>
+                                  </View>
+                                ) : snapshot.phase === "connecting" &&
+                                  rows.length === 0 &&
+                                  target.kind === "existing" ? (
+                                  <View style={[styles.center, { paddingTop: topHeight }]}>
+                                    <ActivityIndicator color={colors.muted} />
+                                  </View>
+                                ) : rows.length === 0 && target.kind === "new" ? (
+                                  <View style={[styles.center, { paddingTop: topHeight }]}>
+                                    <Text style={styles.hello}>What should omp do?</Text>
+                                  </View>
+                                ) : (
+                                  <FlashList<TranscriptRow>
+                                    // Every scroll view of the app sets this: with it on, iOS adds the safe area to
+                                    // the scroll bar's place, and a list laid out while the screen is slid over by the
+                                    // chats drawer (84%) took the off-screen part as a right inset, so its bar stayed
+                                    // 58 pt from the left edge (stray-bar traces, 2026-12-03; react-navigation#8452).
+                                    automaticallyAdjustsScrollIndicatorInsets={false}
+                                    ref={list}
+                                    data={rows}
+                                    keyExtractor={(row) => row.key}
+                                    getItemType={(row) => row.kind}
+                                    renderItem={({ item }) => (
+                                      <RowView row={item} results={results} />
+                                    )}
+                                    initialScrollIndex={
+                                      rows.length > 0 ? rows.length - 1 : undefined
+                                    }
+                                    maintainVisibleContentPosition={{
+                                      startRenderingFromBottom: true,
+                                    }}
+                                    onStartReached={() => void chat.loadOlder()}
+                                    // Older messages load while the reader is still two screens below the top, so they are in
+                                    // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
+                                    // spinner for every window (2026-12-02).
+                                    onStartReachedThreshold={2}
+                                    // Earlier windows load while the first row is on screen (`fillList`); a list laid out
+                                    // at another width than the window's is logged (`checkWidths`).
+                                    viewabilityConfig={FIRST_ROW_SEEN}
+                                    onViewableItemsChanged={() => fillList("rows")}
+                                    onLayout={({ nativeEvent }) => {
+                                      widths.current.list = nativeEvent.layout.width;
+                                      checkWidths("layout");
+                                    }}
+                                    onContentSizeChange={(width) => {
+                                      widths.current.content = width;
+                                      checkWidths("content");
+                                    }}
+                                    onScroll={({ nativeEvent }) => {
+                                      metrics.current = {
+                                        offset: nativeEvent.contentOffset.y,
+                                        content: nativeEvent.contentSize.height,
+                                        view: nativeEvent.layoutMeasurement.height,
+                                      };
+                                      const below =
+                                        nativeEvent.contentSize.height -
+                                        (nativeEvent.contentOffset.y +
+                                          nativeEvent.layoutMeasurement.height);
+                                      setAway(below > nativeEvent.layoutMeasurement.height);
+                                    }}
+                                    // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
+                                    scrollEventThrottle={16}
+                                    onScrollBeginDrag={() => {
+                                      dragging.current = true;
+                                    }}
+                                    // A drag let go without a flick rests here; a flick rests at its momentum's end.
+                                    onScrollEndDrag={({ nativeEvent }) => {
+                                      if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01)
+                                        settledAt(nativeEvent);
+                                    }}
+                                    onMomentumScrollEnd={({ nativeEvent }) => {
+                                      if (dragging.current) settledAt(nativeEvent);
+                                    }}
+                                    // After every layout FlashList commits (a row measured, the window read again): the end.
+                                    onCommitLayoutEffect={pinEnd}
+                                    onLoad={() => {
+                                      stepDone("rows");
+                                      pinEnd();
+                                    }}
+                                    ListHeaderComponent={
+                                      <View style={{ paddingTop: topHeight }}>
+                                        {snapshot.olderLoad === "loading" ? (
+                                          <ActivityIndicator
+                                            style={styles.older}
+                                            color={colors.muted}
+                                          />
+                                        ) : snapshot.olderLoad === "failed" ? (
+                                          <Pressable
+                                            accessibilityRole="button"
+                                            onPress={() => void chat.loadOlder()}
+                                            style={styles.older}
+                                          >
+                                            <Text style={styles.problem}>
+                                              Older messages did not load. Tap to try again.
+                                            </Text>
+                                          </Pressable>
+                                        ) : !snapshot.hasOlder && snapshot.entries.length > 0 ? (
+                                          // The chat's first entry is shown: its beginning and the day, as the web's.
+                                          <Text style={styles.beginning}>
+                                            {beginningWords(snapshot.entries[0]?.timestamp)}
+                                          </Text>
+                                        ) : null}
+                                      </View>
+                                    }
+                                    ListFooterComponent={
+                                      <View style={{ height: boxHeight + 12 }} />
+                                    }
+                                    keyboardDismissMode="interactive"
+                                    keyboardShouldPersistTaps="handled"
+                                  />
+                                )}
+                              </View>
+                            </GestureDetector>
+                            {away ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Jump to latest"
+                                onPress={() => {
+                                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                  following.current = true;
+                                  list.current?.scrollToEnd({ animated: true });
+                                }}
+                                style={[styles.jump, { bottom: boxHeight + 10 }]}
+                              >
+                                <Glass style={styles.jumpGlass}>
+                                  <Icon name="arrow.down" size={16} />
+                                </Glass>
+                              </Pressable>
+                            ) : null}
+                            {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
+                            <TopFade height={insets.top + 56} />
+                            <View
+                              style={[styles.top, { paddingTop: insets.top + 6 }]}
+                              pointerEvents="box-none"
+                            >
+                              <RoundButton
+                                icon="line.3.horizontal"
+                                label="Chats"
+                                onPress={onMenu}
+                              />
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  onReconnect !== null
+                                    ? `${status ?? title}, tap to reconnect now`
+                                    : `${status ?? title}, chat menu`
+                                }
+                                onPress={onReconnect ?? (() => setMenuOpen(true))}
+                                style={({ pressed }) => [
+                                  styles.chipPress,
+                                  pressed && styles.pressed,
+                                ]}
+                              >
+                                <Glass style={styles.chip}>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[styles.chipText, status !== null && styles.chipStatus]}
+                                  >
+                                    {onReconnect !== null
+                                      ? `${status ?? ""} Tap to retry`
+                                      : (status ?? title)}
+                                  </Text>
+                                  {onReconnect !== null ? (
+                                    <Icon name="arrow.clockwise" size={10} color={colors.muted} />
+                                  ) : (
+                                    <Icon name="chevron.down" size={10} color={colors.muted} />
+                                  )}
+                                </Glass>
+                              </Pressable>
+                              <View style={styles.topRight}>
+                                <RoundButton
+                                  icon="sidebar.right"
+                                  label="Details"
+                                  onPress={() => setDetails(firstTab)}
+                                  badge={detailsBadge}
+                                />
+                                <RoundButton
+                                  icon="square.and.pencil"
+                                  label="New chat"
+                                  onPress={onNew}
+                                />
+                              </View>
+                            </View>
+                            <View
+                              style={styles.bottom}
+                              pointerEvents="box-none"
+                              onLayout={(event) => setBoxHeight(event.nativeEvent.layout.height)}
+                            >
+                              {snapshot.toast === null ? null : (
+                                <ToastLine
+                                  toast={snapshot.toast}
+                                  onDone={(id) => chat.store.dismissToast(id)}
+                                />
+                              )}
+                              {snapshot.proposal !== null ? (
+                                <PlanCard
+                                  key={snapshot.proposal.planFilePath}
+                                  chat={chat}
+                                  proposal={snapshot.proposal}
+                                />
+                              ) : snapshot.requests[0] === undefined ? null : (
+                                <QuestionCard
+                                  key={snapshot.requests[0].id}
+                                  onAnswer={(id, answer) => chat.answer(id, answer)}
+                                  request={snapshot.requests[0]}
+                                />
+                              )}
+                              {problem !== null && rows.length > 0 ? (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={retry}
+                                  style={styles.banner}
+                                >
+                                  <Text style={styles.bannerText} numberOfLines={2}>
+                                    {problem} Tap to retry.
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                              <Composer
+                                client={client}
+                                chat={chat}
+                                working={snapshot.working}
+                                queue={snapshot.queue}
+                                draft={draft}
+                                onDraft={onDraft}
+                                model={snapshot.model}
+                                thinking={snapshot.thinkingLevel}
+                                planMode={snapshot.planMode}
+                                refill={refill}
+                                sheetAsked={sheetAsked}
+                                pausedAt={snapshot.pausedAt}
+                                held={snapshot.held}
+                                sent={sent}
+                                onBtw={() => setDetails("questions")}
+                                onRoles={onRoles}
+                              />
+                            </View>
+                          </View>
+                        </Animated.View>
+                      </ReaderToggleContext.Provider>
+                    </WholeResultContext.Provider>
+                  </AgentsContext.Provider>
+                </NoticeActionsContext.Provider>
+              </ActivityContext.Provider>
+            </ShellStopContext.Provider>
+          </FailureContext.Provider>
+        </EditContext.Provider>
+        <RightPanel
+          state={panel}
+          open={details !== null}
+          onClose={() => setDetails(null)}
+          closeLabel="Back to the chat"
+        >
+          <DetailsPanel
+            client={client}
+            chat={chat}
+            folder={target.folder}
+            tab={details ?? firstTab}
+            onTab={setDetails}
+            onClose={() => setDetails(null)}
+            onOpenThread={onOpenThread}
+            onOpenFile={onOpenFile}
+            onOpenChat={onOpenChat}
+            agentAsk={agentAsk}
+          />
+        </RightPanel>
+        <PopMenu
+          open={menuOpen}
+          top={insets.top + 54}
+          title={title}
+          items={menuItems}
+          onClose={() => setMenuOpen(false)}
+        />
+        {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
+        <Modal
+          visible={selecting !== null}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setSelecting(null)}
+        >
+          <View style={styles.sheet}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSelecting(null)}
+              style={styles.sheetDone}
+            >
+              <Text style={styles.sheetDoneLabel}>Done</Text>
+            </Pressable>
+            <ScrollView
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              contentContainerStyle={styles.sheetBody}
+            >
+              <Text selectable style={styles.sheetText}>
+                {selecting ?? ""}
+              </Text>
+            </ScrollView>
+          </View>
+        </Modal>
+      </LinkPlace>
+    </SelectTextContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  listArea: { flex: 1 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
+  hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
+  older: { paddingVertical: 12 },
+  beginning: { color: colors.muted, fontSize: 12, textAlign: "center", paddingVertical: 12 },
+  retry: { color: colors.accent, fontSize: 16, fontWeight: "600", paddingTop: 12 },
+  banner: {
+    marginHorizontal: 10,
+    marginBottom: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  bannerText: { color: colors.danger, fontSize: 13 },
+  top: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    gap: 12,
+  },
+  chipPress: { flexShrink: 1 },
+  topRight: { flexDirection: "row", gap: 8 },
+  swipeArea: { flex: 1 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 36,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+  },
+  chipText: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
+  chipStatus: { color: colors.muted, fontWeight: "400" },
+  pressed: { opacity: 0.6 },
+  bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  jump: { position: "absolute", alignSelf: "center" },
+  jumpGlass: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheet: { flex: 1, backgroundColor: colors.background },
+  sheetDone: { alignSelf: "flex-end", padding: 16 },
+  sheetDoneLabel: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+  sheetBody: { paddingHorizontal: 20, paddingBottom: 40 },
+  sheetText: { color: colors.text, fontSize: 17, lineHeight: 25 },
+});

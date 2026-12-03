@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { pickTheme, THEMES, type ThemeInfo, useSystemThemes, useThemeChoice } from "./theme";
+import { pickTheme, useSystemThemes, useThemeChoice } from "./theme";
+import { THEMES, type ThemeInfo } from "./themes";
 
 /**
  * Every theme as a small picture of the app in its own colours (each card is a `data-theme` of its own), your dark

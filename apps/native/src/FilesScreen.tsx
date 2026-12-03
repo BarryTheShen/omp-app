@@ -1,0 +1,577 @@
+/**
+ * The chat folder's files, as the omp app's Files panel (`apps/ui/src/panels/files/FilesPanel.tsx`), a folder per
+ * screen as iOS's Files app goes: folders first, a file's size, git's marks (M, A, U, D: "Changed in git"), the
+ * ignored folders (node_modules, .git…) only with Show ignored. New file, New folder and Upload work in the folder on
+ * screen; a touch-and-hold on a row has Rename, Delete (with Undo), Copy path, Mention in chat, Share, and Upload here
+ * for a folder. Find narrows the folder by name on the server. The folder is watched, so what an agent writes shows.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  AppFailure,
+  type FolderPath,
+  GitStatePort,
+  type WorkspaceEntry,
+  WorkspaceFilesPort,
+  WorkspaceRelativePath,
+} from "@omp-app/contracts";
+import { FlashList } from "@shopify/flash-list";
+import * as Clipboard from "expo-clipboard";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActionSheetIOS,
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
+import { watchHub } from "../../ui/src/panels/files/watchHub";
+import { type PickedFile, pickFiles, sizeText } from "./attachments";
+import { Icon, type IconName } from "./chrome";
+import { failureText, readBytes, sendFile, shareBytes, writeBytes } from "./fileTransfer";
+import { mentionInChat } from "./mention";
+import { colors } from "./theme";
+
+/** The largest upload the server takes, and the largest file shared from the app. */
+const UPLOAD_BYTES = 100 * 1024 * 1024;
+const SHARE_BYTES = 200 * 1024 * 1024;
+
+/** Git's states the list marks, as the web panel does. */
+const BADGE: Readonly<Record<string, string>> = {
+  modified: "M",
+  added: "A",
+  untracked: "U",
+  deleted: "D",
+};
+
+/** What git says changed, by path in the folder. */
+async function gitMarks(client: AppClient, folder: FolderPath): Promise<Map<string, string>> {
+  const state = await client.port(GitStatePort).read({ folder });
+  const marks = new Map<string, string>();
+  if (state.repositoryRoot === null) return marks;
+  for (const dirty of state.dirtyFiles) {
+    const badge = BADGE[dirty.status];
+    const absolute = `${state.repositoryRoot}/${dirty.path}`;
+    if (badge !== undefined && absolute.startsWith(`${folder}/`))
+      marks.set(absolute.slice(folder.length + 1), badge);
+  }
+  return marks;
+}
+
+/** A path the server takes; null (and a word to the person) for one it does not. */
+function pathOf(text: string): WorkspaceRelativePath | null {
+  const parsed = WorkspaceRelativePath.safeParse(text);
+  return parsed.success ? parsed.data : null;
+}
+
+const conflictOf = (failure: unknown): boolean =>
+  failure instanceof AppFailure && failure.appError.code === "conflict";
+
+/** Asks what to do with a file whose name is taken: Keep both, Replace, or Skip. */
+const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
+  new Promise((answer) =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: `${name} is already there`,
+        options: ["Keep both", "Replace", "Skip"],
+        cancelButtonIndex: 2,
+        destructiveButtonIndex: 1,
+      },
+      (index) => answer(index === 0 ? "both" : index === 1 ? "replace" : "skip"),
+    ),
+  );
+
+let showIgnoredNow = false;
+
+export function FilesScreen({
+  client,
+  folder,
+  dir,
+  onOpenFile,
+  onOpenDir,
+}: {
+  client: AppClient;
+  folder: FolderPath;
+  /** The folder on screen, in the chat's folder; "" for the chat's folder itself. */
+  dir: string;
+  onOpenFile: (path: WorkspaceRelativePath) => void;
+  onOpenDir: (dir: string) => void;
+}) {
+  const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(null);
+  const [counts, setCounts] = useState<{ truncated: boolean; total: number }>({
+    truncated: false,
+    total: 0,
+  });
+  const [problem, setProblem] = useState<string | null>(null);
+  const [showIgnored, setShowIgnored] = useState(showIgnoredNow);
+  const [match, setMatch] = useState("");
+  const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
+  const [status, setStatus] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ name: string; trashId: string } | null>(null);
+  const [uploads, setUploads] = useState<readonly { name: string; sent: number; size: number }[]>(
+    [],
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const where = dir === "" ? "the folder" : dir;
+  const typed = match.trim();
+
+  const read = useCallback(async (): Promise<void> => {
+    try {
+      const dirPath = dir === "" ? null : pathOf(dir);
+      const listed = await client.port(WorkspaceFilesPort).list({
+        folder,
+        ...(dirPath === null ? {} : { path: dirPath }),
+        showIgnored,
+        ...(typed === "" ? {} : { match: typed }),
+      });
+      setEntries(listed.entries);
+      setCounts({ truncated: listed.truncated, total: listed.total });
+      setProblem(null);
+    } catch (failure) {
+      setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
+    }
+    gitMarks(client, folder).then(setGit, () => setGit(new Map()));
+  }, [client, folder, dir, showIgnored, typed]);
+
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  // What changes in this folder (an agent writes, another device uploads) shows a moment later.
+  const readNow = useRef(read);
+  readNow.current = read;
+  useEffect(() => {
+    const hub = watchHub(client, folder);
+    const owner = {};
+    hub.want(owner, [dir === "" ? "" : (pathOf(dir) ?? "")]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = hub.listen((event) => {
+      if (event.path !== dir && parentOf(event.path) !== dir) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void readNow.current(), 150);
+    });
+    return () => {
+      clearTimeout(timer);
+      hub.want(owner, []);
+      stop();
+    };
+  }, [client, folder, dir]);
+
+  // Undo stays offered for a while after a delete.
+  useEffect(() => {
+    if (undo === null) return;
+    const timer = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  /** Asks a name (New file, New folder, Rename), then does it. */
+  function named(
+    title: string,
+    inDir: string,
+    start: string,
+    button: string,
+    act: (name: string) => Promise<void>,
+  ) {
+    Alert.prompt(
+      title,
+      inDir === "" ? "In the folder" : `In ${inDir}`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: button,
+          onPress: (text?: string) => {
+            const name = (text ?? "").trim();
+            if (name === "" || name.includes("/")) {
+              Alert.alert("Not a name", "Type a name without /.");
+              return;
+            }
+            void act(name).catch((failure: unknown) =>
+              setStatus(
+                conflictOf(failure)
+                  ? `${name} is already there.`
+                  : `Could not do that: ${failureText(failure)}`,
+              ),
+            );
+          },
+        },
+      ],
+      "plain-text",
+      start,
+    );
+  }
+
+  function newFile(inDir: string) {
+    named("New file", inDir, "", "Make it", async (name) => {
+      const path = pathOf(childPath(inDir, name));
+      if (path === null) return;
+      const written = await writeBytes(client, folder, path, new Uint8Array(0), null);
+      if (written.kind === "conflict") setStatus(`${name} is already there.`);
+      else onOpenFile(path);
+    });
+  }
+
+  function newFolder(inDir: string) {
+    named("New folder", inDir, "", "Make it", async (name) => {
+      const path = pathOf(childPath(inDir, name));
+      if (path === null) return;
+      await client.port(WorkspaceFilesPort).createDirectory({ folder, path });
+      void read();
+    });
+  }
+
+  async function upload(inDir: string): Promise<void> {
+    let picked: PickedFile[];
+    try {
+      picked = await pickFiles();
+    } catch (failure) {
+      setStatus(`Could not open Files: ${failureText(failure)}`);
+      return;
+    }
+    if (picked.length === 0) return;
+    const inPath = inDir === "" ? null : pathOf(inDir);
+    const listed = await client
+      .port(WorkspaceFilesPort)
+      .list({ folder, ...(inPath === null ? {} : { path: inPath }), showIgnored: true });
+    const taken = new Set(listed.entries.map((entry) => entry.name));
+    for (const file of picked) {
+      if (file.size > UPLOAD_BYTES) {
+        setStatus(`${file.name} is larger than 100 MB, so it was not uploaded.`);
+        continue;
+      }
+      let name = file.name;
+      let expected: null | undefined = null;
+      if (taken.has(name)) {
+        const answer = await askTaken(name);
+        if (answer === "skip") continue;
+        if (answer === "both") name = keepBothName(name, taken);
+        else expected = undefined;
+      }
+      taken.add(name);
+      const path = pathOf(childPath(inDir, name));
+      if (path === null) continue;
+      setUploads((was) => [...was, { name, sent: 0, size: file.size }]);
+      try {
+        const sent = await sendFile(client, folder, path, file, expected, (bytes) =>
+          setUploads((was) =>
+            was.map((each) => (each.name === name ? { ...each, sent: bytes } : each)),
+          ),
+        );
+        if (sent.kind === "conflict") setStatus(`${name} appeared there meanwhile: not uploaded.`);
+      } catch (failure) {
+        setStatus(`Could not upload ${name}: ${failureText(failure)}`);
+      } finally {
+        setUploads((was) => was.filter((each) => each.name !== name));
+      }
+    }
+    void read();
+  }
+
+  function openMenu(entry: WorkspaceEntry) {
+    const path = pathOf(childPath(dir, entry.name));
+    if (path === null) return;
+    const isDir = entry.kind === "directory";
+    const options: { label: string; act: () => void; destructive?: boolean }[] = [
+      {
+        label: "Rename",
+        act: () =>
+          named("Rename", dir, entry.name, "Rename", async (name) => {
+            const to = pathOf(childPath(dir, name));
+            if (to === null || name === entry.name) return;
+            await client.port(WorkspaceFilesPort).move({ folder, from: path, to });
+            void read();
+          }),
+      },
+      {
+        label: "Copy path",
+        act: () => {
+          void Clipboard.setStringAsync(path);
+          setStatus("Copied the path");
+        },
+      },
+      {
+        label: "Mention in chat",
+        act: () =>
+          setStatus(
+            mentionInChat(`@${path} `) ? `@${path} is in the message box` : "No chat is open.",
+          ),
+      },
+      ...(isDir
+        ? [
+            { label: "New file here", act: () => newFile(path) },
+            { label: "New folder here", act: () => newFolder(path) },
+            { label: "Upload here", act: () => void upload(path) },
+          ]
+        : [
+            {
+              label: "Share",
+              act: () => {
+                if (entry.size > SHARE_BYTES) {
+                  setStatus("Too large to download in the app (over 200 MB).");
+                  return;
+                }
+                void readBytes(client, folder, path)
+                  .then((bytes) => shareBytes(entry.name, bytes.bytes))
+                  .catch((failure: unknown) =>
+                    setStatus(`Could not download ${entry.name}: ${failureText(failure)}`),
+                  );
+              },
+            },
+          ]),
+      {
+        label: "Delete",
+        destructive: true,
+        act: () =>
+          void client
+            .port(WorkspaceFilesPort)
+            .trash({ folder, path })
+            .then(({ trashId }) => {
+              setUndo({ name: entry.name, trashId });
+              void read();
+            })
+            .catch((failure: unknown) =>
+              setStatus(`Could not delete ${entry.name}: ${failureText(failure)}`),
+            ),
+      },
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: entry.name,
+        options: [...options.map((option) => option.label), "Cancel"],
+        cancelButtonIndex: options.length,
+        destructiveButtonIndex: options.findIndex((option) => option.destructive === true),
+      },
+      (index) => options[index]?.act(),
+    );
+  }
+
+  const note =
+    typed !== ""
+      ? counts.total === 0
+        ? `Nothing in ${where} has “${typed}” in its name.`
+        : counts.total === 1
+          ? `1 entry in ${where} has “${typed}” in its name.`
+          : `${counts.total} entries in ${where} have “${typed}” in their names${
+              counts.truncated ? `; ${entries?.length ?? 0} are listed` : ""
+            }.`
+      : counts.truncated
+        ? `${entries?.length ?? 0} of ${counts.total} entries in ${where} are listed.`
+        : null;
+
+  return (
+    <View style={styles.screen}>
+      <View style={styles.tools}>
+        <Tool icon="doc.badge.plus" label="New file" onPress={() => newFile(dir)} />
+        <Tool icon="folder.badge.plus" label="New folder" onPress={() => newFolder(dir)} />
+        <Tool icon="square.and.arrow.up" label="Upload" onPress={() => void upload(dir)} />
+        <View style={styles.grow} />
+        <Text style={styles.toggleLabel}>Show ignored</Text>
+        <Switch
+          accessibilityLabel="Show ignored"
+          value={showIgnored}
+          onValueChange={(next) => {
+            showIgnoredNow = next;
+            setShowIgnored(next);
+          }}
+        />
+      </View>
+      <View style={styles.find}>
+        <Icon name="magnifyingglass" size={14} color={colors.muted} />
+        <TextInput
+          style={styles.findInput}
+          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
+          onChangeText={setMatch}
+          placeholder={`Find in ${dir === "" ? "the folder" : baseName(dir)} by name`}
+          accessibilityLabel={`Find in ${where} by name`}
+          placeholderTextColor={colors.muted}
+          clearButtonMode="while-editing"
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+      </View>
+      {uploads.map((each) => (
+        <Text key={each.name} style={styles.status}>
+          Uploading {each.name}…{" "}
+          {each.size === 0 ? "" : `${Math.round((each.sent / each.size) * 100)}%`}
+        </Text>
+      ))}
+      {status === null ? null : (
+        <Pressable onPress={() => setStatus(null)} accessibilityRole="text">
+          <Text style={styles.status}>{status}</Text>
+        </Pressable>
+      )}
+      {problem !== null ? <Text style={styles.problem}>{problem}</Text> : null}
+      {entries === null ? (
+        problem === null ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.muted} />
+            <Text style={styles.muted}>Listing the folder…</Text>
+          </View>
+        ) : null
+      ) : (
+        <FlashList
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          data={entries}
+          // Read from the top: a file added above shows, rather than the rows on screen held in place.
+          maintainVisibleContentPosition={{ disabled: true }}
+          keyExtractor={(entry) => entry.name}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              tintColor={colors.muted}
+              onRefresh={() => {
+                setRefreshing(true);
+                void read().finally(() => setRefreshing(false));
+              }}
+            />
+          }
+          ListEmptyComponent={
+            typed === "" ? <Text style={styles.empty}>This folder is empty.</Text> : null
+          }
+          ListFooterComponent={note === null ? null : <Text style={styles.note}>{note}</Text>}
+          renderItem={({ item }) => {
+            const path = childPath(dir, item.name);
+            const badge = git.get(path);
+            const isDir = item.kind === "directory";
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.name}
+                accessibilityHint={badge === undefined ? undefined : "Changed in git"}
+                onPress={() => {
+                  if (isDir) onOpenDir(path);
+                  else if (
+                    item.kind === "file" ||
+                    (item.kind === "symlink" && item.targetInside === true)
+                  ) {
+                    const filePath = pathOf(path);
+                    if (filePath !== null) onOpenFile(filePath);
+                  } else setStatus(`${item.name} leads outside the folder.`);
+                }}
+                onLongPress={() => openMenu(item)}
+                style={({ pressed }) => [
+                  styles.row,
+                  item.ignored && styles.ignored,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Icon
+                  name={isDir ? "folder" : item.kind === "symlink" ? "link" : "doc"}
+                  size={18}
+                  color={isDir ? colors.accent : colors.muted}
+                />
+                <Text style={styles.name} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                {badge === undefined ? null : <Text style={styles.badge}>{badge}</Text>}
+                {isDir ? (
+                  <Icon name="chevron.right" size={12} color={colors.muted} />
+                ) : (
+                  <Text style={styles.size}>{sizeText(item.size)}</Text>
+                )}
+              </Pressable>
+            );
+          }}
+        />
+      )}
+      {undo === null ? null : (
+        <View style={styles.undo}>
+          <Text style={styles.undoText} numberOfLines={1}>
+            Deleted {undo.name}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              const { trashId } = undo;
+              setUndo(null);
+              void client
+                .port(WorkspaceFilesPort)
+                .restore({ trashId })
+                .then(() => read())
+                .catch((failure: unknown) =>
+                  setStatus(`Could not put it back: ${failureText(failure)}`),
+                );
+            }}
+          >
+            <Text style={styles.undoButton}>Undo</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Tool({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+    >
+      <Icon name={icon} size={18} color={colors.text} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  center: { alignItems: "center", gap: 10, padding: 24 },
+  tools: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingTop: 6,
+  },
+  tool: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 10 },
+  grow: { flex: 1 },
+  toggleLabel: { color: colors.muted, fontSize: 13 },
+  find: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 12,
+    marginVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+  },
+  findInput: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    minHeight: 48,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  ignored: { opacity: 0.6 },
+  pressed: { backgroundColor: colors.surface },
+  name: { flex: 1, color: colors.text, fontSize: 16 },
+  badge: { color: colors.warning, fontSize: 13, fontWeight: "700", fontFamily: "Menlo" },
+  size: { color: colors.muted, fontSize: 13 },
+  status: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
+  problem: { color: colors.danger, fontSize: 14, paddingHorizontal: 16, paddingVertical: 6 },
+  muted: { color: colors.muted, fontSize: 14 },
+  empty: { color: colors.muted, fontSize: 15, padding: 16 },
+  note: { color: colors.muted, fontSize: 13, padding: 16 },
+  undo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    margin: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  undoText: { flex: 1, color: colors.text, fontSize: 15 },
+  undoButton: { color: colors.accent, fontSize: 15, fontWeight: "600" },
+});

@@ -1,0 +1,9 @@
+# The server removed this iPhone (sim-check.ts, just before this flow): the server ends the app's link as "not paired",
+# and the running app goes back to pairing at once and says why.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "This iPhone is no longer paired with the server. Pair it again."
+    timeout: 30000
+- assertVisible: "Server address"
+- takeScreenshot: removed

@@ -1,0 +1,28 @@
+# The banner: a chat's reply that ends while you are in another chat slides in at the top; a tap goes back to it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady banner test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+# Away to another chat while it answers.
+- tapOn: "Chats"
+- tapOn: "Start a new chat"
+- extendedWaitUntil:
+    visible: "stream_steady banner test: Done. Open the chat"
+    timeout: 180000
+- takeScreenshot: f18-banner
+- tapOn: "stream_steady banner test: Done. Open the chat"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 30000
+- takeScreenshot: f18-back

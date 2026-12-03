@@ -4,16 +4,14 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { ChatTarget } from "../chat/controller";
-import { type InboxEntry, inbox, setInboxOpen, useInbox, useInboxOpen } from "./inbox";
-
-/** Each row's state, in omp's words where omp has them ("Stopped with error" is its desktop notification's). */
-const SAID: Record<InboxEntry["state"], string> = {
-  waiting: "Waiting for you",
-  done: "Done",
-  error: "Stopped with error",
-  crashed: "omp quit unexpectedly",
-  unstarted: "omp could not start",
-};
+import {
+  type InboxEntry,
+  inbox,
+  INBOX_SAID as SAID,
+  setInboxOpen,
+  useInbox,
+  useInboxOpen,
+} from "./inbox";
 
 const DOT: Record<InboxEntry["state"], string> = {
   waiting: "bg-warn",

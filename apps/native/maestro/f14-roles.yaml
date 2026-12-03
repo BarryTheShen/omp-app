@@ -1,0 +1,42 @@
+# Roles and models through the chat on screen: the Model tab opens omp's roles; a role takes a model from its list
+# (omp's line says so); Providers opens the web search role with its search order and engines.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "Model.*"
+- tapOn: "Roles and models"
+- extendedWaitUntil:
+    visible: "Presets"
+    timeout: 30000
+- takeScreenshot: f14-roles
+- tapOn: "Default.*"
+- extendedWaitUntil:
+    visible: "Find a model"
+    timeout: 20000
+- tapOn: "Find a model"
+- inputText: "fake"
+- tapOn: "Fake Model.*"
+- extendedWaitUntil:
+    visible: ".*[Ff]ake.*"
+    timeout: 20000
+- takeScreenshot: f14-role
+- tapOn: "Back"
+- tapOn: "Model"
+- tapOn: "Settings"
+- tapOn: "Providers.*"
+# A tap while Providers still slides in is dropped (run 46826536840): tapped again until the role's page shows.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: "Search engines and their keys"
+      - extendedWaitUntil:
+          visible: "Search order"
+          timeout: 10000
+- takeScreenshot: f14-search-engines

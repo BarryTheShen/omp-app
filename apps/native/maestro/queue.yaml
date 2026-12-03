@@ -1,0 +1,33 @@
+# A new chat: a reply that streams for a minute; a message typed meanwhile is queued; Stop ends the reply and
+# brings the queued message back into the box.
+appId: app.ompapp.native
+---
+# Each flow starts from a fresh launch: the app opens into its newest chat.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady please"
+- tapOn: "Send"
+# With nothing typed while omp works, the box's button is Stop.
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 90000
+- tapOn:
+    id: "message-box"
+- inputText: "queued while it works"
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "1 message waits for the reply's end"
+    timeout: 15000
+- takeScreenshot: queued
+- tapOn: "Stop"
+- extendedWaitUntil:
+    visible: "queued while it works"
+    timeout: 20000
+- assertVisible: "Send"
+- takeScreenshot: stopped

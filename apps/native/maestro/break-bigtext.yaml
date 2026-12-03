@@ -1,0 +1,21 @@
+# Break it: the largest text size (sim-check.ts sets it): the chat, the drawer and the box stay usable.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- takeScreenshot: bigtext-chat
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 10000
+- takeScreenshot: bigtext-drawer
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- takeScreenshot: bigtext-keyboard

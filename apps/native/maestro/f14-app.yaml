@@ -1,0 +1,50 @@
+# Settings → App: the server's omp-app and its updates, quick prompts kept on the phone, the omp the chats run on, the
+# paired devices with a one-time code for a new one, and the debug log.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- takeScreenshot: f14-app
+- tapOn:
+    id: "quick-prompts"
+- inputText: "\nRun the tests"
+- tapOn: "Save quick prompts"
+- extendedWaitUntil:
+    visible: "Your chats run on omp .*|This server found no omp to run."
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Pair a new device"
+    direction: DOWN
+- tapOn: "Pair a new device"
+- extendedWaitUntil:
+    visible: "On the new device, open .*"
+    timeout: 20000
+- takeScreenshot: f14-devices
+# Notifications through Bark: set (the key goes to the server, never shown again), then removed.
+- scrollUntilVisible:
+    element: "Save Bark"
+    direction: DOWN
+- tapOn: "Device key (in the Bark app)"
+- inputText: "AbCdEfGh12"
+- tapOn: "Save Bark"
+- extendedWaitUntil:
+    visible: "Notifications also go to https://api.day.app."
+    timeout: 20000
+- takeScreenshot: f18-bark
+- tapOn: "Remove Bark"
+- extendedWaitUntil:
+    visible: "Notifications no longer go to Bark."
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Share debug log"
+    direction: DOWN
+- takeScreenshot: f14-debug

@@ -1,0 +1,420 @@
+/**
+ * `NativeChat` against a fake link (the calls it makes, answered at once or held): the open, sends, reconnects and
+ * resyncs that went wrong on the phone, checked in milliseconds without a server, simulator or phone.
+ */
+import { describe, expect, test } from "bun:test";
+import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
+import { AppFailure, AppPort, ChatSessionPort, SessionFileStore } from "@omp-app/contracts";
+import { NativeChat } from "../src/chat";
+
+const IDLE = {
+  queuedMessages: { steering: [], followUp: [] },
+  isStreaming: false,
+  isCompacting: false,
+};
+
+const notFound = (what: string) =>
+  new AppFailure({ code: "not_found", message: `${what} was not found`, retryable: false });
+
+interface Call {
+  readonly what: string;
+  readonly args: Record<string, unknown>;
+}
+
+/** The chat's event stream of the newest fake link: what the chat subscribed with, and the last event's number. */
+let deliver: (payload: unknown, seq: number) => void = () => {};
+let seq = 0;
+
+/**
+ * A link whose `open` answers `opens` in turn; the first `windowFailures` file reads fail (the link dropping in the middle
+ * of an open). Every call is recorded.
+ */
+function fakeLink(options: {
+  opens: (() => Promise<{ threadId: string; sessionFile: string }>)[];
+  prompt?: (threadId: string) => Promise<unknown>;
+  /** What `navigate_tree` (Edit) answers. */
+  navigate?: unknown;
+  windowFailures?: number;
+  /** The chats the server continues by itself after a usage limit (`listContinuing`). */
+  continuing?: { id: string; continuesAt: number }[];
+  /** What a file read answers (none: no entries). */
+  windowEntries?: Record<string, unknown>[];
+  /** What `readEntryOutput` answers, by entry id. */
+  wholeEntries?: Record<string, Record<string, unknown>>;
+}) {
+  let windowFailures = options.windowFailures ?? 0;
+  const calls: Call[] = [];
+  /** Who follows each of the server's other events (the continue changes, the usage pauses), by event name. */
+  const followers = new Map<string, Set<(change: unknown) => void>>();
+  const states = new Set<(event: ConnectionStateEvent) => void>();
+  const resyncs = new Set<(event: ResyncEvent) => void>();
+  let opened = 0;
+  const chatPort = {
+    open: (args: Record<string, unknown>) => {
+      calls.push({ what: "open", args });
+      const next = options.opens[Math.min(opened++, options.opens.length - 1)];
+      if (next === undefined) throw new Error("no open answer");
+      return next();
+    },
+    close: async (args: Record<string, unknown>) => {
+      calls.push({ what: "close", args });
+      return {};
+    },
+    setEventOptions: async () => ({}),
+    openRequests: async () => [],
+    answer: async (args: Record<string, unknown>) => {
+      calls.push({ what: "answer", args });
+      return {};
+    },
+    request: async (args: { threadId: string; method: string; params: unknown }) => {
+      calls.push({ what: args.method, args: { threadId: args.threadId } });
+      if (args.method === "get_state") return IDLE;
+      if (args.method === "navigate_tree") return options.navigate;
+      if (args.method === "prompt")
+        return options.prompt === undefined
+          ? { resultFollows: true }
+          : options.prompt(args.threadId);
+      return {};
+    },
+  };
+  const client = {
+    port: (port: unknown) => {
+      if (port === ChatSessionPort) return chatPort;
+      if (port === SessionFileStore)
+        return {
+          readEntryWindow: async (args: Record<string, unknown>) => {
+            calls.push({ what: "readEntryWindow", args });
+            if (windowFailures > 0) {
+              windowFailures -= 1;
+              throw new Error("Connection to the app server closed");
+            }
+            return { entries: options.windowEntries ?? [], hasOlder: false };
+          },
+          readEntryOutput: async (args: { entryId: string }) => {
+            calls.push({ what: "readEntryOutput", args });
+            const entry = options.wholeEntries?.[args.entryId];
+            if (entry === undefined) throw notFound(`Entry ${args.entryId}`);
+            return { entry };
+          },
+          listContinuing: async () => ({ chats: options.continuing ?? [] }),
+          listUsagePauses: async () => ({ chats: [] }),
+        };
+      if (port === AppPort) return { reportClientTrace: async () => ({}) };
+      throw new Error("unexpected port");
+    },
+    subscribe: async (
+      port: unknown,
+      event: string,
+      subscribing?: { onEvent?: (payload: unknown, seq: number) => void },
+    ) => {
+      // The chat's own stream; any other is followed through `onEvent`.
+      if (port !== ChatSessionPort) {
+        const set = followers.get(event) ?? new Set();
+        followers.set(event, set);
+        return {
+          historyLost: false,
+          onEvent: (listener: (change: unknown) => void) => {
+            set.add(listener);
+            return () => set.delete(listener);
+          },
+          unsubscribe: async () => {},
+        };
+      }
+      calls.push({ what: "subscribe", args: {} });
+      deliver = subscribing?.onEvent ?? (() => {});
+      return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
+    },
+    onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
+      states.add(listener);
+      return () => states.delete(listener);
+    },
+    onResync: (listener: (event: ResyncEvent) => void) => {
+      resyncs.add(listener);
+      return () => resyncs.delete(listener);
+    },
+  } as unknown as AppClient;
+  return {
+    client,
+    calls,
+    count: (what: string) => calls.filter((call) => call.what === what).length,
+    linkDrops: () => {
+      for (const listener of [...states])
+        listener({ state: "reconnecting" } as unknown as ConnectionStateEvent);
+    },
+    linkBack: () => {
+      for (const listener of [...states])
+        listener({ state: "open" } as unknown as ConnectionStateEvent);
+    },
+    resync: (event: ResyncEvent) => {
+      for (const listener of [...resyncs]) listener(event);
+    },
+    /** One of omp's events on the chat's stream, as the server sends it. */
+    event: (event: Record<string, unknown>) => {
+      seq += 1;
+      deliver({ kind: "event", event }, seq);
+    },
+    /** The leaf each file read asked for (none: the file's end). */
+    windowLeaves: () =>
+      calls.filter((call) => call.what === "readEntryWindow").map((call) => call.args.leafId),
+    /** The server's word that a chat continues by itself at `continuesAt` (or no longer: null). */
+    continueChanged: (id: string, continuesAt: number | null) => {
+      for (const listener of [...(followers.get("continueChanged") ?? [])])
+        listener({ id, continuesAt });
+    },
+  };
+}
+
+const opened = (threadId: string) => async () => ({
+  threadId,
+  sessionFile: `/chats/${threadId}.jsonl`,
+});
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+describe("NativeChat", () => {
+  test("a message sent while a new chat still opens waits for it, and goes to the chat it opened", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({
+      opens: [() => new Promise((done) => (answer = done))],
+    });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    const sending = chat.send("hello");
+    await settle();
+    expect(link.count("prompt")).toBe(0);
+    answer({ threadId: "t-new", sessionFile: "/chats/t-new.jsonl" });
+    await opening;
+    await sending;
+    expect(link.calls.find((call) => call.what === "prompt")?.args.threadId).toBe("t-new");
+  });
+
+  test("a message sent while a new chat's omp still starts shows at once, and still shows once the chat opened", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    const sending = chat.send("hello");
+    const shown = () => chat.store.getSnapshot().entries.map((entry) => JSON.stringify(entry));
+    expect(shown().join()).toContain("hello");
+    expect(chat.store.getSnapshot().working).toBe(true);
+    // The open reads the new chat's (empty) file: the message stays.
+    answer({ threadId: "t-new", sessionFile: "/chats/t-new.jsonl" });
+    await opening;
+    await sending;
+    expect(shown().filter((entry) => entry.includes("hello"))).toHaveLength(1);
+  });
+
+  test("a message shown early goes again when its send fails, so it is not shown as sent", async () => {
+    let fail: (error: Error) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((_, refuse) => (fail = refuse))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open().catch(() => undefined);
+    const sending = chat.send("hello").catch((error: unknown) => error);
+    fail(new Error("no omp"));
+    await opening;
+    expect(await sending).toBeInstanceOf(Error);
+    expect(chat.store.getSnapshot().entries).toHaveLength(0);
+    expect(chat.store.getSnapshot().working).toBe(false);
+  });
+
+  test("an open that fails after the server gave the chat's view lets the view go, and opening again works", async () => {
+    const link = fakeLink({ opens: [opened("t-1"), opened("t-1")], windowFailures: 1 });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await expect(chat.open()).rejects.toThrow("closed");
+    // The server counts each open: one left held would keep the chat open there after the phone left it.
+    expect(link.count("close")).toBe(1);
+    await chat.open();
+    expect(link.count("open")).toBe(2);
+    expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("a message into a new, empty chat the server lost starts a new chat with the message, without an error", async () => {
+    const link = fakeLink({
+      opens: [opened("t-lost")],
+      prompt: async () => {
+        throw notFound("Thread t-lost");
+      },
+    });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const gone: (string | null)[] = [];
+    chat.onGone((unsent) => gone.push(unsent));
+    await chat.open();
+    await chat.send("are you there?");
+    expect(gone).toEqual(["are you there?"]);
+  });
+
+  test("a new, empty chat the server lost while the link was down is reported gone when the link is back", async () => {
+    const link = fakeLink({
+      opens: [
+        opened("t-lost"),
+        async () => {
+          throw notFound("Thread t-lost");
+        },
+      ],
+    });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const gone: (string | null)[] = [];
+    chat.onGone((unsent) => gone.push(unsent));
+    await chat.open();
+    link.linkDrops();
+    link.linkBack();
+    await settle();
+    await settle();
+    expect(gone).toEqual([null]);
+  });
+
+  test("a resync of this chat's stream reads its file and state again; another chat's resync does not", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const windows = link.count("readEntryWindow");
+    const states = link.count("get_state");
+    link.resync({ reason: "gap", stream: "A0.chatSession/event/t-other" } as never);
+    await settle();
+    expect([link.count("readEntryWindow"), link.count("get_state")]).toEqual([windows, states]);
+    link.resync({ reason: "gap", stream: "A0.chatSession/event/t-1" } as never);
+    await settle();
+    expect([link.count("readEntryWindow"), link.count("get_state")]).toEqual([
+      windows + 1,
+      states + 1,
+    ]);
+  });
+
+  test("Edit reads the chat from the message it went back to, returns its text, and a new turn reads from the end again", async () => {
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      navigate: { cancelled: false, leafId: "e-2", editorText: "my message", editorImages: [] },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    expect(await chat.rewind("e-3")).toEqual({ text: "my message", images: [] });
+    expect(link.windowLeaves().at(-1)).toBe("e-2");
+    // The message sent from there starts a turn written on from the branch's end: its end reads the file's end.
+    link.event({ type: "agent_start" });
+    link.event({ type: "agent_end", messages: [] });
+    await settle();
+    expect(link.windowLeaves().at(-1)).toBeUndefined();
+  });
+
+  test("an Edit made in another window moves this chat to where omp continues", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    link.event({ type: "leaf_changed", leafId: "e-7", atEnd: false });
+    await settle();
+    expect(link.windowLeaves().at(-1)).toBe("e-7");
+    expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("omp cancelling the Edit leaves the chat where it was", async () => {
+    const link = fakeLink({ opens: [opened("t-1")], navigate: { cancelled: true } });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const reads = link.count("readEntryWindow");
+    expect(await chat.rewind("e-3")).toBeNull();
+    expect(link.count("readEntryWindow")).toBe(reads);
+  });
+
+  test("a chat stopped by a usage limit says when it continues by itself, and follows the server's changes", async () => {
+    const at = Date.parse("2026-12-02T09:30:00Z");
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      continuing: [
+        { id: "t-other", continuesAt: at + 5 },
+        { id: "t-1", continuesAt: at },
+      ],
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: "/work" as never,
+    });
+    await chat.open();
+    await settle();
+    expect(chat.store.getSnapshot().continuesAt).toBe(at);
+    link.continueChanged("t-other", null);
+    expect(chat.store.getSnapshot().continuesAt).toBe(at);
+    // "Don't continue" (here or on another device): the strip offers Retry again.
+    link.continueChanged("t-1", null);
+    expect(chat.store.getSnapshot().continuesAt).toBeNull();
+  });
+
+  test("a side question's answer streams into its topic and stays out of the chat", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    chat.btw.setRecords([
+      { id: "b-1", question: "why?", answer: "", status: "running", createdAt: 1, updatedAt: 1 },
+    ] as never);
+    const before = chat.store.getSnapshot();
+    link.event({ type: "btw_delta", recordId: "b-1", delta: "Because " });
+    link.event({ type: "btw_delta", recordId: "b-1", delta: "of it." });
+    expect(chat.btw.getSnapshot().records?.[0]?.answer).toBe("Because of it.");
+    expect(chat.store.getSnapshot()).toBe(before);
+  });
+
+  test("an opened card's cut output is read whole from its own entry, once, and an unknown call reads nothing", async () => {
+    const at = "2026-12-03T07:00:00.000Z";
+    const cut = {
+      type: "message",
+      id: "e-result",
+      parentId: null,
+      timestamp: at,
+      message: {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "bash",
+        content: [{ type: "text", text: "head … tail" }],
+        outputCut: { shownBytes: 2048, totalBytes: 90_000 },
+        timestamp: 1,
+      },
+    };
+    const whole = {
+      ...cut,
+      message: { ...cut.message, content: [{ type: "text", text: "all of it" }] },
+    };
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      windowEntries: [cut],
+      wholeEntries: { "e-result": whole },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+
+    const first = await chat.wholeResult("call-1");
+    expect(first?.content).toEqual([{ type: "text", text: "all of it" }]);
+    await chat.wholeResult("call-1");
+    expect(
+      link.calls.filter((call) => call.what === "readEntryOutput").map((call) => call.args),
+    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", entryId: "e-result" }]);
+    expect(await chat.wholeResult("call-unknown")).toBeUndefined();
+    expect(link.count("readEntryOutput")).toBe(1);
+  });
+});

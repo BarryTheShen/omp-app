@@ -1,0 +1,81 @@
+/**
+ * App → This app: which bundle of the app runs (the one it was installed with, or an update its server sent over the
+ * air), where updates come from, and Check for updates / Restart to update. An update downloads by itself at launch and
+ * when the app comes back to the front (`useBundleUpdates`), and runs from the next start.
+ */
+import * as Updates from "expo-updates";
+import { useState } from "react";
+import { Text, View } from "react-native";
+import { UpdateSource } from "../../../modules/update-source";
+import { Button, kit } from "../../dashboard/kit";
+import { Section } from "../../UsageTab";
+import { failureWords, timeOf } from "./kit";
+
+export function BundlePart() {
+  const { currentlyRunning, isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
+  const [note, setNote] = useState<string | null>(null);
+  const source = Updates.isEnabled ? UpdateSource.manifestURL() : null;
+
+  const check = (): void => {
+    setNote(null);
+    Updates.checkForUpdateAsync()
+      .then(async (found) => {
+        if (!found.isAvailable) {
+          setNote("This is the newest update.");
+          return;
+        }
+        await Updates.fetchUpdateAsync();
+      })
+      .catch((failure: unknown) => setNote(`No update was read: ${failureWords(failure)}`));
+  };
+
+  const running =
+    currentlyRunning.isEmbeddedLaunch || currentlyRunning.createdAt === undefined
+      ? "Runs the version it was installed with."
+      : `Runs the update of ${timeOf(currentlyRunning.createdAt.toISOString())}${
+          currentlyRunning.updateId === undefined
+            ? ""
+            : ` (${currentlyRunning.updateId.slice(0, 8)})`
+        }.`;
+  return (
+    <Section title="This app">
+      <Text style={kit.text}>{running}</Text>
+      <Text style={kit.muted}>
+        {!Updates.isEnabled
+          ? "Updates over the air are off in this build."
+          : source === null
+            ? "Updates come from the server it is paired with, from the next start after pairing."
+            : `Updates come from ${new URL(source).host}, signed by its key; a change that needs no new install arrives by itself.`}
+      </Text>
+      {Updates.isEnabled && source !== null ? (
+        <View style={kit.row}>
+          {isUpdatePending ? (
+            <>
+              <Text style={[kit.text, kit.grow]}>An update is ready.</Text>
+              <Button
+                label="Restart to update"
+                primary
+                onPress={() => void Updates.reloadAsync()}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={[kit.muted, kit.grow]}>
+                {isChecking
+                  ? "Looking for an update…"
+                  : isDownloading
+                    ? "Downloading an update…"
+                    : (note ?? " ")}
+              </Text>
+              <Button
+                label="Check for updates"
+                disabled={isChecking || isDownloading}
+                onPress={check}
+              />
+            </>
+          )}
+        </View>
+      ) : null}
+    </Section>
+  );
+}

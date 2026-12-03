@@ -1,5 +1,4 @@
 import type {
-  ApproveAnswer,
   ApproveDialog,
   HostDialogAnswer,
   HostDialogRequest,
@@ -9,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { approvalChoices, approvalDetails } from "./asks";
 import type { ChatController } from "./controller";
 import { FormDialog } from "./FormDialog";
 import { OptionText, QuestionsDialog } from "./QuestionsDialog";
@@ -201,23 +201,9 @@ function Approval({
 }): ReactNode {
   const { prompt } = dialog;
   const [full, setFull] = useState(false);
-  const details = (full ? prompt.full : prompt.compact).split("\n").slice(1).join("\n").trim();
+  const details = approvalDetails(prompt, full);
   const grants = prompt.grants ?? [];
-  const choices: readonly { label: string; answer: ApproveAnswer }[] = [
-    ...grants.map((grant) => ({
-      label: grant.label,
-      answer: { grant: grant.scope, always: false } as const,
-    })),
-    ...grants.map((grant) => ({
-      label: grant.alwaysLabel,
-      answer: { grant: grant.scope, always: true } as const,
-    })),
-    { label: grants.length > 0 ? "Approve Once" : "Approve", answer: "once" },
-    ...(prompt.session === undefined
-      ? []
-      : [{ label: prompt.session, answer: "session" as const }]),
-    { label: "Deny", answer: "deny" },
-  ];
+  const choices = approvalChoices(prompt);
   return (
     <>
       {details !== "" && (
@@ -237,11 +223,7 @@ function Approval({
             key={choice.label}
             size="sm"
             variant={
-              choice.answer === "once"
-                ? "default"
-                : choice.answer === "deny"
-                  ? "outline"
-                  : "secondary"
+              choice.kind === "once" ? "default" : choice.kind === "deny" ? "outline" : "secondary"
             }
             disabled={busy}
             onClick={() => onAnswer(choice.answer)}

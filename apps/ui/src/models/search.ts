@@ -69,6 +69,22 @@ export function keylessNote(engine: SearchEngine): string | null {
   return `Without a key, omp searches with ${engine.name} only when it is picked by name. With a key, omp also tries it in its automatic order.`;
 }
 
+/** Where a key that is not stored in omp comes from, and whether a key saved here takes its place (omp's order). */
+export function otherKeyWords(engine: SearchEngine): string | null {
+  switch (engine.key?.from) {
+    case "environment":
+      return `Its key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
+    case "config":
+      return "Its key comes from omp's models.yml, which omp uses before a key saved here.";
+    case "runtime":
+      return "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.";
+    case "signed_in":
+      return "omp uses the sign-in before a key saved here.";
+    default:
+      return null;
+  }
+}
+
 /** Whether an engine's name or id holds every word of a search. */
 function matches(engine: SearchEngine, query: string): boolean {
   const text = `${engine.name} ${engine.id}`.toLowerCase();

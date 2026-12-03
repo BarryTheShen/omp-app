@@ -6,12 +6,8 @@ import {
   SharesPort,
   type ThreadId,
   USAGE_BUDGET_HOLD_RULE,
-  type UsageActivityEntry,
   type UsageActivityResult,
   UsageLimitStore,
-  type UsagePaceResult,
-  type UsagePauseHold,
-  type UsagePauseReason,
   type UsageQueueResult,
   type UsageRule,
   type UsageRuleScope,
@@ -32,12 +28,12 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
-import { follow } from "../follow";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
 import { DashboardWorkbench } from "../panels/workbench/DashboardWorkbench";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
+import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { ChatsSection } from "./ChatsSection";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
@@ -46,37 +42,26 @@ import { StatsSummaryView } from "./StatsSummary";
 import { TasksSection } from "./TasksSection";
 import { TodoSection } from "./TodoSection";
 import { ChatParts, WindowsOverTheDay } from "./UsageCharts";
-
-const RULES_LATER = "Rules come with the next server update.";
-
-/** Who a rule pauses when no scope is set: the chats it lists, on any provider (#14). */
-const LISTED_CHATS: UsageRuleScope = { everyChat: false, provider: null };
-/** The provider choice that keeps a rule to no provider. */
-const ANY_PROVIDER = "*";
-
-/** Who a rule pauses, in words (#14): "Every chat on anthropic", "2 chats". */
-function scopeWords(rule: UsageRule, scope: UsageRuleScope): string {
-  const on = scope.provider === null ? "" : ` on ${scope.provider}`;
-  if (scope.everyChat) return `Every chat${on}`;
-  return `${rule.chats.length === 1 ? "1 chat" : `${rule.chats.length} chats`}${on}`;
-}
-const QUEUE_LATER = "The queue comes with the next server update.";
-const ACTIVITY_LATER = "The activity comes with the next server update.";
-
-const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dayTime = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-/** A moment as a clock time, with its day when it is more than a day away. */
-function whenWords(at: number, now: number): string {
-  return Math.abs(at - now) < 24 * 3_600_000 ? time.format(at) : dayTime.format(at);
-}
-
-/** How often the pace, the rules and the queue are read again while the page is open. */
-const READ_EVERY_MS = 30_000;
+import {
+  ACTIVITY_SHOWN,
+  ACTIVITY_WORDS,
+  ANY_PROVIDER,
+  cacheWords,
+  chatName,
+  conditionWords,
+  holdWords,
+  LISTED_CHATS,
+  NEW_RULE,
+  paceWords,
+  percentOf,
+  QUEUE_LATER,
+  REASON_WORDS,
+  RULES_LATER,
+  scopeWords,
+  usePace,
+  useUsageControl,
+  whenWords,
+} from "./usageControl";
 
 function Section({
   title,
@@ -103,34 +88,7 @@ function Section({
 
 /** Each window's pace from the server's readings of the last hour, read again with every usage read. */
 function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [pace, setPace] = useState<UsagePaceResult | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const read = (): void => {
-      client
-        .port(UsageLimitStore)
-        .pace({})
-        .then((found) => {
-          if (!alive) return;
-          setPace(found);
-          setProblem(null);
-        })
-        .catch(
-          (failure: unknown) =>
-            alive &&
-            setProblem(
-              problemWords(failure, "The pace comes with the next server update.", "read the pace"),
-            ),
-        );
-    };
-    read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
+  const { pace, problem } = usePace(client);
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (pace === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   if (pace.windows.length === 0)
@@ -142,97 +100,16 @@ function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
   const now = Date.now();
   return (
     <ul className="flex flex-col gap-1.5">
-      {pace.windows.map((window) => {
-        const fullAt = window.fullAt === null ? null : Date.parse(window.fullAt);
-        const words =
-          window.perHour === null
-            ? "not enough readings in the last hour for a pace yet"
-            : `${window.perHour.toFixed(1)}% an hour${
-                fullAt !== null && Number.isFinite(fullAt)
-                  ? `: full at ${whenWords(fullAt, now)}`
-                  : window.atReset !== null
-                    ? `: about ${Math.round(window.atReset)}% at its reset`
-                    : ""
-              }`;
-        return (
-          <li key={`${window.providerId}\u0000${window.label}`} className="text-[0.8125rem]">
-            <span className="text-t1">
-              {window.providerId}, {window.label}
-            </span>
-            <span className="text-t3"> · {words}</span>
-          </li>
-        );
-      })}
+      {pace.windows.map((window) => (
+        <li key={`${window.providerId}\u0000${window.label}`} className="text-[0.8125rem]">
+          <span className="text-t1">
+            {window.providerId}, {window.label}
+          </span>
+          <span className="text-t3"> · {paceWords(window, now)}</span>
+        </li>
+      ))}
     </ul>
   );
-}
-
-/** A rule's conditions in words: "5-hour window at 85% · 08:00 to 23:00". */
-function conditionWords(rule: UsageRule): string {
-  const parts: string[] = [];
-  if (rule.fiveHourAt !== null) parts.push(`5-hour window at ${rule.fiveHourAt}%`);
-  if (rule.weeklyAt !== null) parts.push(`weekly window at ${rule.weeklyAt}%`);
-  if (rule.paceAt !== null) parts.push(`pace past ${rule.paceAt}% at the reset`);
-  if (rule.hours !== null) parts.push(`${rule.hours.from} to ${rule.hours.to}`);
-  return parts.join(" · ");
-}
-
-/** Why a held chat waits, in words: what holds it, and until when. */
-function holdWords(hold: UsagePauseHold, rules: readonly UsageRule[], now: number): string {
-  const rule = rules.find((each) => each.id === hold.rule);
-  const until = hold.until === null ? "" : ` until ${whenWords(hold.until, now)}`;
-  const by =
-    hold.rule === USAGE_BUDGET_HOLD_RULE
-      ? "Its own budget"
-      : rule === undefined
-        ? "Its own limit"
-        : rule.name;
-  switch (hold.reason ?? "five_hour") {
-    case "five_hour":
-      return `${by}: the 5-hour window is at its limit${until}`;
-    case "weekly":
-      return `${by}: the weekly window is at its limit${until}`;
-    case "pace":
-      return `${by}: the 5-hour window would pass its line before the reset${until}`;
-    case "hours":
-      return `${by}: inside its hours${until}`;
-  }
-}
-
-/** How long a provider keeps a chat's prompt cache by default (Anthropic's 5 minutes); paused longer, it is written again. */
-const CACHE_WARM_MS = 5 * 60_000;
-
-/** Whether a held chat's prompt cache is likely still warm, from when its hold began. */
-function cacheWords(since: number, now: number): string {
-  if (now - since >= CACHE_WARM_MS)
-    return `Paused at ${whenWords(since, now)}: its prompt cache has likely expired, so continuing writes it again once.`;
-  const minutes = Math.floor((now - since) / 60_000);
-  return minutes < 1
-    ? "Paused just now: its prompt cache is likely still warm."
-    : `Paused ${minutes} min ago: its prompt cache is likely still warm.`;
-}
-
-/** A chat's name: as the running chats list has it, else its first characters. */
-function chatName(id: ThreadId, running: readonly RunningChat[]): string {
-  const chat = running.find((each) => each.threadId === id);
-  if (chat?.title !== null && chat?.title !== undefined) return chat.title;
-  return chat === undefined ? `A chat not running (${id.slice(0, 8)})` : "New chat";
-}
-
-const NEW_RULE: Omit<UsageRule, "id"> = {
-  name: "Day hours",
-  chats: [],
-  fiveHourAt: 85,
-  weeklyAt: null,
-  paceAt: null,
-  hours: { from: "08:00", to: "23:00" },
-  enabled: true,
-};
-
-/** A whole percent from 1 to 100 as typed, or null. */
-function percentOf(text: string): number | null {
-  const value = Number(text.trim());
-  return Number.isInteger(value) && value >= 1 && value <= 100 ? value : null;
 }
 
 /** One condition of the editor: a switch, and its value. */
@@ -776,27 +653,6 @@ function QueueSection({
   );
 }
 
-/** What the pause did, as the activity says it. */
-const ACTIVITY_WORDS: Record<UsageActivityEntry["action"], string> = {
-  paused: "Paused",
-  continued: "Continued in its turn",
-  held_again: "Held again before its turn",
-  resumed_by_hand: "Resumed by hand",
-  continued_now: "Continued now, out of its turn",
-  skipped: "Skipped, left paused for you",
-};
-
-/** The condition that held a chat, in a few words. */
-const REASON_WORDS: Record<UsagePauseReason, string> = {
-  five_hour: "the 5-hour window at its limit",
-  weekly: "the weekly window at its limit",
-  pace: "the 5-hour window heading past its line",
-  hours: "inside its hours",
-};
-
-/** How many of the newest things the activity shows before Show all. */
-const ACTIVITY_SHOWN = 20;
-
 /** What the rules did, newest first: the chat, what happened, when, and the rule and condition that held it. */
 function ActivitySection({
   activity,
@@ -933,62 +789,6 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
   );
 }
 
-/** The rules, the queue and the activity, read together, again every 30 seconds and whenever the running chats change. */
-function useUsageControl(client: AppClient, running: readonly RunningChat[]) {
-  const [rules, setRules] = useState<UsageRulesResult | null>(null);
-  const [queue, setQueue] = useState<UsageQueueResult | null>(null);
-  const [activity, setActivity] = useState<UsageActivityResult | null>(null);
-  const [rulesProblem, setRulesProblem] = useState<string | null>(null);
-  const [queueProblem, setQueueProblem] = useState<string | null>(null);
-  const [activityProblem, setActivityProblem] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const reload = useCallback(() => setRound((value) => value + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new round, or a change of the running chats, reads again
-  useEffect(() => {
-    let alive = true;
-    const session = client.port(ChatSessionPort);
-    session
-      .usageRules({})
-      .then((found) => {
-        if (!alive) return;
-        setRules(found);
-        setRulesProblem(null);
-      })
-      .catch(
-        (failure: unknown) =>
-          alive && setRulesProblem(problemWords(failure, RULES_LATER, "read the rules")),
-      );
-    session
-      .usageQueue({})
-      .then((found) => {
-        if (!alive) return;
-        setQueue(found);
-        setQueueProblem(null);
-      })
-      .catch(
-        (failure: unknown) =>
-          alive && setQueueProblem(problemWords(failure, QUEUE_LATER, "read the queue")),
-      );
-    session
-      .usageActivity({})
-      .then((found) => {
-        if (!alive) return;
-        setActivity(found);
-        setActivityProblem(null);
-      })
-      .catch(
-        (failure: unknown) =>
-          alive && setActivityProblem(problemWords(failure, ACTIVITY_LATER, "read the activity")),
-      );
-    const timer = setTimeout(reload, READ_EVERY_MS);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [client, round, running, reload]);
-  return { rules, queue, activity, rulesProblem, queueProblem, activityProblem, reload };
-}
-
 /** The dashboard's parts, in the order the page shows them; the section bar scrolls to each. */
 const PARTS = [
   { id: "overview", label: "Overview" },
@@ -1042,6 +842,13 @@ export function DashboardBody({
       ?.querySelector(`#dashboard-${id}`)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+  // A briefing's thread link: the Workbench below picks that thread and comes into view.
+  const workbench = useRef<HTMLDivElement>(null);
+  const [threadAsk, setThreadAsk] = useState<{ id: string; at: number } | null>(null);
+  const openThread = useCallback((id: string): void => {
+    setThreadAsk({ id, at: Date.now() });
+    workbench.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, []);
   return (
     <div data-tour="dashboard" className="flex h-full min-h-0 flex-col bg-l0">
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-l2 px-2 py-1">
@@ -1077,18 +884,23 @@ export function DashboardBody({
             <Part id="workbench">
               <Section
                 title="Briefing"
-                hint="Each morning at 9:00: what moved since the day before, what waits on you and what is in progress, in every chat."
+                hint="Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread."
               >
-                <DashboardBriefing client={client} />
+                <ThreadLinkContext value={openThread}>
+                  <DashboardBriefing client={client} />
+                </ThreadLinkContext>
               </Section>
               <Section
                 title="Workbench"
                 hint="Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it."
               >
-                <DashboardWorkbench
-                  client={client}
-                  {...(onOpenChat === undefined ? {} : { onOpenChat })}
-                />
+                <div ref={workbench} className="scroll-mt-2">
+                  <DashboardWorkbench
+                    client={client}
+                    open={threadAsk}
+                    {...(onOpenChat === undefined ? {} : { onOpenChat })}
+                  />
+                </div>
               </Section>
               <Section
                 title="Questions"

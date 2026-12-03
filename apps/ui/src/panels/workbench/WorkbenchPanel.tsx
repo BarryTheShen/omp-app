@@ -4,7 +4,6 @@ import {
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
-  type WorkThreadAuthor,
   type WorkThreadEntry,
   type WorkThreadId,
   type WorkThreadImage,
@@ -12,13 +11,10 @@ import {
   type WorkThreadKind,
   type WorkThreadLink,
   type WorkThreadProgress,
-  type WorkThreadQuestion,
-  type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import type { QuestionRecord } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
 import {
   ArrowLeft,
@@ -100,6 +96,16 @@ import {
 } from "./threads";
 import { WorkbenchBox } from "./WorkbenchBox";
 import { WorkbenchSearch } from "./WorkbenchSearch";
+import {
+  asksIn,
+  authorName,
+  KINDS,
+  kindLabel,
+  recordOf,
+  SORTED_KINDS,
+  STATE_LABELS,
+  titleOf,
+} from "./words";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -123,29 +129,6 @@ const WHEN = new Intl.DateTimeFormat("en", {
   hour: "2-digit",
   minute: "2-digit",
 });
-
-/** The kinds a person picks from; New (not sorted yet) first: the chat that takes the thread gives it its kind. */
-const KINDS: readonly { readonly kind: WorkThreadKind; readonly label: string }[] = [
-  { kind: "new", label: "New" },
-  { kind: "bug", label: "Bug" },
-  { kind: "feature", label: "Feature" },
-  { kind: "task", label: "Task" },
-  { kind: "question", label: "Question" },
-];
-
-const STATE_LABELS: Record<WorkThreadState, string> = { open: "Open", closed: "Closed" };
-
-const kindLabel = (kind: WorkThreadKind): string =>
-  kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
-
-/** The kinds a thread can be given once opened (not New again). */
-const SORTED_KINDS: readonly WorkThreadSortedKind[] = ["bug", "feature", "task", "question"];
-
-/** A thread's title by its id in the list, or null (none, or not in it). */
-const titleOf = (
-  threads: readonly WorkThreadSummary[],
-  id: WorkThreadId | null | undefined,
-): string | null => (id == null ? null : (threads.find((one) => one.id === id)?.title ?? null));
 
 /** Each kind's mark, as a repository's labels: seen at a glance in the list and the thread's head. */
 const KIND_ICONS: Record<WorkThreadKind, LucideIcon> = {
@@ -603,15 +586,6 @@ export function ThreadRow({
   );
 }
 
-/** Who wrote something, as the person reads it. */
-function authorName(author: WorkThreadAuthor, owner: ThreadId | null): string {
-  if (author.kind === "person") return "You";
-  if (author.kind === "app") return "The app";
-  // The thread's own chat is "This chat", not its name (a chat named "hello" read as a person); another chat by name.
-  if (author.threadId === owner) return "This chat";
-  return author.title ?? "A chat";
-}
-
 /**
  * A thread's steps folded to one line, "Step 3 of 5: Proxy" with its bar; open, the whole plan as a checklist (done
  * ticked, the next one marked). Without names, the bar and the count.
@@ -717,36 +691,6 @@ function LinkLine({
         </button>
       );
   }
-}
-
-/** The question records `QuestionFields` draws, made from a thread's ask. */
-const recordOf = (ask: string, question: WorkThreadQuestion, askedAt: number): QuestionRecord => ({
-  id: `${ask}:${question.id}`,
-  toolCallId: ask,
-  questionId: question.id,
-  question: question.question,
-  ...(question.header === undefined ? {} : { header: question.header }),
-  ...(question.context === undefined ? {} : { context: question.context }),
-  options: question.options,
-  multi: question.multi,
-  ...(question.recommended === undefined ? {} : { recommended: question.recommended }),
-  askedAt,
-  answer: null,
-});
-
-/** Each ask's latest answers and the questions already sent, read from the timeline. */
-export function asksIn(
-  entries: readonly WorkThreadEntry[],
-): Map<string, { answers: Map<string, WorkThreadAnswer>; sent: Set<string> }> {
-  const asks = new Map<string, { answers: Map<string, WorkThreadAnswer>; sent: Set<string> }>();
-  for (const entry of entries) {
-    if (entry.type === "question") asks.set(entry.id, { answers: new Map(), sent: new Set() });
-    else if (entry.type === "answer")
-      asks.get(entry.ask)?.answers.set(entry.questionId, entry.answer);
-    else if (entry.type === "sent")
-      for (const id of entry.questionIds) asks.get(entry.ask)?.sent.add(id);
-  }
-  return asks;
 }
 
 export function ThreadView({

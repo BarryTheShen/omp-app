@@ -1,0 +1,36 @@
+# A chat's menu (touch and hold in the drawer): Pin moves it under "Pinned", Unpin puts it back; the menu also offers
+# Rename, Add to the to-do list and Delete….
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 20000
+- longPressOn: "Plan the trip, .*"
+- extendedWaitUntil:
+    visible: "Pin"
+    timeout: 10000
+- assertVisible: "Rename"
+- assertVisible: "Add to the to-do list"
+- assertVisible: "Delete…"
+- takeScreenshot: f3-menu
+- tapOn: "Pin"
+- extendedWaitUntil:
+    visible: "Pinned"
+    timeout: 15000
+- assertVisible:
+    text: "Plan the trip, .*"
+    below:
+      text: "Pinned"
+- takeScreenshot: f3-pinned
+- longPressOn: "Plan the trip, .*"
+- tapOn: "Unpin"
+- extendedWaitUntil:
+    notVisible: "Pinned"
+    timeout: 15000
+- takeScreenshot: f3-unpinned

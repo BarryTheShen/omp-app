@@ -1,0 +1,49 @@
+# The chat asks in its thread (thread_ask; ASK, the fake model's whole command, comes from sim-check.ts: Maestro reads
+# `${…}` as script, and the command's own braces cut it short); in the chat's Workbench the thread shows the question;
+# the answer goes, and a reply typed over the keyboard shows in the thread.
+appId: app.ompapp.native
+---
+# Each flow starts from a fresh launch: the app opens into its newest chat.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn:
+    id: "message-box"
+- inputText: ${ASK}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+    optional: true
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 90000
+# Workbench is in the menu of the chat's name, at the top.
+- tapOn: ".*, chat menu"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible: "Which way?"
+    timeout: 20000
+- takeScreenshot: thread-question
+- tapOn: "Right"
+- tapOn: "Answer"
+- extendedWaitUntil:
+    visible: "Answers sent to the chat"
+    timeout: 20000
+- tapOn:
+    id: "thread-reply"
+- inputText: "Looks good from the phone"
+- takeScreenshot: thread-typing
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    visible: "Looks good from the phone"
+    timeout: 20000
+- takeScreenshot: thread-replied

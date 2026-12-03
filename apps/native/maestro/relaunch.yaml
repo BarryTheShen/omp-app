@@ -1,0 +1,11 @@
+# A relaunch connects with the key the Keychain kept, without pairing again.
+appId: app.ompapp.native
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- assertVisible:
+    id: "message-box"
+- takeScreenshot: relaunched

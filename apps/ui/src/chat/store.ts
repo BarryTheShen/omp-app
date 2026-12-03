@@ -546,6 +546,9 @@ export class ChatStore {
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
     const kept = at > 0 ? this.#entries.slice(0, at) : [];
     this.#entries = [...kept, ...entries, ...live];
+    // The message shown since Send is in no file yet (omp writes it with its turn): it stays below the window.
+    const pending = this.#pending?.entry;
+    if (pending !== undefined) this.#entries = [...this.#entries, pending];
     // A plan waiting for review is in the file too, which a page opened after the server restarted has to go by.
     if (this.#proposal === null) {
       const waiting = waitingProposal(this.#entries);
@@ -564,13 +567,18 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** The messages shown that came by events, newer than every message of `window` and not in it, oldest first. */
+  /**
+   * The messages shown that came by events, newer than every message of `window` and not in it, oldest first. The
+   * message shown since Send is not among them: it has its own place, below them.
+   */
   #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
     const held = new Set(window.map(messageKey).filter((key) => key !== null));
     const newest = Math.max(-Infinity, ...window.map((entry) => timeOf(entry) ?? -Infinity));
+    const pending = this.#pending?.entry;
     return this.#entries.filter((entry) => {
       const key = messageKey(entry);
       return (
+        entry !== pending &&
         entry.id.startsWith(LIVE_ID) &&
         key !== null &&
         !held.has(key) &&
@@ -709,6 +717,18 @@ export class ChatStore {
     if (pending === null) return;
     this.#pending = null;
     this.#entries = this.#entries.filter((entry) => entry !== pending.entry);
+  }
+
+  /**
+   * The message shown at Send goes again, and the chat stops working: shown before omp took it (a new chat still
+   * starting), its send failed or started no reply.
+   */
+  takeBackSent(): void {
+    if (this.#pending === null) return;
+    this.#dropPending();
+    this.#turnMark += 1;
+    this.#stopWorking();
+    this.#publish();
   }
 
   /** Hears a sent message whose turn never started because Stop came first, for the box; returns the stop. */

@@ -1,6 +1,6 @@
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useSyncExternalStore } from "react";
-import { agentsSaid } from "../../agents/AgentsPill";
+import { agentsSaid } from "../../agents/agentsSaid";
 import type { ChatController } from "../../chat/controller";
 import { openInChat } from "../panel-state";
 

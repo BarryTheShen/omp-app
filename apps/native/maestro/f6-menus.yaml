@@ -1,0 +1,35 @@
+# The box's menus: / at its start lists omp's commands and a tap puts one in; @ lists the chat folder's files.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "/comp"
+- extendedWaitUntil:
+    visible: "Commands"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "/compact.*"
+    timeout: 30000
+- takeScreenshot: f6-commands
+- tapOn: "/compact.*"
+- extendedWaitUntil:
+    notVisible: "Commands"
+    timeout: 5000
+- assertVisible:
+    id: "message-box"
+    text: "/compact.*"
+- eraseText: 20
+- inputText: "look at @"
+- extendedWaitUntil:
+    visible: "Files"
+    timeout: 10000
+- takeScreenshot: f6-files
+- tapOn: "Close the files"
+- assertNotVisible: "Files"
+- eraseText: 20
