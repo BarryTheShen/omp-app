@@ -564,6 +564,9 @@ function ThreadSwipe({
       friction={1.5}
       rightThreshold={40}
       overshootRight={false}
+      // Its actions are on the right only: a swipe to the right is never the row's, so it shuts the panel this list
+      // sits in (`RightPanel`); the row's default ±10 pt took it, and the panel would not swipe shut.
+      dragOffsetFromLeft={Number.MAX_SAFE_INTEGER}
       // The row's own layer is opaque, so the actions behind it never show through a shut row.
       childrenContainerStyle={styles.swipeFace}
       onSwipeableWillOpen={() => void Haptics.selectionAsync()}

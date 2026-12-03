@@ -54,6 +54,7 @@ import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
 import { RolesScreen } from "./settings/models/RolesScreen";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
+import { SCROLL_FIRST, SIDE_START } from "./sideSwipe";
 import { useStrayBars } from "./strayBars";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
@@ -182,14 +183,18 @@ export function Navigator({
   const { width } = useWindowDimensions();
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it starts after
-  // 24 pt, past iOS's own pan, so a wide table or code block under the finger scrolls back first (as `RightPanel`'s
-  // ACTIVE_X); open, after 30 pt, so a chat row's own swipe (Pin, Delete) comes first.
+  // `SIDE_START`, past iOS's own pan, so a wide table or code block under the finger scrolls back first; open, after
+  // 30 pt, so a chat row's own swipe (Pin, Delete) comes first. Either way it gives up only once the touch is a scroll
+  // (`sideSwipe.ts`): React Navigation's own limit, 5 pt up or down, ended most swipes as scrolls.
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The chat's details panel is open: its own swipe right shuts it, and the chats list's swipe waits (`ChatScreen`).
   const [detailsOpen, setDetailsOpen] = useState(false);
   const rightwardOnly = useCallback(
     (gesture: DrawerPan) =>
-      drawerOpen ? gesture.activeOffsetX([-30, 30]) : gesture.activeOffsetX(24).failOffsetX(-5),
+      (drawerOpen
+        ? gesture.activeOffsetX([-30, 30])
+        : gesture.activeOffsetX(SIDE_START).failOffsetX(-5)
+      ).failOffsetY(SCROLL_FIRST),
     [drawerOpen],
   );
   const [current, setCurrent] = useState<Current | null>(null);
