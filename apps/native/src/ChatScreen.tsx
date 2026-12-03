@@ -391,6 +391,9 @@ export function ChatScreen({
   );
   useEffect(() => {
     onDetails(details !== null);
+    // The panel's tab bar is at its foot, where the keyboard of the box under it would sit: it goes down as the panel
+    // opens, as iOS apps put it away for a side panel.
+    if (details !== null) Keyboard.dismiss();
   }, [details, onDetails]);
   useEffect(() => () => onDetails(false), [onDetails]);
   // The details open on Progress while omp keeps a todo list or the chat has no agents, else on Agents. (No pill under
