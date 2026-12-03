@@ -655,7 +655,10 @@ realTest.describe("Workbench", () => {
       await send(page, 'call_tool thread_open {"title":"Second work","kind":"task","text":"Two."}');
       await expect(opened).toHaveCount(2, { timeout: 90_000 });
 
-      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      // The rail counts the chat's two new threads ("Workbench, 2 new …").
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
       const panel = workbench(page);
       const list = panel.getByRole("list", { name: "Thread list" });
       const rows = list.getByRole("button", { name: /, (Open|Closed)/ });
@@ -688,7 +691,9 @@ realTest.describe("Workbench", () => {
         .getByRole("navigation", { name: "Chats" })
         .getByRole("button", { name: /^hello/ })
         .click();
-      await rail(other).getByRole("button", { name: "Workbench", exact: true }).click();
+      await rail(other)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
       const otherRows = workbench(other)
         .getByRole("list", { name: "Thread list" })
         .getByRole("button", { name: /, (Open|Closed)/ });
