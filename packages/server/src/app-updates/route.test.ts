@@ -1,0 +1,168 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createVerify, generateKeyPairSync } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import * as path from "node:path";
+import { appUpdatesRoute, DEVICE_KEY_HEADER } from "./route";
+
+const WORKTREE_DATA = path.resolve(import.meta.dir, "../../../../.data");
+const RUNTIME = "f1ngerprint0";
+const PUBLISHED = "1796284800000";
+const BUNDLE = "_expo/static/js/ios/index-abc.hbc";
+const ICON = "assets/0f1e2d";
+const KEY = "paired-device-key";
+
+let dir = "";
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+beforeAll(async () => {
+  await mkdir(WORKTREE_DATA, { recursive: true });
+  dir = await mkdtemp(path.join(WORKTREE_DATA, "app-updates-"));
+  const folder = path.join(dir, RUNTIME, PUBLISHED);
+  await mkdir(path.join(folder, path.dirname(BUNDLE)), { recursive: true });
+  await mkdir(path.join(folder, "assets"), { recursive: true });
+  await writeFile(path.join(folder, BUNDLE), "console.log('new bundle');");
+  await writeFile(path.join(folder, ICON), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  await writeFile(path.join(folder, "secret.txt"), "not part of the update");
+  await writeFile(
+    path.join(folder, "metadata.json"),
+    JSON.stringify({
+      version: 0,
+      bundler: "metro",
+      fileMetadata: { ios: { bundle: BUNDLE, assets: [{ path: ICON, ext: "png" }] } },
+    }),
+  );
+  await writeFile(path.join(folder, "expoConfig.json"), JSON.stringify({ name: "omp app" }));
+  await mkdir(path.join(dir, "signing"), { recursive: true });
+  await writeFile(
+    path.join(dir, "signing", "private-key.pem"),
+    privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+  );
+});
+
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const options = () => ({
+  dir,
+  deviceForKey: (key: string) => (key === KEY ? "device-1" : undefined),
+  origin: () => "https://server.example",
+});
+
+const ask = (pathname: string, headers: Record<string, string> = {}) => {
+  const url = new URL(`https://server.example${pathname}`);
+  return appUpdatesRoute(new Request(url.href, { headers }), url, options());
+};
+
+const manifestHeaders = (extra: Record<string, string> = {}) => ({
+  [DEVICE_KEY_HEADER]: KEY,
+  "expo-protocol-version": "1",
+  "expo-platform": "ios",
+  "expo-runtime-version": RUNTIME,
+  ...extra,
+});
+
+/** The parts of a `multipart/mixed` answer: each part's name, headers and body. */
+async function partsOf(response: Response) {
+  const boundary = /boundary=(.+)$/.exec(response.headers.get("content-type") ?? "")?.[1] ?? "";
+  const text = await response.text();
+  return text
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((chunk) => {
+      const [head = "", ...rest] = chunk.replace(/^\r\n/, "").split("\r\n\r\n");
+      const headers = new Map(
+        head.split("\r\n").map((line) => {
+          const at = line.indexOf(":");
+          return [line.slice(0, at).toLowerCase(), line.slice(at + 1).trim()] as const;
+        }),
+      );
+      const name = /name="([^"]+)"/.exec(headers.get("content-disposition") ?? "")?.[1];
+      return { name, headers, body: rest.join("\r\n\r\n").replace(/\r\n$/, "") };
+    });
+}
+
+describe("app updates", () => {
+  test("only a paired device gets anything, manifest or file", async () => {
+    const manifest = await ask(
+      "/app-updates/manifest",
+      manifestHeaders({ [DEVICE_KEY_HEADER]: "stranger" }),
+    );
+    expect(manifest?.status).toBe(401);
+    const file = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`);
+    expect(file?.status).toBe(401);
+    expect(await ask("/elsewhere", manifestHeaders())).toBeUndefined();
+  });
+
+  test("a paired device gets the newest update for its runtime, signed by the server's key", async () => {
+    const response = await ask(
+      "/app-updates/manifest",
+      manifestHeaders({ "expo-expect-signature": "sig, keyid" }),
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("expo-protocol-version")).toBe("1");
+    const parts = await partsOf(response as Response);
+    const manifestPart = parts.find((part) => part.name === "manifest");
+    const manifest = JSON.parse(manifestPart?.body ?? "{}");
+    expect(manifest.runtimeVersion).toBe(RUNTIME);
+    expect(manifest.createdAt).toBe(new Date(Number(PUBLISHED)).toISOString());
+    expect(manifest.launchAsset.url).toBe(
+      `https://server.example/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`,
+    );
+    expect(manifest.launchAsset.contentType).toBe("application/javascript");
+    expect(manifest.assets.map((asset: { url: string }) => asset.url)).toEqual([
+      `https://server.example/app-updates/assets/${RUNTIME}/${PUBLISHED}/${ICON}`,
+    ]);
+
+    const signature = manifestPart?.headers.get("expo-signature") ?? "";
+    expect(signature).toContain('keyid="main"');
+    const sig = /sig="([^"]+)"/.exec(signature)?.[1] ?? "";
+    const verified = createVerify("RSA-SHA256")
+      .update(manifestPart?.body ?? "", "utf8")
+      .verify(publicKey, sig, "base64");
+    expect(verified).toBe(true);
+
+    const extensions = JSON.parse(parts.find((part) => part.name === "extensions")?.body ?? "{}");
+    expect(Object.values(extensions.assetRequestHeaders)).toEqual([
+      { [DEVICE_KEY_HEADER]: KEY },
+      { [DEVICE_KEY_HEADER]: KEY },
+    ]);
+  });
+
+  test("an app already on the newest update, or on a runtime with none, is told there is no update", async () => {
+    const first = await partsOf(
+      (await ask("/app-updates/manifest", manifestHeaders())) as Response,
+    );
+    const id: string = JSON.parse(first.find((part) => part.name === "manifest")?.body ?? "{}").id;
+    const asks: Record<string, string>[] = [
+      { "expo-current-update-id": id },
+      { "expo-runtime-version": "other-runtime" },
+    ];
+    for (const extra of asks) {
+      const parts = await partsOf(
+        (await ask("/app-updates/manifest", manifestHeaders(extra))) as Response,
+      );
+      expect(parts.map((part) => part.name)).toEqual(["directive"]);
+      expect(JSON.parse(parts[0]?.body ?? "{}")).toEqual({ type: "noUpdateAvailable" });
+    }
+  });
+
+  test("serves only the files the update names, never a path out of it", async () => {
+    const paired = { [DEVICE_KEY_HEADER]: KEY };
+    const bundle = await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`, paired);
+    expect(bundle?.status).toBe(200);
+    expect(bundle?.headers.get("content-type")).toBe("application/javascript");
+    expect(await bundle?.text()).toBe("console.log('new bundle');");
+    expect(
+      (await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/secret.txt`, paired))?.status,
+    ).toBe(404);
+    // The URL parser itself resolves a `%2E%2E` segment; an encoded slash reaches the route as `assets/../secret.txt`.
+    expect(
+      (await ask(`/app-updates/assets/${RUNTIME}/${PUBLISHED}/assets%2F..%2Fsecret.txt`, paired))
+        ?.status,
+    ).toBe(400);
+    expect(
+      (await ask(`/app-updates/assets/..%2F..%2Fetc/${PUBLISHED}/passwd`, paired))?.status,
+    ).toBe(404);
+  });
+});
