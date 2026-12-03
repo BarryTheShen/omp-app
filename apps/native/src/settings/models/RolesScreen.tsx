@@ -38,7 +38,11 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
       },
     );
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+    >
       <Text style={kit.muted}>
         Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level
         {hub === null

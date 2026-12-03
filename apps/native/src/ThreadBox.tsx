@@ -201,6 +201,7 @@ export function ThreadBox({
       )}
       {pictures.length === 0 ? null : (
         <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chips}

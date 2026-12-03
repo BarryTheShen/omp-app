@@ -668,6 +668,7 @@ export function Composer({
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
         {attached.length === 0 ? null : (
           <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chips}

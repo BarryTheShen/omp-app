@@ -42,7 +42,11 @@ export function QuickPanel({
           </Pressable>
         ))}
       </View>
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="always">
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="always"
+      >
         {tab === "prompts" ? (
           <View style={styles.grid}>
             {prompts.map((prompt) => (

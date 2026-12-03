@@ -128,6 +128,7 @@ export function DetailsPanel({
         </Pressable>
       </View>
       <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
         ref={bar}
         testID="details-tabs"
         horizontal
@@ -192,7 +193,10 @@ export function DetailsPanel({
       ) : tab === "browser" ? (
         <BrowserTab client={client} />
       ) : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          contentContainerStyle={styles.body}
+        >
           {tab === "progress" ? (
             <Progress chat={chat} />
           ) : tab === "agents" ? (

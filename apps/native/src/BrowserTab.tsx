@@ -163,6 +163,7 @@ export function BrowserTab({ client }: { client: AppClient }) {
       ) : (
         <>
           <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.pagesBar}

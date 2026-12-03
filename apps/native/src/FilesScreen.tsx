@@ -415,6 +415,7 @@ export function FilesScreen({
         ) : null
       ) : (
         <FlashList
+          automaticallyAdjustsScrollIndicatorInsets={false}
           data={entries}
           // Read from the top: a file added above shows, rather than the rows on screen held in place.
           maintainVisibleContentPosition={{ disabled: true }}

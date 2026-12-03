@@ -2,8 +2,9 @@
  * A diagnostic while a scroll bar shows in the middle of the screen (2026-12-02, on a chat and on the Dashboard, at a
  * different place each time): once a second while the app is in front, the native probe lists vertical scroll bars
  * shown away from the screen's right edge; each new one goes to the server's log as a `stray-bar` trace, with the bar,
- * its scroll view's frame, content size and offset, and the views around it (at most 20 a launch). Taken out once the
- * bar's owner is found.
+ * its scroll view's frame, content size and offset, and the views around it (at most 20 a launch). Found 2026-12-03:
+ * the safe-area inset iOS adds to a bar (`automaticallyAdjustsScrollIndicatorInsets`, now off on every scroll view).
+ * Kept until a week of use shows no new trace, then taken out with `modules/scroll-probe`.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";

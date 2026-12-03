@@ -279,6 +279,7 @@ export function WorkbenchScreen({
         ))}
       </View>
       <FlashList<Item>
+        automaticallyAdjustsScrollIndicatorInsets={false}
         data={items}
         // Read from the top: a thread added above shows, rather than the threads on screen held in place.
         maintainVisibleContentPosition={{ disabled: true }}

@@ -42,7 +42,11 @@ export function BoxMenuPanel({
       {rows.length === 0 && !loading ? (
         <Text style={styles.empty}>{commands ? "No command matches." : "No file matches."}</Text>
       ) : (
-        <ScrollView style={styles.list} keyboardShouldPersistTaps="always">
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.list}
+          keyboardShouldPersistTaps="always"
+        >
           {rows.map((row) => (
             <Pressable
               key={row.key}

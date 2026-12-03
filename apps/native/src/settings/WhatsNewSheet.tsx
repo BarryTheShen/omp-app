@@ -36,6 +36,7 @@ export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () =>
           </Pressable>
         </View>
         <FlashList
+          automaticallyAdjustsScrollIndicatorInsets={false}
           data={UPDATES}
           keyExtractor={(update) => update.id}
           contentContainerStyle={styles.list}

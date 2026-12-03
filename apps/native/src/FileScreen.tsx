@@ -401,7 +401,10 @@ export function FileScreen({
         />
       ) : choice.kind === "markdown" && rendered && text !== null ? (
         <LinkPlace folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
-          <ScrollView contentContainerStyle={styles.page}>
+          <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            contentContainerStyle={styles.page}
+          >
             <Md text={text} />
           </ScrollView>
         </LinkPlace>
@@ -475,6 +478,7 @@ function CodeView({ text, wrap }: { text: string; wrap: boolean }) {
   if (wrap)
     return (
       <FlashList
+        automaticallyAdjustsScrollIndicatorInsets={false}
         data={blocks}
         keyExtractor={(_, index) => String(index)}
         renderItem={({ item }) => block(item)}
@@ -482,8 +486,11 @@ function CodeView({ text, wrap }: { text: string; wrap: boolean }) {
       />
     );
   return (
-    <ScrollView contentContainerStyle={styles.page}>
-      <ScrollView horizontal>
+    <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      contentContainerStyle={styles.page}
+    >
+      <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
         <View>
           {blocks.map((each, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the blocks are the text's parts in order
@@ -511,8 +518,8 @@ function ImageView({ uri, fit, name }: { uri: string; fit: boolean; name: string
       />
     );
   return (
-    <ScrollView>
-      <ScrollView horizontal>
+    <ScrollView automaticallyAdjustsScrollIndicatorInsets={false}>
+      <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
         <Image
           source={{ uri }}
           accessibilityLabel={name}

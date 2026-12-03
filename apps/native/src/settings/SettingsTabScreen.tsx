@@ -35,6 +35,7 @@ export function SettingsTabScreen({
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
   return (
     <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
       style={styles.screen}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"

@@ -214,6 +214,7 @@ export function McpEditorSheet({
           </Pressable>
         </View>
         <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets

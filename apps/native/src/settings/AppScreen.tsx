@@ -31,6 +31,7 @@ export function AppScreen({
   const [whatsNew, setWhatsNew] = useState(false);
   return (
     <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
       style={styles.screen}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"

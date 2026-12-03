@@ -56,7 +56,10 @@ export function InboxSheet({
         {entries.length === 0 ? (
           <Text style={styles.empty}>Nothing needs you.</Text>
         ) : (
-          <ScrollView accessibilityLabel="Chats that need a look">
+          <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            accessibilityLabel="Chats that need a look"
+          >
             {entries.map((entry) => (
               <Pressable
                 key={entry.threadId + entry.state}

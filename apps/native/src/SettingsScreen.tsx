@@ -36,6 +36,7 @@ export function SettingsScreen({
       .length;
   return (
     <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
       style={styles.screen}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"

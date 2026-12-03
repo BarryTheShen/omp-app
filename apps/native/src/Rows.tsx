@@ -944,7 +944,11 @@ function ShellRow({ run }: { run: ShellRunView }) {
       </View>
       {output === "" ? null : (
         // All of it, in a box that scrolls past about 18 lines, as the web's (288 px): cut at 12 lines, the rest was gone.
-        <ScrollView style={styles.shellOut} nestedScrollEnabled>
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.shellOut}
+          nestedScrollEnabled
+        >
           <Text style={styles.mono} selectable>
             {output}
           </Text>

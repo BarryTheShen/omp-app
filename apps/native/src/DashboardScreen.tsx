@@ -44,6 +44,7 @@ export function DashboardScreen({
   return (
     <View style={styles.screen}>
       <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.barArea}
@@ -76,6 +77,7 @@ export function DashboardScreen({
         />
       ) : (
         <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
           key={part}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

@@ -71,6 +71,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
   const listed = modelsFor(hub, role.role, query);
   return (
     <ScrollView
+      automaticallyAdjustsScrollIndicatorInsets={false}
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"

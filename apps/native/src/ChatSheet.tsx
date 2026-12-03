@@ -356,6 +356,7 @@ function ModelPicker({
         )
       ) : (
         <SectionList
+          automaticallyAdjustsScrollIndicatorInsets={false}
           sections={listed}
           keyExtractor={(item, index) =>
             item.kind === "role" ? `role:${item.role.role}` : `${key(item.model)}-${index}`

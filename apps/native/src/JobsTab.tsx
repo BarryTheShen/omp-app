@@ -229,6 +229,7 @@ function JobView({
             {detail.outputCut ? "Output, its last 64 KiB" : "Output"}
           </Text>
           <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
             ref={output}
             style={styles.output}
             onContentSizeChange={() => output.current?.scrollToEnd({ animated: false })}

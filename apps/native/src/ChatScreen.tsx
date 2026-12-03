@@ -522,6 +522,11 @@ export function ChatScreen({
                                 </View>
                               ) : (
                                 <FlashList<TranscriptRow>
+                                  // Every scroll view of the app sets this: with it on, iOS adds the safe area to
+                                  // the scroll bar's place, and a list laid out while the screen is slid over by the
+                                  // chats drawer (84%) took the off-screen part as a right inset, so its bar stayed
+                                  // 58 pt from the left edge (stray-bar traces, 2026-12-03; react-navigation#8452).
+                                  automaticallyAdjustsScrollIndicatorInsets={false}
                                   ref={list}
                                   data={rows}
                                   keyExtractor={(row) => row.key}
@@ -781,7 +786,10 @@ export function ChatScreen({
             >
               <Text style={styles.sheetDoneLabel}>Done</Text>
             </Pressable>
-            <ScrollView contentContainerStyle={styles.sheetBody}>
+            <ScrollView
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              contentContainerStyle={styles.sheetBody}
+            >
               <Text selectable style={styles.sheetText}>
                 {selecting ?? ""}
               </Text>

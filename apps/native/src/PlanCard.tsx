@@ -108,7 +108,11 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
       {plan === null ? (
         <Text style={styles.muted}>Reading the plan…</Text>
       ) : (
-        <ScrollView style={styles.start} nestedScrollEnabled>
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.start}
+          nestedScrollEnabled
+        >
           <Md text={plan} />
         </ScrollView>
       )}
@@ -134,7 +138,10 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
               <Text style={styles.link}>Done</Text>
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={styles.sheetBody}>
+          <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            contentContainerStyle={styles.sheetBody}
+          >
             <Md text={plan ?? ""} />
           </ScrollView>
           <View style={styles.sheetFoot}>{foot}</View>

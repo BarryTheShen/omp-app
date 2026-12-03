@@ -147,6 +147,7 @@ export function QuestionCard({
     <View style={[styles.card, { maxHeight: height * 0.55 }]}>
       {/* A tap on a button while a field has the keyboard up acts at once, not only closing the keyboard. */}
       <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -333,7 +334,11 @@ function Approval({
     <>
       <Text style={styles.title}>{prompt.compact.split("\n")[0] ?? "Allow this tool?"}</Text>
       {details === "" ? null : (
-        <ScrollView style={styles.details} nestedScrollEnabled>
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.details}
+          nestedScrollEnabled
+        >
           <Text style={styles.mono} selectable>
             {details}
           </Text>
@@ -438,6 +443,7 @@ function AskCard({
     <>
       {reviewTab === null ? null : (
         <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabs}

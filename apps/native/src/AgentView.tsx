@@ -119,6 +119,7 @@ export function AgentView({
           <Text style={styles.muted}>No transcript yet</Text>
         ) : (
           <FlashList<TranscriptRow>
+            automaticallyAdjustsScrollIndicatorInsets={false}
             data={rows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.kind}

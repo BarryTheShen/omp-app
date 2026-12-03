@@ -243,6 +243,7 @@ export function ChatDrawer({
           </View>
         ) : (
           <FlashList
+            automaticallyAdjustsScrollIndicatorInsets={false}
             data={items}
             // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the
             // view down, as FlashList's default keeps the rows on screen in place.
