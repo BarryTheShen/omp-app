@@ -85,6 +85,46 @@ dbus-run-session -- bash -c '
   xdotool mousemove 120 121 click 1
   sleep 6
   shot 8-could-not-open
+  # omp asks (the fake model asks on cue): its card above the message box. One question, then two (a tab each).
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "ask_user"
+  xdotool key Return
+  sleep 8
+  shot 9-ask-one
+  # Answered on the card (omp sends its form): SQLite, then Submit; omp goes on with the answer.
+  xdotool mousemove 400 634 click 1
+  sleep 0.5
+  xdotool mousemove 387 699 click 1
+  sleep 6
+  shot 9b-ask-one-answered
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "checkbox_ask_two"
+  xdotool key Return
+  sleep 8
+  shot 10-ask-two
+  # A round mark and two tick boxes, then Submit.
+  xdotool mousemove 400 461 click 1
+  sleep 0.3
+  xdotool mousemove 395 578 click 1
+  sleep 0.3
+  xdotool mousemove 395 634 click 1
+  sleep 0.5
+  shot 10a-ask-two-picked
+  xdotool mousemove 387 699 click 1
+  sleep 6
+  shot 10b-ask-two-answered
+  # A long tool call: the button is Stop while omp works; Esc in the message box stops it.
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "slow_tool"
+  xdotool key Return
+  sleep 4
+  shot 11-working
+  xdotool key Escape
+  sleep 4
+  shot 12-stopped
   kill $app; wait $app 2>/dev/null || true
 
   run_app 5

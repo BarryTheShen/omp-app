@@ -67,15 +67,17 @@ pub fn lead_title(text: &str) -> String {
     title
 }
 
-/// A call's result: whether it failed, and what it returned (its text, cut to `OUTPUT_MAX`).
+/// A call's result: whether it failed, and what it returned (its text, cut to `OUTPUT_MAX`); `running` for a call omp
+/// runs now, which has no result yet.
 pub struct CallResult {
     pub failed: bool,
     pub output: String,
+    pub running: bool,
 }
 
-/// The results of calls, by call id.
-pub fn call_results(entries: &[Value]) -> HashMap<String, CallResult> {
-    entries
+/// The results of calls, by call id, and the calls omp runs now (`running`, their ids), which have none yet.
+pub fn call_results(entries: &[Value], running: &[&str]) -> HashMap<String, CallResult> {
+    let mut results: HashMap<String, CallResult> = entries
         .iter()
         .filter(|entry| str_of(entry, "type") == Some("message") && entry["message"]["role"] == "toolResult")
         .filter_map(|entry| {
@@ -86,9 +88,16 @@ pub fn call_results(entries: &[Value]) -> HashMap<String, CallResult> {
             } else {
                 text
             };
-            Some((str_of(message, "toolCallId")?.to_owned(), CallResult { failed: message["isError"] == true, output }))
+            let result = CallResult { failed: message["isError"] == true, output, running: false };
+            Some((str_of(message, "toolCallId")?.to_owned(), result))
         })
-        .collect()
+        .collect();
+    for id in running {
+        results
+            .entry((*id).to_owned())
+            .or_insert(CallResult { failed: false, output: String::new(), running: true });
+    }
+    results
 }
 
 pub type Results = HashMap<String, CallResult>;
@@ -96,6 +105,7 @@ pub type Results = HashMap<String, CallResult>;
 fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Results) -> Value {
     let result = results.get(id);
     let state = match result {
+        Some(result) if result.running => "running",
         Some(result) if result.failed => "failed",
         Some(_) => "done",
         None if pending => "running",
@@ -223,17 +233,23 @@ mod tests {
 
     #[test]
     fn a_call_is_running_until_its_result_and_failed_when_it_says_so() {
-        let results = call_results(&[
-            json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "isError": true,
-                "content": [{"type": "text", "text": "no such file"}]}}),
-            json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c2", "isError": false,
-                "content": [{"type": "text", "text": "x".repeat(OUTPUT_MAX + 10)}]}}),
-        ]);
+        let results = call_results(
+            &[
+                json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "isError": true,
+                    "content": [{"type": "text", "text": "no such file"}]}}),
+                json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c2", "isError": false,
+                    "content": [{"type": "text", "text": "x".repeat(OUTPUT_MAX + 10)}]}}),
+            ],
+            &["c4", "c2"],
+        );
         let failed = call_view("c1", "read", &json!({}), false, &results);
         assert_eq!((failed["state"].as_str(), failed["output"].as_str()), (Some("failed"), Some("no such file")));
         let done = call_view("c2", "read", &json!({}), true, &results);
-        assert_eq!(done["state"], "done");
+        assert_eq!(done["state"], "done", "a result ends the call, whatever omp still reports");
         assert_eq!(done["output"].as_str().unwrap().chars().count(), OUTPUT_MAX + 1);
         assert_eq!(call_view("c3", "read", &json!({}), true, &results)["state"], "running");
+        // A finished reply's call that omp still runs (an ask waiting on its answer) is running, not done.
+        assert_eq!(call_view("c4", "ask", &json!({}), false, &results)["state"], "running");
+        assert_eq!(call_view("c5", "ask", &json!({}), false, &results)["state"], "done");
     }
 }

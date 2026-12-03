@@ -4,6 +4,7 @@
 //! transcript: its state from the file and the server's events (`chat`) and its rows (`rows`), both held to the web
 //! app's own code by fixtures it writes.
 
+pub mod asks;
 pub mod backoff;
 pub mod chat;
 pub mod client;

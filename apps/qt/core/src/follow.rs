@@ -81,9 +81,7 @@ pub async fn open(
         state.set_window(entries, has_older, false);
     }
     let events = connection.subscribe(&stream_key(&thread_id), Some(0)).map_err(CallError::Ended)?;
-    connection
-        .call(CHAT, "setEventOptions", json!({ "threadId": thread_id, "messageUpdates": "full" }))
-        .await?;
+    follow_with_cards(connection, &thread_id).await?;
     Ok(Followed { thread_id, session_file: opened_file.or_else(|| session_file.map(str::to_owned)), events })
 }
 
@@ -92,10 +90,22 @@ pub async fn open_new(connection: &Connection, folder: &str) -> Result<Followed,
     let opened = connection.call(CHAT, "open", json!({ "folderPath": folder, "start": "new" })).await?;
     let thread_id = opened["threadId"].as_str().unwrap_or_default().to_owned();
     let events = connection.subscribe(&stream_key(&thread_id), Some(0)).map_err(CallError::Ended)?;
-    connection
-        .call(CHAT, "setEventOptions", json!({ "threadId": thread_id, "messageUpdates": "full" }))
-        .await?;
+    follow_with_cards(connection, &thread_id).await?;
     Ok(Followed { thread_id, session_file: opened["sessionFile"].as_str().map(str::to_owned), events })
+}
+
+/// Whole messages in the events, and omp's questions and its form each as one card (`ui.ask`, `ui.form`) rather than
+/// asked one field at a time; a server that predates a card refuses it, and omp asks the old way.
+async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(), CallError> {
+    let request = |method: &str| {
+        connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": method, "params": { "enabled": true } }))
+    };
+    let (options, _, _) = tokio::join!(
+        connection.call(CHAT, "setEventOptions", json!({ "threadId": thread_id, "messageUpdates": "full" })),
+        request("set_ask_dialog"),
+        request("set_form_dialog"),
+    );
+    options.map(|_| ())
 }
 
 /// Sends a message: it starts a turn, or, while omp works, steers the reply running (as the web app's Send does).
@@ -111,6 +121,28 @@ pub async fn send(connection: &Connection, thread_id: &str, text: &str, working:
 pub async fn close(connection: &Connection, thread_id: &str) {
     connection.unsubscribe(&stream_key(thread_id));
     let _ = connection.call(CHAT, "close", json!({ "threadId": thread_id })).await;
+}
+
+/// The dialogs the server still holds open (`[{seq, request}]`), read once the events are followed.
+pub async fn open_requests(connection: &Connection, thread_id: &str) -> Result<Vec<Value>, CallError> {
+    let listed = connection.call(CHAT, "openRequests", json!({ "threadId": thread_id })).await?;
+    Ok(listed.as_array().cloned().unwrap_or_default())
+}
+
+/// Answers a dialog omp waits on.
+pub async fn answer(connection: &Connection, thread_id: &str, id: &str, answer: Value) -> Result<(), CallError> {
+    connection.call(CHAT, "answer", json!({ "threadId": thread_id, "id": id, "answer": answer })).await?;
+    Ok(())
+}
+
+/// Stops the reply as omp's Escape does: every message still queued comes back, in order (`[{text, images?}]`).
+pub async fn stop(connection: &Connection, thread_id: &str) -> Result<Vec<Value>, CallError> {
+    let restored = connection
+        .call(CHAT, "request", json!({ "threadId": thread_id, "method": "abort_and_restore_queue", "params": {} }))
+        .await?;
+    let mut messages = restored["steering"].as_array().cloned().unwrap_or_default();
+    messages.extend(restored["followUp"].as_array().cloned().unwrap_or_default());
+    Ok(messages)
 }
 
 /// Whether an event ends a turn: then messages shown from events are read back from the file, with omp's ids.

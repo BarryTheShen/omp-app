@@ -22,6 +22,16 @@ Rectangle {
         next[id] = !next[id]
         openCalls = next
     }
+    // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
+    readonly property var asks: {
+        try {
+            return JSON.parse(session.asks || "[]")
+        } catch (error) {
+            return []
+        }
+    }
+    property string answering: ""
+    readonly property var approval: asks.length > 0 && asks[0].method === "ui.approve" ? asks[0] : null
 
     ListModel { id: rowsModel }
 
@@ -90,6 +100,15 @@ Rectangle {
         function onTranscriptChanged() { view.sync(view.session.transcript) }
         function onChatIdChanged() {
             transcript.follow = true
+            box.forceActiveFocus()
+        }
+        // An answer taken (its card went) or refused (the problem says why): the card can be answered again.
+        function onAsksChanged() { view.answering = "" }
+        function onChatProblemChanged() { view.answering = "" }
+        // Stop gave back the messages still queued: they are in the box again.
+        function onRestored(text) {
+            box.text = text
+            box.cursorPosition = text.length
             box.forceActiveFocus()
         }
     }
@@ -240,6 +259,21 @@ Rectangle {
             Layout.bottomMargin: 16
             spacing: 6
 
+            // What omp waits on: the oldest dialog, one at a time (the web app's `HostRequests`).
+            AskCard {
+                id: askCard
+                Layout.fillWidth: true
+                visible: view.asks.length > 0
+                request: view.asks.length > 0 ? view.asks[0] : ({ id: "", method: "", params: {}, title: "" })
+                waiting: Math.max(0, view.asks.length - 1)
+                maxHeight: view.height * 0.55
+                busy: view.answering !== "" && view.answering === request.id
+                onAnswered: (answer) => {
+                    view.answering = request.id
+                    view.session.answer(request.id, JSON.stringify(answer))
+                }
+            }
+
             Label {
                 Layout.fillWidth: true
                 visible: view.session.chatProblem !== "" && view.session.chatState === "open"
@@ -278,39 +312,58 @@ Rectangle {
                             background: null
                             padding: 4
                             Keys.onReturnPressed: (event) => {
+                                // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does.
+                                if ((event.modifiers & Qt.ControlModifier) && view.approval !== null) {
+                                    askCard.answered("once")
+                                    return
+                                }
                                 if (event.modifiers & Qt.ShiftModifier) {
                                     event.accepted = false
                                     return
                                 }
                                 sendButton.clicked()
                             }
+                            // Esc denies the tool omp asks about; else it stops omp's reply, as omp's Escape does.
+                            Keys.onEscapePressed: (event) => {
+                                if (view.approval !== null) askCard.answered("deny")
+                                else if (view.session.working) view.session.stop(box.text)
+                                else event.accepted = false
+                            }
                         }
                     }
 
+                    // Send; while omp works it steers the reply, and with nothing typed it is Stop.
                     Button {
                         id: sendButton
+                        readonly property bool stops: view.session.working && box.text.trim() === ""
                         Layout.alignment: Qt.AlignBottom
                         implicitWidth: 32
                         implicitHeight: 32
-                        enabled: box.text.trim() !== "" && view.session.state === "connected"
-                        Accessible.name: view.session.working ? "Steer" : "Send"
+                        enabled: view.session.state === "connected" && (stops || box.text.trim() !== "")
+                        Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
+                        ToolTip.visible: hovered
+                        ToolTip.text: stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
                         onClicked: {
                             if (!enabled) return
+                            if (stops) {
+                                view.session.stop(box.text)
+                                return
+                            }
                             view.session.send(box.text)
                             box.text = ""
                             transcript.follow = true
                         }
                         contentItem: Label {
-                            text: "↑"
+                            text: sendButton.stops ? "■" : "↑"
                             color: sendButton.enabled ? "#ffffff" : Theme.t3
-                            font.pixelSize: 16
+                            font.pixelSize: sendButton.stops ? 12 : 16
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
                             radius: 16
-                            color: sendButton.enabled ? Theme.accentFill : Theme.chip
+                            color: !sendButton.enabled ? Theme.chip : sendButton.stops ? Theme.t2 : Theme.accentFill
                         }
                     }
                 }
