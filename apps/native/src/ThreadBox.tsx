@@ -53,7 +53,6 @@ export function ThreadBox({
   label,
   placeholder,
   sendLabel,
-  hint,
   kept,
   onSend,
   chat = null,
@@ -66,8 +65,6 @@ export function ThreadBox({
   label: string;
   placeholder: string;
   sendLabel: string;
-  /** A line under the box: who gets it. */
-  hint: string;
   /** Where its text is kept: `compose:<chat>` for the Workbench's box, `reply:<thread>` for a thread's. */
   kept: WorkDraftKey;
   /** Sends the words and pictures; the box empties once it resolves. */
@@ -303,9 +300,8 @@ export function ThreadBox({
           </View>
         </View>
       </Animated.View>
-      <Text style={problem === null ? styles.hint : styles.problem}>
-        {problem ?? (sending ? "Sending…" : hint)}
-      </Text>
+      {/* Nothing under the box but a send that failed. */}
+      {problem !== null ? <Text style={styles.problem}>{problem}</Text> : null}
     </View>
   );
 }
@@ -354,6 +350,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   off: { opacity: 0.35 },
-  hint: { color: colors.muted, fontSize: 12, paddingHorizontal: 8 },
   problem: { color: colors.danger, fontSize: 12, paddingHorizontal: 8 },
 });

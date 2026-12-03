@@ -162,7 +162,6 @@ export function ThreadScreen({
             label="Write in the thread"
             placeholder="Reply in the thread…"
             sendLabel="Send reply"
-            hint=""
             kept={`reply:${id}`}
             onSend={send}
             chat={mentionChat}
