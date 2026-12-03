@@ -21,6 +21,7 @@ fn snapshot(input: &Value) -> Snapshot {
                 name: text(tool, "toolName"),
                 args: tool["args"].clone(),
                 intent: tool["intent"].as_str().map(str::to_owned),
+                partial: String::new(),
             })
             .collect(),
         working: input["working"].as_bool().unwrap_or(false),

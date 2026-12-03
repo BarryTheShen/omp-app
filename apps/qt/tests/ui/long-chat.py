@@ -57,3 +57,38 @@ for turn in range(1, TURNS + 1):
             toolCallId=call, toolName="read", isError=False)
     message("assistant", [{"type": "text", "text": f"Answer {turn}: file {turn} exports **value{turn}**."}],
             stopReason="stop")
+# A turn of several tools, each with its intent and a result with details, for the cards' bodies (Alt+O opens them).
+message("user", [{"type": "text", "text": f"{words} tools: check the app"}])
+calls = [
+    ("bash", {"command": "bun test tools/", "cwd": "/w/app", "timeout": 60, "i": "Running the tests: tools"},
+     "82 pass\n0 fail", {"wallTimeMs": 1220}, False),
+    ("edit", {"input": "[src/app.ts#1A2B]\nreplace 3..3\n+const a = 2;", "i": "Changing the value: src/app.ts"},
+     "Updated src/app.ts",
+     {"diff": "@@ -3,2 +3,2 @@\n-const a = 1;\n+const a = 2;\n export { a };", "firstChangedLine": 3, "path": "src/app.ts"},
+     False),
+    ("todo", {"op": "init", "list": [{"phase": "Build", "items": ["Port renderers", "Draw cards"]}],
+              "i": "Planning the cards"},
+     "ok", {"phases": [{"name": "Build", "tasks": [{"content": "Port renderers", "status": "completed"},
+                                                   {"content": "Draw cards", "status": "in_progress"}]},
+                       {"name": "Check", "tasks": [{"content": "Look at them", "status": "pending"}]}]}, False),
+    ("grep", {"pattern": "value79", "path": "src", "i": "Finding the value"},
+     "\n".join(f"src/file-79{n}.ts:1:export const value79{n} = 79{n};" for n in range(10)),
+     {"matchCount": 10, "fileCount": 10}, False),
+    ("read", {"path": "src/missing.ts", "i": "Reading a file that is not there"}, "ENOENT: no such file", None, True),
+]
+message("assistant", [{"type": "text", "text": "Checking the app:"}] + [
+    {"type": "toolCall", "id": f"tools_{n}", "name": name, "arguments": args} for n, (name, args, *_rest) in enumerate(calls)
+], stopReason="toolUse")
+for n, (name, _args, output, details, failed) in enumerate(calls):
+    message("toolResult", [{"type": "text", "text": output}], toolCallId=f"tools_{n}", toolName=name, isError=failed,
+            **({"details": details} if details else {}))
+message("assistant", [{"type": "text", "text": "Checked."}], stopReason="stop")
+# The newest question came from a side panel: it carries a page it mentioned and what was open in the editor, which the
+# chat shows as tags over the message, never as its text (the blocks as `withMentions` and `withHostContext` write them).
+mentioned = ('<mentions source="siyuan">\nPages the person mentioned:\n'
+             '<mention title="Birthday menu" uri="siyuan://blocks/20261118234433-s84elov">\nCake and tea.\n</mention>\n'
+             '</mentions>')
+opened = ('<host-context host="vscode" kind="file" title="app.ts" uri="src/app.ts#L3-7">\n'
+          '<selection>\nconst a = 1;\n</selection>\n</host-context>')
+message("user", [{"type": "text", "text": f"{words} last: sum it up\n\n{mentioned}\n\n{opened}"}])
+message("assistant", [{"type": "text", "text": "Summed up."}], stopReason="stop")

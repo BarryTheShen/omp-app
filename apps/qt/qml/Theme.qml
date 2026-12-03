@@ -50,4 +50,16 @@ QtObject {
     readonly property int small: 12
     readonly property int body: 14
     readonly property int title: 15
+
+    // CSS's `color-mix(in oklch, a p%, b)`, near enough: `a` laid over `b` at `p`; over transparent, `a` at `p`.
+    function mix(a, p, b) {
+        return Qt.tint(b, Qt.rgba(a.r, a.g, a.b, p))
+    }
+    function faded(a, p) {
+        return Qt.rgba(a.r, a.g, a.b, p)
+    }
+    /** A tool card's tone (`tv-badge--<tone>`, `tv-note--<tone>`) as its ink; no tone, the muted text. */
+    function toneInk(tone) {
+        return tone === "accent" ? accentInk : tone === "ok" ? ok : tone === "err" ? bad : tone === "warn" ? warn : t2
+    }
 }

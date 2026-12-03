@@ -143,7 +143,7 @@ export function threadFromMessage(message) {
   if (first.length > MESSAGE_TITLE_MAX) {
     const room = first.slice(0, MESSAGE_TITLE_MAX - 1);
     const space = room.lastIndexOf(" ");
-    title = `${(space > MESSAGE_TITLE_MAX / 2 ? room.slice(0, space) : room).trimEnd()}…`;
+    title = `${(space > MESSAGE_TITLE_MAX / 2 ? room.slice(0, space) : room).replace(/\s+$/, "")}…`;
   }
   return { title: title, text: title === whole ? "" : whole };
 }

@@ -89,6 +89,21 @@ dbus-run-session -- bash -c '
   shot 4g-plan-on
   xdotool key alt+shift+p
   sleep 2
+  # A tool that prints for six seconds (the fake model runs the command given): while it runs, what it printed so far
+  # shows under its card; done, the card shows its state; Alt+O opens it (the command, its output), and folds it again.
+  xdotool mousemove 700 717 click 1
+  xdotool type --delay 10 "call_tool bash {\"command\": \"for n in 1 2 3 4 5 6; do date +%S; sleep 1; done\", \"i\": \"Counting slowly: six lines\"}"
+  xdotool key Return
+  sleep 4
+  shot 4h-tool-printing
+  sleep 6
+  shot 4i-tool-done
+  xdotool mousemove 700 400
+  xdotool key alt+o
+  sleep 1
+  shot 4j-tool-open
+  xdotool key alt+o
+  sleep 1
   # The first row of the chat list, the chat just made: opened again from its file.
   xdotool key ctrl+n
   sleep 1
@@ -103,6 +118,19 @@ dbus-run-session -- bash -c '
   xdotool mousemove 120 121 click 1
   sleep 6
   shot 6-long-chat-end
+  # Alt+O opens every tool card of the chat (the tools turn above the side panel question): each shows its intent and
+  # its body (a command, a diff, a todo board, matches, a failed read); a few wheel steps up show them all. Alt+O
+  # again folds them, so the chat is as it was for the steps below.
+  xdotool mousemove 700 400
+  xdotool key alt+o
+  sleep 2
+  shot 6b-tool-cards-open
+  for _ in $(seq 1 6); do xdotool click 4; done
+  sleep 2
+  shot 6c-tool-cards-above
+  for _ in $(seq 1 30); do xdotool click 5; done
+  xdotool key alt+o
+  sleep 2
   # Up past the first window (the newest 1 MB, about 470 of its 800 turns): the handle of the scroll bar, at the
   # bottom while the chat shows its end, dragged near the top and let go (a held handle keeps the view where it
   # points, as a browser does); then the wheel the last bit up. There the next older window is read in front and the
@@ -300,6 +328,18 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 4
   shot 27b-steered-with-picture
+  # The box is a chat s own: text typed in one chat stays with it while another opens, and comes back with it (the
+  # two chats are the first two found by meaning in the list, as step 18 left it).
+  xdotool mousemove 120 146 click 1
+  sleep 3
+  xdotool type --delay 20 "kept draft words"
+  sleep 1.5
+  xdotool mousemove 120 199 click 1
+  sleep 3
+  shot 28a-other-chat-box
+  xdotool mousemove 120 146 click 1
+  sleep 3
+  shot 28b-draft-back
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1

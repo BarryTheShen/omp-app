@@ -142,6 +142,28 @@ pub mod qobject {
         #[qsignal]
         fn restored(self: Pin<&mut Session>, messages: QString, current: QString);
 
+        /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
+        /// text comes as `draftLoaded`.
+        #[qsignal]
+        #[cxx_name = "chatSwitched"]
+        fn chat_switched(self: Pin<&mut Session>);
+
+        /// The chat's kept text (this computer's copy, else the server's): the box takes it while it is still empty.
+        #[qsignal]
+        #[cxx_name = "draftLoaded"]
+        fn draft_loaded(self: Pin<&mut Session>, text: QString);
+
+        /// Another window or device saved, sent or cleared the chat's text: the box takes `next` while it still holds
+        /// `before`.
+        #[qsignal]
+        #[cxx_name = "draftFollowed"]
+        fn draft_followed(self: Pin<&mut Session>, before: QString, next: QString);
+
+        /// The box holds `text` now: kept on this computer at once, on the server once typing pauses.
+        #[qinvokable]
+        #[cxx_name = "draftChanged"]
+        fn draft_changed(self: Pin<&mut Session>, text: &QString);
+
         /// Edits one of your messages (its entry id): omp goes on from before it, and its text comes back to the box
         /// (`restored`), with `current`, what the box holds.
         #[qinvokable]
@@ -375,6 +397,9 @@ use std::time::Duration;
 #[path = "attachments.rs"]
 mod attachments;
 
+#[path = "drafts.rs"]
+mod drafts;
+
 /// What `main` hands the window: the socket later launches reach this app on, and the first launch's link.
 static LAUNCH: Mutex<Option<(Option<std::os::unix::net::UnixListener>, Option<String>)>> = Mutex::new(None);
 
@@ -449,6 +474,9 @@ struct Shared {
     workbench: Mutex<WorkbenchData>,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
+    /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
+    draft: Mutex<Option<drafts::DraftHandle>>,
+    draft_generation: AtomicU64,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -640,7 +668,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
         }
         for change in changes {
             match change {
-                ChatChange::Id(id) => session.as_mut().set_chat_id(QString::from(id.as_str())),
+                ChatChange::Id(id) => {
+                    session.as_mut().set_chat_id(QString::from(id.as_str()));
+                    session.as_mut().keep_draft_for(&id);
+                }
                 ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
                 ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
                 ChatChange::Rows(rows) => session.as_mut().set_transcript(QString::from(rows.as_str())),
@@ -710,8 +741,7 @@ fn chat_rows(listed: &Value) -> String {
 /// The open chat's rows as the list draws them.
 fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>) -> String {
     let snapshot = state.snapshot();
-    let running: Vec<&str> = snapshot.active_tools.iter().map(|tool| tool.id.as_str()).collect();
-    let results = call_results(&snapshot.entries, &running);
+    let results = call_results(&snapshot.entries, &snapshot.active_tools);
     // What the web app's transcript does not draw (a tool's result, a message omp keeps from view) comes back null.
     let rows: Vec<Value> =
         transcript(&snapshot, keys).iter().map(|row| view_row(row, &results)).filter(|row| !row.is_null()).collect();
@@ -1292,7 +1322,9 @@ impl qobject::Session {
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().clear_controls();
         let (shared, chats) = self.handles();
-        follow_chat(self.qt_thread(), shared, chats, Some((id, (!file.is_empty()).then_some(file))), None);
+        follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
+        self.as_mut().chat_switched();
+        self.as_mut().switch_draft(Some(&id));
     }
 
     pub fn reopen(self: Pin<&mut Self>) {
@@ -1320,6 +1352,8 @@ impl qobject::Session {
             self.as_mut().drop_attachments();
         }
         follow_chat(self.qt_thread(), shared, chats, None, None);
+        self.as_mut().chat_switched();
+        self.as_mut().switch_draft(None);
     }
 
     /// The message box's controls before the next chat names its model, role and plan mode.

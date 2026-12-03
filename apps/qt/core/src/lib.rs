@@ -11,6 +11,7 @@ pub mod backoff;
 pub mod chat;
 pub mod chat_link;
 pub mod client;
+pub mod drafts;
 pub mod follow;
 pub mod instance;
 pub mod keystore;

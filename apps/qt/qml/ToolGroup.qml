@@ -1,0 +1,114 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "tools.mjs" as Tools
+
+// A run of tool calls as one card (the web's `ToolGroup`): its state, how many calls, and its title (else the call
+// running now, else its calls by tool, then how many failed); open, its calls' own cards with the thinking and the
+// lead-ins between them, in order. The chat view (`holder`) keeps it open or folded by its key (a group scrolled away
+// and back keeps it), and its Alt+O opens or folds every group as every card.
+Rectangle {
+    id: group
+    property var row
+    property var holder
+    readonly property var head: Tools.groupHead(row)
+    readonly property string openKey: "group:" + row.key
+    readonly property bool open: holder !== null && holder !== undefined && holder.callOpen(openKey)
+    implicitHeight: column.implicitHeight + 2
+    radius: 6
+    color: Theme.card
+    border.color: head.failed > 0 ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2
+    clip: true
+
+    ColumnLayout {
+        id: column
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 1
+        spacing: 0
+
+        ToolView.Head {
+            Layout.fillWidth: true
+            status: group.head.status
+            name: group.head.name
+            runs: group.head.words
+            open: group.open
+            onTapped: group.holder.toggleCall(group.openKey)
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            visible: group.open
+            implicitHeight: 1
+            color: Theme.l2
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.margins: 8
+            visible: group.open
+            spacing: 6
+            // By index: a Repeater's `modelData` would turn each call's nested arrays into Qt lists.
+            Repeater {
+                model: group.open ? group.row.items.length : 0
+                delegate: Loader {
+                    required property int index
+                    Layout.fillWidth: true
+                    readonly property var entry: group.row.items[index]
+                    sourceComponent: entry.kind === "call" ? callCard : entry.kind === "lead" ? leadIn : thinking
+                }
+            }
+        }
+    }
+
+    Component {
+        id: callCard
+        ToolView {
+            call: parent ? parent.entry.call : ({})
+            holder: group.holder
+        }
+    }
+
+    // The model's words before a call (`tv-group-lead`): Markdown, in the muted ink.
+    Component {
+        id: leadIn
+        TextEdit {
+            topPadding: 2
+            leftPadding: 2
+            rightPadding: 2
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.MarkdownText
+            text: parent ? parent.entry.text : ""
+            color: Theme.t2
+            font.pixelSize: 13
+            selectionColor: Theme.accentFill
+        }
+    }
+
+    // The model's thinking between calls, folded to a line (the web's `ThinkingBlock`); a provider's redacted thinking
+    // opens to say so.
+    Component {
+        id: thinking
+        ColumnLayout {
+            id: thought
+            readonly property var entry: parent ? parent.entry : ({})
+            property bool open: false
+            spacing: 4
+            Label {
+                text: (thought.open ? "▾ " : "▸ ") + "thinking" + (thought.entry.redacted ? " · redacted" : "")
+                color: Theme.t3
+                font.pixelSize: 13
+                TapHandler { onTapped: thought.open = !thought.open }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: thought.open
+                text: thought.entry.redacted ? "(redacted by provider)" : (thought.entry.text ?? "")
+                color: Theme.t3
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+}

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
+import "sent.mjs" as Sent
 
 // The chat open in the window: its rows as the web app draws them (`omp_core::view`, from the same rows as the web's
 // `rows.ts`), in a column as wide as the web app's (760 px), and the message box under them. The list is kept in step
@@ -17,12 +18,34 @@ Rectangle {
     border.color: Theme.l1
 
     readonly property int column: 760
-    // The calls whose output is open, by call id: kept here, as a streaming row rebuilds its call lines.
+    // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
+    // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
+    // `FoldContext`.
     property var openCalls: ({})
+    property var foldTools: ({ open: false, epoch: 0 })
+    function callOpen(id) {
+        return openCalls[id] !== undefined ? openCalls[id] : foldTools.epoch > 0 && foldTools.open
+    }
     function toggleCall(id) {
         const next = Object.assign({}, openCalls)
-        next[id] = !next[id]
+        next[id] = !callOpen(id)
         openCalls = next
+    }
+    function foldAllTools() {
+        openCalls = ({})
+        foldTools = ({ open: !foldTools.open, epoch: foldTools.epoch + 1 })
+    }
+    // When each running call first printed something, by call id: its card shows that 300 ms later, and is drawn anew
+    // whenever its row changes, so the time is kept here.
+    property var partialSeen: ({})
+    function partialSince(id) {
+        if (partialSeen[id] === undefined)
+            partialSeen[id] = Date.now()
+        return partialSeen[id]
+    }
+    Shortcut {
+        sequence: "Alt+O"
+        onActivated: view.foldAllTools()
     }
     // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
     readonly property var asks: {
@@ -52,6 +75,14 @@ Rectangle {
     onUploadingChanged: if (!uploading && waitingToSend) sendMessage()
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
+    // The box takes a text that is not typed (a chat's kept text, another window's): not written back as typing.
+    property bool settingDraft: false
+    function setBox(text) {
+        settingDraft = true
+        box.text = text
+        box.cursorPosition = text.length
+        settingDraft = false
+    }
 
     // Takes files by path (picked, dropped or copied): pictures go in at the caret as their markers, others upload.
     function attachPaths(paths) {
@@ -216,6 +247,15 @@ Rectangle {
             view.answering = ""
             view.editing = false
         }
+        // The box is a chat's own: it empties when another chat opens, then takes that chat's kept text, unless something
+        // was typed first; a text another window saved, sent or cleared comes in while the box still shows the old one.
+        function onChatSwitched() { view.setBox("") }
+        function onDraftLoaded(text) {
+            if (box.text === "") view.setBox(text)
+        }
+        function onDraftFollowed(before, next) {
+            if (box.text === before) view.setBox(next)
+        }
         // Stop gave back the messages still queued, or an Edit its message: their text is in the box again, and their
         // pictures and files are its attachments again (each message's markers follow where its pictures land).
         function onRestored(messages, current) {
@@ -349,7 +389,7 @@ Rectangle {
                         case "user": return userRow
                         case "assistant": return assistantRow
                         case "group": return groupRow
-                        case "tools": return groupRow
+                        case "tools": return toolsRow
                         case "working": return workingRow
                         case "shell": return shellRow
                         case "failure": return lineRow
@@ -531,6 +571,8 @@ Rectangle {
                         TextArea {
                             id: box
                             placeholderText: view.session.working ? "Steer the reply…" : "Message omp"
+                            // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
+                            onTextChanged: if (!view.settingDraft) view.session.draftChanged(text)
                             Accessible.name: "Message"
                             wrapMode: TextEdit.Wrap
                             color: Theme.t1
@@ -635,7 +677,18 @@ Rectangle {
         Item {
             id: r
             readonly property var row: parent ? parent.row : ({})
-            readonly property var sent: Attach.splitAttached(r.row.markdown ?? "")
+            // What was typed, its files, and what an app added to it (`readSent`): the bubble holds only what was typed.
+            readonly property var sent: Sent.readSent(r.row.markdown ?? "", Attach.splitAttached)
+            readonly property var tags: {
+                const tags = []
+                if (r.sent.context !== null)
+                    tags.push({ icon: "eye", words: Sent.describeHostContext(r.sent.context), tip: r.sent.context.uri ?? r.sent.context.title })
+                if (r.sent.mentions !== null)
+                    for (const item of r.sent.mentions.items) tags.push({ icon: "at", words: item.title, tip: item.uri ?? item.title })
+                // The web lists them left to right (what was open, then the mentions); the row below lays them out from the
+                // right, so it gets them last first.
+                return tags.reverse()
+            }
             readonly property var pictures: r.row.pictures ?? []
             readonly property bool canEdit: r.row.editable === true && !view.session.working
                                             && view.session.chatState === "open" && !view.editing
@@ -676,14 +729,59 @@ Rectangle {
                 anchors.right: parent.right
                 width: r.widest
                 spacing: 6
+                // Over the message, quiet tags for what was added to it, not inside it (`SentContext`): what was open in the
+                // app a side panel sat in, and each page it mentioned, its address in a tip.
+                Flow {
+                    Layout.alignment: Qt.AlignRight
+                    Layout.maximumWidth: r.widest
+                    visible: r.tags.length > 0
+                    spacing: 8
+                    layoutDirection: Qt.RightToLeft
+                    Repeater {
+                        model: r.tags
+                        delegate: Row {
+                            id: tag
+                            required property var modelData
+                            spacing: 4
+                            ToolTip.visible: tagHover.hovered
+                            ToolTip.text: modelData.tip
+                            HoverHandler { id: tagHover }
+                            Glyph {
+                                width: 13
+                                height: 13
+                                anchors.verticalCenter: parent.verticalCenter
+                                ink: Theme.t3
+                                path: tag.modelData.icon === "eye"
+                                    ? "M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6"
+                                    : "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8 M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"
+                            }
+                            Label {
+                                text: tag.modelData.words
+                                color: Theme.t3
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                width: Math.min(implicitWidth, r.widest - 30)
+                            }
+                        }
+                    }
+                }
                 Rectangle {
                     id: bubble
                     Layout.alignment: Qt.AlignRight
                     visible: r.sent.text !== "" || r.sent.files.length > 0
-                    Layout.preferredWidth: Math.min(r.widest, Math.max(words.implicitWidth, r.sent.files.length > 0 ? 280 : 0) + 32)
+                    Layout.preferredWidth: Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, r.sent.files.length > 0 ? 280 : 0) + 32)
                     Layout.preferredHeight: bubbleColumn.implicitHeight + 20
                     radius: 14
                     color: Theme.raise
+                    // The words' widest line, unwrapped: a wrapping TextEdit's own width follows the width it was given,
+                    // so the bubble would keep the narrow width it started at and wrap short messages.
+                    Text {
+                        id: wordsWidth
+                        visible: false
+                        text: r.sent.text
+                        textFormat: Text.PlainText
+                        font: words.font
+                    }
                     ColumnLayout {
                         id: bubbleColumn
                         anchors.fill: parent
@@ -835,9 +933,10 @@ Rectangle {
                 font.pixelSize: Theme.body + 1
                 selectionColor: Theme.accentFill
             }
+            // Each call by index (a Repeater's `modelData` would turn the call's nested arrays into Qt lists).
             Repeater {
-                model: r.row.calls
-                delegate: CallLine { required property var modelData; call: modelData; holder: view }
+                model: (r.row.calls ?? []).length
+                delegate: ToolView { required property int index; call: r.row.calls[index]; holder: view }
             }
             Label {
                 visible: r.row.stopped === true
@@ -848,63 +947,27 @@ Rectangle {
         }
     }
 
-    // A run of tool calls as one card: its title (the last lead-in, or how many calls), open to see each call.
+    // A run of tool calls as one card (ToolGroup.qml).
     Component {
         id: groupRow
-        Rectangle {
-            id: card
+        ToolGroup {
+            width: parent ? parent.width : 0
+            row: parent ? parent.row : ({})
+            holder: view
+        }
+    }
+
+    // The tools omp runs before their reply is in: each its own card, running.
+    Component {
+        id: toolsRow
+        ColumnLayout {
+            id: running
             readonly property var row: parent ? parent.row : ({})
             width: parent ? parent.width : 0
-            height: cardColumn.implicitHeight + 16
-            radius: 10
-            color: Theme.card
-            border.color: Theme.l2
-            property bool open: card.row.kind === "tools"
-            readonly property bool busy: card.row.busy === true || card.row.kind === "tools"
-                                         || (card.row.calls || []).some(call => call.state === "running")
-
-            ColumnLayout {
-                id: cardColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 8
-                anchors.leftMargin: 12
-                spacing: 4
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Rectangle {
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: card.busy ? Theme.live : Theme.ok
-                        SequentialAnimation on opacity {
-                            running: card.busy
-                            loops: Animation.Infinite
-                            NumberAnimation { to: 0.3; duration: 600 }
-                            NumberAnimation { to: 1; duration: 600 }
-                        }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: card.row.title || "Running " + (card.row.calls || []).length + " tools"
-                        color: Theme.t2
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        text: (card.row.calls || []).length + " calls " + (card.open ? "▾" : "▸")
-                        color: Theme.t3
-                        font.pixelSize: 12
-                    }
-                    TapHandler { onTapped: card.open = !card.open }
-                }
-                Repeater {
-                    model: card.open ? card.row.calls : []
-                    delegate: CallLine { required property var modelData; call: modelData; holder: view }
-                }
+            spacing: 8
+            Repeater {
+                model: (running.row.calls ?? []).length
+                delegate: ToolView { required property int index; call: running.row.calls[index]; holder: view }
             }
         }
     }
@@ -1214,57 +1277,5 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle { radius: 4; color: remove.hovered ? Theme.l2 : "transparent" }
-    }
-
-    // A call on one line: its state's mark, its tool and what it works on; a click shows what it returned.
-    component CallLine: ColumnLayout {
-        id: line
-        property var call
-        // The chat view, which keeps which calls are open.
-        property var holder
-        readonly property bool open: holder !== null && holder !== undefined && holder.openCalls[call.id] === true
-        Layout.fillWidth: true
-        spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            Label {
-                text: line.call.state === "failed" ? "✕" : line.call.state === "running" ? "●" : "✓"
-                color: line.call.state === "failed" ? Theme.bad : line.call.state === "running" ? Theme.live : Theme.t3
-                font.pixelSize: 11
-            }
-            Label {
-                Layout.fillWidth: true
-                text: line.call.summary
-                color: callHover.hovered ? Theme.t1 : Theme.t2
-                font.family: Theme.mono
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-            HoverHandler { id: callHover; enabled: line.call.output !== "" }
-            TapHandler { enabled: line.call.output !== ""; onTapped: line.holder.toggleCall(line.call.id) }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.leftMargin: 19
-            visible: line.open
-            implicitHeight: output.implicitHeight + 12
-            radius: 6
-            color: Theme.codeBg
-            TextEdit {
-                id: output
-                anchors.fill: parent
-                anchors.margins: 6
-                readOnly: true
-                selectByMouse: true
-                wrapMode: Text.WrapAnywhere
-                textFormat: TextEdit.PlainText
-                text: line.open ? line.call.output : ""
-                color: line.call.state === "failed" ? Theme.bad : Theme.t2
-                font.family: Theme.mono
-                font.pixelSize: 12
-                selectionColor: Theme.accentFill
-            }
-        }
     }
 }

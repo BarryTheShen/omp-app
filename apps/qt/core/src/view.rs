@@ -4,14 +4,12 @@
 //! notice, a failure.
 
 use crate::{notices, pictures};
-use crate::rows::{GroupItem, Row};
+use crate::rows::{ActiveTool, GroupItem, Row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// The longest one-line summary of a call's arguments.
-const SUMMARY_MAX: usize = 120;
-/// The most of a call's result an opened card shows (the file's window already cuts long results).
-const OUTPUT_MAX: usize = 4000;
+/// The most of a call's result text a row carries, over all its text blocks; the renderers cut further.
+const RESULT_TEXT_MAX: usize = 20_000;
 
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
@@ -43,27 +41,6 @@ fn pictures_of(content: &Value) -> Vec<String> {
         .collect()
 }
 
-fn cut(text: &str, max: usize) -> String {
-    let line = text.lines().next().unwrap_or_default().trim();
-    if line.chars().count() <= max {
-        return line.to_owned();
-    }
-    let kept: String = line.chars().take(max - 1).collect();
-    format!("{kept}…")
-}
-
-/// A call in one line: its tool and what it works on (a path, a command, a pattern, a query, an address).
-pub fn call_summary(name: &str, args: &Value) -> String {
-    let main = ["path", "file_path", "command", "cmd", "pattern", "query", "url", "description", "prompt"]
-        .iter()
-        .find_map(|key| str_of(args, key))
-        .map(|value| cut(value, SUMMARY_MAX));
-    match main {
-        Some(main) if !main.is_empty() => format!("{name} · {main}"),
-        _ => name.to_owned(),
-    }
-}
-
 /// A lead-in as a group's title: plain words, without its colon, code marks, emphasis or a link's address.
 pub fn lead_title(text: &str) -> String {
     let mut title = text.trim().trim_end_matches(':').to_owned();
@@ -80,42 +57,104 @@ pub fn lead_title(text: &str) -> String {
     title
 }
 
-/// A call's result: whether it failed, and what it returned (its text, cut to `OUTPUT_MAX`); `running` for a call omp
-/// runs now, which has no result yet.
+/// A call's result as the renderers read it (`ToolResultLike`): whether it failed, its content (text blocks cut to
+/// `RESULT_TEXT_MAX` over all; pictures as the files the list shows them from) and its details; `running` for a call omp
+/// runs now, which has none yet but what it printed so far (`partial`) and the intent omp gave it (`intent`).
 pub struct CallResult {
     pub failed: bool,
-    pub output: String,
+    pub content: Vec<Value>,
+    pub details: Value,
     pub running: bool,
+    pub partial: String,
+    pub intent: Option<String>,
 }
 
-/// The results of calls, by call id, and the calls omp runs now (`running`, their ids), which have none yet.
-pub fn call_results(entries: &[Value], running: &[&str]) -> HashMap<String, CallResult> {
+/// A result's content as a row carries it.
+fn result_content(content: &Value) -> Vec<Value> {
+    let blocks = match content {
+        Value::String(text) => vec![json!({ "type": "text", "text": text })],
+        Value::Array(blocks) => blocks.clone(),
+        _ => Vec::new(),
+    };
+    let mut left = RESULT_TEXT_MAX;
+    blocks
+        .iter()
+        .filter_map(|block| match str_of(block, "type") {
+            Some("text") => {
+                let text = str_of(block, "text")?;
+                if left == 0 {
+                    return None;
+                }
+                let kept: String = text.chars().take(left).collect();
+                let count = kept.chars().count();
+                left -= count;
+                let text = if count < text.chars().count() { format!("{kept}…") } else { kept };
+                Some(json!({ "type": "text", "text": text }))
+            }
+            Some("image") => {
+                let mime = str_of(block, "mimeType")?;
+                let src = pictures::saved_url(mime, str_of(block, "data")?)?;
+                Some(json!({ "type": "image", "mimeType": mime, "src": src }))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A result's details as a row carries them: pictures kept there (`images`, as `generate_image` keeps what it made out
+/// of the model's context) as files, like the content's, rather than their base64.
+fn result_details(details: &Value) -> Value {
+    let mut details = details.clone();
+    if let Some(images) = details.get_mut("images").and_then(Value::as_array_mut) {
+        for image in images.iter_mut() {
+            let saved = str_of(image, "mimeType")
+                .zip(str_of(image, "data"))
+                .and_then(|(mime, data)| Some(json!({ "mimeType": mime, "src": pictures::saved_url(mime, data)? })));
+            if let Some(saved) = saved {
+                *image = saved;
+            }
+        }
+    }
+    details
+}
+
+/// The results of calls, by call id, and the calls omp runs now (`running`), which have none yet but their output so far.
+pub fn call_results(entries: &[Value], running: &[ActiveTool]) -> HashMap<String, CallResult> {
     let mut results: HashMap<String, CallResult> = entries
         .iter()
         .filter(|entry| str_of(entry, "type") == Some("message") && entry["message"]["role"] == "toolResult")
         .filter_map(|entry| {
             let message = &entry["message"];
-            let text = text_of(&message["content"]);
-            let output = if text.chars().count() > OUTPUT_MAX {
-                format!("{}…", text.chars().take(OUTPUT_MAX).collect::<String>())
-            } else {
-                text
+            let result = CallResult {
+                failed: message["isError"] == true,
+                content: result_content(&message["content"]),
+                details: result_details(&message["details"]),
+                running: false,
+                partial: String::new(),
+                intent: None,
             };
-            let result = CallResult { failed: message["isError"] == true, output, running: false };
             Some((str_of(message, "toolCallId")?.to_owned(), result))
         })
         .collect();
-    for id in running {
-        results
-            .entry((*id).to_owned())
-            .or_insert(CallResult { failed: false, output: String::new(), running: true });
+    for tool in running {
+        results.entry(tool.id.clone()).or_insert(CallResult {
+            failed: false,
+            content: Vec::new(),
+            details: Value::Null,
+            running: true,
+            partial: tool.partial.clone(),
+            intent: tool.intent.clone(),
+        });
     }
     results
 }
 
 pub type Results = HashMap<String, CallResult>;
 
-fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Results) -> Value {
+/// A call as its card draws it (`ToolView`): its tool, its arguments without the model's intent (`i`), that intent (the
+/// one given, else the one omp runs it with, else the arguments'), its state, its result once it has one, and while it
+/// runs what it printed so far (`partial`).
+fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Results, intent: Option<&str>) -> Value {
     let result = results.get(id);
     let state = match result {
         Some(result) if result.running => "running",
@@ -124,8 +163,21 @@ fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Result
         None if pending => "running",
         None => "done",
     };
-    let output = result.map_or("", |result| result.output.as_str());
-    json!({ "id": id, "name": name, "summary": call_summary(name, args), "state": state, "output": output })
+    let running_intent = result.and_then(|result| result.intent.as_deref());
+    let intent = [intent, running_intent, str_of(args, "i")]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|intent| !intent.is_empty());
+    let shown: serde_json::Map<String, Value> = args
+        .as_object()
+        .map(|map| map.iter().filter(|(key, _)| key.as_str() != "i").map(|(key, value)| (key.clone(), value.clone())).collect())
+        .unwrap_or_default();
+    let partial = result.filter(|result| result.running).map_or("", |result| result.partial.as_str());
+    let result = result
+        .filter(|result| !result.running)
+        .map(|result| json!({ "content": result.content, "details": result.details, "isError": result.failed }));
+    json!({ "id": id, "name": name, "args": shown, "intent": intent, "state": state, "result": result, "partial": partial })
 }
 
 /// A reply's parts: its words (Markdown), its thinking, and its calls.
@@ -146,6 +198,7 @@ fn reply_view(message: &Value, results: &Results, pending: bool) -> Value {
                 &block["arguments"],
                 pending,
                 results,
+                str_of(block, "intent"),
             )
         })
         .collect();
@@ -248,7 +301,10 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
         }
         Row::Tools { tools, .. } => json!({
             "kind": "tools", "key": key,
-            "calls": tools.iter().map(|tool| call_view(&tool.id, &tool.name, &tool.args, true, results)).collect::<Vec<_>>(),
+            "calls": tools
+                .iter()
+                .map(|tool| call_view(&tool.id, &tool.name, &tool.args, true, results, tool.intent.as_deref()))
+                .collect::<Vec<_>>(),
         }),
         Row::Working { .. } => json!({ "kind": "working", "key": key }),
         Row::Shell { run, .. } => json!({
@@ -256,20 +312,23 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
         }),
         Row::Notice { text, level, .. } => json!({ "kind": "notice", "key": key, "text": text, "level": level }),
+        // A run of calls as one card (the web's `ToolGroup`): its items in order (each call as its card, the thinking
+        // and the lead-ins between them), and its title, the last lead-in in plain words.
         Row::ToolGroup { items, busy, .. } => {
-            let calls: Vec<Value> = items
+            let items: Vec<Value> = items
                 .iter()
-                .filter_map(|item| match item {
-                    GroupItem::Call { id, name, args, pending, .. } => Some(call_view(id, name, args, *pending, results)),
-                    _ => None,
+                .map(|item| match item {
+                    GroupItem::Call { id, name, args, pending, intent } => {
+                        json!({ "kind": "call", "call": call_view(id, name, args, *pending, results, intent.as_deref()) })
+                    }
+                    GroupItem::Thinking { key, text, redacted } => {
+                        json!({ "kind": "thinking", "key": key, "text": text, "redacted": redacted })
+                    }
+                    GroupItem::Lead { key, text } => json!({ "kind": "lead", "key": key, "text": text }),
                 })
                 .collect();
-            let lead = items.iter().rev().find_map(|item| match item {
-                GroupItem::Lead { text, .. } => Some(lead_title(text)),
-                _ => None,
-            });
-            let title = lead.unwrap_or_else(|| format!("{} tool calls", calls.len()));
-            json!({ "kind": "group", "key": key, "title": title, "busy": busy, "calls": calls })
+            let title = items.iter().rev().find(|item| item["kind"] == "lead").and_then(|item| item["text"].as_str()).map(lead_title);
+            json!({ "kind": "group", "key": key, "title": title, "busy": busy, "items": items })
         }
     }
 }
@@ -279,11 +338,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_call_reads_as_its_tool_and_what_it_works_on() {
-        assert_eq!(call_summary("read", &json!({"path": "src/a.ts"})), "read · src/a.ts");
-        assert_eq!(call_summary("bash", &json!({"command": "make\nmore"})), "bash · make");
-        assert_eq!(call_summary("todo", &json!({"ops": []})), "todo");
-        assert!(call_summary("grep", &json!({"pattern": "x".repeat(300)})).ends_with('…'));
+    fn a_call_carries_its_arguments_without_the_intent_and_the_intent_apart() {
+        let args = json!({"path": "src/a.ts", "i": " Reading the file: src/a.ts "});
+        let call = call_view("c1", "read", &args, false, &HashMap::new(), None);
+        assert_eq!(call["args"], json!({"path": "src/a.ts"}));
+        assert_eq!(call["intent"], "Reading the file: src/a.ts");
+        assert_eq!(call["result"], Value::Null);
+        assert_eq!(call_view("c2", "todo", &json!({"ops": []}), false, &HashMap::new(), None)["intent"], Value::Null);
+        // An intent given with the call (its block's, its group item's) comes first; an empty one counts as none.
+        assert_eq!(call_view("c1", "read", &args, false, &HashMap::new(), Some("Given"))["intent"], "Given");
+        assert_eq!(call_view("c1", "read", &args, false, &HashMap::new(), Some("  "))["intent"], "Reading the file: src/a.ts");
     }
 
     #[test]
@@ -294,23 +358,37 @@ mod tests {
 
     #[test]
     fn a_call_is_running_until_its_result_and_failed_when_it_says_so() {
+        let active = |id: &str, partial: &str| ActiveTool {
+            id: id.to_owned(),
+            name: "read".to_owned(),
+            args: Value::Null,
+            intent: Some("Running it".to_owned()),
+            partial: partial.to_owned(),
+        };
         let results = call_results(
             &[
                 json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "isError": true,
-                    "content": [{"type": "text", "text": "no such file"}]}}),
+                    "content": [{"type": "text", "text": "no such file"}], "details": {"exitCode": 2}}}),
                 json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c2", "isError": false,
-                    "content": [{"type": "text", "text": "x".repeat(OUTPUT_MAX + 10)}]}}),
+                    "content": [{"type": "text", "text": "x".repeat(RESULT_TEXT_MAX + 10)}, {"type": "text", "text": "more"}]}}),
             ],
-            &["c4", "c2"],
+            &[active("c4", "line one\nline two"), active("c2", "stale")],
         );
-        let failed = call_view("c1", "read", &json!({}), false, &results);
-        assert_eq!((failed["state"].as_str(), failed["output"].as_str()), (Some("failed"), Some("no such file")));
-        let done = call_view("c2", "read", &json!({}), true, &results);
+        let failed = call_view("c1", "read", &json!({}), false, &results, None);
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["result"], json!({"content": [{"type": "text", "text": "no such file"}], "details": {"exitCode": 2}, "isError": true}));
+        let done = call_view("c2", "read", &json!({}), true, &results, None);
         assert_eq!(done["state"], "done", "a result ends the call, whatever omp still reports");
-        assert_eq!(done["output"].as_str().unwrap().chars().count(), OUTPUT_MAX + 1);
-        assert_eq!(call_view("c3", "read", &json!({}), true, &results)["state"], "running");
+        let content = done["result"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1, "text past the cut is left out");
+        assert_eq!(content[0]["text"].as_str().unwrap().chars().count(), RESULT_TEXT_MAX + 1);
+        assert_eq!(call_view("c3", "read", &json!({}), true, &results, None)["state"], "running");
         // A finished reply's call that omp still runs (an ask waiting on its answer) is running, not done.
-        assert_eq!(call_view("c4", "ask", &json!({}), false, &results)["state"], "running");
-        assert_eq!(call_view("c5", "ask", &json!({}), false, &results)["state"], "done");
+        let asking = call_view("c4", "ask", &json!({"i": "From the arguments"}), false, &results, None);
+        assert_eq!((asking["state"].as_str(), &asking["result"]), (Some("running"), &Value::Null));
+        assert_eq!(asking["partial"], "line one\nline two", "a running call carries what it printed so far");
+        assert_eq!(asking["intent"], "Running it", "the intent omp runs it with comes before the arguments'");
+        assert_eq!(done["partial"], "", "a finished call carries none");
+        assert_eq!(call_view("c5", "ask", &json!({}), false, &results, None)["state"], "done");
     }
 }

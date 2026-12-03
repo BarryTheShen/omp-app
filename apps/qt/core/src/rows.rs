@@ -23,13 +23,48 @@ pub struct ShellRun {
     pub running: bool,
 }
 
-/// A tool omp runs now (`ActiveTool`).
+/// A tool omp runs now (`ActiveTool`), with what it has printed so far (`partial`: its last `partialResult` as text,
+/// as the web's `messageText` reads it, the end kept when it is long).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveTool {
     pub id: String,
     pub name: String,
     pub args: Value,
     pub intent: Option<String>,
+    pub partial: String,
+}
+
+/// The most of a running tool's output kept, from its end; the card shows the last 2048 characters.
+const PARTIAL_MAX: usize = 4096;
+
+/// A tool's `partialResult` as text (the web's `messageText`): a string; text and thinking blocks joined by lines; an
+/// object's `text` or its `content`. Only its last `PARTIAL_MAX` characters are kept.
+pub fn partial_text(partial: &Value) -> String {
+    fn text(value: &Value) -> String {
+        match value {
+            Value::String(text) => text.clone(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Object(_) => block["text"].as_str().or_else(|| block["thinking"].as_str()).map(str::to_owned),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Value::Object(map) => match map.get("text").and_then(Value::as_str) {
+                Some(text) => text.to_owned(),
+                None => map.get("content").map(text).unwrap_or_default(),
+            },
+            _ => String::new(),
+        }
+    }
+    let whole = text(partial);
+    let count = whole.chars().count();
+    if count <= PARTIAL_MAX {
+        return whole;
+    }
+    whole.chars().skip(count - PARTIAL_MAX).collect()
 }
 
 /// One thing a group of tool calls holds, in order: a call, the thinking between calls, or a line leading into one.

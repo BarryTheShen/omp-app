@@ -5,7 +5,7 @@
 //! (`tests/fixtures/events.ts`). The chat's model, queue, subagents, toasts and plan are not here: other parts follow
 //! them.
 
-use crate::rows::{ActiveTool, Snapshot};
+use crate::rows::{partial_text, ActiveTool, Snapshot};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -296,22 +296,26 @@ impl ChatState {
                 name: str_of(event, "toolName").unwrap_or_default().to_owned(),
                 args: event.get("args").cloned().unwrap_or(Value::Null),
                 intent: str_of(event, "intent").map(str::to_owned),
+                partial: String::new(),
             }),
             "tool_execution_update" => {
                 let id = str_of(event, "toolCallId").unwrap_or_default().to_owned();
                 let partial = event.get("partialResult").cloned().unwrap_or(Value::Null);
-                if !self.active_tools.iter().any(|tool| tool.id == id) {
-                    if is_job_frame(&partial) {
-                        self.jobs.insert(id, partial);
-                        return;
-                    }
-                    self.set_tool(ActiveTool {
-                        id,
-                        name: str_of(event, "toolName").unwrap_or_default().to_owned(),
-                        args: event.get("args").cloned().unwrap_or(Value::Null),
-                        intent: None,
-                    });
+                if let Some(known) = self.active_tools.iter_mut().find(|tool| tool.id == id) {
+                    known.partial = partial_text(&partial);
+                    return;
                 }
+                if is_job_frame(&partial) {
+                    self.jobs.insert(id, partial);
+                    return;
+                }
+                self.set_tool(ActiveTool {
+                    id,
+                    name: str_of(event, "toolName").unwrap_or_default().to_owned(),
+                    args: event.get("args").cloned().unwrap_or(Value::Null),
+                    intent: None,
+                    partial: partial_text(&partial),
+                });
             }
             "tool_execution_end" => {
                 let id = str_of(event, "toolCallId").unwrap_or_default();
