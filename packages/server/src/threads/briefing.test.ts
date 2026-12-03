@@ -24,7 +24,7 @@ const at = (day: number, hour: number, minute = 0): number =>
   new Date(2026, 10, day, hour, minute).getTime();
 
 describe("the daily briefing", () => {
-  test("is written once a day over every chat's threads: what moved, what waits on you, what else is open", async () => {
+  test("is written once a day in tiers: a focus line, what needs you, what is in progress, then what went quiet", async () => {
     await Bun.write(join(DATA, ".keep"), "");
     const root = await mkdtemp(join(DATA, "briefing-"));
     roots.push(root);
@@ -65,16 +65,9 @@ describe("the daily briefing", () => {
     expect(written?.at).toBe(clock.now);
     expect(written?.text).toBe(
       [
-        "Briefing for Friday, November 27.",
-        [
-          "**Moved since yesterday**",
-          "- **Voice mode** (open, 1 question(s) for you): Approve?",
-          "- **Browser relay** in omp-app (open, 3/4): M3 done",
-        ].join("\n"),
-        ["**Waiting on you**", "- **Voice mode** (open, 1 question(s) for you): Approve?"].join(
-          "\n",
-        ),
-        ["**Open**", "- **Browser relay** in omp-app (open, 3/4): M3 done"].join("\n"),
+        "**Friday, November 27:** 1 question for you · 1 in progress · 0 done since yesterday · 0 quiet.",
+        ["**Needs you**", `- [Voice mode](omp-thread:${voice.id}) — Approve?`].join("\n"),
+        ["**In progress**", `- [Browser relay](omp-thread:${relay.id}) · omp-app · 3/4`].join("\n"),
       ].join("\n\n"),
     );
 
@@ -88,8 +81,51 @@ describe("the daily briefing", () => {
     expect(await writeBriefing(reopened, clock.now, titleOf)).toBeNull();
     clock.now = at(28, 9, 1);
     const next = await writeBriefing(reopened, clock.now, titleOf);
-    expect(next?.text).toContain("**Moved since yesterday**\nNothing moved.");
+    // A day later the relay has not moved: it is only counted as quiet; Voice mode still waits on you.
+    expect(next?.text).toContain(
+      "**Quiet:** 1 open thread with no change for over a day, in Workbench.",
+    );
+    expect(next?.text).toContain(`- [Voice mode](omp-thread:${voice.id}) — Approve?`);
+    expect(next?.text).not.toContain("Browser relay");
     expect(reopened.briefing()).toEqual(next);
+  });
+
+  test("lists five of a tier and counts the rest, names a step bar's next step, and keeps a title's brackets as text", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "briefing-"));
+    roots.push(root);
+    const clock = { now: at(26, 12) };
+    const store = await WorkThreadStore.open(root, { now: () => clock.now });
+    const closed = [];
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      const thread = await store.open(
+        { title: `Fix [${n}]`, kind: "bug", text: "fixed", owner: null },
+        CHAT,
+      );
+      await store.post(thread.id, { type: "state", state: "closed" }, CHAT);
+      closed.push(thread);
+    }
+    const steps = await store.open(
+      { title: "Native app", kind: "feature", text: "plan", owner: OWNER },
+      CHAT,
+    );
+    await store.post(
+      steps.id,
+      {
+        type: "update",
+        text: "spike",
+        progress: { done: 1, total: 3, steps: ["Pick", "Spike", "Ship"] },
+      },
+      CHAT,
+    );
+
+    const written = await writeBriefing(store, at(27, 9), titleOf);
+    expect(written?.text).toContain("7 done since yesterday");
+    const doneLine = written?.text.split("**Done since yesterday**\n")[1]?.split("\n")[0] ?? "";
+    expect(doneLine.split(" · ")).toHaveLength(6);
+    expect(doneLine).toEndWith("and 2 more");
+    expect(doneLine).toMatch(/^\[Fix &#91;\d&#93;\]\(omp-thread:/);
+    expect(written?.text).toContain(`- [Native app](omp-thread:${steps.id}) · omp-app · 1/3 Spike`);
   });
 
   test("comes at the next 09:00 of the server's own time", () => {

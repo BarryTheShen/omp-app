@@ -32,6 +32,15 @@ export const SetupProposalContext = createContext<((text: string) => void) | nul
  */
 export const ReferenceContext = createContext<((uri: string) => void) | null>(null);
 
+/**
+ * omp-app: opens a Workbench thread an `omp-thread:<id>` link names (the daily briefing's titles): the dashboard opens it
+ * in its Workbench. Without one, such a link is text.
+ */
+export const ThreadLinkContext = createContext<((id: string) => void) | null>(null);
+
+/** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
+const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+
 function unescapeHtml(raw: string): string {
 	const parseCodePoint = (value: number): string => {
 		if (Number.isFinite(value) && value >= 0 && value <= 0x10ffff) {
@@ -160,6 +169,12 @@ const md = new Marked({
 				const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
 				return `<a href="#${escapeHtml(fragment)}" data-anchor="${escapeHtml(fragment)}"${titleAttr}>${inner}</a>`;
 			}
+			// omp-app: a Workbench thread (`omp-thread:<id>`) opens where the page shows threads (`ThreadLinkContext`).
+			const thread = THREAD_LINK.exec(href.trim());
+			if (thread !== null) {
+				const titleAttr = ` title="${escapeHtml(title || "Open the thread")}"`;
+				return `<a href="#" class="tr-thread" data-thread="${escapeHtml(thread[1] ?? "")}"${titleAttr}>${inner}</a>`;
+			}
 			// A path or `file:` names a file of the chat's folder: the page has no address for it, so the app opens it
 			// in its own viewer, over its signed-in connection (#17). Nothing is shared on the network by a click.
 			if (isFileHref(href)) {
@@ -230,8 +245,17 @@ function clickIn(
 	copy: (text: string) => Promise<void>,
 	review: ((text: string) => void) | null,
 	reveal: ((uri: string) => void) | null,
+	openThread: ((id: string) => void) | null,
 ): void {
 	const target = event.target instanceof Element ? event.target : null;
+	// omp-app: a Workbench thread's link opens it where the page shows threads.
+	const thread = target?.closest("a[data-thread]");
+	if (thread instanceof HTMLAnchorElement) {
+		event.preventDefault();
+		const id = thread.dataset.thread;
+		if (id !== undefined) openThread?.(id);
+		return;
+	}
 	// omp-app: a reference (`referenceOf`) goes to the host app that shows it, else to the system.
 	const reference = target?.closest("a[data-ref]");
 	if (reference instanceof HTMLAnchorElement) {
@@ -284,9 +308,10 @@ export const Markdown = memo(function Markdown({ text }: { text: string }): Reac
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
+	const openThread = use(ThreadLinkContext);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**
@@ -402,7 +427,8 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { tex
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
+	const openThread = use(ThreadLinkContext);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
 });

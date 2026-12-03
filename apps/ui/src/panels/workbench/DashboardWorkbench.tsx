@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -41,14 +41,20 @@ const ALL = "all";
 export function DashboardWorkbench({
   client,
   onOpenChat,
+  open = null,
 }: {
   readonly client: AppClient;
   readonly onOpenChat?: (target: ChatTarget) => void;
+  /** A thread to show, asked from elsewhere on the page (a briefing's link): picked once per ask. */
+  readonly open?: { readonly id: string; readonly at: number } | null;
 }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
+  useEffect(() => {
+    if (open !== null) setPicked(open.id as WorkThreadId);
+  }, [open]);
   // The side panel's search (#146), over every chat's threads; the chat picker narrows them as before.
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
