@@ -53,3 +53,17 @@ function reportExpoFailures(): void {
     })
     .catch(() => undefined);
 }
+
+/**
+ * From the background check (iOS wakes the app now and then, the phone locked or not): a waiting update downloads, so
+ * the next start runs it. A failure is reported once the app next reaches the server.
+ */
+export async function fetchBundleInBackground(): Promise<void> {
+  if (!Updates.isEnabled || __DEV__) return;
+  try {
+    const found = await Updates.checkForUpdateAsync();
+    if (found.isAvailable) await Updates.fetchUpdateAsync();
+  } catch (failure) {
+    reportProblem(`An update would not download in the background: ${say(failure)}`);
+  }
+}
