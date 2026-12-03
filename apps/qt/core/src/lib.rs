@@ -1,8 +1,11 @@
 //! The desktop app's logic, apart from Qt so it is tested on any machine: the app protocol's frames
 //! (`packages/contracts/src/core/envelope.ts`), the server's address as typed, pairing, the connection with its calls and
-//! subscriptions, the wait before the next try, and the server and key kept in the desktop's keyring.
+//! subscriptions, the wait before the next try, the server and key kept in the desktop's keyring, and a chat's
+//! transcript: its state from the file and the server's events (`chat`) and its rows (`rows`), both held to the web
+//! app's own code by fixtures it writes.
 
 pub mod backoff;
+pub mod chat;
 pub mod client;
 pub mod keystore;
 pub mod origin;
