@@ -71,6 +71,36 @@ export function moveTab(
   return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
+/**
+ * Where a module dragged in More goes: dropped on one of the bar's slots (`slot:N`), to that place in the bar; dropped
+ * on another module (`tile:ID`), to that module's place in the order (out of the bar when that module is in More);
+ * dropped anywhere else (`null`), nowhere.
+ */
+export function placeDropped(
+  order: readonly DetailsTab[],
+  id: DetailsTab,
+  target: string | null,
+): readonly DetailsTab[] {
+  if (target === null) return order;
+  if (target.startsWith("slot:")) {
+    const slot = Number(target.slice(5));
+    return Number.isInteger(slot) && slot >= 0 && slot < BAR_SLOTS
+      ? moveTab(order, id, slot)
+      : order;
+  }
+  if (target.startsWith("tile:")) {
+    const other = target.slice(5);
+    const at = order.findIndex((tab) => tab === other);
+    return at < 0 || other === id ? order : moveTab(order, id, at);
+  }
+  return order;
+}
+
+/** A module dragged up off the bar: out of it, the first of More; the next module of the order takes its slot. */
+export function takeOutOfBar(order: readonly DetailsTab[], id: DetailsTab): readonly DetailsTab[] {
+  return order.indexOf(id) < BAR_SLOTS ? moveTab(order, id, BAR_SLOTS) : order;
+}
+
 /** The module `step` places from `id` in the order (a swipe on the bar), or null past either end. */
 export function neighbour(
   order: readonly DetailsTab[],
