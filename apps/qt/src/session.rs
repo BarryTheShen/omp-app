@@ -255,7 +255,7 @@ impl qobject::Session {
             return;
         }
         self.as_mut().set_state(QString::from("pairing"));
-        self.as_mut().set_problem(QString::new());
+        self.as_mut().set_problem(QString::default());
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             let back = |words: String| vec![Change::State("unpaired"), Change::Problem(words)];

@@ -28,9 +28,9 @@ Package: omp-desktop
 Version: $version
 Architecture: amd64
 Maintainer: omp-app
-Depends: $libs, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland
-Recommends: fcitx5-frontend-qt6
-Description: omp app on Qt Quick (spike)
+Depends: $libs, ca-certificates, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland
+Recommends: fcitx5-frontend-qt6, gnome-keyring | kwalletmanager
+Description: omp app on Qt Quick
  omp app's desktop client drawn by Qt Quick, with no web engine.
 EOF
 mkdir -p /out

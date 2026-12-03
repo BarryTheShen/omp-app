@@ -1,8 +1,8 @@
-//! omp app's desktop client on Qt Quick (no web engine). Spike N0: a window with a long chat list (Markdown, code), a
-//! message box and a frame counter, to check on the person's own desktop what the web-engine builds failed at: smooth
-//! resize at a fractional scale on Wayland, input methods (fcitx5) and the app's own shortcuts.
+//! omp app's desktop client on Qt Quick, with no web engine: the window is QML (`qml/`), drawn in the web app's theme
+//! colours (`qml/Theme.qml`); the link to the server and everything else is Rust (`omp_core`, `session.rs`).
 
-mod transcript;
+mod runtime;
+mod session;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 

@@ -3,165 +3,335 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 
-// Spike N0: the chat list, the message box and a frame counter, in the app's dark theme (Tern dark: #14171c, #d7dce4).
+// omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
+// `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
 ApplicationWindow {
     id: root
-    width: 1100
-    height: 760
+    width: 1200
+    height: 800
+    minimumWidth: 640
+    minimumHeight: 420
     visible: true
-    title: "omp app (Qt spike)"
-    color: "#14171c"
-    // Markdown links take the palette's link colour: Qt's default blue is unreadable on the dark background.
-    palette.link: "#7fb2ff"
-    palette.linkVisited: "#b29cff"
+    title: "omp app"
+    color: Theme.page
+    palette.link: Theme.accentInk
+    palette.highlight: Theme.accentFill
+    palette.highlightedText: "#ffffff"
 
-    readonly property color ink: "#d7dce4"
-    readonly property color muted: "#8b93a1"
-    readonly property color card: "#1b1f26"
-    readonly property color line: "#2a303a"
-    readonly property color accent: "#e0a458"
-
-    Transcript { id: transcript }
-
-    // Frames drawn per second, over the last half second: shown in the corner and printed, to compare a resize here
-    // with the web-engine builds'.
-    property int frames: 0
-    property real fps: 0
-    FrameAnimation {
-        running: true
-        onTriggered: root.frames += 1
+    Session {
+        id: session
+        Component.onCompleted: start()
     }
-    Timer {
-        interval: 500
-        repeat: true
-        running: true
-        onTriggered: {
-            root.fps = root.frames * 2
-            root.frames = 0
-            console.log("fps=" + root.fps + " size=" + root.width + "x" + root.height
-                        + " dpr=" + Screen.devicePixelRatio)
+
+    readonly property bool paired: session.state !== "unpaired" && session.state !== "pairing"
+                                   && session.state !== "starting" && session.state !== ""
+    readonly property var chats: {
+        try {
+            return JSON.parse(session.chats || "[]")
+        } catch (error) {
+            return []
+        }
+    }
+    property string openChat: ""
+
+    Shortcut {
+        sequences: ["Ctrl+K"]
+        enabled: root.paired
+        onActivated: search.forceActiveFocus()
+    }
+
+    // —— Pairing ——
+    Item {
+        anchors.fill: parent
+        visible: !root.paired
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(400, parent.width - 48)
+            height: pairColumn.implicitHeight + 48
+            radius: 12
+            color: Theme.card
+            border.color: Theme.l2
+
+            ColumnLayout {
+                id: pairColumn
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 12
+
+                Label {
+                    text: session.state === "starting" ? "omp app" : "Pair with your server"
+                    color: Theme.t1
+                    font.pixelSize: 18
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting"
+                    text: "Make a one-time code on the server with omp-app pair, or in Settings → Devices on a paired device."
+                    color: Theme.t2
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.WordWrap
+                }
+                AppField {
+                    id: address
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting"
+                    placeholderText: "Server address"
+                    Accessible.name: "Server address"
+                    onAccepted: code.forceActiveFocus()
+                    // The pairing screen starts in its first field, so the address can be typed at once.
+                    onVisibleChanged: if (visible) forceActiveFocus()
+                }
+                AppField {
+                    id: code
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting"
+                    placeholderText: "One-time code"
+                    Accessible.name: "One-time code"
+                    font.family: Theme.mono
+                    onAccepted: pairButton.clicked()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: session.problem !== ""
+                    text: session.problem
+                    color: Theme.bad
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.WordWrap
+                }
+                Button {
+                    id: pairButton
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting"
+                    enabled: session.state !== "pairing" && address.text.trim() !== "" && code.text.trim() !== ""
+                    text: session.state === "pairing" ? "Pairing…" : "Pair"
+                    Accessible.name: "Pair"
+                    onClicked: session.pairWithCode(address.text, code.text)
+                    contentItem: Label {
+                        text: pairButton.text
+                        color: pairButton.enabled ? "#ffffff" : Theme.t3
+                        font.pixelSize: Theme.body
+                        font.weight: Font.Medium
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        implicitHeight: 36
+                        radius: 8
+                        color: pairButton.enabled ? (pairButton.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
+                                                  : Theme.chip
+                    }
+                }
+            }
         }
     }
 
-    // The app's own shortcuts reach the app: shown when pressed, not acted on in the spike.
-    property string lastShortcut: "none yet"
-    Shortcut { sequences: ["Ctrl+W"]; onActivated: root.lastShortcut = "Ctrl+W" }
-    Shortcut { sequences: ["Ctrl+K"]; onActivated: root.lastShortcut = "Ctrl+K" }
-    Shortcut { sequences: ["Ctrl+N"]; onActivated: root.lastShortcut = "Ctrl+N" }
-    Shortcut { sequences: ["Ctrl+Shift+P"]; onActivated: root.lastShortcut = "Ctrl+Shift+P" }
-
-    ColumnLayout {
+    // —— Chat list and chat ——
+    RowLayout {
         anchors.fill: parent
+        visible: root.paired
         spacing: 0
 
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            color: root.card
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                Label {
-                    text: "Qt spike · 5,000 rows · " + Math.round(root.width) + "×" + Math.round(root.height)
-                          + " · scale " + Screen.devicePixelRatio.toFixed(2)
-                    color: root.muted
-                    font.pixelSize: 13
-                    Layout.fillWidth: true
-                }
-                Label {
-                    text: "shortcut: " + root.lastShortcut
-                    color: root.muted
-                    font.pixelSize: 13
-                }
-                Label {
-                    objectName: "fps"
-                    text: root.fps + " fps"
-                    color: root.accent
-                    font.pixelSize: 13
-                    font.bold: true
-                }
-            }
-        }
-
-        ListView {
-            id: list
-            Layout.fillWidth: true
+            id: sidebar
             Layout.fillHeight: true
-            clip: true
-            model: transcript.count
-            reuseItems: true
-            cacheBuffer: 800
-            spacing: 6
-            topMargin: 12
-            bottomMargin: 12
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            Component.onCompleted: positionViewAtEnd()
+            Layout.preferredWidth: 244
+            color: Theme.page
 
-            delegate: Item {
-                id: row
-                required property int index
-                readonly property bool mine: transcript.isMine(index)
-                width: ListView.view.width
-                height: bubble.height
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 4
 
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.topMargin: 4
+                    text: session.folder === "" ? "omp app" : session.folder.split("/").filter(p => p !== "").pop()
+                    color: Theme.t1
+                    font.pixelSize: Theme.title
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    ToolTip.visible: folderHover.hovered && session.folder !== ""
+                    ToolTip.text: session.folder
+                    HoverHandler { id: folderHover }
+                }
+
+                // The search: the web app's box (h-8, rounded-md, its glass's colour on focus).
                 Rectangle {
-                    id: bubble
-                    x: row.mine ? row.width - width - 24 : 24
-                    width: row.mine ? Math.min(body.implicitWidth + 28, row.width * 0.7)
-                                    : Math.min(row.width - 48, 820)
-                    height: body.height + 20
-                    radius: 14
-                    color: row.mine ? "#262b34" : "transparent"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    radius: 6
+                    color: search.activeFocus ? Theme.l1 : "transparent"
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+                        Label { text: "⌕"; color: Theme.t3; font.pixelSize: 14 }
+                        TextField {
+                            id: search
+                            Layout.fillWidth: true
+                            placeholderText: "Search chats"
+                            Accessible.name: "Search chats"
+                            color: Theme.t1
+                            placeholderTextColor: Theme.t3
+                            font.pixelSize: 13
+                            background: null
+                            padding: 0
+                            Keys.onEscapePressed: text = ""
+                        }
+                    }
+                }
 
-                    TextEdit {
-                        id: body
-                        x: 14
-                        y: 10
-                        width: parent.width - 28
-                        readOnly: true
-                        selectByMouse: true
-                        persistentSelection: true
-                        wrapMode: TextEdit.Wrap
-                        textFormat: TextEdit.MarkdownText
-                        text: transcript.markdownAt(row.index)
-                        color: root.ink
-                        selectionColor: "#3d4a5c"
-                        font.pixelSize: 15
-                        onLinkActivated: (link) => Qt.openUrlExternally(link)
+                ListView {
+                    id: chatList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 0
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: {
+                        const query = search.text.trim().toLowerCase()
+                        return query === "" ? root.chats
+                                            : root.chats.filter(chat => chat.title.toLowerCase().includes(query))
+                    }
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+                    delegate: Rectangle {
+                        id: row
+                        required property var modelData
+                        readonly property bool selected: modelData.id === root.openChat
+                        width: ListView.view.width
+                        height: 32
+                        radius: 6
+                        color: selected ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.title
+
+                        HoverHandler { id: rowHover }
+                        TapHandler { onTapped: root.openChat = row.modelData.id }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
+                            Rectangle {
+                                visible: row.modelData.running
+                                width: 6
+                                height: 6
+                                radius: 3
+                                color: Theme.live
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.modelData.title
+                                color: row.selected || rowHover.hovered ? Theme.t1 : Theme.t2
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        visible: chatList.count === 0
+                        text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
+                                                        : session.state === "connected" ? "No chats here yet." : ""
+                        color: Theme.t3
+                        font.pixelSize: 12
+                    }
+                }
+
+                // Where the link stands: connected, trying again, or why it is down.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    spacing: 6
+                    Rectangle {
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: session.state === "connected" ? Theme.ok
+                             : session.state === "connecting" ? Theme.warn : Theme.bad
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: session.state === "connected" ? session.server.replace(/^https?:\/\//, "")
+                            : session.state === "connecting" ? "Connecting…"
+                            : (session.problem !== "" ? session.problem : "Offline")
+                        color: Theme.t3
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                        ToolTip.visible: statusHover.hovered
+                        ToolTip.text: session.problem !== "" ? session.problem : session.server
+                        HoverHandler { id: statusHover }
+                    }
+                    ToolButton {
+                        id: serverButton
+                        text: "⋯"
+                        Accessible.name: "Server menu"
+                        onClicked: serverMenu.open()
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        // The web app's small icon button: no fill until hovered (`hover:bg-l1`), its mark in t3.
+                        contentItem: Label {
+                            text: serverButton.text
+                            color: serverButton.hovered ? Theme.t1 : Theme.t3
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 4
+                            color: serverButton.hovered ? Theme.l1 : "transparent"
+                        }
+                        Menu {
+                            id: serverMenu
+                            MenuItem {
+                                text: "Forget this server"
+                                onTriggered: session.forget()
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // The message box: where the input method (fcitx5, pinyin) is checked.
+        // The chat (N2 draws it); until then, what to do.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(box.implicitHeight + 32, 220)
-            color: root.color
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 12
-                radius: 18
-                color: root.card
-                border.color: root.line
-                ScrollView {
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    TextArea {
-                        id: box
-                        objectName: "box"
-                        placeholderText: "Write a message… (try pinyin: nihao → 你好)"
-                        placeholderTextColor: root.muted
-                        color: root.ink
-                        wrapMode: TextArea.Wrap
-                        font.pixelSize: 15
-                        background: null
-                        focus: true
-                    }
-                }
+            Layout.fillHeight: true
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            Layout.rightMargin: 8
+            radius: 10
+            color: Theme.panel
+            border.color: Theme.l1
+
+            Label {
+                anchors.centerIn: parent
+                text: root.openChat === "" ? "Pick a chat on the left."
+                                           : (root.chats.find(chat => chat.id === root.openChat) || {}).title || ""
+                color: Theme.t3
+                font.pixelSize: Theme.body
             }
+        }
+    }
+
+    // A text field in the theme's colours (Qt's own style draws light fields).
+    component AppField: TextField {
+        color: Theme.t1
+        placeholderTextColor: Theme.t3
+        selectionColor: Theme.accentFill
+        selectedTextColor: "#ffffff"
+        font.pixelSize: Theme.body
+        leftPadding: 10
+        rightPadding: 10
+        background: Rectangle {
+            implicitHeight: 36
+            radius: 8
+            color: Theme.panel
+            border.color: parent.activeFocus ? Theme.accent : Theme.l3
         }
     }
 }
