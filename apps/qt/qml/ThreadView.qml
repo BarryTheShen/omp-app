@@ -488,11 +488,16 @@ FocusScope {
                                 selectByMouse: true
                                 wrapMode: Text.Wrap
                                 textFormat: TextEdit.MarkdownText
-                                text: entryItem.entry.text ?? ""
+                                // A thread's id in the text opens that thread here.
+                                text: T.linkThreadIds(entryItem.entry.text ?? "", view.bench.knownIds)
                                 color: Theme.t1
                                 font.pixelSize: Theme.px(13)
                                 selectionColor: Theme.accentFill
-                                onLinkActivated: (link) => Qt.openUrlExternally(link)
+                                onLinkActivated: (link) => {
+                                    const thread = T.threadOfLink(link)
+                                    if (thread !== "") view.bench.openThread(thread)
+                                    else Qt.openUrlExternally(link)
+                                }
                             }
                             Repeater {
                                 model: entryItem.entry.images ?? []

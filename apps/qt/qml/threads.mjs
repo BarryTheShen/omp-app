@@ -270,8 +270,63 @@ export function linkText(link) {
       return `Release ${link.version}`;
     case "chat":
       return link.title ?? "A chat";
+    case "thread":
+      return link.title ?? "Open the thread";
   }
   return "";
+}
+
+/** A fenced code block, kept whole. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*(?:\n|$)|$)/gm;
+/** A code span, a link (or image) already written, or a word that could be an id (with what is before it). */
+const INLINE = /(`+)([^`]*?)\1|!?\[[^\]]*\]\([^)]*\)|(^|[^A-Za-z0-9_])([a-z0-9]{6,32})(?![A-Za-z0-9_])/g;
+
+function linkInline(text, known) {
+  return text.replace(INLINE, (match, ticks, code, before, word) => {
+    if (ticks !== undefined) return known[code] === true ? `[${match}](omp-thread:${code})` : match;
+    if (word !== undefined) return known[word] === true ? `${before}[${word}](omp-thread:${word})` : match;
+    return match;
+  });
+}
+
+/**
+ * A Workbench thread's id written in a text (a reply's "thread mx7y5amsdbdvu2", an id in code) as a link to it
+ * (`omp-thread:<id>`, which the text's link handler opens in Workbench), as the web app's Markdown does. Only the ids
+ * in `known` (an object of id → true; null for none): any other word stays text. Code blocks, and the words of links
+ * already there, are left as they are.
+ */
+export function linkThreadIds(text, known) {
+  if (known === null || text === "") return text;
+  let out = "";
+  let at = 0;
+  FENCE.lastIndex = 0;
+  let fence = FENCE.exec(text);
+  while (fence !== null) {
+    out += linkInline(text.slice(at, fence.index), known) + fence[0];
+    at = fence.index + fence[0].length;
+    if (fence[0].length === 0) FENCE.lastIndex += 1;
+    fence = FENCE.exec(text);
+  }
+  return out + linkInline(text.slice(at), known);
+}
+
+/** The ids of Workbench's threads (its list's JSON as the session gives it), as linkThreadIds takes them. */
+export function knownIds(listJson) {
+  if (listJson === "") return null;
+  const known = {};
+  try {
+    const list = JSON.parse(listJson);
+    for (const thread of list.threads ?? []) known[thread.id] = true;
+  } catch (error) {
+    return null;
+  }
+  return known;
+}
+
+/** The thread an `omp-thread:<id>` address opens, or "" for any other address. */
+export function threadOfLink(link) {
+  const match = /^omp-thread:([a-z0-9]{6,32})$/.exec(link);
+  return match === null ? "" : match[1];
 }
 
 /**

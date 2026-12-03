@@ -26,6 +26,20 @@ docker run --rm -v <apps/qt>:/src -v <cargo cache>:/cargo -v <out>:/out ubuntu:2
 
 The version given is the package's; the app compares it with a newer release's to update itself.
 
+## Using it
+
+- **Updates:** a card at the foot of the chat list offers a newer omp-app for the server (or says why the server cannot
+  install it itself) and for this app. **Update this app** downloads the package with a bar that fills as it comes,
+  then installs it with the system's password prompt; a failure says why, with the command to run by hand. The app
+  looks again every hour.
+- **Scrolling:** the transcript scrolls as Firefox does: a wheel notch glides over a short time that follows how fast
+  the notches come, a touchpad moves with the fingers and glides on after they lift (`qml/scroll.mjs`,
+  `SmoothScroll.qml`).
+- **The message box:** `/` lists omp's commands and `@` the folder's files and folders, Up and Down go through what
+  was sent, Shift+Tab steps the thinking level, Alt+R runs omp's `/retry`, and a message starting `!` or `$` runs as
+  omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
+- **Thread links:** a Workbench thread's id in a reply or a thread's text is a link that opens that thread.
+
 ## Checks
 
 - `cargo test` in `core/`: the core's tests (`core/tests/`). Their fixtures (`core/tests/fixtures/*.json`) are made by

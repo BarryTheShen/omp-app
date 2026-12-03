@@ -4,6 +4,8 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
 import "sent.mjs" as Sent
+import "threads.mjs" as T
+import "triggers.mjs" as Triggers
 
 // The chat open in the window: its rows as the web app draws them (`omp_core::view`, from the same rows as the web's
 // `rows.ts`), in a column as wide as the web app's (760 px), and the message box under them. The list is kept in step
@@ -12,6 +14,10 @@ import "sent.mjs" as Sent
 Rectangle {
     id: view
     required property var session
+    /** A Workbench thread's id in a reply was clicked: the window shows it in Workbench. */
+    signal openThread(string id)
+    /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
+    readonly property var knownIds: T.knownIds(session.threads)
 
     radius: Theme.radius(10)
     color: Theme.panel
@@ -84,6 +90,97 @@ Rectangle {
         settingDraft = false
     }
 
+    // What you sent, oldest first: Up on the box's first row goes back through it, Down on its last row forward, back to
+    // what was typed, as omp's history and the web's box (`browse` in Composer.tsx). Only what was typed comes back: a
+    // message's files and what an app added stay where they are.
+    property var browsing: null
+    property bool browsingSets: false
+    function sentHistory() {
+        const sent = []
+        for (let index = 0; index < rowsModel.count; index++) {
+            const row = JSON.parse(rowsModel.get(index).json)
+            if (row.kind !== "user") continue
+            const text = Sent.readSent(row.markdown ?? "", Attach.splitAttached).text
+            if (text.trim() !== "") sent.push(text)
+        }
+        return sent
+    }
+    function browse(step) {
+        if (box.selectionStart !== box.selectionEnd) return false
+        const row = box.positionToRectangle(box.cursorPosition).y
+        const edge = box.positionToRectangle(step < 0 ? 0 : box.length).y
+        if (row !== edge) return false
+        const history = sentHistory()
+        if (browsing === null && (step > 0 || history.length === 0)) return false
+        const kept = browsing !== null ? browsing.kept : box.text
+        const index = (browsing !== null ? browsing.index : history.length) + step
+        if (index < 0) return true
+        const next = index >= history.length ? kept : history[index]
+        browsing = index >= history.length ? null : { index: index, kept: kept }
+        browsingSets = true
+        box.text = next
+        box.cursorPosition = next.length
+        browsingSets = false
+        return true
+    }
+
+    // The `/` and `@` menu (`triggers.mjs`, as the web's `useComposerMenu`): omp's commands while the box's first word
+    // starts with `/` in an open chat, the folder's files while the caret is in an `@` mention. Esc puts it away until
+    // the caret leaves that trigger.
+    property string menuDismissed: ""
+    property int menuActive: 0
+    readonly property var menuTrigger: {
+        const found = Triggers.findTrigger(box.text, box.cursorPosition, [])
+        return found !== null && found.kind === "command" && session.chatId === "" ? null : found
+    }
+    readonly property string menuTriggerId: menuTrigger === null ? "" : menuTrigger.kind + ":" + menuTrigger.start
+    readonly property bool menuOpen: menuTrigger !== null && menuTriggerId !== menuDismissed
+    readonly property var commandList: {
+        try {
+            return session.commands === "" ? null : Triggers.withBtwCommand(JSON.parse(session.commands))
+        } catch (error) {
+            return []
+        }
+    }
+    readonly property var fileAnswer: {
+        try {
+            return session.foundFiles === "" ? null : JSON.parse(session.foundFiles)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property string fileQuery: menuOpen && menuTrigger.kind === "file" ? menuTrigger.query.trim() : ""
+    readonly property var menuRows: menuOpen ? Triggers.menuRows(menuTrigger, commandList, fileAnswer ? fileAnswer.found : []) : []
+    onMenuTriggerIdChanged: {
+        menuActive = 0
+        if (menuDismissed !== "" && menuTriggerId !== menuDismissed) menuDismissed = ""
+        if (menuOpen && menuTrigger.kind === "file") fileSearch.restart()
+    }
+    // The menu opens after its trigger shows (`menuOpen` follows `menuTrigger`): a file menu searches from here too, as
+    // the trigger's own change can come while `menuOpen` is still false.
+    onMenuOpenChanged: {
+        if (!menuOpen) return
+        if (menuTrigger.kind === "command" && session.commands === "") session.readCommands()
+        if (menuTrigger.kind === "file") fileSearch.restart()
+    }
+    onFileQueryChanged: if (menuOpen && menuTrigger.kind === "file") fileSearch.restart()
+    Timer {
+        id: fileSearch
+        interval: 120
+        onTriggered: if (view.menuOpen && view.menuTrigger.kind === "file") view.session.searchFiles(view.fileQuery)
+    }
+    function moveMenu(step) {
+        if (menuRows.length > 0) menuActive = (menuActive + step + menuRows.length) % menuRows.length
+    }
+    function takeMenuRow(index) {
+        const row = menuRows[index]
+        if (row === undefined) return
+        const next = Triggers.takeRow(box.text, menuTrigger, row)
+        box.text = next.text
+        box.cursorPosition = next.caret
+        box.forceActiveFocus()
+    }
+
     // Takes files by path (picked, dropped or copied): pictures go in at the caret as their markers, others upload.
     function attachPaths(paths) {
         if (paths.length > 0) took(session.attachPaths(JSON.stringify(paths)))
@@ -119,10 +216,18 @@ Rectangle {
         box.text = Attach.renumberImageMarkers(box.text, (n) => (n === gone ? null : n > gone ? n - 1 : n))
         session.removeAttachment(id)
     }
+    // omp's `!` (bash) or `$` (Python) run while the box starts with one: the badge says which (`triggers.mjs`).
+    readonly property var shell: Triggers.shellRun(box.text)
+
     // Sends the box: only the pictures its text still names go, numbered 1..K; its files as a paragraph after the text.
+    // A `!` or `$` run goes to omp's shell instead, in an open chat (an empty one does nothing, as on the web).
     function sendMessage() {
         view.boxProblem = ""
-        if (!view.holding) {
+        const run = Triggers.shellRun(box.text)
+        if (run !== null && (run.input === "" || view.session.chatId === "")) return
+        if (run !== null) {
+            view.session.runShell(run.method === "python", run.input, run.excludeFromContext)
+        } else if (!view.holding) {
             view.session.send(box.text)
         } else {
             if (view.uploading) {
@@ -309,6 +414,15 @@ Rectangle {
             onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
             onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
             ScrollBar.vertical: ScrollBar { id: bar; policy: ScrollBar.AsNeeded; width: 8 }
+            // The wheel and touchpad as Zen scrolls; a move up lets go of the end, a move that ends there takes it.
+            SmoothScroll {
+                parent: transcript
+                anchors.fill: parent
+                z: 10
+                flickable: transcript
+                onMoved: (up) => { if (up) transcript.follow = false }
+                onSettled: transcript.follow = transcript.atYEnd
+            }
             header: Item {
                 width: ListView.view.width
                 height: view.session.hasOlder ? 32 : 0
@@ -450,6 +564,23 @@ Rectangle {
                 color: Theme.boxFill
                 border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l3
 
+                // The `/` and `@` menu, over the box.
+                ComposerMenu {
+                    visible: view.menuOpen
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.top
+                    anchors.bottomMargin: 6
+                    z: 20
+                    rows: view.menuRows
+                    active: view.menuActive
+                    label: view.menuOpen ? Triggers.menuWords(view.menuTrigger, view.commandList,
+                        view.fileAnswer === null || view.fileAnswer.query !== view.fileQuery).label : ""
+                    empty: view.menuOpen ? Triggers.menuWords(view.menuTrigger, view.commandList,
+                        view.fileAnswer === null || view.fileAnswer.query !== view.fileQuery).empty : ""
+                    onPicked: (index) => view.takeMenuRow(index)
+                }
+
                 // Files dropped on the box are attached, as the web box takes them.
                 DropArea {
                     id: dropArea
@@ -572,7 +703,11 @@ Rectangle {
                             id: box
                             placeholderText: view.session.working ? "Steer the reply…" : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
-                            onTextChanged: if (!view.settingDraft) view.session.draftChanged(text)
+                            onTextChanged: {
+                                if (!view.settingDraft) view.session.draftChanged(text)
+                                // Typing leaves the history where it is.
+                                if (!view.browsingSets) view.browsing = null
+                            }
                             Accessible.name: "Message"
                             wrapMode: TextEdit.Wrap
                             color: Theme.t1
@@ -584,10 +719,40 @@ Rectangle {
                             background: null
                             padding: 4
                             // A paste takes copied files or a copied picture as attachments; text goes in as text.
+                            // While the menu is open, Up and Down move its highlight and Tab takes the row. Shift+Tab:
+                            // the next thinking level; Alt+R: omp's /retry of a failed turn; Up and Down on the first
+                            // and last row: what was sent (the web box's keys).
                             Keys.onPressed: (event) => {
-                                event.accepted = event.matches(StandardKey.Paste) && view.pasteAttachments()
+                                const modified = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+                                const alt = (event.modifiers & Qt.AltModifier) !== 0
+                                const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                                if (view.menuOpen && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                                    view.moveMenu(event.key === Qt.Key_Down ? 1 : -1)
+                                    event.accepted = true
+                                } else if (view.menuOpen && event.key === Qt.Key_Tab && view.menuRows.length > 0) {
+                                    view.takeMenuRow(view.menuActive)
+                                    event.accepted = true
+                                } else if (event.matches(StandardKey.Paste)) {
+                                    event.accepted = view.pasteAttachments()
+                                } else if (event.key === Qt.Key_Backtab && !modified && !alt) {
+                                    view.session.cycleThinking()
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_R && alt && !modified && !shift && !view.session.working
+                                           && view.session.chatId !== "") {
+                                    view.session.send("/retry")
+                                    event.accepted = true
+                                } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !modified && !alt && !shift) {
+                                    event.accepted = view.browse(event.key === Qt.Key_Up ? -1 : 1)
+                                } else {
+                                    event.accepted = false
+                                }
                             }
                             Keys.onReturnPressed: (event) => {
+                                // Enter takes the menu's row while it is open.
+                                if (view.menuOpen && view.menuRows.length > 0 && !(event.modifiers & Qt.ShiftModifier)) {
+                                    view.takeMenuRow(view.menuActive)
+                                    return
+                                }
                                 // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does.
                                 if ((event.modifiers & Qt.ControlModifier) && view.approval !== null) {
                                     askCard.answered("once")
@@ -599,9 +764,11 @@ Rectangle {
                                 }
                                 sendButton.clicked()
                             }
-                            // Esc denies the tool omp asks about; else it stops omp's reply, as omp's Escape does.
+                            // Esc puts the menu away; else it denies the tool omp asks about; else it stops omp's
+                            // reply, as omp's Escape does.
                             Keys.onEscapePressed: (event) => {
-                                if (view.approval !== null) askCard.answered("deny")
+                                if (view.menuOpen) view.menuDismissed = view.menuTriggerId
+                                else if (view.approval !== null) askCard.answered("deny")
                                 else if (view.session.working) view.session.stop(box.text)
                                 else event.accepted = false
                             }
@@ -615,6 +782,22 @@ Rectangle {
                         ModelChip { id: modelChip; session: view.session }
                         ThinkingChip { session: view.session }
                         PlanChip { id: planChip; session: view.session }
+                        // The `!`/`$` mode the text is in, as the web box's badge.
+                        Rectangle {
+                            visible: view.shell !== null
+                            implicitWidth: shellLabel.implicitWidth + 16
+                            implicitHeight: 22
+                            radius: Theme.radius(6)
+                            color: Theme.l2
+                            Label {
+                                id: shellLabel
+                                anchors.centerIn: parent
+                                text: view.shell === null ? "" : view.shell.method + (view.shell.excludeFromContext ? " · not in context" : "")
+                                color: Theme.t1
+                                font.family: Theme.mono
+                                font.pixelSize: Theme.px(12)
+                            }
+                        }
                         Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
@@ -970,7 +1153,13 @@ Rectangle {
                 selectByMouse: true
                 wrapMode: Text.Wrap
                 textFormat: TextEdit.MarkdownText
-                text: r.row.markdown
+                // A thread's id in the reply opens that thread in Workbench; any other link, in the browser.
+                text: T.linkThreadIds(r.row.markdown, view.knownIds)
+                onLinkActivated: (link) => {
+                    const thread = T.threadOfLink(link)
+                    if (thread !== "") view.openThread(thread)
+                    else Qt.openUrlExternally(link)
+                }
                 color: Theme.t1
                 // The agent's prose in the style's face and size (Paper's serif reading column).
                 font.family: Theme.style.prose === "serif" ? "serif" : Qt.application.font.family

@@ -17,6 +17,21 @@ export DISPLAY=:99 QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=Basic
 Xvfb :99 -screen 0 1280x860x24 >/dev/null 2>&1 &
 sleep 1
 
+# The update step's releases (needs the server's Bun in this folder, as the look step): this .deb served as this app's
+# package of the newest few omp-app releases, slowly, from 127.0.0.1, so the update card offers this app's update and
+# its bar fills; the server's own update is offered from what the server read on GitHub.
+if [ -x /t/bun ]; then
+  for v in $(curl -s "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=6" \
+    | grep -o '"tag_name": *"v[0-9.]*"' | grep -o '[0-9][0-9.]*'); do
+    mkdir -p "/tmp/mirror/download/v$v"
+    cp "/deb/$deb" "/tmp/mirror/download/v$v/omp-desktop_${v}_amd64.deb"
+    (cd "/tmp/mirror/download/v$v" && sha256sum "omp-desktop_${v}_amd64.deb" > SHA256SUMS)
+  done
+  /t/bun /t/slow-mirror.ts /tmp/mirror 8765 400000 >/out/mirror.log 2>&1 &
+  export OMP_DESKTOP_RELEASES=http://127.0.0.1:8765
+  echo "mirror: $(ls /tmp/mirror/download 2>/dev/null | tr "\n" " ")"
+fi
+
 # Each screenshot is also marked in the app's log, so what the app logged lines up with the steps.
 shot() { import -window root "/out/$1.png"; echo "shot $1"; echo "== shot $1" >> /out/app.log; }
 run_app() {
@@ -65,6 +80,22 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 6
   shot 4c-sent-again
+  # Up in the empty box brings back the last message sent, Down the box as it was (as in the web box).
+  xdotool key Up
+  sleep 0.5
+  shot 4c2-history-up
+  xdotool key Down
+  sleep 0.3
+  # The / menu: the commands of omp that match what is typed; Esc puts it away. The @ menu: the files of the folder.
+  xdotool type --delay 30 "/mo"
+  sleep 2
+  shot 4c3-command-menu
+  xdotool key Escape ctrl+a BackSpace
+  xdotool type --delay 30 "see @"
+  sleep 3
+  shot 4c4-file-menu
+  xdotool key Escape ctrl+a BackSpace
+  sleep 0.3
   # The model menu, from the chip under the text (Alt+P opens it too): the fake server has several models.
   xdotool mousemove 380 762 click 1
   sleep 3
@@ -82,6 +113,11 @@ dbus-run-session -- bash -c '
   shot 4f-thinking-levels
   xdotool key Escape
   sleep 0.5
+  # Shift+Tab in the box: the next thinking level, as omp does (the chip says it).
+  xdotool mousemove 700 717 click 1
+  xdotool key shift+Tab
+  sleep 2
+  shot 4f2-thinking-cycled
   # Plan mode on with Alt+Shift+P (its chip shows while it is on), then off again.
   xdotool mousemove 700 400 click 1
   xdotool key alt+shift+p
@@ -348,6 +384,9 @@ dbus-run-session -- bash -c '
   # two chats are the first two found by meaning in the list, as step 18 left it).
   xdotool mousemove 120 146 click 1
   sleep 3
+  # The server keeps the draft between runs: the box starts empty.
+  xdotool key ctrl+a BackSpace
+  sleep 0.5
   xdotool type --delay 20 "kept draft words"
   sleep 1.5
   xdotool mousemove 120 199 click 1
@@ -361,6 +400,18 @@ dbus-run-session -- bash -c '
   xdotool mousemove 1180 60 click 1
   sleep 3
   shot 23b-access-panel
+  # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it
+  # itself, so it says why), and the package of this app from the mirror. Update this app (the card button) downloads
+  # with the bar filling; it then ends at the password step, which this container has not, with why and the command to
+  # run by hand.
+  shot 25-update-card
+  pkill -x xmessage || true
+  sleep 0.5
+  xdotool mousemove 160 729 click 1
+  sleep 4
+  shot 25a-app-downloading
+  sleep 20
+  shot 25b-app-update-ended
   # A launch with --new-window: the app running makes a window of its own (with its own link to the server), and the
   # launch ends at once.
   timeout 10 omp-desktop --new-window >>/out/app.log 2>&1 && echo "new-window launch ended"

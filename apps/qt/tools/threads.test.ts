@@ -246,3 +246,42 @@ describe("a thread's question card as the web app's", () => {
     });
   });
 });
+
+describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markdown)", () => {
+  const known = { mx7y5amsdbdvu2: true, mx772rugka1b7v: true };
+
+  test("a known thread's id, bare or in code, becomes a link to it, which opens that thread", () => {
+    expect(qt.linkThreadIds("Fixed (thread mx7y5amsdbdvu2).", known)).toBe(
+      "Fixed (thread [mx7y5amsdbdvu2](omp-thread:mx7y5amsdbdvu2)).",
+    );
+    expect(qt.linkThreadIds("mx772rugka1b7v first", known)).toBe("[mx772rugka1b7v](omp-thread:mx772rugka1b7v) first");
+    expect(qt.linkThreadIds("See `mx772rugka1b7v`.", known)).toBe(
+      "See [`mx772rugka1b7v`](omp-thread:mx772rugka1b7v).",
+    );
+    expect(qt.threadOfLink("omp-thread:mx772rugka1b7v")).toBe("mx772rugka1b7v");
+    expect(qt.threadOfLink("https://example.com/")).toBe("");
+  });
+
+  test("unknown ids, parts of words, code with more in it, links and code blocks stay as written", () => {
+    for (const text of [
+      "an unknown id mx0000000000aa",
+      "xmx7y5amsdbdvu2 and mx7y5amsdbdvu2z",
+      "`mx772rugka1b7v and more`",
+      "[about mx7y5amsdbdvu2](https://example.com/)",
+      "```\nthread mx7y5amsdbdvu2\n```",
+    ]) {
+      expect(qt.linkThreadIds(text, known)).toBe(text);
+    }
+    expect(qt.linkThreadIds("thread mx7y5amsdbdvu2", null)).toBe("thread mx7y5amsdbdvu2");
+    expect(qt.linkThreadIds("```\nx\n```\nthen mx7y5amsdbdvu2", known)).toBe(
+      "```\nx\n```\nthen [mx7y5amsdbdvu2](omp-thread:mx7y5amsdbdvu2)",
+    );
+  });
+
+  test("the known ids are Workbench's list; a thread link reads as its title", () => {
+    expect(qt.knownIds(JSON.stringify({ threads: [{ id: "mx7y5amsdbdvu2" }] }))).toEqual({ mx7y5amsdbdvu2: true });
+    expect(qt.knownIds("")).toBeNull();
+    expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2", title: "Gap check" })).toBe("Gap check");
+    expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2" })).toBe("Open the thread");
+  });
+});

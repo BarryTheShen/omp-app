@@ -90,9 +90,20 @@ pub mod qobject {
         #[qproperty(QString, app_version, cxx_name = "appVersion")]
         #[qproperty(QString, app_update, cxx_name = "appUpdate")]
         #[qproperty(QString, update_problem, cxx_name = "updateProblem")]
+        /// The desktop app's package on its way while it updates (JSON `{received, total}`, `total` null when the
+        /// release did not say), empty otherwise.
+        #[qproperty(QString, app_update_progress, cxx_name = "appUpdateProgress")]
+        /// The server's updates (JSON, `A0.app.appUpdates`), empty until read; and its update's download while one
+        /// goes on (JSON, `A0.app.appUpdateProgress`), empty when there is none or the server is older than it.
+        #[qproperty(QString, server_updates, cxx_name = "serverUpdates")]
+        #[qproperty(QString, server_update_progress, cxx_name = "serverUpdateProgress")]
         /// The message box's attachments (JSON `{pictures: [{id, name, thumb}], files: [{id, name, size, progress, own}]}`):
         /// pictures go with the next message; files are in the chat's folder, or on their way (`progress` 0 to 1).
         #[qproperty(QString, attachments)]
+        /// omp's `/` commands for the open chat (JSON list, as `get_available_commands` gives them), empty until read;
+        /// and the chat folder's files found for an `@` mention (JSON `{query, found: [{path, kind}]}`).
+        #[qproperty(QString, commands)]
+        #[qproperty(QString, found_files, cxx_name = "foundFiles")]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -207,6 +218,27 @@ pub mod qobject {
         #[cxx_name = "chooseThinking"]
         fn choose_thinking(self: Pin<&mut Session>, level: &QString);
 
+        /// The chat's next thinking level (Shift+Tab in the message box, as omp's).
+        #[qinvokable]
+        #[cxx_name = "cycleThinking"]
+        fn cycle_thinking(self: Pin<&mut Session>);
+
+        /// Reads omp's `/` commands for the open chat into `commands` (the message box's `/` menu).
+        #[qinvokable]
+        #[cxx_name = "readCommands"]
+        fn read_commands(self: Pin<&mut Session>);
+
+        /// Searches the chat's folder for an `@` mention's files and folders into `foundFiles`.
+        #[qinvokable]
+        #[cxx_name = "searchFiles"]
+        fn search_files(self: Pin<&mut Session>, query: &QString);
+
+        /// Runs a `!` command (bash) or `$` code (`python` true) in the open chat, as omp's shell prefixes; `excluded`
+        /// (`!!`, `$$`) keeps it out of the model's context.
+        #[qinvokable]
+        #[cxx_name = "runShell"]
+        fn run_shell(self: Pin<&mut Session>, python: bool, input: &QString, excluded: bool);
+
         /// Switches the chat to a role's model and level (the role as `roles` lists it, JSON).
         #[qinvokable]
         #[cxx_name = "chooseRole"]
@@ -312,6 +344,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "updateApp"]
         fn update_app(self: Pin<&mut Session>);
+
+        /// Installs omp-app `version` on the server (`A0.app.updateApp`), which restarts with it; its job and download
+        /// are followed into `serverUpdates` and `serverUpdateProgress`. A refusal comes as `updateProblem`.
+        #[qinvokable]
+        #[cxx_name = "updateServer"]
+        fn update_server(self: Pin<&mut Session>, version: &QString);
 
         /// The update is installed and the new app starts in a moment: this one quits.
         #[qsignal]
@@ -571,7 +609,12 @@ pub struct SessionRust {
     app_version: QString,
     app_update: QString,
     update_problem: QString,
+    app_update_progress: QString,
+    server_updates: QString,
+    server_update_progress: QString,
     attachments: QString,
+    commands: QString,
+    found_files: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -609,6 +652,10 @@ enum Change {
     /// The newer release this app can update to, empty for none; why an update failed.
     AppUpdate(String),
     UpdateProblem(String),
+    /// The desktop app's download (JSON), the server's updates (JSON) and its update's download (JSON); empty for none.
+    AppUpdateProgress(String),
+    ServerUpdates(String),
+    ServerUpdateProgress(String),
 }
 
 /// One change to the open chat's properties.
@@ -670,6 +717,11 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::AppUpdate(version) => session.as_mut().set_app_update(QString::from(version.as_str())),
                 Change::UpdateProblem(words) => session.as_mut().set_update_problem(QString::from(words.as_str())),
+                Change::AppUpdateProgress(json) => session.as_mut().set_app_update_progress(QString::from(json.as_str())),
+                Change::ServerUpdates(json) => session.as_mut().set_server_updates(QString::from(json.as_str())),
+                Change::ServerUpdateProgress(json) => {
+                    session.as_mut().set_server_update_progress(QString::from(json.as_str()))
+                }
             }
         }
     });
@@ -1379,13 +1431,15 @@ impl qobject::Session {
         self.as_mut().switch_draft(None);
     }
 
-    /// The message box's controls before the next chat names its model, role and plan mode.
+    /// The message box's controls before the next chat names its model, role and plan mode; its commands are read
+    /// again for it (a folder's skills and prompts are its own).
     fn clear_controls(mut self: Pin<&mut Self>) {
         self.as_mut().set_model(QString::default());
         self.as_mut().set_thinking(QString::default());
         self.as_mut().set_role(QString::default());
         self.as_mut().set_roles(QString::from("[]"));
         self.as_mut().set_plan(QString::default());
+        self.as_mut().set_commands(QString::default());
     }
 
     pub fn send(self: Pin<&mut Self>, text: &QString) {
@@ -1646,6 +1700,64 @@ impl qobject::Session {
         });
     }
 
+    pub fn read_commands(self: Pin<&mut Self>) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            // A failed read lists none (the menu says so) and is tried again the next time the menu opens.
+            let list = models::commands(&connection, &thread_id).await.unwrap_or_else(|_| json!([]));
+            let text = list.to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_commands(QString::from(text.as_str()));
+            });
+        });
+    }
+
+    pub fn run_shell(self: Pin<&mut Self>, python: bool, input: &QString, excluded: bool) {
+        let input = input.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            if let Err(error) = models::run_shell(&connection, &thread_id, python, &input, excluded).await {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+            }
+        });
+    }
+
+    pub fn search_files(self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string();
+        let shared = &self.rust().shared;
+        let folder = shared.folder.lock().unwrap().clone();
+        let Some(connection) = shared.connection() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let args = json!({ "folder": folder, "query": query, "limit": 30 });
+            let found = match connection.call("A1.fileSearch", "search", args).await {
+                Ok(answer) => answer["results"].clone(),
+                Err(_) => json!([]),
+            };
+            let text = json!({ "query": query, "found": found }).to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_found_files(QString::from(text.as_str()));
+            });
+        });
+    }
+
+    pub fn cycle_thinking(self: Pin<&mut Self>) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            if let Err(error) = models::cycle_thinking(&connection, &thread_id).await {
+                Self::could_not_change(&qt, &chats, mine, error);
+            }
+            if let Ok(now) = models::chat_state(&connection, &thread_id).await {
+                apply_chat(&qt, &chats, mine, vec![model_change(&now)]);
+            }
+        });
+    }
+
     pub fn choose_role(self: Pin<&mut Self>, role: &QString) {
         let Ok(role) = serde_json::from_str::<Value>(&role.to_string()) else { return };
         let Some((thread_id, connection)) = self.chat_link() else { return };
@@ -1765,10 +1877,17 @@ impl qobject::Session {
         runtime().spawn(async move {
             let folder = updates_folder(&version);
             let wanted = version.clone();
-            let done = tokio::task::spawn_blocking(move || update::install(&wanted, VERSION, &folder))
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|done| done);
+            let (progress_qt, progress_generation) = (qt.clone(), Arc::clone(&generation));
+            let done = tokio::task::spawn_blocking(move || {
+                update::install(&wanted, VERSION, &folder, &|received, total| {
+                    let json = json!({ "received": received, "total": total }).to_string();
+                    apply(&progress_qt, &progress_generation, mine, vec![Change::AppUpdateProgress(json)]);
+                })
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|done| done);
+            apply(&qt, &generation, mine, vec![Change::AppUpdateProgress(String::new())]);
             match done {
                 Ok(()) => {
                     // The new app starts a moment after this one ends (a new process group, so it outlives this; the
@@ -1788,6 +1907,31 @@ impl qobject::Session {
                         "The desktop app was not updated: {why}. By hand: {}",
                         update::by_hand(&version)
                     ))],
+                ),
+            }
+        });
+    }
+
+    pub fn update_server(self: Pin<&mut Self>, version: &QString) {
+        let version = version.to_string();
+        let connection = self.rust().shared.connection();
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let Some(connection) = connection else {
+            return apply(&qt, &generation, mine, vec![Change::UpdateProblem("Not connected to the server.".into())]);
+        };
+        apply(&qt, &generation, mine, vec![Change::UpdateProblem(String::new())]);
+        runtime().spawn(async move {
+            match connection.call("A0.app", "updateApp", json!({ "version": version })).await {
+                Ok(updates) => {
+                    apply(&qt, &generation, mine, vec![Change::ServerUpdates(updates.to_string())]);
+                    follow_server_update(qt, generation, mine, connection).await;
+                }
+                Err(why) => apply(
+                    &qt,
+                    &generation,
+                    mine,
+                    vec![Change::UpdateProblem(format!("omp-app {version} was not installed: {why}"))],
                 ),
             }
         });
@@ -1925,14 +2069,59 @@ fn updates_folder(version: &str) -> std::path::PathBuf {
     cache.join("omp-desktop").join("updates").join(format!("v{version}"))
 }
 
-/// Whether the server knows a newer release that carries this app's package (`A0.app.appUpdates`' latest, as the web
-/// app's Settings reads it), each time the app gets in.
+/// How often the server's updates are read again while the app stays connected (it looks on GitHub at most hourly).
+const LOOK_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// The server's updates (`A0.app.appUpdates`, for the update card), and whether the newest release carries this app's
+/// package, each time the app gets in and hourly while it stays; a job under way is followed.
 async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
-    let Ok(updates) = connection.call("A0.app", "appUpdates", json!({})).await else { return };
-    let Some(latest) = updates["latest"]["version"].as_str().map(str::to_owned) else { return };
-    let wanted = latest.clone();
-    let offered = tokio::task::spawn_blocking(move || update::offered(&wanted, VERSION)).await.unwrap_or(false);
-    apply(&qt, &generation, mine, vec![Change::AppUpdate(if offered { latest } else { String::new() })]);
+    loop {
+        let Ok(updates) = connection.call("A0.app", "appUpdates", json!({})).await else { return };
+        apply(&qt, &generation, mine, vec![Change::ServerUpdates(updates.to_string())]);
+        if let Some(latest) = updates["latest"]["version"].as_str().map(str::to_owned) {
+            let wanted = latest.clone();
+            let offered = tokio::task::spawn_blocking(move || update::offered(&wanted, VERSION)).await.unwrap_or(false);
+            apply(&qt, &generation, mine, vec![Change::AppUpdate(if offered { latest } else { String::new() })]);
+        }
+        if matches!(updates["job"]["step"].as_str(), Some("downloading" | "installing")) {
+            follow_server_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)).await;
+        }
+        tokio::time::sleep(LOOK_EVERY).await;
+        if generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
+    }
+}
+
+/// Follows the server's update while it goes on: its download's bytes twice a second, its job every 3 seconds, until
+/// the job ends (failed, or the server restarting with the new release ends this link: the next one reads again).
+async fn follow_server_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let mut tick: u32 = 0;
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        // A server older than the progress method refuses it: the job alone says how far it is.
+        if let Ok(progress) = connection.call("A0.app", "appUpdateProgress", json!({})).await {
+            let json = if progress.is_null() { String::new() } else { progress.to_string() };
+            apply(&qt, &generation, mine, vec![Change::ServerUpdateProgress(json)]);
+        }
+        tick += 1;
+        if tick % 6 != 0 {
+            continue;
+        }
+        let Ok(updates) = connection.call("A0.app", "appUpdates", json!({})).await else {
+            apply(&qt, &generation, mine, vec![Change::ServerUpdateProgress(String::new())]);
+            return;
+        };
+        let going = matches!(updates["job"]["step"].as_str(), Some("downloading" | "installing"));
+        apply(&qt, &generation, mine, vec![Change::ServerUpdates(updates.to_string())]);
+        if !going {
+            apply(&qt, &generation, mine, vec![Change::ServerUpdateProgress(String::new())]);
+            return;
+        }
+    }
 }
 
 /// Work that blocks (the agent's socket, pkexec), off the runtime's threads.

@@ -570,7 +570,10 @@ ApplicationWindow {
                                 visible: session.appUpdate !== ""
                                 height: visible ? implicitHeight : 0
                                 text: "Update this app to " + session.appUpdate
-                                onTriggered: session.updateApp()
+                                onTriggered: {
+                                    updatePopup.desktopStep = "installing"
+                                    session.updateApp()
+                                }
                             }
                             AppMenuItem {
                                 text: "Forget this server"
@@ -578,17 +581,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                }
-                // Why the app was not updated, and the command to update it by hand (selectable, to copy).
-                TextEdit {
-                    Layout.fillWidth: true
-                    visible: session.updateProblem !== ""
-                    text: session.updateProblem
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.WrapAnywhere
-                    color: Theme.bad
-                    font.pixelSize: Theme.px(11)
                 }
             }
         }
@@ -601,6 +593,10 @@ ApplicationWindow {
             Layout.bottomMargin: 8
             Layout.rightMargin: 8
             session: root.appSession
+            onOpenThread: (id) => {
+                root.panel = "workbench"
+                workbench.openThread(id)
+            }
         }
 
         // The side panel (Workbench, or Agent access), beside the chat.
@@ -712,6 +708,20 @@ ApplicationWindow {
             }
             Item { Layout.fillHeight: true }
         }
+    }
+
+    // A newer omp-app, for the server or this app: at the foot of the chat list, over the server's row and its menu
+    // (where Update this app is too), clear of the chat and its message box.
+    UpdatePopup {
+        id: updatePopup
+        session: root.appSession
+        visible: root.paired && shown
+        width: 228
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 8
+        anchors.bottomMargin: 44
+        z: 50
     }
 
     // A text field in the theme's colours (Qt's own style draws light fields).

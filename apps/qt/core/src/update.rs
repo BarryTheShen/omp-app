@@ -60,9 +60,52 @@ fn run(command: &mut Command, what: &str) -> Result<String, String> {
     })
 }
 
-fn download(url: &str, to: &Path) -> Result<(), String> {
-    run(Command::new("curl").args(["-fsSL", "--max-time", "600", "-o"]).arg(to).arg(url), &format!("downloading {url}"))
-        .map(|_| ())
+/// The size of what `url` serves after its redirects (`Content-Length` of the last answer); None when it does not say.
+fn size_of(url: &str) -> Option<u64> {
+    let headers = run(Command::new("curl").args(["-fsIL", "--max-time", "30"]).arg(url), "asking the size").ok()?;
+    content_length(&headers)
+}
+
+/// The last `Content-Length` of a run of answers' headers (redirects first, the file's last).
+fn content_length(headers: &str) -> Option<u64> {
+    headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+        .filter_map(|(_, value)| value.trim().parse::<u64>().ok())
+        .last()
+        .filter(|length| *length > 0)
+}
+
+/// Downloads `url` into `to`, telling `progress` the bytes written so far and the total (None when not known) about
+/// four times a second while it runs; blocks.
+fn download_counted(url: &str, to: &Path, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
+    let total = size_of(url);
+    let what = format!("downloading {url}");
+    let mut child = Command::new("curl")
+        .args(["-fsSL", "--max-time", "600", "-o"])
+        .arg(to)
+        .arg(url)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{what} could not start: {error}"))?;
+    loop {
+        progress(std::fs::metadata(to).map(|meta| meta.len()).unwrap_or(0), total);
+        match child.try_wait().map_err(|error| format!("{what}: {error}"))? {
+            Some(status) if status.success() => break,
+            Some(_) => {
+                let mut said = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    use std::io::Read;
+                    let _ = stderr.read_to_string(&mut said);
+                }
+                return Err(format!("{what} failed: {}", said.trim().lines().last().unwrap_or("no message")));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(250)),
+        }
+    }
+    progress(std::fs::metadata(to).map(|meta| meta.len()).unwrap_or(0), total);
+    Ok(())
 }
 
 /// The release's checksums, read without keeping them.
@@ -77,7 +120,13 @@ pub fn offered(latest: &str, running: &str) -> bool {
 }
 
 /// Downloads, checks and installs this app's package of `version` (newer than `running`) into `folder`; blocks.
-pub fn install(version: &str, running: &str, folder: &Path) -> Result<(), String> {
+/// `progress` hears the package's bytes as they arrive, and the total when the release says it.
+pub fn install(
+    version: &str,
+    running: &str,
+    folder: &Path,
+    progress: &dyn Fn(u64, Option<u64>),
+) -> Result<(), String> {
     if !is_newer(version, running) {
         return Err(format!("{version} is not newer than this desktop app ({running})"));
     }
@@ -85,7 +134,7 @@ pub fn install(version: &str, running: &str, folder: &Path) -> Result<(), String
     let name = package_name(version);
     let deb = folder.join(&name);
     let expected = sum_for(&sums_of(version)?, &name).ok_or(format!("the release lists no checksum for {name}"))?;
-    download(&format!("{}/download/v{version}/{name}", releases()), &deb)?;
+    download_counted(&format!("{}/download/v{version}/{name}", releases()), &deb, progress)?;
     let actual = run(Command::new("sha256sum").arg(&deb), "checking the package")?;
     if actual.split_whitespace().next() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&deb);
@@ -118,7 +167,32 @@ mod tests {
         assert!(!is_newer("0.3", "0.3.1684"));
         assert!(!is_newer("0.3.1700.1", "0.3.1684"));
         let dir = std::env::temp_dir();
-        assert!(install("0.3.1", "0.3.2", &dir).unwrap_err().contains("not newer"));
+        assert!(install("0.3.1", "0.3.2", &dir, &|_, _| ()).unwrap_err().contains("not newer"));
+    }
+
+    #[test]
+    fn the_size_is_the_last_answers_after_its_redirects() {
+        let headers = "HTTP/2 302\r\ncontent-length: 0\r\nlocation: x\r\n\r\nHTTP/2 200\r\nContent-Length: 4116514\r\n\r\n";
+        assert_eq!(content_length(headers), Some(4116514));
+        assert_eq!(content_length("HTTP/2 200\r\n\r\n"), None);
+        assert_eq!(content_length("HTTP/2 200\r\ncontent-length: 0\r\n\r\n"), None);
+    }
+
+    #[test]
+    fn a_download_reports_its_bytes_and_ends_at_the_whole_file() {
+        let dir = std::env::temp_dir().join(format!("omp-update-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.bin");
+        std::fs::write(&source, vec![7u8; 300_000]).unwrap();
+        let seen = std::sync::Mutex::new(Vec::new());
+        let url = format!("file://{}", source.display());
+        download_counted(&url, &dir.join("copy.bin"), &|got, total| seen.lock().unwrap().push((got, total))).unwrap();
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen.last().map(|(got, _)| *got), Some(300_000));
+        assert!(seen.windows(2).all(|pair| pair[0].0 <= pair[1].0), "the count only grows");
+        let missing = format!("file://{}", dir.join("nothing-here").display());
+        assert!(download_counted(&missing, &dir.join("x.bin"), &|_, _| ()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

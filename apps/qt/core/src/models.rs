@@ -179,6 +179,36 @@ pub async fn set_thinking(connection: &Connection, thread_id: &str, level: &str)
     Ok(())
 }
 
+/// The next thinking level of the chat's model (`cycle_thinking_level`, omp's Shift+Tab); None when it has none.
+pub async fn cycle_thinking(connection: &Connection, thread_id: &str) -> Result<Option<String>, CallError> {
+    let result = request(connection, thread_id, "cycle_thinking_level", json!({})).await?;
+    Ok(result["level"].as_str().map(str::to_owned))
+}
+
+/// omp's `/` commands for the chat (`get_available_commands`: built-in, skills, prompts, extensions), as listed.
+pub async fn commands(connection: &Connection, thread_id: &str) -> Result<Value, CallError> {
+    let result = request(connection, thread_id, "get_available_commands", json!({})).await?;
+    Ok(result["commands"].clone())
+}
+
+/// A `!` or `$` run in the chat (omp's `bash` with `command`, or with `python` its `python` with `code`): omp runs it
+/// and records it; `excluded` (`!!`, `$$`) keeps it out of the model's context.
+pub async fn run_shell(
+    connection: &Connection,
+    thread_id: &str,
+    python: bool,
+    input: &str,
+    excluded: bool,
+) -> Result<(), CallError> {
+    let (method, mut params) =
+        if python { ("python", json!({ "code": input })) } else { ("bash", json!({ "command": input })) };
+    if excluded {
+        params["excludeFromContext"] = json!(true);
+    }
+    request(connection, thread_id, method, params).await?;
+    Ok(())
+}
+
 /// omp's state of the chat (`get_state`): its model, thinking level, where it continues, whether it works.
 pub async fn chat_state(connection: &Connection, thread_id: &str) -> Result<Value, CallError> {
     request(connection, thread_id, "get_state", json!({})).await
