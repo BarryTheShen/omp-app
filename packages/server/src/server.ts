@@ -10,6 +10,7 @@ import {
   WelcomeFrame as WelcomeFrameSchema,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
+import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
 import type { CarriedLink, CarryLink, RelayHost } from "./browser/edge-relay";
 import {
   type DevicePairing,
@@ -85,6 +86,11 @@ export interface AppServerOptions {
    * relay omp's native host serves there), so no tunnel to this computer is needed. Off without it.
    */
   readonly browserRelay?: Pick<RelayHost, "carry">;
+  /**
+   * The iPhone app's updates over the air (`/app-updates/`, `app-updates/route.ts`): kept in `dir`, served only to paired
+   * devices. Off without it, or without pairing.
+   */
+  readonly appUpdates?: { readonly dir: string };
 }
 
 export interface AppServer {
@@ -439,6 +445,17 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           address: () => options.remote?.origin ?? `http://127.0.0.1:${bunServer.port ?? port}`,
           ...(options.machineOf === undefined ? {} : { machineOf: options.machineOf }),
           ...(options.logger === undefined ? {} : { logger: options.logger }),
+        });
+        if (answer !== undefined) return answer;
+      }
+      if (options.appUpdates !== undefined && devices !== undefined) {
+        if (url.pathname.startsWith(APP_UPDATES_PREFIX) && !hostAllowed(request, policy()))
+          return new Response(null, { status: 403 });
+        const answer = await appUpdatesRoute(request, url, {
+          dir: options.appUpdates.dir,
+          deviceForKey: (key) => devices.store.deviceForKey(key)?.id,
+          origin: (each) =>
+            `${overHttps(each) ? "https" : "http"}://${each.headers.get("host") ?? `127.0.0.1:${bunServer.port ?? port}`}`,
         });
         if (answer !== undefined) return answer;
       }

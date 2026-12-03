@@ -1,0 +1,271 @@
+/**
+ * The iPhone app's updates over the air: its JavaScript bundle and assets, served to the app's `expo-updates` by the
+ * Expo Updates protocol (version 1, https://docs.expo.dev/technical-specs/expo-updates-1/), so a change that needs no new
+ * native code reaches the phone without an install.
+ *
+ * - Only a paired device is answered: the app sends its key in `omp-device-key`, and the manifest tells it to send the
+ *   same with each asset.
+ * - The manifest is signed with the server's own key (RSA-SHA256, key id `main`) when the app expects a signature, which
+ *   the app's build does: it refuses an update that is not signed by the key its certificate names.
+ * - An update is published on the server's own computer, by copying an export into the folder (no upload over the
+ *   network): `<dir>/<runtime version>/<published at, ms>/` with `metadata.json`, `expoConfig.json` and the files
+ *   `metadata.json` names. The newest folder for the app's runtime version is served.
+ */
+import { createHash, createSign, randomBytes } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export const APP_UPDATES_PREFIX = "/app-updates/";
+const MANIFEST_PATH = `${APP_UPDATES_PREFIX}manifest`;
+const ASSETS_PREFIX = `${APP_UPDATES_PREFIX}assets/`;
+/** The header the app sends its device key in, to the manifest and to each asset. */
+export const DEVICE_KEY_HEADER = "omp-device-key";
+/** A runtime version (a fingerprint hash, or a version) or a published-at folder: no separators, no dots first. */
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const PUBLISHED = /^\d{1,16}$/;
+
+export interface AppUpdatesOptions {
+  /** Where updates are kept, and the signing key (`signing/private-key.pem`). */
+  readonly dir: string;
+  /** The paired device a key belongs to, or undefined. */
+  readonly deviceForKey: (key: string) => string | undefined;
+  /** The address the app reached the server at (`https://host`), for the assets' URLs. */
+  readonly origin: (request: Request) => string;
+}
+
+interface Metadata {
+  readonly fileMetadata: Readonly<
+    Record<
+      string,
+      { readonly bundle: string; readonly assets: readonly { path: string; ext: string }[] }
+    >
+  >;
+}
+
+interface Asset {
+  readonly hash: string;
+  readonly key: string;
+  readonly fileExtension: string;
+  readonly contentType: string;
+  readonly url: string;
+}
+
+const NO_STORE = { "Cache-Control": "private, max-age=0" } as const;
+
+const json = (status: number, value: unknown): Response =>
+  Response.json(value, { status, headers: NO_STORE });
+
+/** An Expo Structured Field Value dictionary of strings (`sig="…", keyid="main"`); base64 holds no quote or backslash. */
+const sfvDictionary = (entries: Readonly<Record<string, string>>): string =>
+  Object.entries(entries)
+    .map(([name, value]) => `${name}="${value}"`)
+    .join(", ");
+
+/** The UUID form the protocol wants of a SHA-256 hash in hex: its first 32 digits, grouped. */
+const uuidOf = (hex: string): string =>
+  `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+
+const base64Url = (bytes: Buffer): string =>
+  bytes.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** One `multipart/mixed` body of JSON parts, as the protocol sends a manifest or a directive. */
+function multipart(
+  parts: readonly { name: string; body: string; headers?: Readonly<Record<string, string>> }[],
+): Response {
+  const boundary = `omp-${randomBytes(12).toString("hex")}`;
+  const text = parts
+    .map(({ name, body, headers }) =>
+      [
+        `--${boundary}`,
+        `Content-Disposition: form-data; name="${name}"`,
+        "Content-Type: application/json; charset=utf-8",
+        ...Object.entries(headers ?? {}).map(([header, value]) => `${header}: ${value}`),
+        "",
+        body,
+      ].join("\r\n"),
+    )
+    .join("\r\n");
+  return new Response(`${text}\r\n--${boundary}--\r\n`, {
+    status: 200,
+    headers: {
+      ...NO_STORE,
+      "expo-protocol-version": "1",
+      "expo-sfv-version": "0",
+      "Content-Type": `multipart/mixed; boundary=${boundary}`,
+    },
+  });
+}
+
+/** The newest published folder for a runtime version, or undefined when none is. */
+async function newestUpdate(dir: string, runtime: string): Promise<string | undefined> {
+  const names = await readdir(join(dir, runtime)).catch(() => [] as string[]);
+  const published = names
+    .filter((name) => PUBLISHED.test(name))
+    .sort((a, b) => Number(b) - Number(a));
+  return published[0];
+}
+
+async function readMetadata(folder: string): Promise<{ raw: Buffer; metadata: Metadata }> {
+  const raw = await readFile(join(folder, "metadata.json"));
+  return { raw, metadata: JSON.parse(raw.toString("utf8")) as Metadata };
+}
+
+/** The files an update's metadata names for a platform: its bundle and its assets. */
+function namedFiles(metadata: Metadata, platform: string): readonly string[] | undefined {
+  const files = metadata.fileMetadata[platform];
+  if (files === undefined) return undefined;
+  return [files.bundle, ...files.assets.map((asset) => asset.path)];
+}
+
+/** Each asset's hashes, kept per file: an update's files never change once published. */
+const hashes = new Map<string, { sha256: string; md5: string }>();
+
+async function assetOf(
+  folder: string,
+  file: string,
+  launch: boolean,
+  extension: string,
+  url: string,
+): Promise<Asset> {
+  const path = join(folder, file);
+  let known = hashes.get(path);
+  if (known === undefined) {
+    const bytes = await readFile(path);
+    known = {
+      sha256: base64Url(createHash("sha256").update(bytes).digest()),
+      md5: createHash("md5").update(bytes).digest("hex"),
+    };
+    hashes.set(path, known);
+  }
+  return {
+    hash: known.sha256,
+    key: known.md5,
+    fileExtension: launch ? ".bundle" : `.${extension}`,
+    contentType: launch ? "application/javascript" : Bun.file(path).type,
+    url,
+  };
+}
+
+/** The signature header for a part, when the app asked for one; an error when the server holds no key. */
+async function signatureOf(
+  dir: string,
+  request: Request,
+  body: string,
+): Promise<Readonly<Record<string, string>> | Response> {
+  if (!request.headers.has("expo-expect-signature")) return {};
+  const key = await readFile(join(dir, "signing", "private-key.pem"), "utf8").catch(
+    () => undefined,
+  );
+  if (key === undefined)
+    return json(500, { error: "This server has no key to sign updates with." });
+  const sig = createSign("RSA-SHA256").update(body, "utf8").sign(key, "base64");
+  return { "expo-signature": sfvDictionary({ sig, keyid: "main" }) };
+}
+
+async function directive(dir: string, request: Request, type: string): Promise<Response> {
+  const body = JSON.stringify({ type });
+  const signed = await signatureOf(dir, request, body);
+  if (signed instanceof Response) return signed;
+  return multipart([{ name: "directive", body, headers: signed }]);
+}
+
+async function manifest(
+  request: Request,
+  options: AppUpdatesOptions,
+  key: string,
+): Promise<Response> {
+  if (request.headers.get("expo-protocol-version") !== "1")
+    return json(400, { error: "Only version 1 of the Expo Updates protocol is served." });
+  const platform = request.headers.get("expo-platform") ?? "";
+  if (platform !== "ios" && platform !== "android")
+    return json(400, { error: "Unsupported platform." });
+  const runtime = request.headers.get("expo-runtime-version") ?? "";
+  if (!NAME.test(runtime)) return json(400, { error: "No valid runtime version." });
+
+  const published = await newestUpdate(options.dir, runtime);
+  if (published === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  const folder = join(options.dir, runtime, published);
+  const { raw, metadata } = await readMetadata(folder);
+  const files = metadata.fileMetadata[platform];
+  if (files === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  const id = uuidOf(createHash("sha256").update(raw).digest("hex"));
+  if (request.headers.get("expo-current-update-id") === id)
+    return directive(options.dir, request, "noUpdateAvailable");
+
+  const base = `${options.origin(request)}${ASSETS_PREFIX}${runtime}/${published}/`;
+  const urlOf = (file: string): string =>
+    `${base}${file.split("/").map(encodeURIComponent).join("/")}`;
+  const expoClient = JSON.parse(await readFile(join(folder, "expoConfig.json"), "utf8")) as unknown;
+  const launchAsset = await assetOf(folder, files.bundle, true, "", urlOf(files.bundle));
+  const assets = await Promise.all(
+    files.assets.map((each) => assetOf(folder, each.path, false, each.ext, urlOf(each.path))),
+  );
+  const body = JSON.stringify({
+    id,
+    createdAt: new Date(Number(published)).toISOString(),
+    runtimeVersion: runtime,
+    launchAsset,
+    assets,
+    metadata: {},
+    extra: { expoClient },
+  });
+  const signed = await signatureOf(options.dir, request, body);
+  if (signed instanceof Response) return signed;
+  const assetRequestHeaders = Object.fromEntries(
+    [launchAsset, ...assets].map((each) => [each.key, { [DEVICE_KEY_HEADER]: key }]),
+  );
+  return multipart([
+    { name: "manifest", body, headers: signed },
+    { name: "extensions", body: JSON.stringify({ assetRequestHeaders }) },
+  ]);
+}
+
+/** One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. */
+async function asset(pathname: string, options: AppUpdatesOptions): Promise<Response> {
+  const [runtime, published, ...rest] = pathname.slice(ASSETS_PREFIX.length).split("/");
+  if (
+    runtime === undefined ||
+    published === undefined ||
+    !NAME.test(runtime) ||
+    !PUBLISHED.test(published)
+  )
+    return json(404, { error: "No such update." });
+  let file: string;
+  try {
+    file = rest.map(decodeURIComponent).join("/");
+  } catch {
+    return json(400, { error: "Bad path." });
+  }
+  if (file.split("/").some((part) => part === "" || part === "." || part === ".."))
+    return json(400, { error: "Bad path." });
+  const folder = join(options.dir, runtime, published);
+  const read = await readMetadata(folder).catch(() => undefined);
+  if (read === undefined) return json(404, { error: "No such update." });
+  const named = Object.keys(read.metadata.fileMetadata).some((platform) =>
+    namedFiles(read.metadata, platform)?.includes(file),
+  );
+  if (!named) return json(404, { error: "No such file in this update." });
+  const isBundle = Object.values(read.metadata.fileMetadata).some((files) => files.bundle === file);
+  return new Response(Bun.file(join(folder, file)), {
+    headers: {
+      "Cache-Control": "private, max-age=31536000, immutable",
+      ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
+    },
+  });
+}
+
+/** Answers a request under `/app-updates/`, or undefined for any other path. */
+export async function appUpdatesRoute(
+  request: Request,
+  url: URL,
+  options: AppUpdatesOptions,
+): Promise<Response | undefined> {
+  if (!url.pathname.startsWith(APP_UPDATES_PREFIX)) return undefined;
+  if (request.method !== "GET") return json(405, { error: "Method not allowed." });
+  const key = request.headers.get(DEVICE_KEY_HEADER) ?? "";
+  if (key === "" || options.deviceForKey(key) === undefined)
+    return json(401, { error: "Only a paired device gets the app's updates." });
+  if (url.pathname === MANIFEST_PATH) return manifest(request, options, key);
+  if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(url.pathname, options);
+  return json(404, { error: "Not found." });
+}
