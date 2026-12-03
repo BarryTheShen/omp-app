@@ -332,8 +332,16 @@ function MoreSheet({
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       {/* A modal is its own window: its gestures need a root of their own. */}
       <GestureHandlerRootView style={styles.root}>
-        <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close More">
-          <Pressable style={styles.sheet} onPress={() => undefined}>
+        {/* The dimmed backdrop closes More; it lies behind the sheet, not around it, so the modules stay reachable to
+            VoiceOver (a labelled button around them hides them). */}
+        <View style={styles.scrim}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close More"
+          />
+          <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Modules</Text>
             <Text style={styles.sheetHint}>
               Tap to open · hold and drag onto the bar, or onto another to swap places
@@ -397,8 +405,8 @@ function MoreSheet({
                 </Text>
               </Animated.View>
             ) : null}
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
