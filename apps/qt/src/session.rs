@@ -49,6 +49,20 @@ pub mod qobject {
         #[qproperty(QString, chat_action, cxx_name = "chatAction")]
         /// What omp waits on in the open chat, oldest first, as the card draws it (JSON, `omp_core::asks`).
         #[qproperty(QString, asks)]
+        /// The open chat's model (JSON `{provider, id, name}`), empty before omp names it.
+        #[qproperty(QString, model)]
+        /// The open chat's thinking level ("off", "low", …), empty when the model has none.
+        #[qproperty(QString, thinking)]
+        /// The model menu (JSON: `sections`, `hidden`, each model with `key`, `starred`, `hidden`), empty while read.
+        #[qproperty(QString, model_menu, cxx_name = "modelMenu")]
+        /// The thinking levels omp offers for the chat's model (JSON list), empty while read.
+        #[qproperty(QString, levels)]
+        /// The live model's role (`slow`, `default`, …), empty when it is none of omp's roles.
+        #[qproperty(QString, role)]
+        /// The roles omp switches between, each with its model and level (JSON list of `RoleModel`).
+        #[qproperty(QString, roles)]
+        /// omp's plan mode in the chat (JSON `{enabled, available}`), empty before it is read.
+        #[qproperty(QString, plan)]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -104,6 +118,51 @@ pub mod qobject {
         /// (`restored`), with `current`, what the box holds.
         #[qinvokable]
         fn edit(self: Pin<&mut Session>, entry_id: &QString, current: &QString);
+
+        /// Reads omp's models, its recent ones and the menu's stars and hidden models for the model menu.
+        #[qinvokable]
+        #[cxx_name = "openModelMenu"]
+        fn open_model_menu(self: Pin<&mut Session>);
+
+        /// Shows the models whose name or `provider/id` has every word of `query`.
+        #[qinvokable]
+        #[cxx_name = "findModels"]
+        fn find_models(self: Pin<&mut Session>, query: &QString);
+
+        /// Switches the open chat to a model.
+        #[qinvokable]
+        #[cxx_name = "chooseModel"]
+        fn choose_model(self: Pin<&mut Session>, provider: &QString, id: &QString);
+
+        /// Stars or unstars a model (`provider/id`), on the server for every device.
+        #[qinvokable]
+        #[cxx_name = "starModel"]
+        fn star_model(self: Pin<&mut Session>, key: &QString);
+
+        /// Hides or shows a model in the menu, on the server for every device.
+        #[qinvokable]
+        #[cxx_name = "hideModel"]
+        fn hide_model(self: Pin<&mut Session>, key: &QString);
+
+        /// Reads the thinking levels omp offers for the chat's model.
+        #[qinvokable]
+        #[cxx_name = "readThinkingLevels"]
+        fn read_thinking_levels(self: Pin<&mut Session>);
+
+        /// Sets the chat's thinking level.
+        #[qinvokable]
+        #[cxx_name = "chooseThinking"]
+        fn choose_thinking(self: Pin<&mut Session>, level: &QString);
+
+        /// Switches the chat to a role's model and level (the role as `roles` lists it, JSON).
+        #[qinvokable]
+        #[cxx_name = "chooseRole"]
+        fn choose_role(self: Pin<&mut Session>, role: &QString);
+
+        /// Turns omp's plan mode on or off.
+        #[qinvokable]
+        #[cxx_name = "setPlanMode"]
+        fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -118,6 +177,7 @@ use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
 use omp_core::client::{Connection, Ended};
 use omp_core::follow::{self, Followed, Leaf};
+use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
 use omp_core::keystore::{self, SavedServer};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing, PairingError};
@@ -152,6 +212,8 @@ enum Command {
     Answered(String),
     /// Edit one of your messages; `current` is what the message box holds.
     Edit { entry_id: String, current: String },
+    /// A message typed while a new chat was opening: sent once it is open.
+    Send(String),
 }
 
 #[derive(Default)]
@@ -159,6 +221,36 @@ struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
     chat: Mutex<Option<OpenChat>>,
     folder: Mutex<String>,
+    menu: Mutex<MenuData>,
+}
+
+/// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
+#[derive(Default)]
+struct MenuData {
+    models: Vec<ChatModel>,
+    recent: Vec<String>,
+    preferences: Preferences,
+    query: String,
+}
+
+/// The model menu as QML draws it.
+fn menu_json(data: &MenuData) -> String {
+    let (sections, hidden) =
+        menu_sections(&data.models, &data.recent, &data.preferences.favorites, &data.preferences.hidden, &data.query);
+    let mark = |model: &ChatModel| {
+        let key = model.key();
+        json!({
+            "provider": model.provider, "id": model.id, "name": model.name,
+            "starred": data.preferences.favorites.contains(&key), "hidden": data.preferences.hidden.contains(&key),
+            "key": key,
+        })
+    };
+    let sections: Vec<Value> = sections
+        .iter()
+        .map(|section| json!({ "key": section.key, "heading": section.heading, "models": section.models.iter().map(mark).collect::<Vec<_>>() }))
+        .collect();
+    json!({ "sections": sections, "hidden": hidden.iter().map(mark).collect::<Vec<_>>(), "searching": !data.query.trim().is_empty() })
+        .to_string()
 }
 
 impl Shared {
@@ -183,6 +275,13 @@ pub struct SessionRust {
     loading_older: bool,
     chat_action: QString,
     asks: QString,
+    model: QString,
+    thinking: QString,
+    model_menu: QString,
+    levels: QString,
+    role: QString,
+    roles: QString,
+    plan: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -211,6 +310,12 @@ enum ChatChange {
     LoadingOlder(bool),
     Action(&'static str),
     Asks(String),
+    /// The chat's model (JSON) and thinking level, from omp's state.
+    Model(String, String),
+    /// The live model's role and the roles (JSON), from `get_role_models`.
+    Roles(String, String),
+    /// Plan mode (JSON).
+    Plan(String),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -250,6 +355,15 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::LoadingOlder(loading) => session.as_mut().set_loading_older(loading),
                 ChatChange::Action(action) => session.as_mut().set_chat_action(QString::from(action)),
                 ChatChange::Asks(asks) => session.as_mut().set_asks(QString::from(asks.as_str())),
+                ChatChange::Model(model, thinking) => {
+                    session.as_mut().set_model(QString::from(model.as_str()));
+                    session.as_mut().set_thinking(QString::from(thinking.as_str()));
+                }
+                ChatChange::Roles(role, roles) => {
+                    session.as_mut().set_role(QString::from(role.as_str()));
+                    session.as_mut().set_roles(QString::from(roles.as_str()));
+                }
+                ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
             }
         }
     });
@@ -471,8 +585,18 @@ fn follow_chat(
         if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
             asks.restore(&listed);
         }
-        // Where omp continues: an Edit made before the open moved it back from the file's end.
-        let mut leaf = follow::leaf_at_open(&connection, &thread_id).await;
+        // omp's state: where it continues (an Edit made before the open moved it back from the file's end), and the
+        // chat's model and thinking level for the message box.
+        let omp_state = models::chat_state(&connection, &thread_id).await.unwrap_or(Value::Null);
+        let mut leaf = follow::leaf_of_state(&omp_state);
+        let (roles, plan) =
+            tokio::join!(models::role_models(&connection, &thread_id), models::plan_mode(&connection, &thread_id));
+        apply_chat(
+            &qt,
+            &chats,
+            mine,
+            vec![model_change(&omp_state), roles_change(roles.ok().flatten()), plan_change(plan.ok())],
+        );
         if let (false, Some(file)) = (leaf == Leaf::End, &session_file) {
             if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
                 state.set_window(entries, has_older, false);
@@ -507,6 +631,21 @@ fn follow_chat(
                     state.apply(&event.payload);
                     asks.apply(&event.payload, true);
                     dirty = true;
+                    if models::changes_model(&event.payload) {
+                        let (now, roles) = tokio::join!(
+                            models::chat_state(&connection, &thread_id),
+                            models::role_models(&connection, &thread_id)
+                        );
+                        let mut changes = vec![roles_change(roles.ok().flatten())];
+                        if let Ok(now) = now {
+                            changes.push(model_change(&now));
+                        }
+                        apply_chat(&qt, &chats, mine, changes);
+                    }
+                    if models::changes_plan(&event.payload) {
+                        let plan = models::plan_mode(&connection, &thread_id).await;
+                        apply_chat(&qt, &chats, mine, vec![plan_change(plan.ok())]);
+                    }
                     // An Edit in any window moved where omp continues: the window is read from there. A new turn is
                     // written on at the file's end.
                     if let Some(next) = follow::leaf_change(&event.payload) {
@@ -550,6 +689,13 @@ fn follow_chat(
                         }
                     };
                     match command {
+                        // A message typed while a new chat was opening.
+                        Command::Send(text) => {
+                            if let Err(error) = follow::send(&connection, &thread_id, &text, state.snapshot().working).await {
+                                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+                            }
+                            continue;
+                        }
                         Command::Answered(id) => {
                             dirty |= asks.remove(&id);
                             continue;
@@ -753,6 +899,7 @@ impl qobject::Session {
         self.as_mut().set_has_older(false);
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
+        self.as_mut().clear_controls();
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id, (!file.is_empty()).then_some(file))), None);
     }
@@ -764,16 +911,10 @@ impl qobject::Session {
         }
     }
 
+    /// A new chat, open at once as the web app's New chat is (omp starts, so its model can be picked before the first
+    /// message), in the launch folder.
     pub fn new_chat(mut self: Pin<&mut Self>) {
         let (shared, chats) = self.handles();
-        chats.fetch_add(1, Ordering::SeqCst);
-        if let Some(chat) = shared.chat.lock().unwrap().take() {
-            chat.task.abort();
-            let id = chat.thread_id;
-            if let Some(connection) = shared.connection() {
-                runtime().spawn(async move { follow::close(&connection, &id).await });
-            }
-        }
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_transcript(QString::from("[]"));
         self.as_mut().set_chat_state(QString::from("none"));
@@ -782,6 +923,17 @@ impl qobject::Session {
         self.as_mut().set_has_older(false);
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
+        self.as_mut().clear_controls();
+        follow_chat(self.qt_thread(), shared, chats, None, None);
+    }
+
+    /// The message box's controls before the next chat names its model, role and plan mode.
+    fn clear_controls(mut self: Pin<&mut Self>) {
+        self.as_mut().set_model(QString::default());
+        self.as_mut().set_thinking(QString::default());
+        self.as_mut().set_role(QString::default());
+        self.as_mut().set_roles(QString::from("[]"));
+        self.as_mut().set_plan(QString::default());
     }
 
     pub fn send(mut self: Pin<&mut Self>, text: &QString) {
@@ -790,9 +942,11 @@ impl qobject::Session {
             return;
         }
         let (shared, chats) = self.handles();
-        let open = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.working.load(Ordering::SeqCst)));
+        let open = shared.chat.lock().unwrap().as_ref().map(|chat| {
+            (chat.thread_id.clone(), chat.working.load(Ordering::SeqCst), chat.commands.clone())
+        });
         match open {
-            Some((thread_id, working)) if !thread_id.is_empty() => {
+            Some((thread_id, working, _)) if !thread_id.is_empty() => {
                 let qt = self.qt_thread();
                 let mine = chats.load(Ordering::SeqCst);
                 runtime().spawn(async move {
@@ -804,7 +958,12 @@ impl qobject::Session {
                     }
                 });
             }
-            _ => {
+            // A new chat still opening: the message goes once it is open.
+            Some((_, _, commands)) => {
+                self.as_mut().set_chat_problem(QString::default());
+                let _ = commands.send(Command::Send(text));
+            }
+            None => {
                 self.as_mut().set_chat_problem(QString::default());
                 follow_chat(self.qt_thread(), shared, chats, None, Some(text));
             }
@@ -872,6 +1031,209 @@ impl qobject::Session {
             let _ = chat.commands.send(command);
         }
     }
+
+    /// The open chat's id and the link, for a request of the message box's controls.
+    fn chat_link(&self) -> Option<(String, Arc<Connection>)> {
+        let shared = &self.rust().shared;
+        let thread_id = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone())?;
+        (!thread_id.is_empty()).then_some(())?;
+        Some((thread_id, shared.connection()?))
+    }
+
+    /// Says a control's change failed, in the words the web app's box uses.
+    fn could_not_change(qt: &Qt, chats: &Arc<AtomicU64>, mine: u64, error: impl std::fmt::Display) {
+        apply_chat(qt, chats, mine, vec![ChatChange::Problem(format!("Could not change it: {error}"))]);
+    }
+
+    pub fn open_model_menu(mut self: Pin<&mut Self>) {
+        let shared = Arc::clone(&self.rust().shared);
+        shared.menu.lock().unwrap().query.clear();
+        // The menu shows the list it showed last until the read answers.
+        let shown = menu_json(&shared.menu.lock().unwrap());
+        self.as_mut().set_model_menu(QString::from(shown.as_str()));
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            // omp's roles are read again too: another chat or omp's terminal may have changed them.
+            let (menu, preferences, roles) = tokio::join!(
+                models::model_menu(&connection, &thread_id),
+                models::read_preferences(&connection),
+                models::role_models(&connection, &thread_id)
+            );
+            if let Ok(Some(roles)) = roles {
+                apply_chat(&qt, &chats, mine, vec![roles_change(Some(roles))]);
+            }
+            let text = {
+                let mut data = shared.menu.lock().unwrap();
+                if let Ok((models, recent)) = menu {
+                    data.models = models;
+                    data.recent = recent;
+                }
+                if let Ok(preferences) = preferences {
+                    data.preferences = preferences;
+                }
+                menu_json(&data)
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_model_menu(QString::from(text.as_str()));
+            });
+        });
+    }
+
+    pub fn find_models(self: Pin<&mut Self>, query: &QString) {
+        let text = {
+            let mut data = self.rust().shared.menu.lock().unwrap();
+            data.query = query.to_string();
+            menu_json(&data)
+        };
+        self.set_model_menu(QString::from(text.as_str()));
+    }
+
+    pub fn choose_model(self: Pin<&mut Self>, provider: &QString, id: &QString) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let model = ChatModel { provider: provider.to_string(), id: id.to_string(), name: String::new() };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            match models::set_model(&connection, &thread_id, &model).await {
+                // omp's state names the model and the level the model now has.
+                Ok(_) => match models::chat_state(&connection, &thread_id).await {
+                    Ok(now) => apply_chat(&qt, &chats, mine, vec![model_change(&now)]),
+                    Err(error) => Self::could_not_change(&qt, &chats, mine, error),
+                },
+                Err(error) => Self::could_not_change(&qt, &chats, mine, error),
+            }
+        });
+    }
+
+    pub fn star_model(self: Pin<&mut Self>, key: &QString) {
+        self.mark_model(key.to_string(), true);
+    }
+
+    pub fn hide_model(self: Pin<&mut Self>, key: &QString) {
+        self.mark_model(key.to_string(), false);
+    }
+
+    /// Stars (or hides) a model, or takes it back: shown at once, saved on the server, undone when the server refuses.
+    fn mark_model(mut self: Pin<&mut Self>, key: String, star: bool) {
+        let shared = Arc::clone(&self.rust().shared);
+        let Some(connection) = shared.connection() else { return };
+        let (favorite, hidden, revision, shown) = {
+            let mut data = shared.menu.lock().unwrap();
+            let favorite = star.then(|| !data.preferences.favorites.contains(&key));
+            let hidden = (!star).then(|| !data.preferences.hidden.contains(&key));
+            let (favorites, hiddens) = apply_preference_change(&data.preferences, &key, favorite, hidden);
+            let revision = data.preferences.revision.clone();
+            data.preferences = Preferences { favorites, hidden: hiddens, revision: revision.clone() };
+            (favorite, hidden, revision, menu_json(&data))
+        };
+        self.as_mut().set_model_menu(QString::from(shown.as_str()));
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            let saved = models::change_preference(&connection, &revision, &key, favorite, hidden).await;
+            let failed = saved.as_ref().err().map(ToString::to_string);
+            let now = match saved {
+                Ok(saved) => Some(saved),
+                Err(_) => models::read_preferences(&connection).await.ok(),
+            };
+            let text = {
+                let mut data = shared.menu.lock().unwrap();
+                if let Some(now) = now {
+                    data.preferences = now;
+                }
+                menu_json(&data)
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_model_menu(QString::from(text.as_str()));
+            });
+            if let Some(error) = failed {
+                Self::could_not_change(&qt, &chats, mine, error);
+            }
+        });
+    }
+
+    pub fn read_thinking_levels(mut self: Pin<&mut Self>) {
+        self.as_mut().set_levels(QString::default());
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let levels = models::thinking_levels(&connection, &thread_id).await.unwrap_or_default();
+            let text = json!(levels).to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_levels(QString::from(text.as_str()));
+            });
+        });
+    }
+
+    pub fn choose_thinking(mut self: Pin<&mut Self>, level: &QString) {
+        let level = level.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        // Shown at once; omp's state says it again (or what it kept) once the change is in.
+        self.as_mut().set_thinking(QString::from(level.as_str()));
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            if let Err(error) = models::set_thinking(&connection, &thread_id, &level).await {
+                Self::could_not_change(&qt, &chats, mine, error);
+            }
+            if let Ok(now) = models::chat_state(&connection, &thread_id).await {
+                apply_chat(&qt, &chats, mine, vec![model_change(&now)]);
+            }
+        });
+    }
+
+    pub fn choose_role(self: Pin<&mut Self>, role: &QString) {
+        let Ok(role) = serde_json::from_str::<Value>(&role.to_string()) else { return };
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            if let Err(error) = models::use_role(&connection, &thread_id, &role).await {
+                return Self::could_not_change(&qt, &chats, mine, error);
+            }
+            let (now, roles) =
+                tokio::join!(models::chat_state(&connection, &thread_id), models::role_models(&connection, &thread_id));
+            let mut changes = vec![roles_change(roles.ok().flatten())];
+            if let Ok(now) = now {
+                changes.push(model_change(&now));
+            }
+            apply_chat(&qt, &chats, mine, changes);
+        });
+    }
+
+    pub fn set_plan_mode(self: Pin<&mut Self>, enabled: bool) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            match models::set_plan_mode(&connection, &thread_id, enabled).await {
+                Ok(status) => apply_chat(&qt, &chats, mine, vec![plan_change(Some(status))]),
+                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Plan mode: {error}"))]),
+            }
+        });
+    }
+}
+
+/// The chat's model and thinking level from omp's state (`get_state`).
+fn model_change(state: &Value) -> ChatChange {
+    let model = ChatModel::of(&state["model"]).map(|model| json!(model).to_string()).unwrap_or_default();
+    let thinking = state["thinkingLevel"].as_str().unwrap_or_default().to_owned();
+    ChatChange::Model(model, thinking)
+}
+
+/// The live model's role and the roles (`get_role_models`); none from a server that predates them.
+fn roles_change(roles: Option<Value>) -> ChatChange {
+    let roles = roles.unwrap_or(Value::Null);
+    let current = roles["current"].as_str().unwrap_or_default().to_owned();
+    let list = roles.get("roles").cloned().unwrap_or(json!([]));
+    ChatChange::Roles(current, list.to_string())
+}
+
+/// Plan mode as QML reads it; empty when it could not be read.
+fn plan_change(plan: Option<Value>) -> ChatChange {
+    ChatChange::Plan(plan.map(|plan| plan.to_string()).unwrap_or_default())
 }
 
 #[cfg(test)]

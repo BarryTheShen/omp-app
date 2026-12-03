@@ -97,12 +97,8 @@ pub async fn read_newest(connection: &Connection, session_file: &str, leaf: &Lea
     }
 }
 
-/// Where omp continues at the open (`get_state`); the file's end when omp does not say.
-pub async fn leaf_at_open(connection: &Connection, thread_id: &str) -> Leaf {
-    let state = connection
-        .call(CHAT, "request", json!({ "threadId": thread_id, "method": "get_state", "params": {} }))
-        .await
-        .unwrap_or(Value::Null);
+/// Where omp continues, from its state (`get_state`); the file's end when omp does not say.
+pub fn leaf_of_state(state: &Value) -> Leaf {
     match state.get("leafAtEnd").and_then(Value::as_bool) {
         Some(at_end) => Leaf::of(&state["leafId"], at_end),
         None => Leaf::End,
@@ -246,5 +242,13 @@ mod tests {
         assert_eq!(leaf_change(&json!({ "kind": "event", "event": { "type": "agent_start" } })), Some(Leaf::End));
         assert_eq!(leaf_change(&json!({ "kind": "event", "event": { "type": "agent_end" } })), None);
         assert_eq!(leaf_change(&json!({ "kind": "process", "status": "running" })), None);
+    }
+
+    #[test]
+    fn the_state_names_where_omp_continues() {
+        assert_eq!(leaf_of_state(&json!({ "leafId": "e4", "leafAtEnd": false })), Leaf::At("e4".into()));
+        assert_eq!(leaf_of_state(&json!({ "leafId": "e9", "leafAtEnd": true })), Leaf::End);
+        // A host of before it says nothing of its leaf.
+        assert_eq!(leaf_of_state(&json!({ "model": null })), Leaf::End);
     }
 }

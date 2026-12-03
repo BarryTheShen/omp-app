@@ -37,6 +37,18 @@ Rectangle {
 
     // The clipboard, through a text field of its own (Qt Quick has no clipboard type).
     TextEdit { id: clipboard; visible: false }
+
+    // The web app's keys for the box's controls: Alt+P opens the model menu, Alt+Shift+P turns plan mode on or off.
+    Shortcut {
+        sequences: ["Alt+P"]
+        enabled: view.session.chatId !== ""
+        onActivated: modelChip.clicked()
+    }
+    Shortcut {
+        sequences: ["Alt+Shift+P"]
+        enabled: planChip.status !== null && planChip.status.available === true
+        onActivated: view.session.setPlanMode(!planChip.status.enabled)
+    }
     function copyText(text) {
         clipboard.text = text
         clipboard.selectAll()
@@ -259,8 +271,8 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 color: Theme.t3
                 font.pixelSize: Theme.body
-                text: view.session.chatState === "opening" ? "Opening the chat…"
-                    : view.session.chatId === "" ? "A new chat: write what you want below." : ""
+                text: view.session.chatState === "opening" && view.session.chatId !== "" ? "Opening the chat…"
+                    : "A new chat: write what you want below."
             }
         }
 
@@ -289,31 +301,28 @@ Rectangle {
                 }
             }
 
-            Label {
-                Layout.fillWidth: true
-                visible: view.session.chatProblem !== "" && view.session.chatState === "open"
-                text: view.session.chatProblem
-                color: Theme.bad
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-            }
-
+            // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
+            // thinking level, what went wrong (its status), and Send at its end.
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: Math.min(240, box.implicitHeight + 16)
+                implicitHeight: boxColumn.implicitHeight + 12
                 radius: 14
                 color: Theme.card
                 border.color: box.activeFocus ? Theme.l4 : Theme.l3
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    anchors.leftMargin: 14
-                    spacing: 8
+                ColumnLayout {
+                    id: boxColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    spacing: 2
 
                     ScrollView {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 4
+                        Layout.preferredHeight: Math.min(200, Math.max(30, box.implicitHeight))
                         TextArea {
                             id: box
                             placeholderText: view.session.working ? "Steer the reply…" : "Message omp"
@@ -347,38 +356,58 @@ Rectangle {
                         }
                     }
 
-                    // Send; while omp works it steers the reply, and with nothing typed it is Stop.
-                    Button {
-                        id: sendButton
-                        readonly property bool stops: view.session.working && box.text.trim() === ""
-                        Layout.alignment: Qt.AlignBottom
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        enabled: view.session.state === "connected" && (stops || box.text.trim() !== "")
-                        Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
-                        ToolTip.visible: hovered
-                        ToolTip.text: stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
-                        onClicked: {
-                            if (!enabled) return
-                            if (stops) {
-                                view.session.stop(box.text)
-                                return
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        ModelChip { id: modelChip; session: view.session }
+                        ThinkingChip { session: view.session }
+                        PlanChip { id: planChip; session: view.session }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            visible: view.session.chatState === "open"
+                            text: view.session.chatProblem
+                            color: Theme.bad
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            ToolTip.visible: problemHover.hovered && truncated
+                            ToolTip.text: text
+                            HoverHandler { id: problemHover }
+                        }
+                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" }
+
+                        // Send; while omp works it steers the reply, and with nothing typed it is Stop.
+                        Button {
+                            id: sendButton
+                            readonly property bool stops: view.session.working && box.text.trim() === ""
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            enabled: view.session.state === "connected" && (stops || box.text.trim() !== "")
+                            Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
+                            ToolTip.visible: hovered
+                            ToolTip.text: stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
+                            onClicked: {
+                                if (!enabled) return
+                                if (stops) {
+                                    view.session.stop(box.text)
+                                    return
+                                }
+                                view.session.send(box.text)
+                                box.text = ""
+                                transcript.follow = true
                             }
-                            view.session.send(box.text)
-                            box.text = ""
-                            transcript.follow = true
-                        }
-                        contentItem: Label {
-                            text: sendButton.stops ? "■" : "↑"
-                            color: sendButton.enabled ? "#ffffff" : Theme.t3
-                            font.pixelSize: sendButton.stops ? 12 : 16
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: 16
-                            color: !sendButton.enabled ? Theme.chip : sendButton.stops ? Theme.t2 : Theme.accentFill
+                            contentItem: Label {
+                                text: sendButton.stops ? "■" : "↑"
+                                color: sendButton.enabled ? "#ffffff" : Theme.t3
+                                font.pixelSize: sendButton.stops ? 12 : 16
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: 16
+                                color: !sendButton.enabled ? Theme.chip : sendButton.stops ? Theme.t2 : Theme.accentFill
+                            }
                         }
                     }
                 }

@@ -1,0 +1,318 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// The chat's model as a chip under the message box; it opens the model menu, as the web app's (`ModelPicker.tsx`): a
+// search; omp's roles when there are two or more (a pick switches the chat to the role's model and level); the starred
+// models (Favorites); the ones omp used most recently (Recent); then each provider's models; the hidden ones folded
+// away at the end. A star or a hide is the server's, so every device lists the models alike. The arrow keys move
+// through the rows and Enter picks one, Alt+S stars and Alt+H hides the model the keys are on; the search keeps the
+// caret. A model that is a role's other than `default` shows with the role: "slow · Claude Opus".
+ToolButton {
+    id: chip
+    required property var session
+    readonly property var model: {
+        try {
+            return session.model === "" ? null : JSON.parse(session.model)
+        } catch (error) {
+            return null
+        }
+    }
+    // The menu's listing (Qt's buttons have a `menu` of their own).
+    readonly property var listing: {
+        try {
+            return session.modelMenu === "" ? null : JSON.parse(session.modelMenu)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property var roles: {
+        try {
+            return session.roles === "" ? [] : JSON.parse(session.roles)
+        } catch (error) {
+            return []
+        }
+    }
+    readonly property string named: model !== null && session.role !== "" && session.role !== "default" ? session.role : ""
+    property bool showHidden: false
+    // Which row the arrow keys are on, among the rows that can be picked (Qt's buttons have a `highlighted` of their own).
+    property int cursorRow: 0
+
+    // The menu's rows in order: the roles, each section's heading and models, then Hidden (its fold and, opened or
+    // searched, its models).
+    readonly property var rows: {
+        if (listing === null) return []
+        const out = []
+        // With one role there is nothing to switch to; a search looks for models.
+        if (roles.length > 1 && !listing.searching) {
+            out.push({ kind: "heading", text: "Roles" })
+            for (const role of roles) out.push({ kind: "role", role: role })
+        }
+        for (const section of listing.sections) {
+            out.push({ kind: "heading", text: section.heading })
+            for (const item of section.models) out.push({ kind: "model", model: item })
+        }
+        if (listing.hidden.length > 0) {
+            out.push({ kind: "heading", text: "Hidden" })
+            if (!listing.searching) out.push({ kind: "fold", count: listing.hidden.length })
+            if (showHidden || listing.searching)
+                for (const item of listing.hidden) out.push({ kind: "model", model: item })
+        }
+        return out
+    }
+    readonly property var pickable: rows.map((row, index) => row.kind === "heading" ? -1 : index).filter((index) => index >= 0)
+    readonly property var cursorItem: rows[pickable[cursorRow]]
+
+    enabled: session.chatId !== ""
+    implicitHeight: 28
+    leftPadding: 8
+    rightPadding: 8
+    Accessible.name: "Model: " + (model ? model.name : "none") + (named === "" ? "" : " (" + named + ")")
+    ToolTip.visible: hovered && !popup.visible
+    ToolTip.text: "Model  Alt+P"
+    contentItem: Label {
+        text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model") + "  ▾"
+        color: chip.hovered ? Theme.t1 : Theme.t2
+        font.pixelSize: 12
+        elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter
+    }
+    background: Rectangle { radius: 6; color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
+    onClicked: popup.visible ? popup.close() : popup.open()
+
+    function pick(row) {
+        if (row === undefined) return
+        if (row.kind === "fold") {
+            showHidden = !showHidden
+            return
+        }
+        popup.close()
+        if (row.kind === "role") session.chooseRole(JSON.stringify(row.role))
+        else session.chooseModel(row.model.provider, row.model.id)
+    }
+
+    Popup {
+        id: popup
+        y: -height - 6
+        width: 384
+        height: Math.min(460, column.implicitHeight + 2)
+        padding: 0
+        onOpened: {
+            chip.showHidden = false
+            chip.cursorRow = 0
+            search.text = ""
+            chip.session.openModelMenu()
+            search.forceActiveFocus()
+        }
+        background: Rectangle { radius: 10; color: Theme.card; border.color: Theme.l3 }
+
+        ColumnLayout {
+            id: column
+            anchors.fill: parent
+            spacing: 0
+            TextField {
+                id: search
+                Layout.fillWidth: true
+                Layout.margins: 8
+                placeholderText: "Find a model"
+                Accessible.name: "Find a model"
+                color: Theme.t1
+                placeholderTextColor: Theme.t3
+                font.pixelSize: 13
+                background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: search.activeFocus ? Theme.accent : Theme.l3 }
+                onTextEdited: {
+                    chip.cursorRow = 0
+                    chip.session.findModels(text)
+                }
+                Keys.onDownPressed: chip.cursorRow = Math.min(chip.pickable.length - 1, chip.cursorRow + 1)
+                Keys.onUpPressed: chip.cursorRow = Math.max(0, chip.cursorRow - 1)
+                Keys.onReturnPressed: chip.pick(chip.cursorItem)
+                Keys.onEscapePressed: popup.close()
+                // Alt+S stars and Alt+H hides the model the keys are on; Alt+P closes the menu, as it opened it.
+                Keys.onPressed: (event) => {
+                    if (!(event.modifiers & Qt.AltModifier)) return
+                    const row = chip.cursorItem
+                    if (event.key === Qt.Key_P) {
+                        popup.close()
+                        event.accepted = true
+                    } else if (row !== undefined && row.kind === "model" && event.key === Qt.Key_S) {
+                        chip.session.starModel(row.model.key)
+                        event.accepted = true
+                    } else if (row !== undefined && row.kind === "model" && event.key === Qt.Key_H) {
+                        chip.session.hideModel(row.model.key)
+                        event.accepted = true
+                    }
+                }
+            }
+            Label {
+                Layout.leftMargin: 14
+                Layout.bottomMargin: 8
+                visible: chip.listing === null || chip.rows.length === 0
+                text: chip.listing === null ? "Loading models…" : "No model matches."
+                color: Theme.t3
+                font.pixelSize: 12
+            }
+            ListView {
+                id: list
+                Layout.fillWidth: true
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
+                Layout.preferredHeight: Math.min(360, contentHeight)
+                clip: true
+                model: chip.rows
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
+                currentIndex: chip.pickable[chip.cursorRow] ?? -1
+                highlightFollowsCurrentItem: false
+                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+                delegate: Loader {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    sourceComponent: modelData.kind === "heading" ? heading
+                                   : modelData.kind === "fold" ? fold
+                                   : modelData.kind === "role" ? roleRow : modelRow
+                    property var row: modelData
+                    property bool lit: chip.pickable[chip.cursorRow] === index
+                }
+            }
+            // The foot: the keys for stars and hidden models, which are kept on every device.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                implicitHeight: 28
+                color: "transparent"
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.l2 }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 12
+                    text: "Alt+S star · Alt+H hide · kept on every device"
+                    color: Theme.t3
+                    font.pixelSize: 11
+                }
+            }
+        }
+    }
+
+    Component {
+        id: heading
+        Label {
+            readonly property var row: parent ? parent.row : ({})
+            topPadding: 8
+            bottomPadding: 2
+            leftPadding: 8
+            text: row.text
+            color: Theme.t3
+            font.pixelSize: 11
+            font.weight: Font.Medium
+        }
+    }
+    Component {
+        id: fold
+        Rectangle {
+            readonly property var row: parent ? parent.row : ({})
+            readonly property bool lit: parent ? parent.lit : false
+            implicitHeight: 30
+            radius: 6
+            color: lit || foldHover.hovered ? Theme.l2 : "transparent"
+            Accessible.role: Accessible.MenuItem
+            HoverHandler { id: foldHover }
+            TapHandler { onTapped: chip.pick(row) }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                x: 8
+                text: (chip.showHidden ? "▾  Fold them away" : "▸  Show " + row.count + " hidden " + (row.count === 1 ? "model" : "models"))
+                color: Theme.t3
+                font.pixelSize: 12
+            }
+        }
+    }
+    // A role: its name, its model and the level it names.
+    Component {
+        id: roleRow
+        Rectangle {
+            id: roleItem
+            readonly property var row: parent ? parent.row : ({})
+            readonly property bool lit: parent ? parent.lit : false
+            readonly property var role: row.role
+            implicitHeight: 30
+            radius: 6
+            color: lit || roleHover.hovered ? Theme.l2 : "transparent"
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: role.role + ": " + role.name
+            HoverHandler { id: roleHover }
+            TapHandler { onTapped: chip.pick(roleItem.row) }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 6
+                Label { Layout.preferredWidth: 12; text: roleItem.role.role === chip.session.role ? "✓" : ""; color: Theme.accent; font.pixelSize: 12 }
+                Label { Layout.preferredWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: 13; elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: 13; elide: Text.ElideRight }
+                Label { visible: roleItem.role.thinkingLevel !== null; text: roleItem.role.thinkingLevel || ""; color: Theme.t3; font.pixelSize: 11 }
+            }
+        }
+    }
+    Component {
+        id: modelRow
+        Rectangle {
+            id: item
+            readonly property var row: parent ? parent.row : ({})
+            readonly property bool lit: parent ? parent.lit : false
+            readonly property var entry: row.model
+            readonly property bool current: chip.model !== null && chip.model.provider === entry.provider && chip.model.id === entry.id
+            implicitHeight: 30
+            radius: 6
+            color: lit || itemHover.hovered ? Theme.l2 : "transparent"
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: entry.name
+            HoverHandler { id: itemHover }
+            TapHandler { onTapped: chip.pick(item.row) }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 4
+                spacing: 6
+                Label { Layout.preferredWidth: 12; text: item.current ? "✓" : ""; color: Theme.accent; font.pixelSize: 12 }
+                Label {
+                    Layout.fillWidth: true
+                    text: item.entry.name || item.entry.id
+                    color: item.entry.hidden ? Theme.t3 : Theme.t1
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+                // Star and hide, on the server for every device; shown on the row the pointer or the keys are on (a
+                // star always shows).
+                ToolButton {
+                    visible: itemHover.hovered || item.lit || item.entry.starred
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    Accessible.name: item.entry.starred ? "Unstar" : "Star"
+                    contentItem: Label {
+                        text: item.entry.starred ? "★" : "☆"
+                        color: item.entry.starred ? Theme.warn : Theme.t3
+                        font.pixelSize: 13
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: null
+                    onClicked: chip.session.starModel(item.entry.key)
+                }
+                ToolButton {
+                    visible: itemHover.hovered || item.lit
+                    implicitHeight: 24
+                    Accessible.name: item.entry.hidden ? "Show in the list" : "Hide from the list"
+                    contentItem: Label {
+                        text: item.entry.hidden ? "Show" : "Hide"
+                        color: Theme.t3
+                        font.pixelSize: 11
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: null
+                    onClicked: chip.session.hideModel(item.entry.key)
+                }
+            }
+        }
+    }
+}

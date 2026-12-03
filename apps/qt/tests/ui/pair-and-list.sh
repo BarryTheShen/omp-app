@@ -61,6 +61,30 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 6
   shot 4c-sent-again
+  # The model menu, from the chip under the text (Alt+P opens it too): the fake server has several models.
+  xdotool mousemove 400 762 click 1
+  sleep 3
+  shot 4d-model-menu
+  # Found by its name and picked with Enter: the chip names Claude Fable 5 once omp took it.
+  xdotool type --delay 30 "fable"
+  sleep 1
+  shot 4d2-model-search
+  xdotool key Return
+  sleep 3
+  shot 4e-model-chosen
+  # The thinking levels omp offers for it.
+  xdotool mousemove 520 752 click 1
+  sleep 2
+  shot 4f-thinking-levels
+  xdotool key Escape
+  sleep 0.5
+  # Plan mode on with Alt+Shift+P (its chip shows while it is on), then off again.
+  xdotool mousemove 700 400 click 1
+  xdotool key alt+shift+p
+  sleep 2
+  shot 4g-plan-on
+  xdotool key alt+shift+p
+  sleep 2
   # The first row of the chat list, the chat just made: opened again from its file.
   xdotool key ctrl+n
   sleep 1

@@ -1,0 +1,32 @@
+import QtQuick
+import QtQuick.Controls
+
+// omp's plan mode in the message box, as the web app's on a computer (`plan/PlanChip.tsx`): shown only while it is on,
+// pressed, so it can be seen and turned off; Alt+Shift+P turns it on or off. Shown only where omp offers plan mode.
+ToolButton {
+    id: chip
+    required property var session
+    readonly property var status: {
+        try {
+            return session.plan === "" ? null : JSON.parse(session.plan)
+        } catch (error) {
+            return null
+        }
+    }
+    visible: status !== null && status.available === true && status.enabled === true
+    implicitHeight: 28
+    leftPadding: 8
+    rightPadding: 8
+    Accessible.name: "Plan"
+    Accessible.checked: true
+    ToolTip.visible: hovered
+    ToolTip.text: "Plan mode is on: omp plans and changes nothing until you approve.  Alt+Shift+P"
+    contentItem: Label {
+        text: "◈  Plan"
+        color: Theme.t1
+        font.pixelSize: 12
+        verticalAlignment: Text.AlignVCenter
+    }
+    background: Rectangle { radius: 6; color: chip.hovered ? Theme.l3 : Theme.l2 }
+    onClicked: session.setPlanMode(false)
+}

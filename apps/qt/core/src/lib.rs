@@ -10,6 +10,7 @@ pub mod chat;
 pub mod client;
 pub mod follow;
 pub mod keystore;
+pub mod models;
 pub mod origin;
 pub mod open_failure;
 pub mod pairing;
