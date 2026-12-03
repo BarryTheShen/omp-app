@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import {
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
+  WORK_THREAD_TITLE_MAX,
   WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
   type WorkThreadEntry,
@@ -11,6 +12,7 @@ import {
   type WorkThreadKind,
   type WorkThreadLink,
   type WorkThreadProgress,
+  type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
   WorkThreadsPort,
@@ -31,6 +33,8 @@ import {
   MessageCircleQuestionMark,
   Newspaper,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Sparkles,
   Tag,
@@ -261,6 +265,9 @@ export function WorkbenchPanel({
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
   const stops = omp.length + (plan === null ? 0 : 1);
+  // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
+  const [rowProblem, setRowProblem] = useState<string | null>(null);
+  const [edits] = useState(() => threadEdits(client, setRowProblem));
   // Another chat focused: its own Workbench, from its list (React's way of resetting state for a new prop).
   const [shownFor, setShownFor] = useState(here);
   if (shownFor !== here) {
@@ -337,6 +344,11 @@ export function WorkbenchPanel({
       <WorkbenchSearch text={searchText} onText={setSearchText} threads={own} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {stopsShown && <ChatStops controller={chat} />}
+        {rowProblem !== null && (
+          <p role="alert" className="px-3 py-1 text-xs text-bad-ink">
+            {rowProblem}
+          </p>
+        )}
         {shown.length === 0 && (!stopsShown || stops === 0) ? (
           <p className="px-3 py-2 text-sm text-t3">
             {searching
@@ -355,6 +367,7 @@ export function WorkbenchPanel({
                   subs={subsOf(list.threads, thread.id)}
                   partOf={titleOf(list.threads, thread.parent)}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
+                  edits={edits}
                 />
               </li>
             ))}
@@ -496,11 +509,39 @@ function ProgressBar({ thread }: { readonly thread: WorkThreadSummary }): ReactN
   );
 }
 
+/** What a row of the list changes without opening its thread: the person's pin, name, kind and open or closed. */
+export interface ThreadEdits {
+  readonly pin: (id: WorkThreadId, pinned: boolean) => void;
+  readonly rename: (id: WorkThreadId, title: string) => void;
+  readonly setKind: (id: WorkThreadId, kind: WorkThreadSortedKind) => void;
+  readonly setState: (id: WorkThreadId, state: WorkThreadState) => void;
+}
+
+/** A list's edits through the server; a refusal is said through `onProblem`, and the list shows what the server kept. */
+export function threadEdits(client: AppClient, onProblem: (words: string) => void): ThreadEdits {
+  const port = () => client.port(WorkThreadsPort);
+  const run = (change: () => Promise<unknown>) => {
+    change().catch((failure: unknown) => onProblem(failureText(failure)));
+  };
+  return {
+    pin: (id, pinned) => run(() => port().setPinned({ id, pinned })),
+    rename: (id, title) => run(() => port().setTitle({ id, title })),
+    setKind: (id, kind) => run(() => port().setKind({ id, kind })),
+    setState: (id, state) => run(() => port().setState({ id, state })),
+  };
+}
+
+/** A row's small action button: its mark in t3, a fill on hover (the chat list's row buttons). */
+const ROW_ACTION =
+  "grid size-6 shrink-0 place-items-center rounded-sm text-t3 outline-none hover:bg-l2 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring";
+
 /**
  * A thread in the list: its kind's mark, lit amber while it waits on you and in the accent while its chat added something
- * since you read it (`litOf`), its title and how long ago it moved; under them what waits on you (its unanswered
- * questions) or how far it is, how many of its sub-threads are closed, and its latest words. A sub-thread sits indented
- * under its parent (`under`); one listed apart from it names it ("Part of …").
+ * since you read it (`litOf`), its title and how long ago it moved (a pin before it when pinned); under them what waits
+ * on you (its unanswered questions) or how far it is, how many of its sub-threads are closed, and its latest words. A
+ * sub-thread sits indented under its parent (`under`); one listed apart from it names it ("Part of …"). With `edits`,
+ * hovering or focusing the row shows its actions in place of the time: pin, rename (the title becomes a field), its
+ * kind and close or reopen, without opening the thread.
  */
 export function ThreadRow({
   thread,
@@ -508,6 +549,7 @@ export function ThreadRow({
   under = false,
   subs,
   partOf = null,
+  edits,
 }: {
   readonly thread: WorkThreadSummary;
   readonly onOpen: () => void;
@@ -517,72 +559,206 @@ export function ThreadRow({
   readonly subs?: { readonly total: number; readonly closed: number };
   /** Its parent's title, when it is a sub-thread. */
   readonly partOf?: string | null;
+  /** The row's own actions; none: the row only opens its thread. */
+  readonly edits?: ThreadEdits;
 }): ReactNode {
   const now = useMinute();
+  const [renaming, setRenaming] = useState(false);
   const waiting = waitsOnYou(thread);
   const fresh = isNew(thread);
   const lit = litOf(waiting, fresh);
+  const pinned = thread.pinnedAt !== undefined;
   const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
   const waits = waiting ? `, waiting on you: ${questions}` : "";
   const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
+  const editable = edits !== undefined && thread.kind !== "briefing";
   return (
-    <button
-      type="button"
-      aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${waits}${fresh ? ", new since you read it" : ""}${parentSaid}`}
-      title={thread.title}
-      onClick={onOpen}
-      className={`flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5 ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""} ${under ? "ml-4 w-[calc(100%-1rem)] border-l border-l2" : ""}`}
+    <div
+      className={`group/row relative rounded-md ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""} ${under ? "ml-4 w-[calc(100%-1rem)] border-l border-l2" : ""}`}
     >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span
-          data-lit={lit}
-          className={`flex shrink-0 ${litColor(lit, "text-t3")}`}
-          title={`${kindLabel(thread.kind)}${lit === "waits" ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}`}
+      {renaming && editable ? (
+        <RowRename
+          title={thread.title}
+          onDone={(title) => {
+            setRenaming(false);
+            if (title !== null) edits.rename(thread.id, title);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${fresh ? ", new since you read it" : ""}${parentSaid}`}
+          title={thread.title}
+          onClick={onOpen}
+          className="flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5"
         >
-          <KindMark kind={thread.kind} />
-        </span>
-        <span
-          className={`min-w-0 flex-1 truncate text-[0.8125rem] text-t1 ${fresh ? "font-semibold" : "font-medium"}`}
-        >
-          {thread.title}
-        </span>
-        <time
-          dateTime={new Date(thread.updatedAt).toISOString()}
-          title={WHEN.format(thread.updatedAt)}
-          className="shrink-0 text-xs text-t3 tabular-nums"
-        >
-          {sinceText(thread.updatedAt, now)}
-        </time>
-      </span>
-      {(waiting || thread.progress !== null) && (
-        <span className="flex min-w-0 items-center gap-2 pl-5 text-xs">
-          {waiting && (
-            <span className="shrink-0 rounded-full bg-warn/15 px-1.5 font-medium text-warn-ink">
-              {questions} for you
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              data-lit={lit}
+              className={`flex shrink-0 ${litColor(lit, "text-t3")}`}
+              title={`${kindLabel(thread.kind)}${lit === "waits" ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}`}
+            >
+              <KindMark kind={thread.kind} />
+            </span>
+            <span
+              className={`min-w-0 flex-1 truncate text-[0.8125rem] text-t1 ${fresh ? "font-semibold" : "font-medium"}`}
+            >
+              {thread.title}
+            </span>
+            {pinned && <Pin aria-hidden className="size-3 shrink-0 fill-current text-t3" />}
+            <time
+              dateTime={new Date(thread.updatedAt).toISOString()}
+              title={WHEN.format(thread.updatedAt)}
+              className={`shrink-0 text-xs text-t3 tabular-nums ${edits !== undefined ? "group-focus-within/row:invisible group-hover/row:invisible" : ""}`}
+            >
+              {sinceText(thread.updatedAt, now)}
+            </time>
+          </span>
+          {(waiting || thread.progress !== null) && (
+            <span className="flex min-w-0 items-center gap-2 pl-5 text-xs">
+              {waiting && (
+                <span className="shrink-0 rounded-full bg-warn/15 px-1.5 font-medium text-warn-ink">
+                  {questions} for you
+                </span>
+              )}
+              {thread.progress !== null && (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-t3">
+                  <span className="shrink-0 tabular-nums">
+                    {thread.progress.done}/{thread.progress.total}
+                  </span>
+                  <ProgressBar thread={thread} />
+                </span>
+              )}
             </span>
           )}
-          {thread.progress !== null && (
-            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-t3">
-              <span className="shrink-0 tabular-nums">
-                {thread.progress.done}/{thread.progress.total}
-              </span>
-              <ProgressBar thread={thread} />
+          {subs !== undefined && subs.total > 0 && (
+            <span className="pl-5 text-xs text-t3">
+              {subs.closed}/{subs.total} sub-thread{subs.total === 1 ? "" : "s"} closed
             </span>
           )}
+          {partOf !== null && !under && (
+            <span className="line-clamp-1 pl-5 text-xs text-t3">Part of {partOf}</span>
+          )}
+          {thread.last !== null && (
+            <span className="line-clamp-1 pl-5 text-xs text-t3">{thread.last.text}</span>
+          )}
+        </button>
+      )}
+      {edits !== undefined && !renaming && (
+        // Hidden (not only see-through) until the row is hovered or focused: a click where the time shows opens the
+        // thread, and Tab from the row reaches the actions.
+        <span className="invisible absolute top-1.5 right-1 flex items-center gap-0.5 rounded-md bg-panel group-focus-within/row:visible group-hover/row:visible">
+          <button
+            type="button"
+            className={ROW_ACTION}
+            aria-label={pinned ? `Unpin ${thread.title}` : `Pin ${thread.title}`}
+            title={pinned ? "Unpin" : "Pin to the top"}
+            onClick={() => edits.pin(thread.id, !pinned)}
+          >
+            {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+          </button>
+          {editable && (
+            <button
+              type="button"
+              className={ROW_ACTION}
+              aria-label={`Rename ${thread.title}`}
+              title="Rename"
+              onClick={() => setRenaming(true)}
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+          {editable && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    className={ROW_ACTION}
+                    aria-label={`Kind of ${thread.title}: ${kindLabel(thread.kind)}`}
+                    title="Kind"
+                  />
+                }
+              >
+                <KindMark kind={thread.kind} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-36">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Kind</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={thread.kind}
+                    onValueChange={(next: unknown) => {
+                      const picked = SORTED_KINDS.find((one) => one === next);
+                      if (picked !== undefined && picked !== thread.kind)
+                        edits.setKind(thread.id, picked);
+                    }}
+                  >
+                    {SORTED_KINDS.map((kind) => (
+                      <DropdownMenuRadioItem key={kind} value={kind}>
+                        <KindMark kind={kind} />
+                        {kindLabel(kind)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <button
+            type="button"
+            className={ROW_ACTION}
+            aria-label={
+              thread.state === "open" ? `Close ${thread.title}` : `Reopen ${thread.title}`
+            }
+            title={thread.state === "open" ? "Close" : "Reopen"}
+            onClick={() => edits.setState(thread.id, thread.state === "open" ? "closed" : "open")}
+          >
+            {thread.state === "open" ? (
+              <CircleCheck className="size-3.5" />
+            ) : (
+              <CircleDot className="size-3.5" />
+            )}
+          </button>
         </span>
       )}
-      {subs !== undefined && subs.total > 0 && (
-        <span className="pl-5 text-xs text-t3">
-          {subs.closed}/{subs.total} sub-thread{subs.total === 1 ? "" : "s"} closed
-        </span>
-      )}
-      {partOf !== null && !under && (
-        <span className="line-clamp-1 pl-5 text-xs text-t3">Part of {partOf}</span>
-      )}
-      {thread.last !== null && (
-        <span className="line-clamp-1 pl-5 text-xs text-t3">{thread.last.text}</span>
-      )}
-    </button>
+    </div>
+  );
+}
+
+/**
+ * A row's title as a field, renaming the thread in place: Enter or leaving it keeps the name (null when empty or
+ * unchanged), Escape keeps the old one.
+ */
+function RowRename({
+  title,
+  onDone,
+}: {
+  readonly title: string;
+  readonly onDone: (title: string | null) => void;
+}): ReactNode {
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    const next = value?.trim() ?? "";
+    onDone(next === "" || next === title ? null : next);
+  };
+  return (
+    <div className="flex items-center gap-1.5 px-2 py-1.5">
+      <Input
+        autoFocus
+        defaultValue={title}
+        maxLength={WORK_THREAD_TITLE_MAX}
+        aria-label="Thread name"
+        className="h-7 text-[0.8125rem]"
+        onFocus={(event) => event.currentTarget.select()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") finish(event.currentTarget.value);
+          else if (event.key === "Escape") finish(null);
+        }}
+        onBlur={(event) => finish(event.currentTarget.value)}
+      />
+    </div>
   );
 }
 

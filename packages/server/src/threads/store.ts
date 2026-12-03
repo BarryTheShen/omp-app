@@ -39,6 +39,8 @@ const BRIEFING = "briefing.json";
 /** When the person last read each thread (`seen`), beside them as well: one time per thread id. */
 const SEEN = "seen.json";
 const Seen = z.record(z.string(), z.number());
+/** When the person pinned each pinned thread (`setPinned`), beside them too: one time per pinned thread id. */
+const PINS = "pins.json";
 /** How much of the latest words a row shows. */
 const LAST_TEXT_MAX = 160;
 
@@ -310,6 +312,7 @@ export class WorkThreadStore {
   #mainChat: ThreadId | null = null;
   #briefing: WorkBriefing | null = null;
   readonly #seen = new Map<WorkThreadId, number>();
+  readonly #pins = new Map<WorkThreadId, number>();
 
   private constructor(folder: string, options: WorkThreadStoreOptions) {
     this.folder = folder;
@@ -350,6 +353,7 @@ export class WorkThreadStore {
       }
     }
     await store.#loadSeen();
+    await store.#loadPins();
     return store;
   }
 
@@ -393,6 +397,26 @@ export class WorkThreadStore {
       this.#seen.set(id, time);
       await this.#writeSeen();
       kept.summary = { ...kept.summary, seenAt: time };
+      this.#tell(kept.summary);
+      return kept.summary;
+    });
+  }
+
+  /** The person pins a thread to the top of its list, or unpins it: kept for every device, and told as a change. */
+  setPinned(id: WorkThreadId, pinned: boolean): Promise<WorkThreadSummary> {
+    return this.#serial(async () => {
+      const kept = this.#threads.get(id);
+      if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      if (pinned === this.#pins.has(id)) return kept.summary;
+      if (pinned) this.#pins.set(id, this.#now());
+      else this.#pins.delete(id);
+      await writeFileAtomic(
+        join(this.folder, PINS),
+        `${JSON.stringify(Object.fromEntries(this.#pins))}\n`,
+      );
+      const { pinnedAt: _was, ...rest } = kept.summary;
+      const at = this.#pins.get(id);
+      kept.summary = at === undefined ? rest : { ...rest, pinnedAt: at };
       this.#tell(kept.summary);
       return kept.summary;
     });
@@ -651,6 +675,25 @@ export class WorkThreadStore {
     for (const [id, time] of this.#seen) {
       const kept = this.#threads.get(id);
       if (kept !== undefined) kept.summary = { ...kept.summary, seenAt: time };
+    }
+  }
+
+  /** The pinned threads; a file it cannot read pins none. A pin of a thread that is gone is left out. */
+  async #loadPins(): Promise<void> {
+    const text = await readFile(join(this.folder, PINS), "utf8").catch(() => null);
+    if (text === null) return;
+    try {
+      const read = Seen.safeParse(JSON.parse(text));
+      if (!read.success) return;
+      for (const [id, time] of Object.entries(read.data)) {
+        const thread = WorkThreadId.safeParse(id);
+        const kept = thread.success ? this.#threads.get(thread.data) : undefined;
+        if (!thread.success || kept === undefined) continue;
+        this.#pins.set(thread.data, time);
+        kept.summary = { ...kept.summary, pinnedAt: time };
+      }
+    } catch {
+      // A file it cannot read: nothing pinned.
     }
   }
 
