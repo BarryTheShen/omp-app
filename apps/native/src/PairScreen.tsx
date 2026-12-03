@@ -136,9 +136,12 @@ export function PairScreen({
       <Text style={styles.title}>Pair with your omp app server</Text>
       {step.kind === "address" || step.kind === "asking" ? (
         <>
+          {/* The field keeps its own text, as the code's does: a controlled field drops keys typed while the app is busy
+            starting (only "h" of an address arrived, 2026-12-03). Coming back from the code step, it starts with the
+            address typed before. */}
           <TextInput
             style={styles.field}
-            value={address}
+            defaultValue={address}
             onChangeText={setAddress}
             placeholder="https://your-server"
             placeholderTextColor={colors.muted}
