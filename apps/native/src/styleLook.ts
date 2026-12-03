@@ -19,9 +19,6 @@ export interface StyleLook {
   readonly userMark: string | null;
   /** The agent's prose (`.tr-row--assistant .tr-md`). */
   readonly prose: TextStyle;
-  /** The message box (`.composer-box`): its corners and shadow, and its words. */
-  readonly box: ViewStyle;
-  readonly boxText: TextStyle;
 }
 
 const SERIF = "Georgia";
@@ -45,8 +42,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: false,
     userMark: null,
     prose: {},
-    box: {},
-    boxText: {},
   },
   // A serif reading column; your turn a quotation in the margin; tool calls quiet notes.
   paper: {
@@ -67,8 +62,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: true,
     userMark: null,
     prose: { fontFamily: SERIF, fontSize: 17.5, lineHeight: 29 },
-    box: { borderRadius: 24, shadowOpacity: 0.08, shadowRadius: 18 },
-    boxText: {},
   },
   // Dense and neutral: hairlines instead of cards; your turn a ruled line at the left.
   console: {
@@ -94,8 +87,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: true,
     userMark: null,
     prose: { fontSize: 15, lineHeight: 22 },
-    box: { borderRadius: 6, shadowOpacity: 0 },
-    boxText: {},
   },
   // A terminal log: your prompt a prompt line, every tool call a typed block.
   blocks: {
@@ -121,8 +112,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: true,
     userMark: "❯",
     prose: {},
-    box: { borderRadius: 3 },
-    boxText: { fontFamily: MONO, fontSize: 14 },
   },
   // Large radii, floating translucent panes; your turn a filled pill in the accent.
   glass: {
@@ -134,13 +123,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: false,
     userMark: null,
     prose: {},
-    box: {
-      borderRadius: 26,
-      shadowOpacity: 0.3,
-      shadowRadius: 24,
-      shadowOffset: { width: 0, height: 16 },
-    },
-    boxText: {},
   },
   // iPhone text sizes; your turn a Messages bubble in the accent.
   roomy: {
@@ -152,8 +134,6 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
     userAtStart: false,
     userMark: null,
     prose: { fontSize: 17, lineHeight: 25 },
-    box: { borderRadius: 24 },
-    boxText: {},
   },
 };
 

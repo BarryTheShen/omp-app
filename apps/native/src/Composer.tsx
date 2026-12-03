@@ -64,12 +64,10 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
-import { useLookPrefs } from "./lookPrefs";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
 import { WorkingLine } from "./Rows";
 import { spokenAt } from "./spoken";
-import { styleLook } from "./styleLook";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
 import { MicButton, RecordingRow } from "./VoiceControls";
@@ -243,8 +241,6 @@ export function Composer({
   // The ⚡ panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
   const panelHeight = useSharedValue(0);
   const jumps = useBoxJumps(client, "chat", panelHeight);
-  // The look's style shapes the box (`styleLook.ts`: corners, shadow, blocks' mono words).
-  const look = styleLook(useLookPrefs().style);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");
@@ -669,7 +665,7 @@ export function Composer({
           onDismiss={menu.dismiss}
         />
       )}
-      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={[styles.card, look.box]}>
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
         {attached.length === 0 ? null : (
           <ScrollView
             horizontal
@@ -719,7 +715,7 @@ export function Composer({
           <TextInput
             ref={box}
             onFocus={closeQuick}
-            style={[styles.input, styles.inputFill, look.boxText]}
+            style={[styles.input, styles.inputFill]}
             value={text}
             onChangeText={(next) => {
               setProblem(null);
