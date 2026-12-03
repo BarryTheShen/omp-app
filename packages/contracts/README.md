@@ -1,6 +1,6 @@
 # @omp-app/contracts
 
-The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its runtime dependency is `zod` 4, and omp's own packages (`@oh-my-pi/*`, at the version the app pins) are type-only dependencies for omp's objects. The omp floor is the release the app pins, 18.12.6 (`OMP_FLOOR_VERSION`).
+The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its runtime dependency is `zod` 4, and omp's own packages (`@oh-my-pi/*`, at the version the app pins) are type-only dependencies for omp's objects. The omp floor is the release the app pins, 19.3.0 (`OMP_FLOOR_VERSION`).
 
 ## Using it
 

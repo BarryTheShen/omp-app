@@ -9,8 +9,11 @@ omp-app [folder] [options]
 omp-app tui [folder] [-- omp's options]
 omp-app pair
 omp-app devices [remove <device>]
+omp-app relay <app address> [--code <code>] [--port <n>]
+omp-app secret [add <name> | remove <name>]
 omp-app logs [--lines <n>]
 omp-app debug-report
+omp-app maintenance status | hold <minutes> <reason> | release | pause | resume <chat id>... | open <chat id>...
 ```
 
 `omp-app --help` prints the same summary.
@@ -39,8 +42,10 @@ The server listens on 127.0.0.1 only, whatever the port. `--lines` does somethin
 | `omp-app devices remove <device>` | Removes a paired device, named by its id, the first characters of its id (at least 4), or its name in any letter case. The device's key stops working and its open windows close. It says so when no device or several devices match. |
 | `omp-app thread <thread id> [--step <step>] [--text <words>] [--kind <kind>] [--title <name>] [--close]` | Tells a Workbench thread what a job did, for a job's command to run when it ends (`bash release.sh && omp-app thread <id> --step Release --close`): `--step` ticks the step named (any letter case) or numbered from 1, and a step already done stays done; `--text` posts the words; `--kind` sorts the thread (`bug`, `feature`, `task` or `question`); `--title` names it (a name you gave the thread yourself stays); `--close` closes the thread. Give at least one. The thread shows it as the app's entry. It runs on the app's computer only, with the running app's launch token (as `omp-app pair`); it says so when the thread or the step does not exist, and lists the thread's steps. |
 | `omp-app relay <app address> [--code <code>] [--port <n>]` | Run on the computer your own browser is on: links the browser to the app at that address, its `https` address or `http://127.0.0.1:<port>`. With omp 19.1 or later there, it links the relay omp's helper serves while the browser runs (found in `~/.omp/browser-relay/endpoints`); an extension of omp 19.0 or older connects to it at 127.0.0.1:9224 instead (or the port `--port` gives and the extension's options name), and when another program holds that port it says so and goes on. The first time it pairs as a device, "Browser relay on <computer>", with a one-time code (`--code`, or it asks), and keeps its key in `relay-keys.json` in the state folder (readable by your account only). It runs until Ctrl+C, and stops by itself when its device is removed. See [Using the app](using.md#browser). |
+| `omp-app secret [add <name> \| remove <name>]` | The secrets of omp's Hide Secrets, which a chat's AI sees only as placeholders. With no word it lists each saved secret's name and placeholder. `add <name>` saves what comes in (a pipe, or typed into the terminal, not shown) as a secret and turns Hide Secrets on; a command a chat runs with its placeholder gets the value: `openssl rand -hex 32 \| omp-app secret add API_KEY`. `remove <name>` removes one. The app shows the same list in Settings → Providers → Secrets ([Using the app](using.md#settings)). |
 | `omp-app logs [--lines <n>]` | Prints where the app's log is and its last lines, oldest first, from the current and the previous log file. `--lines <n>` (or `--lines=<n>`) sets how many; the default is 100. `n` is a whole number above 0. |
 | `omp-app debug-report` | Writes `omp-app-debug-<time>.log` in the current folder (readable by your account only): the app and omp versions, the last 2,000 log lines and the omp processes of the running server. It is meant to be attached to an issue. **Save debug log** in the app (the palette, or Settings → App) downloads the same report. See [Troubleshooting](troubleshooting.md#how-do-i-save-the-debug-log). |
+| `omp-app maintenance <action>` | What an omp update does to the running app, from a terminal; each action prints JSON, and the app's automatic omp update uses them. `status`: the server, its omp and health, the update hold, and each running chat (the omp it runs, whether it has settled and whether it is paused). `hold <minutes> <reason>`: holds queued tasks and the app's continues after a usage limit for 1 to 240 minutes; it ends by itself, and holding again makes it last longer. `release`: ends the hold. `pause`: pauses every running chat. `resume <chat id>...`: resumes the chats named. `open <chat id>...`: opens the chats named from their files and leaves them running (a chat an update found stopped), and prints which opened and why one did not. It runs on the app's computer, with the running app's launch token. |
 
 ## What does the `omp-app-desktop` command take?
 
@@ -147,6 +152,9 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `server-browser/profile/` | The profile of the app's own browser, with the sign-ins and cookies you made in it. |
 | `omp-app-usage-reset-policy.yml` | A small omp settings file the app adds to every chat it runs (see below). |
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
+| `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`, and `briefing.json`, the day's briefing the server writes at 09:00. |
+| `shares-settings.json` | Whether services that chats start are shared by themselves (Settings → App → Sharing, "Share services that chats start"); on when the file is absent. |
+| `app-updates/` | The iPhone app's updates over the air: each published update in `<runtime version>/<published at>/`, the newest served to paired phones, and `signing/private-key.pem`, the key the update manifests are signed with. The app does not make the key: it is put there with the app's signing certificate, and must be readable by your account only. |
 | `push.json` | This server's notification keys, the devices that turned notifications on and the Bark server notifications also go to, with its keys: readable by your account only. |
 | `updates/`, `update-hold.json` | Releases downloaded by Update server, checked before they install; what an omp update holds back meanwhile. |
 | `omp-update.json`, `omp-update-settings.json`, `omp-update-request.json` | The state, settings and requests of omp's own update job, where one runs. |
