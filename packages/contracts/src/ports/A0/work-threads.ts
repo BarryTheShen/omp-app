@@ -360,6 +360,11 @@ export const WorkThreadSummary = z.strictObject({
   heardAt: z.number().nullable().optional(),
   /** When the person last read the thread, on any device (`seen`); absent before they did, or from an older server. */
   seenAt: z.number().optional(),
+  /**
+   * When the person pinned the thread, on any device (`setPinned`): a pinned thread stays at the top of its list, the
+   * earliest pinned first. Absent while it is not pinned, or from an older server.
+   */
+  pinnedAt: z.number().optional(),
   /** The thread this one is a sub-thread of; null or absent (an older server): none. */
   parent: WorkThreadId.nullable().optional(),
   /** Its tags, in the order given; absent from an older server or before any. */
@@ -507,6 +512,11 @@ export const WorkThreadsPort = definePort({
      * device. A time before the one kept changes nothing.
      */
     seen: { args: z.strictObject({ ...ById, at: z.number() }), result: WorkThreadSummary },
+    /** The person pins the thread to the top of its list, or unpins it; on every device. Its chat is not told. */
+    setPinned: {
+      args: z.strictObject({ ...ById, pinned: z.boolean() }),
+      result: WorkThreadSummary,
+    },
     setMainChat: { args: z.strictObject({ threadId: ThreadId.nullable() }), result: z.null() },
   },
   events: {

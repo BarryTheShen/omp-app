@@ -21,7 +21,7 @@ import {
   tabName,
   useWorkThreadList,
 } from "./threads";
-import { ThreadRow, ThreadView } from "./WorkbenchPanel";
+import { ThreadRow, ThreadView, threadEdits } from "./WorkbenchPanel";
 import { WorkbenchSearch } from "./WorkbenchSearch";
 
 /** A chat's group in the list: its id, its name, and its threads in the list's order. */
@@ -59,6 +59,9 @@ export function DashboardWorkbench({
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
   const found = useThreadSearch(client, query.words);
+  // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
+  const [rowProblem, setRowProblem] = useState<string | null>(null);
+  const [edits] = useState(() => threadEdits(client, setRowProblem));
   if (missing && list === null)
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
@@ -132,6 +135,11 @@ export function DashboardWorkbench({
           </Select>
         </div>
         <WorkbenchSearch text={searchText} onText={setSearchText} threads={ofChat} />
+        {rowProblem !== null && (
+          <p role="alert" className="px-1 text-xs text-bad-ink">
+            {rowProblem}
+          </p>
+        )}
         {groups.length === 0 ? (
           <p className="px-1 py-2 text-sm text-t3">
             {searching
@@ -189,6 +197,7 @@ export function DashboardWorkbench({
                         null
                       }
                       onOpen={() => setPicked(thread.id)}
+                      edits={edits}
                     />
                   </li>
                 ))}

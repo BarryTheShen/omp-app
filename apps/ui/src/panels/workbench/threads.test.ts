@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   afterChange,
   afterSend,
+  filtered,
   nested,
   sharedListOf,
   sinceText,
@@ -31,6 +32,31 @@ const summary = (
     entries: 1,
     ...fields,
   }) as WorkThreadSummary;
+
+describe("a tab's order", () => {
+  test("pinned threads come first, the earliest pinned first; then what waits on you, then the newest", () => {
+    const threads = [
+      summary({ id: "new", updatedAt: 9 }),
+      summary({ id: "waits", updatedAt: 8, unanswered: 1 }),
+      summary({ id: "pinned-late", updatedAt: 7, pinnedAt: 50 }),
+      summary({ id: "old", updatedAt: 6 }),
+      summary({ id: "pinned-early", updatedAt: 5, pinnedAt: 20 }),
+      summary({ id: "closed-pinned", updatedAt: 4, state: "closed", pinnedAt: 10 }),
+      summary({ id: "closed", updatedAt: 3, state: "closed" }),
+    ];
+    expect(filtered(threads, "Open").map((thread) => thread.id)).toEqual([
+      "pinned-early",
+      "pinned-late",
+      "waits",
+      "new",
+      "old",
+    ]);
+    expect(filtered(threads, "Closed").map((thread) => thread.id)).toEqual([
+      "closed-pinned",
+      "closed",
+    ]);
+  });
+});
 
 describe("a page's Workbench list", () => {
   /** A connection whose list answers when told to, and whose `changed` the test fires. */

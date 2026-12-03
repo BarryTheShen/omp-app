@@ -382,6 +382,31 @@ describe("Workbench threads", () => {
     );
   });
 
+  test("keep a pin across new entries and a restart; unpin; pinning again keeps the first time", async () => {
+    const root = await folder();
+    const clock = { now: 1_000 };
+    const store = await open(root, clock);
+    const first = await store.open({ title: "First", kind: "task", text: "", owner: CHAT }, AGENT);
+    const second = await store.open({ title: "Second", kind: "bug", text: "", owner: CHAT }, AGENT);
+    clock.now = 2_000;
+    expect((await store.setPinned(second.id, true)).pinnedAt).toBe(2_000);
+    clock.now = 3_000;
+    expect((await store.setPinned(second.id, true)).pinnedAt).toBe(2_000);
+    expect((await store.setPinned(first.id, true)).pinnedAt).toBe(3_000);
+    // A new entry keeps the pin.
+    const posted = await store.post(second.id, { type: "update", text: "More." }, AGENT);
+    expect(posted.summary.pinnedAt).toBe(2_000);
+    expect("pinnedAt" in (await store.setPinned(first.id, false))).toBe(false);
+    await store.settled();
+    const again = await open(root, clock);
+    const byId = new Map(again.list().map((summary) => [summary.id, summary]));
+    expect(byId.get(second.id)?.pinnedAt).toBe(2_000);
+    expect(byId.get(first.id)?.pinnedAt).toBeUndefined();
+    await expect(again.setPinned(WorkThreadId.parse("nosuch1"), true)).rejects.toBeInstanceOf(
+      WorkThreadRefused,
+    );
+  });
+
   test("count every thread as read on the first start after the update, so nothing lights up at once", async () => {
     const root = await folder();
     const clock = { now: 1_000 };

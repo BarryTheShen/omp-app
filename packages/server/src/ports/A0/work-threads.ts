@@ -489,6 +489,12 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const { id, at } = args as { id: string; at: number };
         return store.seen(found(id).id, at);
       }),
+    setPinned: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, pinned } = args as { id: string; pinned: boolean };
+        // A pin is the person's own order of their list, not the work's: the chat is not told.
+        return store.setPinned(found(id).id, pinned);
+      }),
     setMainChat: async (args: unknown): Promise<null> => {
       await store.setMainChat((args as { threadId: ThreadId | null }).threadId);
       context.publish(changed, { id: null, at: now() });
