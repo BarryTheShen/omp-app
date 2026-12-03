@@ -37,6 +37,11 @@
       "supportsTablet": true,
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.app.ompapp.native"
+        ]
       }
     },
     "plugins": [

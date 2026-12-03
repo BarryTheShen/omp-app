@@ -66,28 +66,57 @@ jobs:
           bun x expo prebuild --platform ios --clean
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
 
+      # The widget and the watch app (#112 glance) join the project Expo made (apps/native/scripts/glance-targets.rb).
+      - name: Add the widget and watch targets to the Xcode project
+        working-directory: apps/native
+        run: |
+          set -euo pipefail
+          ruby -e 'require "xcodeproj"' 2>/dev/null || sudo gem install xcodeproj --no-document >/dev/null
+          ruby scripts/glance-targets.rb "$XC_NAME"
+
+      # GlanceKit, the code the app, widget and watch share: its tests, and every widget view drawn at every size over
+      # the stress set (the PNGs go into the artifact, to be looked at).
+      - name: GlanceKit tests and widget renders
+        run: |
+          set -euo pipefail
+          GLANCE_RENDERS="$GITHUB_WORKSPACE/apps/native/glance-renders" \
+            swift test --package-path apps/native/modules/glance/ios/GlanceKit 2>&1 | tail -40
+          ls apps/native/glance-renders | wc -l
+
       - name: Xcode
         run: xcodebuild -version
 
-      - name: Build the unsigned device app and package the .ipa
+      # Two .ipa files of one build: omp-native.ipa with the widget, for iloader and SideStore (SideStore cannot install
+      # a watch app), and omp-native-watch.ipa with the watch app as well, for WatchBridge. No `-sdk`: the watch target
+      # builds for watchOS.
+      - name: Build the unsigned device app and package the .ipa files
         working-directory: apps/native/ios
         run: |
           set -euo pipefail
           xcodebuild -workspace "$XC_NAME.xcworkspace" -scheme "$XC_NAME" -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | tail -20
           rm -rf Payload && mkdir Payload
           cp -R "build/Build/Products/Release-iphoneos/$XC_NAME.app" Payload/
           test -f "Payload/$XC_NAME.app/main.jsbundle"
+          test -f "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/OmpWidget"
+          test -f "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "Payload/$XC_NAME.app/Info.plist"
-          lipo -info "Payload/$XC_NAME.app/$XC_NAME"
+          /usr/libexec/PlistBuddy -c 'Print WKCompanionAppBundleIdentifier' "Payload/$XC_NAME.app/Watch/OmpWatch.app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/Info.plist"
+          lipo -info "Payload/$XC_NAME.app/$XC_NAME" "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
+          zip -qr omp-native-watch.ipa Payload
+          rm -rf "Payload/$XC_NAME.app/Watch"
           zip -qr omp-native.ipa Payload
-          ls -l omp-native.ipa
+          ls -l omp-native.ipa omp-native-watch.ipa
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: omp-native-ipa
-          path: apps/native/ios/omp-native.ipa
+          path: |
+            apps/native/ios/omp-native.ipa
+            apps/native/ios/omp-native-watch.ipa
+            apps/native/glance-renders/*.png
           if-no-files-found: error
 
   # The simulator app, built once for the four check jobs: for this runner's chip only (`ARCHS=arm64`; a Release build

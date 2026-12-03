@@ -5,10 +5,12 @@ WebSocket ports as the web app (`@omp-app/client`, `@omp-app/contracts`); it has
 
 ## Building and installing
 
-`.github/workflows/native.yml` builds it on GitHub's macOS runners, with no Apple account and no signing key: an
-unsigned device `.ipa`, and the same app for the iOS simulator, driven through the checks of
-[`scripts/sim-check.ts`](scripts/sim-check.ts) against a throwaway server. The `.ipa` is signed when it is installed,
-with iloader or SideStore on your own computer and phone.
+`.github/workflows/native.yml` builds it on GitHub's macOS runners, with no Apple account and no signing key: two
+unsigned device `.ipa` files of one build (`omp-native.ipa` with the widget, for iloader and SideStore;
+`omp-native-watch.ipa` with the Apple Watch app as well, for WatchBridge, since SideStore cannot install a watch app),
+and the same app for the iOS simulator, driven through the checks of [`scripts/sim-check.ts`](scripts/sim-check.ts)
+against a throwaway server. The `.ipa` is signed when it is installed, with iloader or SideStore on your own computer
+and phone.
 
 The app pairs with a server as any device does: open it, give the server's address and a one-time code from
 `omp-app pair` (or from a device already paired). Its key is kept in the Keychain.
@@ -34,6 +36,19 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   then **Restart** (or **Later**: it runs from the next start). Settings → App → This app has the same
   (**Restart to update**). A look that fails (iOS froze a download when the phone locked, a slow connection) is tried
   again on the next return after a minute.
+
+## The widget and the Apple Watch app
+
+- **The widget** (Home and Lock Screen) shows what waits on you in Workbench: the threads with questions first, then
+  the newest. A tap opens that thread over its chat (`ompapp-native://thread/<id>?chat=<chat>`).
+- **The watch app** shows the same and answers a thread's questions; it has no key of its own, and each request goes
+  through the iPhone app, which iOS wakes in the background for it.
+- **How:** the app's native side (`modules/glance`, `GlanceRelay.swift`) reads the paired server with the app's key
+  whenever the app comes to the front, Workbench changes while it is open, or the watch asks, and keeps the result in
+  the App Group the widget reads (`group.` and the installed bundle id). The widget's and the watch's code, and what
+  they share (GlanceKit), are in `glance/` and `modules/glance/ios/GlanceKit`; `scripts/glance-targets.rb` adds their
+  targets to the Xcode project Expo makes.
+- Both come with a new `.ipa` (a change of the native side); the JavaScript updates over the air as before.
 
 ## What is different from the web app
 

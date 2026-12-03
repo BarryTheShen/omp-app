@@ -6,11 +6,12 @@
  * (react-native-enriched-markdown's scroll view).
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
-import type {
-  FolderPath,
-  ThreadId,
-  WorkspaceRelativePath,
-  WorkThreadSummary,
+import {
+  type FolderPath,
+  type ThreadId,
+  type WorkspaceRelativePath,
+  type WorkThreadSummary,
+  WorkThreadsPort,
 } from "@omp-app/contracts";
 import { createDrawerNavigator, type DrawerNavigationOptions } from "@react-navigation/drawer";
 import {
@@ -32,14 +33,16 @@ import {
   View,
 } from "react-native";
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
+import { follow } from "../../ui/src/follow";
 import { baseName } from "../../ui/src/panels/files/names";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatScreen } from "./ChatScreen";
 import type { ChatTarget } from "./chat";
-import { chatOfLink } from "./chatLink";
+import { chatOfLink, threadOfLink } from "./chatLink";
 import type { ChatRow } from "./chatRows";
 import { DashboardScreen } from "./DashboardScreen";
 import { crumb } from "./diagnostics";
@@ -265,17 +268,32 @@ export function Navigator({
     nav.dispatch(DrawerActions.closeDrawer());
     (nav.navigate as (route: string, params: object) => void)("Main", { screen: "Chat" });
   }
-  // A notification through Bark opens `ompapp-native://chat/<id>`: at launch, or while the app runs.
+  // A notification through Bark opens `ompapp-native://chat/<id>`, the widget `ompapp-native://thread/<id>?chat=<id>`:
+  // at launch, or while the app runs. A thread opens over its chat.
   const fromLink = useRef<(url: string | null) => void>(() => {});
   fromLink.current = (url) => {
     const threadId = url === null ? null : chatOfLink(url);
-    if (threadId !== null) showChat(threadId);
+    if (threadId !== null) return showChat(threadId);
+    const thread = url === null ? null : threadOfLink(url);
+    if (thread === null) return;
+    if (thread.chat !== null) showChat(thread.chat);
+    if (!nav.isReady()) return;
+    nav.dispatch(DrawerActions.closeDrawer());
+    (nav.navigate as (route: string, params: object) => void)("Main", {
+      screen: "Thread",
+      params: { id: thread.thread, title: "", chatId: thread.chat, folder: list.folder },
+    });
   };
   useEffect(() => {
     void Linking.getInitialURL().then((url) => fromLink.current(url ?? null));
     const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
     return () => watch.remove();
   }, []);
+  // The widget and the watch follow Workbench while the app is open (their native side reads it from the server).
+  useEffect(
+    () => follow(client.subscribe(WorkThreadsPort, "changed"), () => Glance.refresh()),
+    [client],
+  );
 
   // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
   // row until its first reply ends), else the newest chat, or a new one in a folder with none.

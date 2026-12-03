@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.app.ompapp.client</string>
+		<string>group.app.ompapp.native</string>
 	</array>
 </dict>
 </plist>

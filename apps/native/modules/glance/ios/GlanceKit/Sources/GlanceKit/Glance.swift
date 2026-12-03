@@ -89,11 +89,11 @@ public struct GlanceThread: Codable, Equatable, Identifiable, Sendable {
     /// The link that opens it in the iPhone app.
     public var link: URL {
         var parts = URLComponents()
-        parts.scheme = "ompapp"
+        parts.scheme = "ompapp-native"
         parts.host = "thread"
         parts.path = "/\(id)"
         if let chat { parts.queryItems = [URLQueryItem(name: "chat", value: chat)] }
-        return parts.url ?? URL(string: "ompapp://thread")!
+        return parts.url ?? URL(string: "ompapp-native://thread")!
     }
 }
 

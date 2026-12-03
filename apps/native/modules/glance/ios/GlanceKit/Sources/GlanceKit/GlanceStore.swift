@@ -1,32 +1,58 @@
 import Foundation
 import Security
 
-/// The paired server the iPhone app keeps in its Keychain (the `OmpVault` plugin writes it: same service and accounts,
-/// `apps/ios/plugins/omp-vault`), read by the app's native side for the watch and the widget.
+/// The paired server the iPhone app keeps in its Keychain, read by the app's native side for the watch and the widget:
+/// the React Native app's (`src/saved.ts`, through expo-secure-store: one JSON item `{origin, deviceId, key}`), or the
+/// earlier Capacitor app's (`OmpVault`, `apps/ios/plugins/omp-vault`: one item per field).
 public enum PairedServer {
     static let service = "app.ompapp.client.server"
+    /// expo-secure-store keeps an item made without authentication under `app:no-auth`, older ones under `app`.
+    static let nativeServices = ["app:no-auth", "app"]
+    static let nativeAccount = "omp-app.server"
 
     /// The address and the key, or nil before pairing (or once the key was dropped).
     public static func read() -> (origin: URL, key: String)? {
+        for service in nativeServices {
+            if let data = item(service: service, account: nativeAccount, generic: true), let found = parseSaved(data) {
+                return found
+            }
+        }
         guard let origin = value("origin").flatMap(URL.init(string:)), let key = value("key"), !key.isEmpty else {
             return nil
         }
         return (origin, key)
     }
 
+    /// The React Native app's saved server: its address (http or https, no trailing slash) and key, or nil.
+    public static func parseSaved(_ data: Data) -> (origin: URL, key: String)? {
+        guard let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var origin = saved["origin"] as? String, let key = saved["key"] as? String, !key.isEmpty,
+              origin.hasPrefix("https://") || origin.hasPrefix("http://") else { return nil }
+        if origin.hasSuffix("/") { origin.removeLast() }
+        return URL(string: origin).map { ($0, key) }
+    }
+
     private static func value(_ account: String) -> String? {
-        let query: [String: Any] = [
+        item(service: service, account: account, generic: false).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    private static func item(service: String, account: String, generic: Bool) -> Data? {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
-        var found: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
-            return nil
+        if generic {
+            // expo-secure-store names its items by both attributes, as data.
+            query[kSecAttrAccount as String] = Data(account.utf8)
+            query[kSecAttrGeneric as String] = Data(account.utf8)
+        } else {
+            query[kSecAttrAccount as String] = account
         }
-        return String(data: data, encoding: .utf8)
+        var found: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess else { return nil }
+        return found as? Data
     }
 }
 

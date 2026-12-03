@@ -7,7 +7,7 @@ private let log = Logger(subsystem: "omp.watch", category: "phone")
 
 /// omp on the Apple Watch (#112 glance): what waits on the person and their open threads, and what they can do about
 /// them: answer a question, write in a thread, ask the main chat something new, close or reopen a thread. The watch has
-/// no key of its own: every request goes to the iPhone app (`WatchRelay.swift`), which carries it out on the paired
+/// no key of its own: every request goes to the iPhone app (`GlanceRelay.swift`), which carries it out on the paired
 /// server and answers with the glance after it. Without the iPhone in reach it shows the last glance it was sent.
 @main
 struct OmpWatchApp: App {

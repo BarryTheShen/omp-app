@@ -7,7 +7,7 @@
 #   OmpWatch   the watch app, a single-target watchOS app embedded in the app's Watch folder (watchOS 10)
 #   App        gets WatchRelay.swift, the shared code, the App Group, and depends on both
 #
-# The shared code is GlanceKit's sources (apps/ios/glance-kit), compiled into each target that needs them; that
+# The shared code is GlanceKit's sources (apps/native/modules/glance/ios/GlanceKit), compiled into each target that needs them; that
 # package's own tests run with `swift test` on the runner.
 require 'xcodeproj'
 
@@ -19,7 +19,7 @@ if project.targets.any? { |target| target.name == 'OmpWidget' }
 end
 
 app = project.targets.find { |target| target.name == 'App' } or abort 'no App target'
-kit_group = project.main_group.new_group('GlanceKit', '../../glance-kit/Sources/GlanceKit')
+kit_group = project.main_group.new_group('GlanceKit', '../../../native/modules/glance/ios/GlanceKit/Sources/GlanceKit')
 kit = %w[Glance ServerClient Relay GlanceStore GlanceViews WatchViews Demo].to_h do |name|
   [name, kit_group.new_reference("#{name}.swift")]
 end

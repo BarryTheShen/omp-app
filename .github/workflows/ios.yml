@@ -64,7 +64,7 @@ jobs:
       - name: GlanceKit tests and widget renders
         run: |
           set -euo pipefail
-          GLANCE_RENDERS="$GITHUB_WORKSPACE/apps/ios/glance-renders" swift test --package-path apps/ios/glance-kit 2>&1 | tail -40
+          GLANCE_RENDERS="$GITHUB_WORKSPACE/apps/ios/glance-renders" swift test --package-path apps/native/modules/glance/ios/GlanceKit 2>&1 | tail -40
           ls apps/ios/glance-renders | wc -l
 
       - name: Xcode

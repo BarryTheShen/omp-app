@@ -8,7 +8,7 @@
  *
  *   bun apps/ios/scripts/sim-check.ts <simulator udid> <output folder>
  *
- * With `SIM_RELAY=1` it also runs GlanceKit's live relay tests (`apps/ios/glance-kit`, what the watch asks of the
+ * With `SIM_RELAY=1` it also runs GlanceKit's live relay tests (`apps/native/modules/glance/ios/GlanceKit`, what the watch asks of the
  * iPhone app, on a key of its own); with `SIM_WATCH_UDID` (a watch simulator paired with this iPhone) and
  * `SIM_WATCH_APP` (the built watch app), the watch app sends requests through the iPhone app to this server.
  */
@@ -761,7 +761,7 @@ if (process.env.SIM_RELAY === "1")
       throw new Error(`pairing: ${answer.status} ${JSON.stringify(paired)}`);
     const run = spawnSync(
       "swift",
-      ["test", "--package-path", join(ROOT, "apps/ios/glance-kit"), "--filter", "RelayLiveTests"],
+      ["test", "--package-path", join(ROOT, "apps/native/modules/glance/ios/GlanceKit"), "--filter", "RelayLiveTests"],
       {
         encoding: "utf8",
         timeout: 300_000,
