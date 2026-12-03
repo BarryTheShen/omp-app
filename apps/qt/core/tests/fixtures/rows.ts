@@ -214,17 +214,15 @@ const out = cases.map(({ name, entries, live = {} }) => {
     notices: live.notices ?? [],
     hasOlder: live.hasOlder ?? false,
   };
-  const rows = workingInGroup(
-    groupToolRuns(
-      buildRows({
-        ...input,
-        stream: input.stream as never,
-        activeTools: new Map(input.activeTools.map((tool) => [tool.toolCallId, tool])),
-        notices: input.notices as never,
-      }),
-    ),
-  );
-  return { name, input, rows: rows.map(shape) };
+  const plain = buildRows({
+    ...input,
+    stream: input.stream as never,
+    activeTools: new Map(input.activeTools.map((tool) => [tool.toolCallId, tool])),
+    notices: input.notices as never,
+  });
+  // `rows`: what the web shows with Group tool calls on (its default); `plain`: with it off (`TranscriptList`).
+  const rows = workingInGroup(groupToolRuns(plain));
+  return { name, input, rows: rows.map(shape), plain: plain.map(shape) };
 });
 await Bun.write(new URL("./rows.json", import.meta.url), `${JSON.stringify(out, null, 1)}\n`);
 console.log(`rows.json: ${out.length} chats, ${out.reduce((n, one) => n + one.rows.length, 0)} rows, from the web app's own code.`);

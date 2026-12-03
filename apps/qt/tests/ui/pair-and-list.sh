@@ -118,6 +118,22 @@ dbus-run-session -- bash -c '
   xdotool mousemove 120 121 click 1
   sleep 6
   shot 6-long-chat-end
+  # The look every device shares, changed on the server as Settings on another device would (set-look.js, with the
+  # Bun and instance record of the server put in this folder; skipped without them): the window follows it live,
+  # light with tool calls one by one, another dark theme with groups, then each style, then back to the defaults for
+  # the steps below. (No single quotes here: these steps run inside one.)
+  look() { /t/bun /t/set-look.js /t/instance.json "$1"; sleep 2; }
+  if [ -x /t/bun ] && [ -f /t/set-look.js ] && [ -f /t/instance.json ]; then
+    look "{\"themeMode\":\"light\",\"groupTools\":false}"
+    shot 6-look-light-ungrouped
+    look "{\"themeMode\":\"dark\",\"themeDark\":\"github-dark\",\"groupTools\":true}"
+    shot 6-look-other-dark
+    for style in paper console blocks glass roomy; do
+      look "{\"style\":\"$style\"}"
+      shot "6-style-$style"
+    done
+    look "{}"
+  fi
   # Alt+O opens every tool card of the chat (the tools turn above the side panel question): each shows its intent and
   # its body (a command, a diff, a todo board, matches, a failed read); a few wheel steps up show them all. Alt+O
   # again folds them, so the chat is as it was for the steps below.

@@ -27,6 +27,7 @@ fn main() {
         QmlFile::from("qml/attach.mjs"),
         QmlFile::from("qml/sent.mjs"),
         QmlFile::from("qml/tools.mjs"),
+        QmlFile::from("qml/look.mjs"),
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
         QmlFile::from("qml/Windows.qml").singleton(true),

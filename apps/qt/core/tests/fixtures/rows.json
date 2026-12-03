@@ -61,6 +61,23 @@
      "text"
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000001000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000002000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
   ]
  },
  {
@@ -197,6 +214,25 @@
     "id": "a1",
     "type": "message",
     "blocks": [
+     "text"
+    ]
+   }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000003000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000004000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "toolCall",
      "text"
     ]
    }
@@ -358,6 +394,27 @@
      "text"
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000007000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000008000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text",
+     "toolCall",
+     "thinking",
+     "toolCall",
+     "text"
+    ]
+   }
   ]
  },
  {
@@ -415,6 +472,24 @@
    "hasOlder": false
   },
   "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000011000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000012000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "text"
+    ]
+   }
+  ],
+  "plain": [
    {
     "kind": "entry",
     "key": "m:user:1790000011000",
@@ -605,6 +680,42 @@
      "text"
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000013000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000014000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000016000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "thinking",
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000018000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   }
   ]
  },
  {
@@ -717,6 +828,41 @@
     "error": "The request failed.",
     "latest": true
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000019000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000020000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000020000:failure",
+    "error": "Overloaded",
+    "latest": false
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000021000",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000022000:failure",
+    "error": "The request failed.",
+    "latest": true
+   }
   ]
  },
  {
@@ -778,6 +924,26 @@
    "hasOlder": false
   },
   "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000023000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "failure",
+    "key": "m:assistant:1790000024000:failure",
+    "error": "Overloaded",
+    "latest": false
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000025000",
+    "id": "u2",
+    "type": "message"
+   }
+  ],
+  "plain": [
    {
     "kind": "entry",
     "key": "m:user:1790000023000",
@@ -924,6 +1090,41 @@
      "toolCall"
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000026000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000027000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000028000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000029000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   }
   ]
  },
  {
@@ -1008,6 +1209,21 @@
     "type": "message",
     "blocks": []
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000030000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000033000",
+    "id": "a3",
+    "type": "message",
+    "blocks": []
+   }
   ]
  },
  {
@@ -1052,6 +1268,32 @@
    "hasOlder": false
   },
   "rows": [
+   {
+    "kind": "shell",
+    "key": "m:bashExecution:1790000034000",
+    "method": "bash",
+    "input": "ls",
+    "output": "a\nb",
+    "exitCode": 0,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": false
+   },
+   {
+    "kind": "shell",
+    "key": "m:pythonExecution:1790000035000",
+    "method": "python",
+    "input": "1+1",
+    "output": "2",
+    "exitCode": null,
+    "cancelled": true,
+    "truncated": true,
+    "excludeFromContext": true,
+    "running": false
+   }
+  ],
+  "plain": [
    {
     "kind": "shell",
     "key": "m:bashExecution:1790000034000",
@@ -1156,6 +1398,26 @@
     "id": "t1",
     "type": "thinking_level_change"
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000036000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m1",
+    "id": "m1",
+    "type": "model_change"
+   },
+   {
+    "kind": "entry",
+    "key": "t1",
+    "id": "t1",
+    "type": "thinking_level_change"
+   }
   ]
  },
  {
@@ -1196,6 +1458,20 @@
    "hasOlder": true
   },
   "rows": [
+   {
+    "kind": "entry",
+    "key": "m0",
+    "id": "m0",
+    "type": "model_change"
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000037000",
+    "id": "u1",
+    "type": "message"
+   }
+  ],
+  "plain": [
    {
     "kind": "entry",
     "key": "m0",
@@ -1332,6 +1608,38 @@
     "id": "j1",
     "type": "message"
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "k1",
+    "id": "k1",
+    "type": "compaction"
+   },
+   {
+    "kind": "entry",
+    "key": "s1",
+    "id": "s1",
+    "type": "branch_summary"
+   },
+   {
+    "kind": "entry",
+    "key": "x1",
+    "id": "x1",
+    "type": "custom_message"
+   },
+   {
+    "kind": "entry",
+    "key": "x3",
+    "id": "x3",
+    "type": "custom_message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:custom:1790000038000",
+    "id": "j1",
+    "type": "message"
+   }
   ]
  },
  {
@@ -1395,6 +1703,26 @@
    "hasOlder": false
   },
   "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000040000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000040000#1",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "u3",
+    "id": "u3",
+    "type": "message"
+   }
+  ],
+  "plain": [
    {
     "kind": "entry",
     "key": "m:user:1790000040000",
@@ -1503,6 +1831,25 @@
       "intent": null,
       "pending": false
      }
+    ]
+   }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000041000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000042000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "text",
+     "toolCall"
     ]
    }
   ]
@@ -1663,6 +2010,40 @@
       "intent": null,
       "pending": false
      }
+    ]
+   }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000043000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000044000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000045000",
+    "id": "u2",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000046000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "toolCall"
     ]
    }
   ]
@@ -1831,6 +2212,41 @@
      "c9"
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000047000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000048000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "stream",
+    "key": "live:stream:1790000050000",
+    "pending": true,
+    "blocks": [
+     "thinking",
+     "toolCall",
+     "text"
+    ]
+   },
+   {
+    "kind": "tools",
+    "key": "live:tools:c9",
+    "first": false,
+    "tools": [
+     "c9"
+    ]
+   }
   ]
  },
  {
@@ -1919,6 +2335,28 @@
      }
     ]
    }
+  ],
+  "plain": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000051000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000052000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall",
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "working",
+    "key": "live:working"
+   }
   ]
  },
  {
@@ -1978,6 +2416,40 @@
    "hasOlder": false
   },
   "rows": [
+   {
+    "kind": "entry",
+    "key": "m:user:1790000053000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000054000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "shell",
+    "key": "live:shell",
+    "method": "bash",
+    "input": "make",
+    "output": "",
+    "exitCode": null,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": true
+   },
+   {
+    "kind": "notice",
+    "key": "notice:3",
+    "id": 3
+   }
+  ],
+  "plain": [
    {
     "kind": "entry",
     "key": "m:user:1790000053000",

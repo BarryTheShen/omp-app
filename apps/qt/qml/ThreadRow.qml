@@ -28,7 +28,7 @@ Rectangle {
     property bool renaming: false
 
     implicitHeight: column.implicitHeight + 16
-    radius: 6
+    radius: Theme.radius(6)
     color: hover.hovered && !renaming ? Theme.l1 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: thread.title + ", " + T.STATE_LABELS[thread.state] + (pinned ? ", pinned" : "")
@@ -54,7 +54,7 @@ Rectangle {
             Label {
                 text: row.bench.kindMark(row.thread.kind)
                 color: row.lit === "waits" ? Theme.warn : row.lit === "news" ? Theme.accentInk : Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 ToolTip.visible: markHover.hovered
                 ToolTip.text: T.kindLabel(row.thread.kind) + (row.lit === "waits" ? ", waiting on you" : row.lit === "news" ? ", new since you read it" : "")
                 HoverHandler { id: markHover }
@@ -64,7 +64,7 @@ Rectangle {
                 visible: !row.renaming
                 text: row.thread.title
                 color: Theme.t1
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 font.weight: row.fresh ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
             }
@@ -75,9 +75,9 @@ Rectangle {
                 text: row.thread.title
                 maximumLength: 200
                 color: Theme.t1
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 Accessible.name: "Thread name"
-                background: Rectangle { implicitHeight: 26; radius: 6; color: Theme.panel; border.color: Theme.accent }
+                background: Rectangle { implicitHeight: 26; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.accent }
                 property bool done: false
                 function finish(value) {
                     if (done) return
@@ -91,13 +91,13 @@ Rectangle {
                 Keys.onEscapePressed: finish(null)
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
             }
-            Label { visible: row.pinned && !row.renaming; text: "⚑"; font.pixelSize: 11; color: Theme.t3 }
+            Label { visible: row.pinned && !row.renaming; text: "⚑"; font.pixelSize: Theme.px(11); color: Theme.t3 }
             Label {
                 visible: !row.renaming
                 opacity: row.showActions ? 0 : 1
                 text: T.sinceText(row.thread.updatedAt, row.bench.now)
                 color: Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 ToolTip.visible: timeHover.hovered && !row.showActions
                 ToolTip.text: T.whenText(row.thread.updatedAt)
                 HoverHandler { id: timeHover }
@@ -112,7 +112,7 @@ Rectangle {
                 visible: row.waiting
                 text: row.questions + " for you"
                 color: Theme.warn
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 font.weight: Font.Medium
                 leftPadding: 6
                 rightPadding: 6
@@ -122,7 +122,7 @@ Rectangle {
                 visible: row.thread.progress !== null
                 text: row.thread.progress ? row.thread.progress.done + "/" + row.thread.progress.total : ""
                 color: Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -143,7 +143,7 @@ Rectangle {
             visible: row.subs !== null && row.subs.total > 0
             text: row.subs ? row.subs.closed + "/" + row.subs.total + " sub-thread" + (row.subs.total === 1 ? "" : "s") + " closed" : ""
             color: Theme.t3
-            font.pixelSize: 11
+            font.pixelSize: Theme.px(11)
         }
         Label {
             Layout.fillWidth: true
@@ -151,7 +151,7 @@ Rectangle {
             visible: row.partOf !== "" && !row.under
             text: "Part of " + row.partOf
             color: Theme.t3
-            font.pixelSize: 11
+            font.pixelSize: Theme.px(11)
             elide: Text.ElideRight
         }
         Label {
@@ -160,7 +160,7 @@ Rectangle {
             visible: row.thread.last !== null
             text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
             color: Theme.t3
-            font.pixelSize: 11
+            font.pixelSize: Theme.px(11)
             elide: Text.ElideRight
         }
     }
@@ -223,11 +223,11 @@ Rectangle {
         implicitHeight: 22
         leftPadding: 5
         rightPadding: 5
-        font.pixelSize: 11
+        font.pixelSize: Theme.px(11)
         Accessible.name: tip
         ToolTip.visible: hovered
         ToolTip.text: tip
-        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t3; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { radius: 4; color: parent.hovered ? Theme.l2 : Theme.panel }
+        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t3; font.pixelSize: Theme.px(11); verticalAlignment: Text.AlignVCenter }
+        background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l2 : Theme.panel }
     }
 }

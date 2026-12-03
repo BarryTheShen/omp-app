@@ -22,7 +22,7 @@ Rectangle {
     // omp's questions fold to one line until you are ready (their Hide).
     property bool hidden: false
 
-    radius: 12
+    radius: Theme.radius(12)
     color: Theme.card
     border.color: Theme.l3
     implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28)
@@ -48,7 +48,7 @@ Rectangle {
             Layout.fillWidth: true
             text: "omp is waiting on your answer" + (card.waiting > 0 ? " (" + (card.waiting + 1) + " questions)" : "")
             color: Theme.t2
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             elide: Text.ElideRight
         }
         CardButton { text: "Show"; variant: "secondary"; onClicked: card.hidden = false }
@@ -98,14 +98,14 @@ Rectangle {
                 visible: card.error !== ""
                 text: card.error
                 color: Theme.bad
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
             }
             Label {
                 visible: card.waiting > 0 && card.method !== "ui.ask"
                 text: card.waiting === 1 ? "1 more is waiting." : card.waiting + " more are waiting."
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
         }
     }
@@ -121,7 +121,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: card.request.details !== "" || approval.full
                 implicitHeight: Math.min(224, details.implicitHeight + 20)
-                radius: 8
+                radius: Theme.radius(8)
                 color: Theme.codeBg
                 clip: true
                 Flickable {
@@ -138,7 +138,7 @@ Rectangle {
                         text: approval.full ? card.request.fullDetails : card.request.details
                         color: Theme.t2
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                 }
             }
@@ -146,7 +146,7 @@ Rectangle {
                 visible: card.request.hasMore === true
                 text: approval.full ? "Show less" : "Show everything omp sent"
                 color: Theme.accent
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 TapHandler { onTapped: approval.full = !approval.full }
             }
             Flow {
@@ -168,7 +168,7 @@ Rectangle {
                 text: "From the message box: Ctrl Enter " + (card.request.grants > 0 ? "approves once" : "approves")
                       + ", Esc denies."
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
             }
         }
@@ -187,7 +187,7 @@ Rectangle {
                     readonly property var detail: (card.params.optionDetails || [])[index] || ({})
                     Layout.fillWidth: true
                     implicitHeight: option.implicitHeight + 12
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: optionHover.hovered ? Theme.l1 : "transparent"
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData
@@ -201,13 +201,13 @@ Rectangle {
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         spacing: 2
-                        Label { Layout.fillWidth: true; text: modelData; color: Theme.t1; font.pixelSize: 13; wrapMode: Text.Wrap }
+                        Label { Layout.fillWidth: true; text: modelData; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
                         Label {
                             Layout.fillWidth: true
                             visible: (detail.description || "") !== ""
                             text: detail.description || ""
                             color: Theme.t3
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             wrapMode: Text.Wrap
                         }
                     }
@@ -232,7 +232,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: card.params.message || ""
                 color: Theme.t2
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
             RowLayout {
@@ -255,7 +255,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: card.params.signIn ? "Sign in to " + card.params.signIn.name + " on its page." : ""
                     color: Theme.t2
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     wrapMode: Text.Wrap
                 }
                 CardButton {
@@ -271,8 +271,8 @@ Rectangle {
                 Accessible.name: "Your answer"
                 color: Theme.t1
                 placeholderTextColor: Theme.t3
-                font.pixelSize: 13
-                background: Rectangle { implicitHeight: 32; radius: 6; color: Theme.panel; border.color: line.activeFocus ? Theme.accent : Theme.l3 }
+                font.pixelSize: Theme.px(13)
+                background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: Theme.panel; border.color: line.activeFocus ? Theme.accent : Theme.l3 }
                 Component.onCompleted: forceActiveFocus()
                 onAccepted: if (!card.busy) card.answered({ value: text })
             }
@@ -298,8 +298,8 @@ Rectangle {
                     Accessible.name: "Your answer"
                     wrapMode: TextEdit.Wrap
                     color: Theme.t1
-                    font.pixelSize: 13
-                    background: Rectangle { radius: 6; color: Theme.panel; border.color: editor.activeFocus ? Theme.accent : Theme.l3 }
+                    font.pixelSize: Theme.px(13)
+                    background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: editor.activeFocus ? Theme.accent : Theme.l3 }
                     Component.onCompleted: forceActiveFocus()
                 }
             }
@@ -370,7 +370,7 @@ Rectangle {
                             required property int index
                             implicitWidth: tabLabel.implicitWidth + 16
                             implicitHeight: 26
-                            radius: 6
+                            radius: Theme.radius(6)
                             color: index === ask.tab ? Theme.l2 : tabHover.hovered ? Theme.l1 : "transparent"
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData
@@ -381,7 +381,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: (index < ask.count && Asks.isAnswered(ask.chosen[index]) ? "✓ " : "") + modelData
                                 color: index === ask.tab ? Theme.t1 : Theme.t2
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.px(12)
                             }
                         }
                     }
@@ -404,7 +404,7 @@ Rectangle {
                         visible: ask.current !== undefined && ask.current.multi === true
                         text: "Pick any that apply."
                         color: Theme.t3
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                     Repeater {
                         model: ask.current ? ask.current.options : []
@@ -436,8 +436,8 @@ Rectangle {
                         text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed || ""
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
-                        font.pixelSize: 13
-                        background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: typed.activeFocus ? Theme.accent : Theme.l3 }
+                        font.pixelSize: Theme.px(13)
+                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: typed.activeFocus ? Theme.accent : Theme.l3 }
                         onVisibleChanged: if (visible) forceActiveFocus()
                         onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: text, note: now.note }))
                         onAccepted: ask.goOn()
@@ -453,8 +453,8 @@ Rectangle {
                             text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).note || ""
                             color: Theme.t1
                             placeholderTextColor: Theme.t3
-                            font.pixelSize: 13
-                            background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: note.activeFocus ? Theme.accent : Theme.l3 }
+                            font.pixelSize: Theme.px(13)
+                            background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: note.activeFocus ? Theme.accent : Theme.l3 }
                             onVisibleChanged: if (visible) forceActiveFocus()
                             onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: text }))
                         }
@@ -479,7 +479,7 @@ Rectangle {
                         text: (parent.line.unanswered > 0 ? "<font color=\"" + Theme.warn + "\">" + parent.line.unanswered + " unanswered</font> · " : "")
                               + parent.line.words
                         color: Theme.t2
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
                     Repeater {
@@ -489,7 +489,7 @@ Rectangle {
                             required property int index
                             Layout.fillWidth: true
                             implicitHeight: reviewRow.implicitHeight + 10
-                            radius: 6
+                            radius: Theme.radius(6)
                             color: reviewHover.hovered ? Theme.l1 : "transparent"
                             HoverHandler { id: reviewHover }
                             TapHandler { onTapped: ask.tab = index }
@@ -498,12 +498,12 @@ Rectangle {
                                 anchors.fill: parent
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
-                                Label { text: Asks.questionName(modelData, index); color: Theme.t2; font.pixelSize: 13 }
+                                Label { text: Asks.questionName(modelData, index); color: Theme.t2; font.pixelSize: Theme.px(13) }
                                 Label {
                                     Layout.fillWidth: true
                                     text: Asks.answerSummary(ask.chosen[index] || Asks.NOTHING_CHOSEN)
                                     color: Asks.isAnswered(ask.chosen[index]) ? Theme.t1 : Theme.t3
-                                    font.pixelSize: 13
+                                    font.pixelSize: Theme.px(13)
                                     horizontalAlignment: Text.AlignRight
                                     elide: Text.ElideRight
                                 }
@@ -520,7 +520,7 @@ Rectangle {
                         visible: card.secondsLeft >= 0
                         text: Asks.clock(Math.max(0, card.secondsLeft))
                         color: card.secondsLeft <= 30 ? Theme.warn : Theme.t3
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                         font.family: Theme.mono
                     }
                     CardButton { text: "Hide"; variant: "ghost"; onClicked: card.hidden = true }
@@ -528,7 +528,7 @@ Rectangle {
                         visible: card.waiting > 0
                         text: card.waiting === 1 ? "1 more is waiting." : card.waiting + " more are waiting."
                         color: Theme.t3
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                     Item { Layout.fillWidth: true }
                     CardButton {
@@ -635,7 +635,7 @@ Rectangle {
                 Rectangle {
                     readonly property var block: parent ? parent.block : ({})
                     implicitHeight: pre.implicitHeight + 16
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: Theme.codeBg
                     Label {
                         id: pre
@@ -644,7 +644,7 @@ Rectangle {
                         text: block.text
                         color: Theme.t2
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                         wrapMode: Text.WrapAnywhere
                     }
                 }
@@ -661,7 +661,7 @@ Rectangle {
                         width: Math.min(parent.width, sourceSize.width)
                         fillMode: Image.PreserveAspectFit
                     }
-                    Label { id: alt; visible: block.src === null; text: block.alt; color: Theme.t3; font.pixelSize: 12 }
+                    Label { id: alt; visible: block.src === null; text: block.alt; color: Theme.t3; font.pixelSize: Theme.px(12) }
                 }
             }
             Component {
@@ -678,7 +678,7 @@ Rectangle {
                             textFormat: Text.StyledText
                             text: card.spans(modelData.cell)
                             color: modelData.header ? Theme.t1 : Theme.t2
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                             font.weight: modelData.header ? Font.DemiBold : Font.Normal
                         }
                     }
@@ -699,7 +699,7 @@ Rectangle {
                         textFormat: Text.StyledText
                         text: card.spans(field.label) + (field.required ? " *" : "")
                         color: Theme.t1
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
                     ComboBox {
@@ -747,8 +747,8 @@ Rectangle {
                         text: value.other || ""
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
-                        font.pixelSize: 13
-                        background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: otherText.activeFocus ? Theme.accent : Theme.l3 }
+                        font.pixelSize: Theme.px(13)
+                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: otherText.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: form.set(index, { checked: value.checked, other: text })
                     }
                 }
@@ -767,7 +767,7 @@ Rectangle {
                         textFormat: Text.StyledText
                         text: card.spans(field.label) + (field.required ? " *" : "")
                         color: Theme.t1
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
                     TextField {
@@ -780,8 +780,8 @@ Rectangle {
                         Accessible.name: field.question
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
-                        font.pixelSize: 13
-                        background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: oneLine.activeFocus ? Theme.accent : Theme.l3 }
+                        font.pixelSize: Theme.px(13)
+                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: oneLine.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: form.set(index, { text: text })
                     }
                     TextArea {
@@ -795,8 +795,8 @@ Rectangle {
                         wrapMode: TextEdit.Wrap
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
-                        font.pixelSize: 13
-                        background: Rectangle { radius: 6; color: Theme.panel; border.color: lines.activeFocus ? Theme.accent : Theme.l3 }
+                        font.pixelSize: Theme.px(13)
+                        background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: lines.activeFocus ? Theme.accent : Theme.l3 }
                         onTextChanged: if (visible) form.set(index, { text: text })
                     }
                 }
@@ -831,7 +831,7 @@ Rectangle {
         property string description: ""
         signal picked()
         implicitHeight: rowColumn.implicitHeight + 10
-        radius: 6
+        radius: Theme.radius(6)
         color: rowHover.hovered && enabled ? Theme.l1 : "transparent"
         opacity: enabled ? 1 : 0.5
         Accessible.role: multi ? Accessible.CheckBox : Accessible.RadioButton
@@ -850,19 +850,19 @@ Rectangle {
                 Layout.alignment: Qt.AlignTop
                 text: row.multi ? (row.on ? "☑" : "☐") : (row.on ? "◉" : "○")
                 color: row.on ? Theme.accent : Theme.t3
-                font.pixelSize: 14
+                font.pixelSize: Theme.px(14)
             }
             ColumnLayout {
                 id: rowColumn
                 Layout.fillWidth: true
                 spacing: 2
-                Label { Layout.fillWidth: true; text: row.label; color: Theme.t1; font.pixelSize: 13; wrapMode: Text.Wrap }
+                Label { Layout.fillWidth: true; text: row.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
                 Label {
                     Layout.fillWidth: true
                     visible: row.description !== ""
                     text: row.description
                     color: Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     wrapMode: Text.Wrap
                 }
             }
@@ -880,12 +880,12 @@ Rectangle {
             text: button.text
             color: button.variant === "primary" ? "#ffffff" : Theme.t1
             opacity: button.enabled ? 1 : 0.5
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            radius: 6
+            radius: Theme.radius(6)
             color: button.variant === "primary" ? Theme.accentFill
                  : button.variant === "secondary" ? (button.hovered ? Theme.l2 : Theme.chip)
                  : button.hovered ? Theme.l1 : "transparent"

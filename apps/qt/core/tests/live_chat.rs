@@ -52,7 +52,7 @@ async fn a_turn_followed_live_and_read_back_from_the_file() {
     .await
     .expect("the turn ended within 90 s");
     assert!(ended, "the event stream ended before the turn did");
-    let rows: Vec<Value> = transcript(&state.snapshot(), &mut HashMap::new()).iter().map(shape).collect();
+    let rows: Vec<Value> = transcript(&state.snapshot(), &mut HashMap::new(), true).iter().map(shape).collect();
     eprintln!("live rows: {}", serde_json::to_string(&rows).unwrap());
     assert!(rows.iter().any(|row| row["kind"] == "entry" && row["blocks"].is_null()), "the message is shown");
     assert!(rows.iter().any(|row| row["blocks"].is_array()), "a reply is shown");
@@ -63,7 +63,7 @@ async fn a_turn_followed_live_and_read_back_from_the_file() {
     let mut again = ChatState::new(now);
     let reopened = follow::open(&second, &followed.thread_id, None, &mut again).await.expect("opened again");
     assert!(reopened.session_file.is_some(), "the chat has its file now");
-    let from_file: Vec<Value> = transcript(&again.snapshot(), &mut HashMap::new()).iter().map(shape).collect();
+    let from_file: Vec<Value> = transcript(&again.snapshot(), &mut HashMap::new(), true).iter().map(shape).collect();
     eprintln!("file rows: {}", serde_json::to_string(&from_file).unwrap());
     let keys = |rows: &[Value]| rows.iter().map(|row| row["key"].clone()).collect::<Vec<_>>();
     assert_eq!(keys(&from_file), keys(&rows), "the file's rows keep the live rows' keys");

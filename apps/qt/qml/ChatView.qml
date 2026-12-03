@@ -13,11 +13,11 @@ Rectangle {
     id: view
     required property var session
 
-    radius: 10
+    radius: Theme.radius(10)
     color: Theme.panel
     border.color: Theme.l1
 
-    readonly property int column: 760
+    readonly property int column: Theme.style.column
     // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
     // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
     // `FoldContext`.
@@ -317,7 +317,7 @@ Rectangle {
                     visible: view.session.hasOlder
                     text: view.session.loadingOlder ? "Loading older messages…" : "Older messages"
                     color: Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
             }
             // Why the chat could not open, under its messages, with what to do: Try again, or New chat when opening it
@@ -332,7 +332,7 @@ Rectangle {
                     anchors.bottom: parent.bottom
                     width: Math.min(view.column, parent.width - 48)
                     height: failureColumn.implicitHeight + 20
-                    radius: 10
+                    radius: Theme.radius(10)
                     color: Theme.card
                     border.color: Theme.bad
                     ColumnLayout {
@@ -347,7 +347,7 @@ Rectangle {
                             Layout.fillWidth: true
                             text: view.session.chatProblem
                             color: Theme.t1
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                             wrapMode: Text.Wrap
                         }
                         Button {
@@ -358,13 +358,13 @@ Rectangle {
                             contentItem: Label {
                                 text: failureAction.text
                                 color: Theme.t1
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.px(13)
                                 horizontalAlignment: Text.AlignHCenter
                             }
                             background: Rectangle {
                                 implicitHeight: 28
                                 implicitWidth: 96
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: failureAction.hovered ? Theme.l2 : Theme.chip
                                 border.color: Theme.l3
                             }
@@ -446,8 +446,8 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: boxColumn.implicitHeight + 12
-                radius: 14
-                color: Theme.card
+                radius: Theme.boxRadius
+                color: Theme.boxFill
                 border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l3
 
                 // Files dropped on the box are attached, as the web box takes them.
@@ -491,7 +491,7 @@ Rectangle {
                                 required property int index
                                 width: pictureRow.implicitWidth + 10
                                 height: 36
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: Theme.raise
                                 border.color: Theme.l2
                                 ToolTip.visible: pictureHover.hovered
@@ -510,7 +510,7 @@ Rectangle {
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                     }
-                                    Label { text: "Image " + (pictureChip.index + 1); color: Theme.t2; font.pixelSize: 12 }
+                                    Label { text: "Image " + (pictureChip.index + 1); color: Theme.t2; font.pixelSize: Theme.px(12) }
                                     RemoveButton {
                                         label: "Remove Image " + (pictureChip.index + 1)
                                         onClicked: view.removePicture(pictureChip.index, pictureChip.modelData.id)
@@ -525,7 +525,7 @@ Rectangle {
                                 required property var modelData
                                 width: fileRow.implicitWidth + 10
                                 height: 36
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: Theme.raise
                                 border.color: Theme.l2
                                 RowLayout {
@@ -536,7 +536,7 @@ Rectangle {
                                     Rectangle {
                                         Layout.preferredWidth: 28
                                         Layout.preferredHeight: 28
-                                        radius: 4
+                                        radius: Theme.radius(4)
                                         color: Theme.l2
                                         FileIcon { anchors.centerIn: parent; width: 16; height: 16; ink: Theme.t2 }
                                     }
@@ -545,13 +545,13 @@ Rectangle {
                                         text: fileChip.modelData.name
                                         elide: Text.ElideRight
                                         color: Theme.t2
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.px(12)
                                     }
                                     Label {
                                         text: fileChip.modelData.progress === null ? fileChip.modelData.size
                                                                                    : Math.floor(fileChip.modelData.progress * 100) + "%"
                                         color: Theme.t3
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.px(12)
                                         font.features: ({ "tnum": 1 })
                                     }
                                     RemoveButton {
@@ -580,6 +580,7 @@ Rectangle {
                             selectionColor: Theme.accentFill
                             selectedTextColor: "#ffffff"
                             font.pixelSize: Theme.body
+                            font.family: Theme.boxFont
                             background: null
                             padding: 4
                             // A paste takes copied files or a copied picture as attachments; text goes in as text.
@@ -620,7 +621,7 @@ Rectangle {
                             visible: view.session.chatState === "open" || view.boxProblem !== ""
                             text: view.boxProblem !== "" ? view.boxProblem : view.session.chatProblem
                             color: Theme.bad
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
                             ToolTip.visible: problemHover.hovered && truncated
                             ToolTip.text: text
@@ -692,7 +693,19 @@ Rectangle {
             readonly property var pictures: r.row.pictures ?? []
             readonly property bool canEdit: r.row.editable === true && !view.session.working
                                             && view.session.chatState === "open" && !view.editing
-            readonly property real widest: width * 0.8
+            // Your turn as the style draws it (`looks.css`): Tern's bubble, Glass's pill and Roomy's Messages bubble at
+            // the right; Paper's quotation in the margin, Console's ruled line and Blocks' prompt line at the left, the
+            // last two across the column.
+            readonly property string turn: Theme.style.turn
+            readonly property bool atLeft: turn === "quote" || turn === "rule" || turn === "prompt"
+            readonly property bool across: turn === "rule" || turn === "prompt"
+            readonly property bool filled: turn === "pill" || turn === "messages"
+            readonly property real padY: turn === "quote" ? 2 : turn === "rule" ? 1 : 10
+            readonly property real padLeft: turn === "quote" ? 19 : turn === "rule" ? 14 : turn === "prompt" ? 30
+                                            : turn === "pill" ? 18 : 16
+            readonly property real padRight: turn === "quote" || turn === "rule" ? 0 : turn === "prompt" ? 14
+                                             : turn === "pill" ? 18 : 16
+            readonly property real widest: across ? width : width * 0.8
             property bool copied: false
             width: parent ? parent.width : 0
             height: sentColumn.height + 30
@@ -726,7 +739,7 @@ Rectangle {
             }
             ColumnLayout {
                 id: sentColumn
-                anchors.right: parent.right
+                x: r.atLeft ? 0 : parent.width - width
                 width: r.widest
                 spacing: 6
                 // Over the message, quiet tags for what was added to it, not inside it (`SentContext`): what was open in the
@@ -758,7 +771,7 @@ Rectangle {
                             Label {
                                 text: tag.modelData.words
                                 color: Theme.t3
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.px(12)
                                 elide: Text.ElideRight
                                 width: Math.min(implicitWidth, r.widest - 30)
                             }
@@ -767,12 +780,36 @@ Rectangle {
                 }
                 Rectangle {
                     id: bubble
-                    Layout.alignment: Qt.AlignRight
+                    Layout.alignment: r.atLeft ? Qt.AlignLeft : Qt.AlignRight
                     visible: r.sent.text !== "" || r.sent.files.length > 0
-                    Layout.preferredWidth: Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, r.sent.files.length > 0 ? 280 : 0) + 32)
-                    Layout.preferredHeight: bubbleColumn.implicitHeight + 20
-                    radius: 14
-                    color: Theme.raise
+                    Layout.preferredWidth: r.across ? r.widest
+                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
+                    Layout.preferredHeight: bubbleColumn.implicitHeight + 2 * r.padY
+                    radius: r.turn === "bubble" ? Theme.radius(14) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
+                        : r.turn === "messages" ? 20 : 0
+                    bottomRightRadius: r.filled ? 6 : radius
+                    color: r.turn === "bubble" ? Theme.raise : r.turn === "prompt" ? Theme.codeBg
+                        : r.filled ? Theme.accentFill : "transparent"
+                    border.width: r.turn === "prompt" ? 1 : 0
+                    border.color: Theme.l2
+                    // Paper's and Console's bar at the left, in the accent.
+                    Rectangle {
+                        visible: r.turn === "quote" || r.turn === "rule"
+                        width: r.turn === "quote" ? 3 : 2
+                        height: parent.height
+                        color: Theme.accent
+                    }
+                    // Blocks' prompt mark.
+                    Label {
+                        visible: r.turn === "prompt"
+                        x: 14
+                        y: r.padY
+                        text: "❯"
+                        color: Theme.accentInk
+                        font.family: Theme.mono
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                    }
                     // The words' widest line, unwrapped: a wrapping TextEdit's own width follows the width it was given,
                     // so the bubble would keep the narrow width it started at and wrap short messages.
                     Text {
@@ -785,9 +822,10 @@ Rectangle {
                     ColumnLayout {
                         id: bubbleColumn
                         anchors.fill: parent
-                        anchors.margins: 10
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 16
+                        anchors.topMargin: r.padY
+                        anchors.bottomMargin: r.padY
+                        anchors.leftMargin: r.padLeft
+                        anchors.rightMargin: r.padRight
                         spacing: 6
                         TextEdit {
                             id: words
@@ -798,8 +836,12 @@ Rectangle {
                             wrapMode: Text.Wrap
                             textFormat: TextEdit.PlainText
                             text: r.sent.text
-                            color: Theme.t1
-                            font.pixelSize: Theme.body
+                            color: r.filled ? "#ffffff" : r.turn === "quote" ? Theme.t2 : Theme.t1
+                            font.family: r.turn === "quote" ? Theme.style.prose : r.turn === "prompt" ? Theme.mono
+                                : Qt.application.font.family
+                            font.italic: r.turn === "quote"
+                            font.weight: r.turn === "rule" ? 550 : Font.Normal
+                            font.pixelSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.body
                             selectionColor: Theme.accentFill
                         }
                         Flow {
@@ -814,7 +856,7 @@ Rectangle {
                                     required property var modelData
                                     width: Math.min(bubbleColumn.width, sentFileRow.implicitWidth + 20)
                                     height: 28
-                                    radius: 6
+                                    radius: Theme.radius(6)
                                     color: "transparent"
                                     border.color: Theme.l3
                                     RowLayout {
@@ -829,9 +871,9 @@ Rectangle {
                                             text: sentFile.modelData.name
                                             elide: Text.ElideRight
                                             color: Theme.t1
-                                            font.pixelSize: 12
+                                            font.pixelSize: Theme.px(12)
                                         }
-                                        Label { text: sentFile.modelData.size; color: Theme.t3; font.pixelSize: 12 }
+                                        Label { text: sentFile.modelData.size; color: Theme.t3; font.pixelSize: Theme.px(12) }
                                     }
                                 }
                             }
@@ -854,7 +896,7 @@ Rectangle {
                             Rectangle {
                                 width: shot.width + 2
                                 height: shot.height + 2
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: "transparent"
                                 border.color: Theme.l2
                                 Image {
@@ -870,7 +912,7 @@ Rectangle {
                                     Accessible.name: "Image " + (sentPicture.index + 1)
                                 }
                             }
-                            Label { text: "Image " + (sentPicture.index + 1); color: Theme.t3; font.pixelSize: 11 }
+                            Label { text: "Image " + (sentPicture.index + 1); color: Theme.t3; font.pixelSize: Theme.px(11) }
                         }
                     }
                 }
@@ -883,12 +925,12 @@ Rectangle {
                 visible: (r.row.from ?? "") !== ""
                 text: r.row.from ?? ""
                 color: Theme.t2
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 leftPadding: 6
                 rightPadding: 6
                 topPadding: 2
                 bottomPadding: 2
-                background: Rectangle { radius: 4; color: Theme.l2 }
+                background: Rectangle { radius: Theme.radius(4); color: Theme.l2 }
             }
         }
     }
@@ -909,7 +951,7 @@ Rectangle {
                 Label {
                     text: (r.thinkingOpen ? "▾ " : "▸ ") + "Thinking"
                     color: Theme.t3
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     TapHandler { onTapped: r.thinkingOpen = !r.thinkingOpen }
                 }
             }
@@ -918,7 +960,7 @@ Rectangle {
                 visible: r.row.thinking !== "" && r.thinkingOpen
                 text: r.row.thinking
                 color: Theme.t3
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
             TextEdit {
@@ -930,7 +972,9 @@ Rectangle {
                 textFormat: TextEdit.MarkdownText
                 text: r.row.markdown
                 color: Theme.t1
-                font.pixelSize: Theme.body + 1
+                // The agent's prose in the style's face and size (Paper's serif reading column).
+                font.family: Theme.style.prose === "serif" ? "serif" : Qt.application.font.family
+                font.pixelSize: Theme.style.proseSize
                 selectionColor: Theme.accentFill
             }
             // Each call by index (a Repeater's `modelData` would turn the call's nested arrays into Qt lists).
@@ -942,7 +986,7 @@ Rectangle {
                 visible: r.row.stopped === true
                 text: "Stopped"
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
         }
     }
@@ -978,7 +1022,7 @@ Rectangle {
         Label {
             text: "Thinking…"
             color: Theme.t3
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             SequentialAnimation on opacity {
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.4; duration: 700 }
@@ -995,7 +1039,7 @@ Rectangle {
             readonly property var row: parent ? parent.row : ({})
             width: parent ? parent.width : 0
             height: shellColumn.implicitHeight + 16
-            radius: 10
+            radius: Theme.radius(10)
             color: Theme.codeBg
             border.color: Theme.l2
             ColumnLayout {
@@ -1011,7 +1055,7 @@ Rectangle {
                     text: (r.row.method === "python" ? "$ " : "! ") + r.row.input
                     color: Theme.t1
                     font.family: Theme.mono
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     wrapMode: Text.WrapAnywhere
                 }
                 Label {
@@ -1020,7 +1064,7 @@ Rectangle {
                     text: r.row.output
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     wrapMode: Text.WrapAnywhere
                     maximumLineCount: 30
                     elide: Text.ElideRight
@@ -1031,7 +1075,7 @@ Rectangle {
                         : r.row.exitCode === null || r.row.exitCode === 0 ? "" : "Exit " + r.row.exitCode
                     visible: text !== ""
                     color: r.row.exitCode ? Theme.bad : Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
             }
         }
@@ -1048,7 +1092,7 @@ Rectangle {
             horizontalAlignment: r.row.kind === "note" ? Text.AlignHCenter : Text.AlignLeft
             text: (r.row.kind === "failure" ? "⚠ " : "") + (r.row.text || "")
             color: r.row.kind === "failure" || r.row.level === "error" ? Theme.bad : Theme.t3
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
         }
     }
 
@@ -1072,18 +1116,18 @@ Rectangle {
                     visible: r.row.chip !== ""
                     text: r.row.chip
                     color: Theme.t2
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                     font.family: Theme.mono
                     leftPadding: 5
                     rightPadding: 5
                     background: Rectangle { radius: 3; color: Theme.l2 }
                 }
-                Label { visible: r.row.folds; text: r.open ? "▾" : "▸"; color: Theme.t3; font.pixelSize: 11 }
+                Label { visible: r.row.folds; text: r.open ? "▾" : "▸"; color: Theme.t3; font.pixelSize: Theme.px(11) }
                 Label {
                     visible: !r.job && (r.row.folds || r.row.chip === "")
                     text: r.row.heading ?? ""
                     color: Theme.t2
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     font.weight: Font.Medium
                 }
                 Label {
@@ -1091,7 +1135,7 @@ Rectangle {
                     visible: !r.job && r.row.folds && !r.open
                     text: r.row.start
                     color: Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     elide: Text.ElideRight
                 }
                 // A finished job's rows: what happened, its type and id, how long it ran.
@@ -1107,7 +1151,7 @@ Rectangle {
                             text: (modelData.tone === "err" ? "✕ " : "✓ ") + modelData.text + "  [" + modelData.type + "]  " + modelData.jobId
                                   + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
                             color: modelData.tone === "err" ? Theme.bad : modelData.tone === "muted" ? Theme.t3 : Theme.t2
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
                         }
                     }
@@ -1124,7 +1168,7 @@ Rectangle {
                           + (modelData.exit !== undefined ? "  (exit " + modelData.exit + ")" : "")
                           + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
                     color: modelData.tone === "err" ? Theme.bad : Theme.t2
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
             }
             TextEdit {
@@ -1136,14 +1180,14 @@ Rectangle {
                 textFormat: TextEdit.MarkdownText
                 text: r.job ? "" : r.row.body
                 color: Theme.t2
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 selectionColor: Theme.accentFill
             }
             Rectangle {
                 Layout.fillWidth: true
                 visible: r.job && r.open && r.row.delivered !== ""
                 implicitHeight: delivered.implicitHeight + 16
-                radius: 6
+                radius: Theme.radius(6)
                 color: Theme.codeBg
                 TextEdit {
                     id: delivered
@@ -1157,7 +1201,7 @@ Rectangle {
                     text: r.row.delivered ?? ""
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
             }
         }
@@ -1177,7 +1221,7 @@ Rectangle {
                 Layout.alignment: r.row.kind === "divider" ? Qt.AlignHCenter : Qt.AlignLeft
                 text: r.row.text
                 color: Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 ToolTip.visible: (r.row.title ?? "") !== "" && dividerHover.hovered
                 ToolTip.text: r.row.title ?? ""
                 HoverHandler { id: dividerHover }
@@ -1204,7 +1248,7 @@ Rectangle {
                 visible: action.glyph !== "copy"
                 text: action.glyph
                 color: action.ink
-                font.pixelSize: 14
+                font.pixelSize: Theme.px(14)
             }
             Item {
                 anchors.centerIn: parent
@@ -1215,7 +1259,7 @@ Rectangle {
                 Rectangle { x: 0; y: 4; width: 9; height: 9; radius: 2; color: Theme.panel; border.color: action.ink; border.width: 1.5 }
             }
         }
-        background: Rectangle { radius: 6; color: action.hovered ? Theme.l1 : "transparent" }
+        background: Rectangle { radius: Theme.radius(6); color: action.hovered ? Theme.l1 : "transparent" }
     }
 
     // A line drawing from the web app's icons (lucide, 24 units square), in `ink`.
@@ -1258,7 +1302,7 @@ Rectangle {
                 path: "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
             }
         }
-        background: Rectangle { radius: 6; color: attach.hovered ? Theme.l1 : "transparent" }
+        background: Rectangle { radius: Theme.radius(6); color: attach.hovered ? Theme.l1 : "transparent" }
     }
     // × on an attachment's chip: takes it out of the box.
     component RemoveButton: ToolButton {
@@ -1272,10 +1316,10 @@ Rectangle {
         contentItem: Label {
             text: "×"
             color: remove.hovered ? Theme.t1 : Theme.t3
-            font.pixelSize: 15
+            font.pixelSize: Theme.px(15)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { radius: 4; color: remove.hovered ? Theme.l2 : "transparent" }
+        background: Rectangle { radius: Theme.radius(4); color: remove.hovered ? Theme.l2 : "transparent" }
     }
 }

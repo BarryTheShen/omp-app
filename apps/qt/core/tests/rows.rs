@@ -1,6 +1,6 @@
 //! The desktop app's rows against the web app's: for each chat in `fixtures/rows.json` (made by the web app's own
 //! `buildRows` → `groupToolRuns` → `workingInGroup`, `fixtures/rows.ts`), the Rust rows in the same plain shape must be
-//! the same, key for key.
+//! the same, key for key: grouped as `rows`, and with Group tool calls off as `plain`.
 
 use omp_core::rows::{shape, transcript, ActiveTool, Snapshot};
 use serde_json::Value;
@@ -46,15 +46,18 @@ fn every_chat_gives_the_web_apps_rows() {
     assert!(chats.len() >= 19);
     let mut failures = Vec::new();
     for chat in chats {
-        let rows: Vec<Value> = transcript(&snapshot(&chat["input"]), &mut HashMap::new()).iter().map(shape).collect();
-        let expected = chat["rows"].as_array().cloned().unwrap_or_default();
-        if rows != expected {
-            failures.push(format!(
-                "{}:\n  web:  {}\n  rust: {}",
-                chat["name"],
-                serde_json::to_string(&expected).unwrap(),
-                serde_json::to_string(&rows).unwrap()
-            ));
+        for (grouping, field) in [(true, "rows"), (false, "plain")] {
+            let rows: Vec<Value> =
+                transcript(&snapshot(&chat["input"]), &mut HashMap::new(), grouping).iter().map(shape).collect();
+            let expected = chat[field].as_array().cloned().expect("rows.json has both");
+            if rows != expected {
+                failures.push(format!(
+                    "{} ({field}):\n  web:  {}\n  rust: {}",
+                    chat["name"],
+                    serde_json::to_string(&expected).unwrap(),
+                    serde_json::to_string(&rows).unwrap()
+                ));
+            }
         }
     }
     assert!(failures.is_empty(), "rows differ from the web app's:\n{}", failures.join("\n"));
@@ -68,9 +71,9 @@ fn a_group_keeps_its_key_when_older_calls_load_above_it() {
     let whole = snapshot(&crossing["input"]);
     // First only the later half (c2's reply and after) is loaded: a call alone is no group yet. Then everything.
     let later = Snapshot { entries: whole.entries[3..].to_vec(), has_older: true, ..whole.clone() };
-    transcript(&later, &mut keys);
-    let first = transcript(&whole, &mut keys);
-    let again = transcript(&whole, &mut keys);
+    transcript(&later, &mut keys, true);
+    let first = transcript(&whole, &mut keys, true);
+    let again = transcript(&whole, &mut keys, true);
     assert_eq!(first.iter().map(|row| row.key().to_owned()).collect::<Vec<_>>(), again.iter().map(|row| row.key().to_owned()).collect::<Vec<_>>());
     assert!(first.iter().any(|row| row.key() == "group:c1"));
 }

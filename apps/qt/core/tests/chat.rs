@@ -24,7 +24,7 @@ fn every_mark_shows_the_web_apps_rows() {
                 continue;
             }
             let mark = marks.next().expect("a mark for each snap");
-            let rows: Vec<Value> = transcript(&state.snapshot(), &mut HashMap::new()).iter().map(shape).collect();
+            let rows: Vec<Value> = transcript(&state.snapshot(), &mut HashMap::new(), true).iter().map(shape).collect();
             let expected = mark["rows"].as_array().cloned().unwrap_or_default();
             if rows != expected {
                 failures.push(format!(

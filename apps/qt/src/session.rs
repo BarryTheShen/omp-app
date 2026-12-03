@@ -83,6 +83,9 @@ pub mod qobject {
         /// not be read.
         #[qproperty(QString, machines)]
         #[qproperty(QString, machines_problem, cxx_name = "machinesProblem")]
+        /// The look every device shares (JSON, `A1.appLookStore`'s `look`: theme mode, light and dark themes, style,
+        /// whether tool runs group); empty until read, and on a server without it.
+        #[qproperty(QString, look)]
         /// This desktop app's version; the newer release it can update to (empty for none), and why an update failed.
         #[qproperty(QString, app_version, cxx_name = "appVersion")]
         #[qproperty(QString, app_update, cxx_name = "appUpdate")]
@@ -463,6 +466,8 @@ enum Command {
     Edit { entry_id: String, current: String },
     /// A message typed while a new chat was opening, with its pictures: sent once it is open.
     Send(String, Vec<Value>),
+    /// The look's "Group tool calls" changed: the rows are drawn again.
+    Regroup,
 }
 
 #[derive(Default)]
@@ -477,6 +482,8 @@ struct Shared {
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
     draft: Mutex<Option<drafts::DraftHandle>>,
     draft_generation: AtomicU64,
+    /// The look's "Group tool calls" is off (its default, as the web's, is on).
+    ungrouped: AtomicBool,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -520,6 +527,11 @@ impl Shared {
     fn connection(&self) -> Option<Arc<Connection>> {
         self.connection.lock().unwrap().clone()
     }
+
+    /// Whether the open chat's tool runs are drawn as groups.
+    fn grouping(&self) -> bool {
+        !self.ungrouped.load(Ordering::SeqCst)
+    }
 }
 
 #[derive(Default)]
@@ -555,6 +567,7 @@ pub struct SessionRust {
     access_tray: QString,
     machines: QString,
     machines_problem: QString,
+    look: QString,
     app_version: QString,
     app_update: QString,
     update_problem: QString,
@@ -588,6 +601,7 @@ enum Change {
     PairingProblem(String),
     Machines(String),
     MachinesProblem(String),
+    Look(String),
     Activity(String),
     /// An agent access call's answer or refusal, with its tag.
     AccessAnswered(String, String),
@@ -646,6 +660,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
                 Change::Machines(list) => session.as_mut().set_machines(QString::from(list.as_str())),
                 Change::MachinesProblem(words) => session.as_mut().set_machines_problem(QString::from(words.as_str())),
+                Change::Look(look) => session.as_mut().set_look(QString::from(look.as_str())),
                 Change::Activity(activity) => session.as_mut().access_activity(QString::from(activity.as_str())),
                 Change::AccessAnswered(tag, result) => {
                     session.as_mut().access_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
@@ -739,12 +754,15 @@ fn chat_rows(listed: &Value) -> String {
 }
 
 /// The open chat's rows as the list draws them.
-fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>) -> String {
+fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bool) -> String {
     let snapshot = state.snapshot();
     let results = call_results(&snapshot.entries, &snapshot.active_tools);
     // What the web app's transcript does not draw (a tool's result, a message omp keeps from view) comes back null.
-    let rows: Vec<Value> =
-        transcript(&snapshot, keys).iter().map(|row| view_row(row, &results)).filter(|row| !row.is_null()).collect();
+    let rows: Vec<Value> = transcript(&snapshot, keys, grouping)
+        .iter()
+        .map(|row| view_row(row, &results))
+        .filter(|row| !row.is_null())
+        .collect();
     Value::Array(rows).to_string()
 }
 
@@ -788,6 +806,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -937,7 +956,7 @@ fn follow_chat(
                     &chats,
                     mine,
                     vec![
-                        ChatChange::Rows(rows_json(&state, &mut keys)),
+                        ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                         ChatChange::State("failed"),
                         ChatChange::Problem(open_failure_text(&error)),
                         ChatChange::Action(open_failure_action(&error).as_str()),
@@ -985,7 +1004,7 @@ fn follow_chat(
             vec![
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
-                ChatChange::Rows(rows_json(&state, &mut keys)),
+                ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                 ChatChange::HasOlder(state.has_older()),
                 ChatChange::Asks(asks.view().to_string()),
             ],
@@ -1081,6 +1100,10 @@ fn follow_chat(
                             dirty |= asks.remove(&id);
                             continue;
                         }
+                        Command::Regroup => {
+                            dirty = true;
+                            continue;
+                        }
                         Command::Edit { entry_id, current } => {
                             match follow::rewind(&connection, &thread_id, &entry_id).await {
                                 Ok(Some((message, next))) => {
@@ -1149,7 +1172,7 @@ fn follow_chat(
                             &chats,
                             mine,
                             vec![
-                                ChatChange::Rows(rows_json(&state, &mut keys)),
+                                ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                                 ChatChange::Working(busy),
                                 ChatChange::HasOlder(state.has_older()),
                                 ChatChange::Asks(asks.view().to_string()),
@@ -1855,6 +1878,36 @@ fn requests_json(list: &Value) -> String {
 
 /// The port listing the computers agents may reach through this server, and what ran on them.
 const ACCESS_PORT: &str = "A0.deviceAccess";
+
+/// The port keeping the look every device shares.
+const LOOK_PORT: &str = "A1.appLookStore";
+
+/// The look every device shares over one connection: read, then kept current by `changed`; none on an older server.
+async fn follow_look(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let stream = format!("{LOOK_PORT}/changed");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    if let Ok(look) = connection.call(LOOK_PORT, "read", json!({})).await {
+        show_look(&qt, &shared, &generation, mine, &look["look"]);
+    }
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        show_look(&qt, &shared, &generation, mine, &event.payload["look"]);
+    }
+    connection.unsubscribe(&stream);
+}
+
+/// A look read or changed: the window gets it (the theme), and a change of "Group tool calls" redraws the open chat.
+fn show_look(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, look: &Value) {
+    let ungrouped = look["groupTools"] == false;
+    if shared.ungrouped.swap(ungrouped, Ordering::SeqCst) != ungrouped {
+        if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::Regroup);
+        }
+    }
+    apply(qt, generation, mine, vec![Change::Look(look.to_string())]);
+}
 
 /// This desktop app's version: the package's (`packaging/build-deb.sh` gives it), else the crate's.
 const VERSION: &str = match option_env!("OMP_DESKTOP_VERSION") {

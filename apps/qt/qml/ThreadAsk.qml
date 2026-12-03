@@ -46,7 +46,7 @@ Rectangle {
     }
 
     implicitHeight: body.implicitHeight + 20
-    radius: 8
+    radius: Theme.radius(8)
     color: folded ? Theme.l1 : Theme.card
     border.color: folded ? Theme.l2 : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
     Accessible.name: folded ? "Answered questions" : "Questions: " + open.map((question) => question.header ?? question.question).join(", ")
@@ -63,7 +63,7 @@ Rectangle {
             visible: card.folded !== null
             text: "✓  " + (card.folded ? card.folded.heading : "")
             color: Theme.t2
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             font.weight: Font.Medium
         }
         Repeater {
@@ -72,14 +72,14 @@ Rectangle {
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 2
-                Label { Layout.fillWidth: true; text: modelData.question; color: Theme.t3; font.pixelSize: 12; wrapMode: Text.Wrap }
-                Label { Layout.fillWidth: true; text: modelData.said; color: Theme.t1; font.pixelSize: 13; wrapMode: Text.Wrap }
+                Label { Layout.fillWidth: true; text: modelData.question; color: Theme.t3; font.pixelSize: Theme.px(12); wrapMode: Text.Wrap }
+                Label { Layout.fillWidth: true; text: modelData.said; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
                 Label {
                     Layout.fillWidth: true
                     visible: modelData.note !== null
                     text: "Note: " + (modelData.note ?? "")
                     color: Theme.t2
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     wrapMode: Text.Wrap
                 }
             }
@@ -90,7 +90,7 @@ Rectangle {
             visible: card.folded === null
             text: "?  Waiting on you · " + card.open.length + " question" + (card.open.length === 1 ? "" : "s")
             color: Theme.warn
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             font.weight: Font.Medium
         }
         Repeater {
@@ -112,7 +112,7 @@ Rectangle {
                         visible: fields.question.header !== undefined
                         text: fields.question.header ?? ""
                         color: Theme.accentInk
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         leftPadding: 6
                         rightPadding: 6
                         topPadding: 2
@@ -133,20 +133,20 @@ Rectangle {
                     textFormat: TextEdit.MarkdownText
                     text: fields.question.question
                     color: fields.draft.skipped ? Theme.t3 : Theme.t1
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     selectionColor: Theme.accentFill
                 }
                 Label {
                     visible: fields.draft.skipped
                     text: "Skipped: nothing goes to omp for it."
                     color: Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !fields.draft.skipped && fields.question.context !== undefined
                     implicitHeight: contextText.implicitHeight + 14
-                    radius: 8
+                    radius: Theme.radius(8)
                     color: Theme.l1
                     border.color: Theme.l2
                     TextEdit {
@@ -160,14 +160,14 @@ Rectangle {
                         textFormat: TextEdit.MarkdownText
                         text: fields.question.context ?? ""
                         color: Theme.t2
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                 }
                 Label {
                     visible: !fields.draft.skipped && !fields.choices
                     text: "Your answer"
                     color: Theme.t2
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     font.weight: Font.Medium
                 }
                 // The choices, then Other…: ticks for several, rounds for one.
@@ -205,7 +205,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     text: choice.modelData.label + (fields.question.recommended === choice.index ? "   · Recommended" : "")
                                     color: Theme.t1
-                                    font.pixelSize: 13
+                                    font.pixelSize: Theme.px(13)
                                     wrapMode: Text.Wrap
                                 }
                                 Label {
@@ -213,7 +213,7 @@ Rectangle {
                                     visible: choice.modelData.description !== undefined
                                     text: choice.modelData.description ?? ""
                                     color: Theme.t3
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.px(11)
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -240,8 +240,8 @@ Rectangle {
                         Mark { Layout.alignment: Qt.AlignTop; round: !fields.question.multi; on: fields.otherOn }
                         ColumnLayout {
                             spacing: 1
-                            Label { text: "Other…"; color: Theme.t1; font.pixelSize: 13 }
-                            Label { text: "Write your own answer"; color: Theme.t3; font.pixelSize: 11 }
+                            Label { text: "Other…"; color: Theme.t1; font.pixelSize: Theme.px(13) }
+                            Label { text: "Write your own answer"; color: Theme.t3; font.pixelSize: Theme.px(11) }
                         }
                     }
                 }
@@ -278,7 +278,7 @@ Rectangle {
                 contentItem: Label {
                     text: parent.text
                     color: card.all ? "#ffffff" : Theme.t1
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     font.weight: Font.Medium
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -286,7 +286,7 @@ Rectangle {
                 }
                 background: Rectangle {
                     implicitHeight: 28
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: card.all ? Theme.accentFill : "transparent"
                     border.color: card.all ? "transparent" : Theme.l3
                 }
@@ -295,7 +295,7 @@ Rectangle {
                 visible: card.open.length > 1
                 text: card.ready.length + " of " + card.open.length + " answered"
                 color: Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
             }
         }
         Label {
@@ -303,7 +303,7 @@ Rectangle {
             visible: card.problem !== ""
             text: card.problem
             color: Theme.bad
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             wrapMode: Text.Wrap
         }
     }
@@ -328,9 +328,9 @@ Rectangle {
     }
     component SmallButton: ToolButton {
         implicitHeight: 24
-        font.pixelSize: 12
-        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t2; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { radius: 5; color: parent.hovered ? Theme.l2 : "transparent" }
+        font.pixelSize: Theme.px(12)
+        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t2; font.pixelSize: Theme.px(12); verticalAlignment: Text.AlignVCenter }
+        background: Rectangle { radius: Theme.radius(5); color: parent.hovered ? Theme.l2 : "transparent" }
     }
     // Several lines: Enter starts a line, Ctrl+Enter sends the answers.
     component AnswerBox: TextArea {
@@ -340,8 +340,8 @@ Rectangle {
         color: Theme.t1
         placeholderTextColor: Theme.t3
         selectionColor: Theme.accentFill
-        font.pixelSize: 13
-        background: Rectangle { implicitHeight: 52; radius: 6; color: Theme.panel; border.color: parent.activeFocus ? Theme.accent : Theme.l3 }
+        font.pixelSize: Theme.px(13)
+        background: Rectangle { implicitHeight: 52; radius: Theme.radius(6); color: Theme.panel; border.color: parent.activeFocus ? Theme.accent : Theme.l3 }
         Keys.onPressed: (event) => {
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
                 event.accepted = true

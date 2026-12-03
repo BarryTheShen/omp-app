@@ -24,10 +24,10 @@ ToolButton {
     contentItem: Label {
         text: chip.session.thinking + "  ▾"
         color: chip.hovered ? Theme.t1 : Theme.t2
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
         verticalAlignment: Text.AlignVCenter
     }
-    background: Rectangle { radius: 6; color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
+    background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
 
     Popup {
@@ -36,14 +36,14 @@ ToolButton {
         width: 180
         padding: 6
         onOpened: chip.session.readThinkingLevels()
-        background: Rectangle { radius: 10; color: Theme.card; border.color: Theme.l3 }
+        background: Rectangle { radius: Theme.radius(10); color: Theme.card; border.color: Theme.l3 }
         contentItem: ColumnLayout {
             spacing: 2
             Label {
                 leftPadding: 6
                 text: "Thinking"
                 color: Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 font.weight: Font.Medium
             }
             Label {
@@ -51,7 +51,7 @@ ToolButton {
                 leftPadding: 6
                 text: chip.levels === null ? "Reading the levels…" : "This model has no thinking levels."
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
             Repeater {
                 model: chip.levels || []
@@ -59,7 +59,7 @@ ToolButton {
                     required property string modelData
                     Layout.fillWidth: true
                     implicitHeight: 28
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: levelHover.hovered ? Theme.l2 : "transparent"
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData
@@ -79,13 +79,13 @@ ToolButton {
                             Layout.preferredWidth: 12
                             text: modelData === chip.session.thinking ? "✓" : ""
                             color: Theme.accent
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                         }
                         Label {
                             Layout.fillWidth: true
                             text: modelData
                             color: Theme.t1
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                         }
                     }
                 }

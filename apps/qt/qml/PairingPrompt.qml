@@ -72,7 +72,7 @@ Popup {
         }
     }
     Overlay.modal: Rectangle { color: "#99000000" }
-    background: Rectangle { radius: 12; color: Theme.card; border.color: Theme.l3 }
+    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
 
     contentItem: ColumnLayout {
         Accessible.role: Accessible.Dialog
@@ -81,7 +81,7 @@ Popup {
         Label {
             text: "A device wants to pair"
             color: Theme.t1
-            font.pixelSize: 18
+            font.pixelSize: Theme.px(18)
             font.weight: Font.DemiBold
         }
         Label {
@@ -98,7 +98,7 @@ Popup {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: digitsColumn.implicitHeight + 16
-            radius: 8
+            radius: Theme.radius(8)
             color: Theme.l2
             ColumnLayout {
                 id: digitsColumn
@@ -108,13 +108,13 @@ Popup {
                     Layout.alignment: Qt.AlignHCenter
                     text: "It should show the same digits:"
                     color: Theme.t3
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter
                     text: prompt.request === null ? "" : P.digits(prompt.request.code)
                     color: Theme.t1
-                    font.pixelSize: 30
+                    font.pixelSize: Theme.px(30)
                     font.weight: Font.Medium
                     font.letterSpacing: 2
                 }
@@ -135,7 +135,7 @@ Popup {
             text: "<b>Allow</b> only if the digits match and you just asked on that device. <b>Deny</b> turns it down; it "
                   + "can ask again. Esc puts this away: the request waits in Settings → App → Devices."
             color: Theme.t3
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             wrapMode: Text.WordWrap
         }
         Label {
@@ -164,7 +164,7 @@ Popup {
                 background: Rectangle {
                     implicitWidth: 84
                     implicitHeight: 34
-                    radius: 8
+                    radius: Theme.radius(8)
                     color: deny.hovered ? Theme.l1 : "transparent"
                     border.color: Theme.l3
                 }
@@ -185,7 +185,7 @@ Popup {
                 background: Rectangle {
                     implicitWidth: 84
                     implicitHeight: 34
-                    radius: 8
+                    radius: Theme.radius(8)
                     color: allow.enabled ? (allow.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill) : Theme.chip
                 }
             }

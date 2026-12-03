@@ -15,10 +15,20 @@ Rectangle {
     readonly property string openKey: "group:" + row.key
     readonly property bool open: holder !== null && holder !== undefined && holder.callOpen(openKey)
     implicitHeight: column.implicitHeight + 2
-    radius: 6
-    color: Theme.card
-    border.color: head.failed > 0 ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2
+    radius: Theme.toolRadius
+    color: Theme.toolFill
+    border.color: Theme.toolBorder(head.failed > 0 ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2)
     clip: true
+    // Console's hairlines above and under; Blocks' bar at the left, in the run's state (as ToolView's card).
+    Rectangle { z: 1; visible: Theme.style.tool === "rule"; width: parent.width; height: 1; color: Theme.l2 }
+    Rectangle {
+        z: 1; visible: Theme.style.tool === "rule"; y: parent.height - 1; width: parent.width; height: 1
+        color: Theme.l2
+    }
+    Rectangle {
+        z: 1; visible: Theme.style.tool === "block"; width: 3; height: parent.height
+        color: group.head.failed > 0 ? Theme.badBase : Theme.c["ok"]
+    }
 
     ColumnLayout {
         id: column
@@ -81,7 +91,7 @@ Rectangle {
             textFormat: TextEdit.MarkdownText
             text: parent ? parent.entry.text : ""
             color: Theme.t2
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             selectionColor: Theme.accentFill
         }
     }
@@ -98,7 +108,7 @@ Rectangle {
             Label {
                 text: (thought.open ? "▾ " : "▸ ") + "thinking" + (thought.entry.redacted ? " · redacted" : "")
                 color: Theme.t3
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 TapHandler { onTapped: thought.open = !thought.open }
             }
             Label {
@@ -106,7 +116,7 @@ Rectangle {
                 visible: thought.open
                 text: thought.entry.redacted ? "(redacted by provider)" : (thought.entry.text ?? "")
                 color: Theme.t3
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
         }

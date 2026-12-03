@@ -105,7 +105,7 @@ FocusScope {
                 visible: view.read === null
                 text: "Reading the thread…"
                 color: Theme.t3
-                font.pixelSize: 13
+                font.pixelSize: Theme.px(13)
             }
             // The title: a click renames it; Enter or leaving keeps the name, Escape keeps the old one.
             Label {
@@ -142,7 +142,7 @@ FocusScope {
                 color: Theme.t1
                 font.pixelSize: Theme.title
                 Accessible.name: "Thread name"
-                background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: Theme.accent }
+                background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.accent }
                 property bool done: false
                 function finish(value) {
                     if (done) return
@@ -164,7 +164,7 @@ FocusScope {
                 Label {
                     text: view.summary && view.summary.state === "open" ? "◉ Open" : "✓ Closed"
                     color: view.summary && view.summary.state === "open" ? Theme.ok : Theme.t2
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                     font.weight: Font.Medium
                     leftPadding: 8
                     rightPadding: 8
@@ -179,7 +179,7 @@ FocusScope {
                     visible: view.summary !== null && T.waitsOnYou(view.summary)
                     text: "Waiting on you"
                     color: Theme.warn
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                     font.weight: Font.Medium
                     leftPadding: 8
                     rightPadding: 8
@@ -212,7 +212,7 @@ FocusScope {
                 Label {
                     text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.summary.owner) : ""
                     color: Theme.t3
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                     topPadding: 3
                 }
                 // Its tags: × takes one off, + adds one (found among the tags in use, or a new one).
@@ -240,7 +240,7 @@ FocusScope {
                         width: 220
                         padding: 8
                         onOpened: { tagField.text = ""; tagField.forceActiveFocus() }
-                        background: Rectangle { radius: 8; color: Theme.card; border.color: Theme.l3 }
+                        background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
                         readonly property var choices: view.summary ? T.tagsInUse(view.all).filter((tag) => !(view.summary.tags ?? []).includes(tag) && tag.includes(tagField.text.trim().toLowerCase())) : []
                         function add(tag) {
                             const clean = tag.trim().toLowerCase()
@@ -258,8 +258,8 @@ FocusScope {
                                 Accessible.name: "Tag"
                                 color: Theme.t1
                                 placeholderTextColor: Theme.t3
-                                font.pixelSize: 12
-                                background: Rectangle { implicitHeight: 26; radius: 6; color: Theme.panel; border.color: Theme.l3 }
+                                font.pixelSize: Theme.px(12)
+                                background: Rectangle { implicitHeight: 26; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.l3 }
                                 Keys.onReturnPressed: tagPopup.add(text.trim() === "" && tagPopup.choices.length > 0 ? tagPopup.choices[0] : text)
                             }
                             Label {
@@ -267,7 +267,7 @@ FocusScope {
                                 visible: tagPopup.choices.length === 0
                                 text: T.tagsInUse(view.all).length === 0 ? "No tags yet: type one." : "Letters and digits, then . - _ (32 at most)."
                                 color: Theme.t3
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.px(11)
                                 wrapMode: Text.Wrap
                             }
                             Repeater {
@@ -297,14 +297,14 @@ FocusScope {
                         visible: view.summary && view.summary.progress && view.summary.progress.steps !== undefined
                         text: view.stepsOpen ? "▾" : "▸"
                         color: Theme.t3
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                     }
-                    Label { text: parent.parent.line ? parent.parent.line.count : ""; color: Theme.t2; font.pixelSize: 11 }
+                    Label { text: parent.parent.line ? parent.parent.line.count : ""; color: Theme.t2; font.pixelSize: Theme.px(11) }
                     Label {
                         Layout.fillWidth: true
                         text: parent.parent.line && parent.parent.line.next !== null ? parent.parent.line.next : ""
                         color: Theme.t1
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         elide: Text.ElideRight
                     }
                     TapHandler {
@@ -335,13 +335,13 @@ FocusScope {
                         Label {
                             text: index < done ? "✓" : index === done ? "◉" : "○"
                             color: index < done ? Theme.ok : index === done ? Theme.accentInk : Theme.t4
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.px(11)
                         }
                         Label {
                             Layout.fillWidth: true
                             text: modelData
                             color: index < done ? Theme.t3 : index === done ? Theme.t1 : Theme.t2
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.px(11)
                             font.weight: index === done ? Font.Medium : Font.Normal
                             wrapMode: Text.Wrap
                         }
@@ -399,7 +399,7 @@ FocusScope {
                         readonly property var subs: T.subsOf(view.all, view.threadId)
                         text: "Sub-threads · " + subs.closed + "/" + subs.total + " closed"
                         color: Theme.t2
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         font.weight: Font.Medium
                     }
                     Repeater {
@@ -433,16 +433,16 @@ FocusScope {
                     x: 12
                     width: parent.width - 24
                     spacing: 6
-                    Label { text: view.bench.eventMark(entryItem.event ? entryItem.event.icon : ""); color: Theme.t3; font.pixelSize: 11 }
+                    Label { text: view.bench.eventMark(entryItem.event ? entryItem.event.icon : ""); color: Theme.t3; font.pixelSize: Theme.px(11) }
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.StyledText
                         text: "<b>" + entryItem.who + "</b> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
                         color: Theme.t3
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         wrapMode: Text.Wrap
                     }
-                    Label { text: T.sinceText(entryItem.entry.at, view.bench.now); color: Theme.t3; font.pixelSize: 11 }
+                    Label { text: T.sinceText(entryItem.entry.at, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(11) }
                 }
                 // Words: under their author and time, yours on a card.
                 ColumnLayout {
@@ -453,11 +453,11 @@ FocusScope {
                     spacing: 4
                     RowLayout {
                         spacing: 6
-                        Label { text: entryItem.who; color: Theme.t2; font.pixelSize: 11; font.weight: Font.Medium }
+                        Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
                         Label {
                             text: T.sinceText(entryItem.entry.at, view.bench.now)
                             color: Theme.t3
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.px(11)
                             ToolTip.visible: atHover.hovered
                             ToolTip.text: T.whenText(entryItem.entry.at)
                             HoverHandler { id: atHover }
@@ -467,7 +467,7 @@ FocusScope {
                         Layout.fillWidth: true
                         visible: entryItem.entry.type !== "question"
                         implicitHeight: words.implicitHeight + (entryItem.mine ? 12 : 0)
-                        radius: 8
+                        radius: Theme.radius(8)
                         color: entryItem.mine ? Theme.l1 : "transparent"
                         ColumnLayout {
                             id: words
@@ -479,7 +479,7 @@ FocusScope {
                                 visible: entryItem.entry.type === "update" && entryItem.entry.progress !== undefined
                                 text: entryItem.entry.progress ? entryItem.entry.progress.done + " of " + entryItem.entry.progress.total + " steps done" : ""
                                 color: Theme.t3
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.px(11)
                             }
                             TextEdit {
                                 Layout.fillWidth: true
@@ -490,13 +490,13 @@ FocusScope {
                                 textFormat: TextEdit.MarkdownText
                                 text: entryItem.entry.text ?? ""
                                 color: Theme.t1
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.px(13)
                                 selectionColor: Theme.accentFill
                                 onLinkActivated: (link) => Qt.openUrlExternally(link)
                             }
                             Repeater {
                                 model: entryItem.entry.images ?? []
-                                Label { required property var modelData; text: "▣ " + modelData.name; color: Theme.t3; font.pixelSize: 11 }
+                                Label { required property var modelData; text: "▣ " + modelData.name; color: Theme.t3; font.pixelSize: Theme.px(11) }
                             }
                         }
                     }
@@ -538,7 +538,7 @@ FocusScope {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: replyRow.implicitHeight + 12
-                radius: 10
+                radius: Theme.radius(10)
                 color: Theme.card
                 border.color: reply.activeFocus ? Theme.l4 : Theme.l3
                 RowLayout {
@@ -558,7 +558,7 @@ FocusScope {
                             color: Theme.t1
                             placeholderTextColor: Theme.t3
                             selectionColor: Theme.accentFill
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                             background: null
                             onTextChanged: view.bench.keep(view.replyKey, text)
                             // Enter sends, Shift+Enter starts a line.
@@ -581,7 +581,7 @@ FocusScope {
                 visible: view.busy || view.bench.threadProblem !== ""
                 text: view.bench.threadProblem !== "" ? view.bench.threadProblem : "Sending…"
                 color: view.bench.threadProblem !== "" ? Theme.bad : Theme.t3
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
             }

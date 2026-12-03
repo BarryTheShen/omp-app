@@ -10,7 +10,7 @@ ToolButton {
     implicitHeight: 28
     leftPadding: 8
     rightPadding: 8
-    font.pixelSize: 12
+    font.pixelSize: Theme.px(12)
     Accessible.name: tip !== "" ? tip : text
     ToolTip.visible: hovered && tip !== "" && tip !== text
     ToolTip.text: tip
@@ -24,7 +24,7 @@ ToolButton {
         elide: Text.ElideRight
     }
     background: Rectangle {
-        radius: 6
+        radius: Theme.radius(6)
         color: button.pressedLook ? Theme.l2 : button.hovered ? Theme.l1 : "transparent"
         border.color: button.outlined ? Theme.l3 : "transparent"
     }

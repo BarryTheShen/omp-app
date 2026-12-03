@@ -24,9 +24,9 @@ ToolButton {
     contentItem: Label {
         text: "◈  Plan"
         color: Theme.t1
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
         verticalAlignment: Text.AlignVCenter
     }
-    background: Rectangle { radius: 6; color: chip.hovered ? Theme.l3 : Theme.l2 }
+    background: Rectangle { radius: Theme.radius(6); color: chip.hovered ? Theme.l3 : Theme.l2 }
     onClicked: session.setPlanMode(false)
 }

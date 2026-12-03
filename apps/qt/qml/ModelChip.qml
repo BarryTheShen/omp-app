@@ -73,11 +73,11 @@ ToolButton {
     contentItem: Label {
         text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model") + "  ▾"
         color: chip.hovered ? Theme.t1 : Theme.t2
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
     }
-    background: Rectangle { radius: 6; color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
+    background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
 
     function pick(row) {
@@ -104,7 +104,7 @@ ToolButton {
             chip.session.openModelMenu()
             search.forceActiveFocus()
         }
-        background: Rectangle { radius: 10; color: Theme.card; border.color: Theme.l3 }
+        background: Rectangle { radius: Theme.radius(10); color: Theme.card; border.color: Theme.l3 }
 
         ColumnLayout {
             id: column
@@ -118,8 +118,8 @@ ToolButton {
                 Accessible.name: "Find a model"
                 color: Theme.t1
                 placeholderTextColor: Theme.t3
-                font.pixelSize: 13
-                background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: search.activeFocus ? Theme.accent : Theme.l3 }
+                font.pixelSize: Theme.px(13)
+                background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: search.activeFocus ? Theme.accent : Theme.l3 }
                 onTextEdited: {
                     chip.cursorRow = 0
                     chip.session.findModels(text)
@@ -150,7 +150,7 @@ ToolButton {
                 visible: chip.listing === null || chip.rows.length === 0
                 text: chip.listing === null ? "Loading models…" : "No model matches."
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
             ListView {
                 id: list
@@ -188,7 +188,7 @@ ToolButton {
                     x: 12
                     text: "Alt+S star · Alt+H hide · kept on every device"
                     color: Theme.t3
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                 }
             }
         }
@@ -203,7 +203,7 @@ ToolButton {
             leftPadding: 8
             text: row.text
             color: Theme.t3
-            font.pixelSize: 11
+            font.pixelSize: Theme.px(11)
             font.weight: Font.Medium
         }
     }
@@ -213,7 +213,7 @@ ToolButton {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool lit: parent ? parent.lit : false
             implicitHeight: 30
-            radius: 6
+            radius: Theme.radius(6)
             color: lit || foldHover.hovered ? Theme.l2 : "transparent"
             Accessible.role: Accessible.MenuItem
             HoverHandler { id: foldHover }
@@ -223,7 +223,7 @@ ToolButton {
                 x: 8
                 text: (chip.showHidden ? "▾  Fold them away" : "▸  Show " + row.count + " hidden " + (row.count === 1 ? "model" : "models"))
                 color: Theme.t3
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
         }
     }
@@ -236,7 +236,7 @@ ToolButton {
             readonly property bool lit: parent ? parent.lit : false
             readonly property var role: row.role
             implicitHeight: 30
-            radius: 6
+            radius: Theme.radius(6)
             color: lit || roleHover.hovered ? Theme.l2 : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: role.role + ": " + role.name
@@ -247,10 +247,10 @@ ToolButton {
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
                 spacing: 6
-                Label { Layout.preferredWidth: 12; text: roleItem.role.role === chip.session.role ? "✓" : ""; color: Theme.accent; font.pixelSize: 12 }
-                Label { Layout.preferredWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: 13; elide: Text.ElideRight }
-                Label { Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: 13; elide: Text.ElideRight }
-                Label { visible: roleItem.role.thinkingLevel !== null; text: roleItem.role.thinkingLevel || ""; color: Theme.t3; font.pixelSize: 11 }
+                Label { Layout.preferredWidth: 12; text: roleItem.role.role === chip.session.role ? "✓" : ""; color: Theme.accent; font.pixelSize: Theme.px(12) }
+                Label { Layout.preferredWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
+                Label { visible: roleItem.role.thinkingLevel !== null; text: roleItem.role.thinkingLevel || ""; color: Theme.t3; font.pixelSize: Theme.px(11) }
             }
         }
     }
@@ -263,7 +263,7 @@ ToolButton {
             readonly property var entry: row.model
             readonly property bool current: chip.model !== null && chip.model.provider === entry.provider && chip.model.id === entry.id
             implicitHeight: 30
-            radius: 6
+            radius: Theme.radius(6)
             color: lit || itemHover.hovered ? Theme.l2 : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: entry.name
@@ -274,12 +274,12 @@ ToolButton {
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
                 spacing: 6
-                Label { Layout.preferredWidth: 12; text: item.current ? "✓" : ""; color: Theme.accent; font.pixelSize: 12 }
+                Label { Layout.preferredWidth: 12; text: item.current ? "✓" : ""; color: Theme.accent; font.pixelSize: Theme.px(12) }
                 Label {
                     Layout.fillWidth: true
                     text: item.entry.name || item.entry.id
                     color: item.entry.hidden ? Theme.t3 : Theme.t1
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     elide: Text.ElideRight
                 }
                 // Star and hide, on the server for every device; shown on the row the pointer or the keys are on (a
@@ -292,7 +292,7 @@ ToolButton {
                     contentItem: Label {
                         text: item.entry.starred ? "★" : "☆"
                         color: item.entry.starred ? Theme.warn : Theme.t3
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -306,7 +306,7 @@ ToolButton {
                     contentItem: Label {
                         text: item.entry.hidden ? "Show" : "Hide"
                         color: Theme.t3
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: null

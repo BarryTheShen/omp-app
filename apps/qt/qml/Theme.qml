@@ -44,12 +44,59 @@ QtObject {
 
     readonly property color synString: c["syn-string"]
 
-    // The web app's type: its sizes in pixels (`index.css`), the system's sans and mono faces.
+    // The style: how the app is drawn apart from its colours (the web's `theme/style.ts` and `styles/looks.css`), from
+    // the look every device shares; Tern, the app's own, until it is read. Each holds the web style's text size and
+    // radii (chip, control, card, panel), the transcript's width, the agent's prose, and the shapes of your turn, the
+    // tool cards and the message box. Tern's are this app's own sizes, so Tern draws as before.
+    property string styleId: "tern"
+    readonly property var styles: ({
+        tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 760, prose: "sans-serif", proseSize: 15,
+                turn: "bubble", tool: "card", box: 14 },
+        paper: { text: 15, chip: 8, ctl: 10, card: 14, panel: 18, column: 680, prose: "serif", proseSize: 18,
+                 turn: "quote", tool: "note", box: 24 },
+        console: { text: 13.5, chip: 4, ctl: 5, card: 6, panel: 8, column: 860, prose: "sans-serif", proseSize: 14,
+                   turn: "rule", tool: "rule", box: 6 },
+        blocks: { text: 14, chip: 2, ctl: 3, card: 3, panel: 4, column: 820, prose: "sans-serif", proseSize: 15,
+                  turn: "prompt", tool: "block", box: 3 },
+        glass: { text: 14.5, chip: 999, ctl: 14, card: 18, panel: 24, column: 760, prose: "sans-serif", proseSize: 16,
+                 turn: "pill", tool: "glass", box: 26 },
+        roomy: { text: 17, chip: 10, ctl: 12, card: 14, panel: 16, column: 760, prose: "sans-serif", proseSize: 18,
+                 turn: "messages", tool: "round", box: 24 }
+    })
+    readonly property var style: styles[styleId] || styles.tern
+
+    // The web app's type: its sizes in pixels (`index.css`, scaled by the style's text size), the system's faces.
     readonly property string sans: "sans-serif"
     readonly property string mono: "monospace"
-    readonly property int small: 12
-    readonly property int body: 14
-    readonly property int title: 15
+    readonly property int small: px(12)
+    readonly property int body: px(14)
+    readonly property int title: px(15)
+    /** A text size this app draws at in Tern, in the style's text size (CSS's `calc(var(--host-text-size) * n / 14)`). */
+    function px(n) {
+        return Math.round(n * style.text / 14)
+    }
+    /**
+     * A corner this app rounds by `r` in Tern, in the style: by the size it is, a chip's (up to 6), a control's (up to
+     * 10), a card's (up to 14) or a panel's, each scaled as the style's radius of that kind is to Tern's.
+     */
+    function radius(r) {
+        const kind = r <= 6 ? "chip" : r <= 10 ? "ctl" : r <= 14 ? "card" : "panel"
+        return r * style[kind] / styles.tern[kind]
+    }
+
+    // A tool card as the style draws it (`.tv-card`): Tern's card; Paper's quiet note; Console's hairlines above and
+    // under; Blocks' typed block with its state's bar at the left; Glass's translucent card; Roomy's rounder card.
+    readonly property real toolRadius: ({ card: 6, note: 10, rule: 0, block: 3, glass: 16, round: 14 })[style.tool]
+    readonly property color toolFill: style.tool === "note" ? faded(t1, 0.04) : style.tool === "rule" ? "transparent"
+        : style.tool === "block" ? codeBg : style.tool === "glass" ? faded(card, 0.6) : card
+    /** The card's border for `ink` (its state's): none for a note, the hairlines and the bar drawn on their own. */
+    function toolBorder(ink) {
+        return style.tool === "note" || style.tool === "rule" || style.tool === "block" ? "transparent" : ink
+    }
+    // The message box (`.composer-box`): its corners, its fill (Glass's translucent), and Blocks' mono face.
+    readonly property real boxRadius: style.box
+    readonly property color boxFill: style.tool === "glass" ? faded(card, 0.7) : card
+    readonly property string boxFont: style.turn === "prompt" ? mono : Qt.application.font.family
 
     // CSS's `color-mix(in oklch, a p%, b)`, near enough: `a` laid over `b` at `p`; over transparent, `a` at `p`.
     function mix(a, p, b) {

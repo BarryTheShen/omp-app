@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "meaning.mjs" as Meaning
+import "look.mjs" as Look
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -21,6 +22,22 @@ ApplicationWindow {
     // Tooltips in the theme (Qt's own style draws them light).
     palette.toolTipBase: Theme.raise
     palette.toolTipText: Theme.t1
+
+    // The theme of the look every device shares, live, following the system's scheme while the look says "system".
+    // Only once this window's session has read the look: a new window's empty look would show Tern Dark meanwhile.
+    Binding {
+        target: Theme
+        property: "themeId"
+        when: session.look !== ""
+        value: Look.themeOf(Look.readLook(session.look), Qt.styleHints.colorScheme === Qt.ColorScheme.Light,
+                            ThemeData.themes)
+    }
+    Binding {
+        target: Theme
+        property: "styleId"
+        when: session.look !== ""
+        value: Look.styleOf(Look.readLook(session.look), Theme.styles)
+    }
 
     Session {
         id: session
@@ -168,7 +185,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             width: Math.min(400, parent.width - 48)
             height: pairColumn.implicitHeight + 48
-            radius: 12
+            radius: Theme.radius(12)
             color: Theme.card
             border.color: Theme.l2
 
@@ -181,7 +198,7 @@ ApplicationWindow {
                 Label {
                     text: session.state === "starting" ? "omp app" : "Pair with your server"
                     color: Theme.t1
-                    font.pixelSize: 18
+                    font.pixelSize: Theme.px(18)
                     font.weight: Font.DemiBold
                 }
                 Label {
@@ -237,7 +254,7 @@ ApplicationWindow {
                     }
                     background: Rectangle {
                         implicitHeight: 36
-                        radius: 8
+                        radius: Theme.radius(8)
                         color: pairButton.enabled ? (pairButton.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
                                                   : Theme.chip
                     }
@@ -260,7 +277,7 @@ ApplicationWindow {
                     }
                     background: Rectangle {
                         implicitHeight: 36
-                        radius: 8
+                        radius: Theme.radius(8)
                         color: localButton.hovered ? Theme.l1 : "transparent"
                         border.color: Theme.l3
                     }
@@ -304,7 +321,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: newHover.hovered ? Theme.l1 : "transparent"
                     Accessible.role: Accessible.Button
                     Accessible.name: "New chat"
@@ -315,14 +332,14 @@ ApplicationWindow {
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         spacing: 8
-                        Label { text: "+"; color: Theme.t2; font.pixelSize: 15 }
+                        Label { text: "+"; color: Theme.t2; font.pixelSize: Theme.px(15) }
                         Label {
                             Layout.fillWidth: true
                             text: "New chat"
                             color: newHover.hovered ? Theme.t1 : Theme.t2
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                         }
-                        Label { text: "Ctrl+N"; color: Theme.t4; font.pixelSize: 11 }
+                        Label { text: "Ctrl+N"; color: Theme.t4; font.pixelSize: Theme.px(11) }
                     }
                 }
 
@@ -330,14 +347,14 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
-                    radius: 6
+                    radius: Theme.radius(6)
                     color: search.activeFocus ? Theme.l1 : "transparent"
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         spacing: 8
-                        Label { text: "⌕"; color: Theme.t3; font.pixelSize: 14 }
+                        Label { text: "⌕"; color: Theme.t3; font.pixelSize: Theme.px(14) }
                         TextField {
                             id: search
                             Layout.fillWidth: true
@@ -345,7 +362,7 @@ ApplicationWindow {
                             Accessible.name: "Search chats"
                             color: Theme.t1
                             placeholderTextColor: Theme.t3
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                             background: null
                             padding: 0
                             Keys.onEscapePressed: text = ""
@@ -376,7 +393,7 @@ ApplicationWindow {
                         readonly property bool selected: modelData.id === session.chatId
                         width: ListView.view.width
                         height: 32
-                        radius: 6
+                        radius: Theme.radius(6)
                         color: selected ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.title
@@ -400,7 +417,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: row.modelData.title
                                 color: row.selected || rowHover.hovered ? Theme.t1 : Theme.t2
-                                font.pixelSize: 13
+                                font.pixelSize: Theme.px(13)
                                 elide: Text.ElideRight
                             }
                         }
@@ -410,8 +427,12 @@ ApplicationWindow {
                         visible: chatList.count === 0 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
                         text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
                                                         : session.state === "connected" ? "No chats here yet." : ""
+                        // Wraps within the list (a long search, or a style with larger text, would run off its sides).
+                        width: parent.width - 24
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
                         color: Theme.t3
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                     // Under the title matches, the chats whose talk is closest in meaning to the words, each with the
                     // passage that matched and its folder; a chat the titles already show is not listed again
@@ -432,7 +453,7 @@ ApplicationWindow {
                                 : parent.found.kind === "off" ? "Search by meaning is off."
                                 : parent.found.kind === "failed" ? "Search by meaning failed: " + parent.found.message : ""
                             color: Theme.t3
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             wrapMode: Text.Wrap
                         }
                         Label {
@@ -442,7 +463,7 @@ ApplicationWindow {
                             bottomPadding: 2
                             text: "By meaning"
                             color: Theme.t3
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.px(11)
                             font.weight: Font.Medium
                         }
                         Repeater {
@@ -452,7 +473,7 @@ ApplicationWindow {
                                 required property var modelData
                                 Layout.fillWidth: true
                                 implicitHeight: meaningColumn.implicitHeight + 8
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: modelData.threadId === session.chatId ? Theme.l2 : meaningHover.hovered ? Theme.l1 : "transparent"
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.title === "" ? "Untitled chat" : modelData.title
@@ -468,7 +489,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         text: meaningRow.modelData.title === "" ? "Untitled chat" : meaningRow.modelData.title
                                         color: meaningHover.hovered ? Theme.t1 : Theme.t2
-                                        font.pixelSize: 13
+                                        font.pixelSize: Theme.px(13)
                                         elide: Text.ElideRight
                                     }
                                     Label {
@@ -476,7 +497,7 @@ ApplicationWindow {
                                         textFormat: Text.StyledText
                                         text: Meaning.styled(Meaning.snippet(meaningRow.modelData.passage, search.text))
                                         color: Theme.t3
-                                        font.pixelSize: 11
+                                        font.pixelSize: Theme.px(11)
                                         wrapMode: Text.Wrap
                                         maximumLineCount: 2
                                         elide: Text.ElideRight
@@ -485,7 +506,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         text: meaningRow.modelData.folder.split("/").filter((part) => part !== "").pop() ?? meaningRow.modelData.folder
                                         color: Theme.t3
-                                        font.pixelSize: 10
+                                        font.pixelSize: Theme.px(10)
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -512,7 +533,7 @@ ApplicationWindow {
                             : session.state === "connecting" ? "Connecting…"
                             : (session.problem !== "" ? session.problem : "Offline")
                         color: Theme.t3
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                         elide: Text.ElideRight
                         ToolTip.visible: statusHover.hovered
                         ToolTip.text: session.problem !== "" ? session.problem : session.server
@@ -533,12 +554,12 @@ ApplicationWindow {
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
-                            radius: 4
+                            radius: Theme.radius(4)
                             color: serverButton.hovered ? Theme.l1 : "transparent"
                         }
                         Menu {
                             id: serverMenu
-                            background: Rectangle { implicitWidth: 240; radius: 8; color: Theme.card; border.color: Theme.l3 }
+                            background: Rectangle { implicitWidth: 240; radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
                             AppMenuItem {
                                 text: "This desktop app is " + session.appVersion
                                 enabled: false
@@ -567,7 +588,7 @@ ApplicationWindow {
                     selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
                     color: Theme.bad
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                 }
             }
         }
@@ -589,7 +610,7 @@ ApplicationWindow {
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             visible: root.panel !== ""
-            radius: 10
+            radius: Theme.radius(10)
             color: Theme.panel
             border.color: Theme.l2
             StackLayout {
@@ -636,11 +657,11 @@ ApplicationWindow {
                     text: "☷"
                     color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
                          : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.px(17)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
-                background: Rectangle { radius: 8; color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
+                background: Rectangle { radius: Theme.radius(8); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
                     visible: workbench.waitingCount > 0
                     anchors.right: parent.right
@@ -655,7 +676,7 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         text: workbench.waitingCount
                         color: Theme.page
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.px(9)
                         font.weight: Font.Bold
                     }
                 }
@@ -674,18 +695,18 @@ ApplicationWindow {
                 contentItem: Label {
                     text: "⚙"
                     color: root.panel === "access" || accessButton.hovered ? Theme.t1 : Theme.t3
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.px(17)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
-                background: Rectangle { radius: 8; color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
+                background: Rectangle { radius: Theme.radius(8); color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
                     visible: session.accessTray !== ""
                     anchors.right: parent.right
                     anchors.top: parent.top
                     width: 8
                     height: 8
-                    radius: 4
+                    radius: Theme.radius(4)
                     color: Theme.badBase
                 }
             }
@@ -704,7 +725,7 @@ ApplicationWindow {
         rightPadding: 10
         background: Rectangle {
             implicitHeight: 36
-            radius: 8
+            radius: Theme.radius(8)
             color: Theme.panel
             border.color: parent.activeFocus ? Theme.accent : Theme.l3
         }
@@ -717,13 +738,13 @@ ApplicationWindow {
             leftPadding: 4
             text: menuRow.text
             color: menuRow.enabled ? Theme.t1 : Theme.t3
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
             implicitWidth: 240
             implicitHeight: 30
-            radius: 6
+            radius: Theme.radius(6)
             color: menuRow.highlighted ? Theme.l2 : "transparent"
         }
     }

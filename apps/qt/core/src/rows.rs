@@ -558,9 +558,15 @@ pub fn working_in_group(mut rows: Vec<Row>) -> Vec<Row> {
     rows
 }
 
-/// The rows a chat shows: `build_rows`, its tool runs grouped, its work shown in a last group.
-pub fn transcript(snapshot: &Snapshot, keys: &mut HashMap<String, String>) -> Vec<Row> {
-    working_in_group(group_tool_runs(build_rows(snapshot), keys))
+/// The rows a chat shows: `build_rows`, and with `grouping` (the look's "Group tool calls", the web's
+/// `TranscriptList`) its tool runs grouped and its work shown in a last group.
+pub fn transcript(snapshot: &Snapshot, keys: &mut HashMap<String, String>, grouping: bool) -> Vec<Row> {
+    let rows = build_rows(snapshot);
+    if grouping {
+        working_in_group(group_tool_runs(rows, keys))
+    } else {
+        rows
+    }
 }
 
 /// A row in the plain shape `tests/fixtures/rows.ts` writes: what the list draws and under what key.

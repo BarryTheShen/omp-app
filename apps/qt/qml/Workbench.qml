@@ -252,7 +252,7 @@ FocusScope {
     property Component stopsComponent: Component {
         ColumnLayout {
             spacing: 6
-            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: 11; font.weight: Font.Medium }
+            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
             AskCard {
                 Layout.fillWidth: true
                 request: wb.chatAsks.length > 0 ? wb.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })
@@ -272,7 +272,7 @@ FocusScope {
             text: wb.list === null && wb.session.threadsProblem !== "" ? "This server has no Workbench yet."
                 : "Open a chat to see its Workbench: its threads, one per plan, feature or bug."
             color: Theme.t3
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
             padding: 12
             verticalAlignment: Text.AlignTop
@@ -322,10 +322,10 @@ FocusScope {
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
                         selectionColor: Theme.accentFill
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.px(13)
                         leftPadding: 8
                         rightPadding: 24
-                        background: Rectangle { implicitHeight: 30; radius: 6; color: "transparent"; border.color: searchField.activeFocus ? Theme.accent : Theme.l3 }
+                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: "transparent"; border.color: searchField.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: wb.searchText = text
                         Keys.onEscapePressed: (event) => {
                             if (text === "") { event.accepted = false; return }
@@ -410,7 +410,7 @@ FocusScope {
                             visible: wb.rowProblem !== ""
                             text: wb.rowProblem
                             color: Theme.bad
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.px(11)
                             wrapMode: Text.Wrap
                         }
                         Label {
@@ -421,7 +421,7 @@ FocusScope {
                                 : wb.searching ? "No " + (wb.filter === "Open" ? "open" : "closed") + " thread matches."
                                 : wb.filter === "Open" ? "No open threads." : "No closed threads."
                             color: Theme.t3
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.px(13)
                         }
                     }
                     delegate: ThreadRow {
@@ -444,7 +444,7 @@ FocusScope {
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: composeRow.implicitHeight + 12
-                        radius: 10
+                        radius: Theme.radius(10)
                         color: Theme.card
                         border.color: compose.activeFocus ? Theme.l4 : Theme.l3
                         RowLayout {
@@ -464,7 +464,7 @@ FocusScope {
                                     color: Theme.t1
                                     placeholderTextColor: Theme.t3
                                     selectionColor: Theme.accentFill
-                                    font.pixelSize: 13
+                                    font.pixelSize: Theme.px(13)
                                     background: null
                                     onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
                                     Keys.onPressed: (event) => {
@@ -486,7 +486,7 @@ FocusScope {
                         Layout.fillWidth: true
                         text: wb.messageProblem !== "" ? wb.messageProblem : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
                         color: wb.messageProblem !== "" ? Theme.bad : Theme.t3
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.px(11)
                         wrapMode: Text.Wrap
                     }
                 }
@@ -527,8 +527,8 @@ FocusScope {
                     color: Theme.t1
                     placeholderTextColor: Theme.t3
                     selectionColor: Theme.accentFill
-                    font.pixelSize: 13
-                    background: Rectangle { implicitHeight: 32; radius: 6; color: Theme.panel; border.color: newTitle.activeFocus ? Theme.accent : Theme.l3 }
+                    font.pixelSize: Theme.px(13)
+                    background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: Theme.panel; border.color: newTitle.activeFocus ? Theme.accent : Theme.l3 }
                     onTextEdited: wb.changeForm({ title: text })
                     Keys.onReturnPressed: wb.openFromForm()
                     Keys.onEnterPressed: wb.openFromForm()
@@ -553,7 +553,7 @@ FocusScope {
                             contentItem: Label {
                                 text: wb.kindMark(kindChip.modelData.kind) + "  " + kindChip.modelData.label
                                 color: kindChip.on ? Theme.t1 : Theme.t2
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.px(12)
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
@@ -576,8 +576,8 @@ FocusScope {
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
                         selectionColor: Theme.accentFill
-                        font.pixelSize: 13
-                        background: Rectangle { radius: 6; color: Theme.panel; border.color: newText.activeFocus ? Theme.accent : Theme.l3 }
+                        font.pixelSize: Theme.px(13)
+                        background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: newText.activeFocus ? Theme.accent : Theme.l3 }
                         onTextChanged: if (text !== newForm.form.text) wb.changeForm({ text: text })
                     }
                 }
@@ -591,23 +591,23 @@ FocusScope {
                         contentItem: Label {
                             text: parent.text
                             color: "#ffffff"
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             font.weight: Font.Medium
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             opacity: parent.enabled ? 1 : 0.5
                         }
-                        background: Rectangle { implicitHeight: 28; radius: 6; color: Theme.accentFill }
+                        background: Rectangle { implicitHeight: 28; radius: Theme.radius(6); color: Theme.accentFill }
                     }
                     PanelButton { text: "Cancel"; onClicked: wb.back() }
-                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: 11; topPadding: 6 }
+                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(11); topPadding: 6 }
                 }
                 Label {
                     Layout.fillWidth: true
                     visible: wb.newProblem !== ""
                     text: wb.newProblem
                     color: Theme.bad
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.px(12)
                     wrapMode: Text.Wrap
                 }
                 Item { Layout.fillHeight: true }

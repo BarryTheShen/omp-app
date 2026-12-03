@@ -199,7 +199,7 @@ ScrollView {
             visible: panel.session.machinesProblem !== "" || panel.machines === null
             text: panel.session.machinesProblem !== "" ? panel.session.machinesProblem : "Loading computers…"
             color: Theme.t3
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             wrapMode: Text.WordWrap
         }
 
@@ -227,13 +227,13 @@ ScrollView {
                 visible: panel.here !== null && panel.here.installed === true
                 Accessible.name: "This computer"
 
-                Label { text: "This computer"; color: Theme.t3; font.pixelSize: 12; font.weight: Font.Medium }
+                Label { text: "This computer"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
                 Label {
                     Layout.fillWidth: true
                     textFormat: Text.StyledText
                     wrapMode: Text.WordWrap
                     color: Theme.t2
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     readonly property string stateLine: panel.state === null ? "" : " · " + A.stateText(panel.state, panel.now)
                     text: {
                         const stand = panel.stand
@@ -263,7 +263,7 @@ ScrollView {
                             textFormat: Text.StyledText
                             wrapMode: Text.WordWrap
                             color: Theme.t2
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             text: "The chat <font color=\"" + Theme.t1 + "\">" + panel.esc(A.unreordered(modelData.chat)) + "</font> on "
                                   + panel.esc(A.hostOf(modelData.server)) + " asks to reach this computer."
                         }
@@ -296,7 +296,7 @@ ScrollView {
                             Layout.fillWidth: true
                             wrapMode: Text.WrapAnywhere
                             color: Theme.t2
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             text: A.folderAskText(modelData)
                         }
                         Small { visible: modelData.why !== ""; text: "Reason given: " + A.unreordered(modelData.why) }
@@ -396,13 +396,13 @@ ScrollView {
                             Layout.fillWidth: true
                             model: grants.choices.map((each) => each.label)
                             Accessible.name: "Chat to give access"
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             // The web's outline select (`SelectTrigger`), in the theme's colours.
                             contentItem: Label {
                                 leftPadding: 8
                                 text: chatPick.displayText
                                 color: Theme.t1
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.px(12)
                                 elide: Text.ElideRight
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -411,15 +411,15 @@ ScrollView {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "▾"
                                 color: Theme.t3
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.px(12)
                             }
                             background: Rectangle {
                                 implicitHeight: 28
-                                radius: 6
+                                radius: Theme.radius(6)
                                 color: chatPick.hovered ? Theme.l1 : "transparent"
                                 border.color: Theme.l3
                             }
-                            popup.background: Rectangle { radius: 8; color: Theme.card; border.color: Theme.l3 }
+                            popup.background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
                             delegate: ItemDelegate {
                                 required property var modelData
                                 required property int index
@@ -428,7 +428,7 @@ ScrollView {
                                 contentItem: Label {
                                     text: modelData
                                     color: Theme.t1
-                                    font.pixelSize: 12
+                                    font.pixelSize: Theme.px(12)
                                     elide: Text.ElideRight
                                 }
                                 background: Rectangle { color: highlighted ? Theme.l2 : "transparent" }
@@ -451,10 +451,10 @@ ScrollView {
                         placeholderText: "~/projects/app"
                         Accessible.name: "Share a folder"
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                         color: Theme.t1
                         placeholderTextColor: Theme.t3
-                        background: Rectangle { implicitHeight: 30; radius: 6; color: Theme.panel; border.color: folderPath.activeFocus ? Theme.accent : Theme.l3 }
+                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: folderPath.activeFocus ? Theme.accent : Theme.l3 }
                         onAccepted: if (text.trim() !== "") panel.act("share-folder", panel.waitingForPassword, { path: text.trim(), write: false })
                     }
                     Flow {
@@ -499,7 +499,7 @@ ScrollView {
                             wrapMode: Text.WrapAnywhere
                             text: A.sessionTitle(modelData)
                             color: Theme.t2
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.px(12)
                             font.weight: Font.Medium
                         }
                         Repeater {
@@ -512,14 +512,14 @@ ScrollView {
                                 text: (index + 1) + ". " + modelData.text + (modelData.exit !== null ? " → exit code " + modelData.exit : "")
                                 color: Theme.t3
                                 font.family: Theme.mono
-                                font.pixelSize: 11
+                                font.pixelSize: Theme.px(11)
                             }
                         }
                         Rectangle {
                             Layout.fillWidth: true
                             visible: modelData.text !== ""
                             implicitHeight: Math.min(192, output.implicitHeight + 12)
-                            radius: 4
+                            radius: Theme.radius(4)
                             color: Theme.l1
                             clip: true
                             Flickable {
@@ -537,7 +537,7 @@ ScrollView {
                                     textFormat: Text.PlainText
                                     color: Theme.t2
                                     font.family: Theme.mono
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.px(11)
                                 }
                             }
                         }
@@ -555,8 +555,8 @@ ScrollView {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
-                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.unreordered(modelData.chat); color: Theme.t1; font.pixelSize: 12 }
-                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.hostOf(modelData.server); color: Theme.t3; font.pixelSize: 12 }
+                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.unreordered(modelData.chat); color: Theme.t1; font.pixelSize: Theme.px(12) }
+                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.hostOf(modelData.server); color: Theme.t3; font.pixelSize: Theme.px(12) }
                         }
                         PanelButton {
                             text: "Remove"
@@ -578,8 +578,8 @@ ScrollView {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
-                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.unreordered(modelData.path); color: Theme.t1; font.family: Theme.mono; font.pixelSize: 12 }
-                            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: A.sharedText(modelData); color: Theme.t3; font.pixelSize: 12 }
+                            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: A.unreordered(modelData.path); color: Theme.t1; font.family: Theme.mono; font.pixelSize: Theme.px(12) }
+                            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: A.sharedText(modelData); color: Theme.t3; font.pixelSize: Theme.px(12) }
                         }
                         PanelButton {
                             text: "Remove"
@@ -666,14 +666,14 @@ ScrollView {
                             onClicked: panel.toggle(row.modelData.id)
                             contentItem: RowLayout {
                                 spacing: 6
-                                Label { text: row.shown ? "▾" : "▸"; color: Theme.t3; font.pixelSize: 12 }
+                                Label { text: row.shown ? "▾" : "▸"; color: Theme.t3; font.pixelSize: Theme.px(12) }
                                 Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: row.modelData.state.on ? Theme.badBase : Theme.l2 }
                                 Label {
                                     Layout.fillWidth: true
                                     text: row.modelData.alias
                                     elide: Text.ElideRight
                                     color: Theme.t1
-                                    font.pixelSize: 13
+                                    font.pixelSize: Theme.px(13)
                                     font.weight: Font.Medium
                                 }
                             }
@@ -755,7 +755,7 @@ ScrollView {
                 Layout.bottomMargin: 4
                 text: "Recent activity"
                 color: Theme.t2
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 font.weight: Font.Medium
             }
             Small {
@@ -799,14 +799,14 @@ ScrollView {
             textFormat: Text.PlainText
             color: Theme.t1
             font.family: Theme.mono
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
         }
         Label {
             Layout.fillWidth: true
             text: A.activityMeta(activityRow.activity, activityRow.alias, activityRow.chat)
             wrapMode: Text.WordWrap
             color: Theme.t3
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
         }
         Label {
             Layout.fillWidth: true
@@ -814,13 +814,13 @@ ScrollView {
             text: "The computer's signature could not be verified; this record may be inaccurate."
             wrapMode: Text.WordWrap
             color: Theme.bad
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
         }
         Label {
             visible: activityRow.activity.threadId !== null
             text: activityRow.chat === undefined ? "Open the chat" : "Open “" + activityRow.chat + "”"
             color: Theme.accentInk
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: activityRow.openRequested(activityRow.activity.threadId) }
         }
@@ -831,7 +831,7 @@ ScrollView {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: Theme.t3
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
     }
     component Note: Label {
         Layout.fillWidth: true
@@ -840,12 +840,12 @@ ScrollView {
         Layout.bottomMargin: 8
         wrapMode: Text.WordWrap
         color: Theme.t3
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
     }
     component Heading: Label {
         Layout.topMargin: 4
         color: Theme.t2
-        font.pixelSize: 12
+        font.pixelSize: Theme.px(12)
         font.weight: Font.Medium
     }
     /** A bordered box holding one request, session or confirmation. */
@@ -853,7 +853,7 @@ ScrollView {
         default property alias content: boxColumn.data
         Layout.fillWidth: true
         implicitHeight: boxColumn.implicitHeight + 16
-        radius: 6
+        radius: Theme.radius(6)
         color: "transparent"
         border.color: Theme.l2
         ColumnLayout {
@@ -877,7 +877,7 @@ ScrollView {
         contentItem: Label {
             text: fill.text
             color: fill.outlinedLook ? Theme.t1 : fill.danger ? Theme.bad : "#ffffff"
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             font.weight: Font.Medium
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -885,7 +885,7 @@ ScrollView {
         }
         // The web's destructive button is the bad colour as a light tint under its readable shade.
         background: Rectangle {
-            radius: 6
+            radius: Theme.radius(6)
             color: fill.outlinedLook ? (fill.hovered ? Theme.l1 : "transparent")
                  : fill.danger ? Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, fill.hovered || fill.down ? 0.2 : 0.1)
                  : (fill.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
@@ -900,7 +900,7 @@ ScrollView {
         signal picked(int minutes)
         Layout.fillWidth: true
         spacing: 4
-        Label { text: lengthsRow.label; color: Theme.t3; font.pixelSize: 12 }
+        Label { text: lengthsRow.label; color: Theme.t3; font.pixelSize: Theme.px(12) }
         Flow {
             Layout.fillWidth: true
             spacing: 6

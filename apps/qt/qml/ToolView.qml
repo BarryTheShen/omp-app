@@ -38,10 +38,20 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: card.implicitHeight + 2
-        radius: 6
-        color: Theme.card
-        border.color: tool.drawn.status === "err" ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2
+        radius: Theme.toolRadius
+        color: Theme.toolFill
+        border.color: Theme.toolBorder(tool.drawn.status === "err" ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2)
         clip: true
+        // Console's hairlines above and under; Blocks' bar at the left in the call's state (`.tv-card--error`).
+        Rectangle { z: 1; visible: Theme.style.tool === "rule"; width: parent.width; height: 1; color: Theme.l2 }
+        Rectangle {
+            z: 1; visible: Theme.style.tool === "rule"; y: parent.height - 1; width: parent.width; height: 1
+            color: Theme.l2
+        }
+        Rectangle {
+            z: 1; visible: Theme.style.tool === "block"; width: 3; height: parent.height
+            color: tool.drawn.status === "err" ? Theme.badBase : Theme.c["ok"]
+        }
 
         ColumnLayout {
             id: card
@@ -82,7 +92,7 @@ ColumnLayout {
                     text: tool.drawn.label
                     color: Theme.t3
                     font.italic: true
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                     wrapMode: Text.Wrap
                 }
                 // By index, not `modelData`: a Repeater turns a JS array's items into Qt values, whose nested arrays
@@ -137,7 +147,7 @@ ColumnLayout {
                     wrapMode: Text.WrapAnywhere
                     color: Theme.t3
                     font.family: Theme.mono
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.px(11)
                 }
             }
         }
@@ -165,7 +175,7 @@ ColumnLayout {
             text: parent ? parent.command.help : ""
             color: Theme.t1
             font.family: Theme.mono
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
         }
     }
 
@@ -190,14 +200,14 @@ ColumnLayout {
                 text: (out.block.title ?? "").toUpperCase()
                 color: Theme.t3
                 font.family: Theme.mono
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 font.letterSpacing: 0.5
             }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: outText.implicitHeight + (out.block.bare ? 0 : 14)
                                 + (out.block.code && outFlick.interactive ? 8 : 0)
-                radius: 4
+                radius: Theme.radius(4)
                 color: out.block.bare ? "transparent" : Theme.codeBg
                 Flickable {
                     id: outFlick
@@ -223,7 +233,7 @@ ColumnLayout {
                         text: out.expanded ? out.block.text : out.block.shown
                         color: out.block.error ? Theme.bad : Theme.t1
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                         selectionColor: Theme.accentFill
                         SyntaxHighlighter {
                             textEdit: outText
@@ -253,7 +263,7 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: diffRows.implicitHeight + 10 + (diffFlick.interactive ? 8 : 0)
-                radius: 4
+                radius: Theme.radius(4)
                 color: Theme.codeBg
                 Flickable {
                     id: diffFlick
@@ -288,7 +298,7 @@ ColumnLayout {
                                          : modelData.kind === "del" ? Theme.mix(Theme.bad, 0.7, Theme.t1)
                                          : modelData.kind === "" ? Theme.t1 : Theme.t3
                                     font.family: Theme.mono
-                                    font.pixelSize: 12
+                                    font.pixelSize: Theme.px(12)
                                 }
                             }
                         }
@@ -315,7 +325,7 @@ ColumnLayout {
                 text: "$"
                 color: Theme.accentInk
                 font.family: Theme.mono
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
             }
             TextEdit {
                 Layout.fillWidth: true
@@ -326,7 +336,7 @@ ColumnLayout {
                 text: Tools.cmdHtml(parent.block, Theme.t3, Theme.bad)
                 color: Theme.t1
                 font.family: Theme.mono
-                font.pixelSize: 12
+                font.pixelSize: Theme.px(12)
                 selectionColor: Theme.accentFill
             }
         }
@@ -358,7 +368,7 @@ ColumnLayout {
             text: parent ? parent.pair.k : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
         }
     }
     Component {
@@ -378,7 +388,7 @@ ColumnLayout {
                     required property string modelData
                     width: picture.width + 2
                     height: picture.height + 2
-                    radius: 4
+                    radius: Theme.radius(4)
                     color: Theme.codeBg
                     border.color: Theme.l2
                     Image {
@@ -404,7 +414,7 @@ ColumnLayout {
         Rectangle {
             readonly property var block: parent ? parent.block : ({})
             implicitHeight: noteRuns.implicitHeight + 12
-            radius: 4
+            radius: Theme.radius(4)
             color: block.tone === "" ? Theme.card : Theme.faded(Theme.toneInk(block.tone), 0.1)
             Runs {
                 id: noteRuns
@@ -457,7 +467,7 @@ ColumnLayout {
                         text: modelData.icon ?? ""
                         color: modelData.status === "completed" ? Theme.ok : modelData.status === "in_progress" ? Theme.accentInk : Theme.t3
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.px(12)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -482,7 +492,7 @@ ColumnLayout {
             text: parent ? parent.block.text : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pixelSize: 12
+            font.pixelSize: Theme.px(12)
             wrapMode: Text.WrapAnywhere
         }
     }
@@ -505,7 +515,7 @@ ColumnLayout {
                     horizontalAlignment: modelData.numeric ? Text.AlignRight : Text.AlignLeft
                     text: modelData.head
                     color: Theme.t1
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                     font.weight: Font.DemiBold
                 }
             }
@@ -527,7 +537,7 @@ ColumnLayout {
                     text: table.block.rows[Math.floor(index / table.columnCount)][index % table.columnCount] ?? ""
                     textFormat: Text.PlainText
                     color: Theme.t1
-                    font.pixelSize: 13
+                    font.pixelSize: Theme.px(13)
                 }
             }
         }
@@ -543,7 +553,7 @@ ColumnLayout {
             textFormat: TextEdit.MarkdownText
             text: parent ? parent.block.text : ""
             color: Theme.t1
-            font.pixelSize: 13
+            font.pixelSize: Theme.px(13)
             selectionColor: Theme.accentFill
         }
     }
@@ -601,7 +611,7 @@ ColumnLayout {
                 text: one.chip ? one.run.t : ""
                 color: one.run.tone ? Theme.toneInk(one.run.tone) : Theme.t2
                 font.family: Theme.mono
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
             }
         }
         Label {
@@ -630,7 +640,7 @@ ColumnLayout {
         text: expanded ? "collapse" : "⋯ " + more + " more lines"
         color: expandHover.hovered ? Theme.t1 : Theme.t3
         font.family: Theme.mono
-        font.pixelSize: 11
+        font.pixelSize: Theme.px(11)
         font.underline: expandHover.hovered
         HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: expand.toggled() }
@@ -665,7 +675,7 @@ ColumnLayout {
                 text: head.name
                 color: Theme.t2
                 font.family: Theme.mono
-                font.pixelSize: 11
+                font.pixelSize: Theme.px(11)
                 font.weight: Font.DemiBold
             }
             Item {
@@ -681,7 +691,7 @@ ColumnLayout {
             Label {
                 text: "›"
                 color: Theme.t3
-                font.pixelSize: 14
+                font.pixelSize: Theme.px(14)
                 rotation: head.open ? 90 : 0
                 Behavior on rotation { NumberAnimation { duration: 150 } }
             }

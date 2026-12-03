@@ -13,7 +13,7 @@ ToolButton {
     contentItem: Label {
         text: "↑"
         color: send.enabled ? "#ffffff" : Theme.t3
-        font.pixelSize: 15
+        font.pixelSize: Theme.px(15)
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
