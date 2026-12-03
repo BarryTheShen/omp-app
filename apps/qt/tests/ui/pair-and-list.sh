@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The desktop app from its .deb on a clean Ubuntu 26.04, against a throwaway server: the pairing screen, pairing with a
-# one-time code, the chat list, and after a restart the same list without pairing again (the key is in the keyring).
-# Screenshots go to <out>; the run fails when a step's window title or the app's log says otherwise.
+# The desktop app from its .deb on a clean Ubuntu 26.04, against a throwaway server (its fake model): the pairing
+# screen, pairing with a one-time code, the chat list, a message in a new chat and its reply followed live, the chat
+# opened again from the list, and after a restart the list without pairing again (the key is in the keyring).
+# Screenshots go to <out>.
 #
 #   docker run --rm --network host -v <deb dir>:/deb -v <this dir>:/t -v <out>:/out ubuntu:26.04 \
 #     bash /t/pair-and-list.sh <deb file name> <server address> <one-time code>
@@ -37,6 +38,20 @@ dbus-run-session -- bash -c '
   xdotool type --delay 20 "$origin"; xdotool key Tab; xdotool type --delay 20 "$code"; xdotool key Return
   sleep 5
   shot 2-paired-list
+  # A new chat: its box has the keys; Enter sends, and the fake model answers.
+  xdotool search --name "omp app" windowfocus --sync
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "hello from the desktop"
+  xdotool key Return
+  sleep 6
+  shot 4-new-chat-reply
+  # The first row of the chat list, the chat just made: opened again from its file.
+  xdotool key ctrl+n
+  sleep 1
+  xdotool mousemove 120 121 click 1
+  sleep 4
+  shot 5-opened-from-list
   kill $app; wait $app 2>/dev/null || true
 
   run_app 5

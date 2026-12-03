@@ -32,12 +32,21 @@ ApplicationWindow {
             return []
         }
     }
-    property string openChat: ""
-
+    // The session as the chat view takes it (inside that view, `session` names its own property).
+    readonly property var appSession: session
+    // The keys go where the window shows: the message box once paired, the address field when pairing. A hidden
+    // field keeps active focus in Qt Quick, so without this what was typed after pairing went into the hidden code field
+    // and its Enter paired again (found by tests/ui/pair-and-list.sh).
+    onPairedChanged: if (paired) chatView.focusBox()
     Shortcut {
         sequences: ["Ctrl+K"]
         enabled: root.paired
         onActivated: search.forceActiveFocus()
+    }
+    Shortcut {
+        sequences: ["Ctrl+N"]
+        enabled: root.paired
+        onActivated: session.newChat()
     }
 
     // —— Pairing ——
@@ -90,7 +99,7 @@ ApplicationWindow {
                     placeholderText: "One-time code"
                     Accessible.name: "One-time code"
                     font.family: Theme.mono
-                    onAccepted: pairButton.clicked()
+                    onAccepted: if (!root.paired) pairButton.clicked()
                 }
                 Label {
                     Layout.fillWidth: true
@@ -104,7 +113,7 @@ ApplicationWindow {
                     id: pairButton
                     Layout.fillWidth: true
                     visible: session.state !== "starting"
-                    enabled: session.state !== "pairing" && address.text.trim() !== "" && code.text.trim() !== ""
+                    enabled: !root.paired && session.state !== "pairing" && address.text.trim() !== "" && code.text.trim() !== ""
                     text: session.state === "pairing" ? "Pairing…" : "Pair"
                     Accessible.name: "Pair"
                     onClicked: session.pairWithCode(address.text, code.text)
@@ -158,6 +167,32 @@ ApplicationWindow {
                     HoverHandler { id: folderHover }
                 }
 
+                // New chat: the next message starts one in the launch folder.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    radius: 6
+                    color: newHover.hovered ? Theme.l1 : "transparent"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "New chat"
+                    HoverHandler { id: newHover }
+                    TapHandler { onTapped: session.newChat() }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+                        Label { text: "+"; color: Theme.t2; font.pixelSize: 15 }
+                        Label {
+                            Layout.fillWidth: true
+                            text: "New chat"
+                            color: newHover.hovered ? Theme.t1 : Theme.t2
+                            font.pixelSize: 13
+                        }
+                        Label { text: "Ctrl+N"; color: Theme.t4; font.pixelSize: 11 }
+                    }
+                }
+
                 // The search: the web app's box (h-8, rounded-md, its glass's colour on focus).
                 Rectangle {
                     Layout.fillWidth: true
@@ -201,7 +236,7 @@ ApplicationWindow {
                     delegate: Rectangle {
                         id: row
                         required property var modelData
-                        readonly property bool selected: modelData.id === root.openChat
+                        readonly property bool selected: modelData.id === session.chatId
                         width: ListView.view.width
                         height: 32
                         radius: 6
@@ -210,7 +245,7 @@ ApplicationWindow {
                         Accessible.name: modelData.title
 
                         HoverHandler { id: rowHover }
-                        TapHandler { onTapped: root.openChat = row.modelData.id }
+                        TapHandler { onTapped: session.openChat(row.modelData.id, row.modelData.sessionFile || "") }
 
                         RowLayout {
                             anchors.fill: parent
@@ -297,24 +332,14 @@ ApplicationWindow {
             }
         }
 
-        // The chat (N2 draws it); until then, what to do.
-        Rectangle {
+        ChatView {
+            id: chatView
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             Layout.rightMargin: 8
-            radius: 10
-            color: Theme.panel
-            border.color: Theme.l1
-
-            Label {
-                anchors.centerIn: parent
-                text: root.openChat === "" ? "Pick a chat on the left."
-                                           : (root.chats.find(chat => chat.id === root.openChat) || {}).title || ""
-                color: Theme.t3
-                font.pixelSize: Theme.body
-            }
+            session: root.appSession
         }
     }
 

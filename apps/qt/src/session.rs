@@ -1,11 +1,15 @@
 //! The app's link to its server for QML: whether it is paired, connected or offline, the server's address, what went
-//! wrong, and the launch folder's chats. The work runs on a Tokio runtime (`omp_core`); each result is handed to the Qt
-//! thread (`cxx_qt::Threading`), where the properties change and QML redraws.
+//! wrong, the launch folder's chats, and the chat open in the window: its rows as the transcript list draws them, and
+//! whether omp works in it. The work runs on a Tokio runtime (`omp_core`); each result is handed to the Qt thread
+//! (`cxx_qt::Threading`), where the properties change and QML redraws.
 //!
 //! - At start the server and key are read from the keyring: with one the app connects, without one it shows pairing.
 //! - A lost link is tried again after `Backoff`'s wait; a refusal as not paired (the pairing was ended on another
-//!   device) forgets the key and shows pairing with the reason.
+//!   device) forgets the key and shows pairing with the reason. The chat open in the window is followed again once
+//!   the link is back.
 //! - Pairing with a one-time code keeps the key in the keyring, then connects.
+//! - A chat is followed by its events (`omp_core::follow`); its rows go to QML at most every 50 ms while a reply
+//!   streams. A turn's end reads the file again, so its messages carry omp's ids.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -23,10 +27,20 @@ pub mod qobject {
         #[qproperty(QString, server)]
         /// What went wrong last, in words for the person; empty when nothing did.
         #[qproperty(QString, problem)]
-        /// The launch folder's chats as JSON (`[{id, title, updatedAt, running}]`), newest first.
+        /// The launch folder's chats as JSON (`[{id, title, updatedAt, running, sessionFile}]`), newest first.
         #[qproperty(QString, chats)]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
+        /// The chat open in the window; empty for none (a new chat starts with the first message).
+        #[qproperty(QString, chat_id, cxx_name = "chatId")]
+        /// The open chat's rows as the transcript list draws them (JSON, `omp_core::view`).
+        #[qproperty(QString, transcript)]
+        /// "none", "opening", "open" or "failed".
+        #[qproperty(QString, chat_state, cxx_name = "chatState")]
+        /// What went wrong with the open chat (opening it, sending), in words for the person.
+        #[qproperty(QString, chat_problem, cxx_name = "chatProblem")]
+        /// omp works in the open chat.
+        #[qproperty(bool, working)]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -41,6 +55,20 @@ pub mod qobject {
         /// Forgets the server and its key, and shows pairing.
         #[qinvokable]
         fn forget(self: Pin<&mut Session>);
+
+        /// Opens a chat of the list in the window (its file, when known, is read while the open runs).
+        #[qinvokable]
+        #[cxx_name = "openChat"]
+        fn open_chat(self: Pin<&mut Session>, id: &QString, session_file: &QString);
+
+        /// Shows an empty chat: the next message starts a new one in the launch folder.
+        #[qinvokable]
+        #[cxx_name = "newChat"]
+        fn new_chat(self: Pin<&mut Session>);
+
+        /// Sends a message to the open chat (a new chat when none is open); it steers the reply while omp works.
+        #[qinvokable]
+        fn send(self: Pin<&mut Session>, text: &QString);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -51,14 +79,44 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::backoff::Backoff;
+use omp_core::chat::ChatState;
 use omp_core::client::{Connection, Ended};
+use omp_core::follow::{self, Followed};
 use omp_core::keystore::{self, SavedServer};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
+use omp_core::rows::transcript;
+use omp_core::view::{call_failures, view_row};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How often a streaming reply's rows go to the window at most.
+const PUBLISH_EVERY: Duration = Duration::from_millis(50);
+
+/// The chat followed now.
+struct OpenChat {
+    thread_id: String,
+    session_file: Option<String>,
+    working: Arc<AtomicBool>,
+    task: tokio::task::AbortHandle,
+}
+
+#[derive(Default)]
+struct Shared {
+    connection: Mutex<Option<Arc<Connection>>>,
+    chat: Mutex<Option<OpenChat>>,
+    folder: Mutex<String>,
+}
+
+impl Shared {
+    fn connection(&self) -> Option<Arc<Connection>> {
+        self.connection.lock().unwrap().clone()
+    }
+}
 
 #[derive(Default)]
 pub struct SessionRust {
@@ -67,8 +125,16 @@ pub struct SessionRust {
     problem: QString,
     chats: QString,
     folder: QString,
+    chat_id: QString,
+    transcript: QString,
+    chat_state: QString,
+    chat_problem: QString,
+    working: bool,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
+    /// Each chat opened takes a new number: an older chat's late rows are dropped.
+    chat_generation: Arc<AtomicU64>,
+    shared: Arc<Shared>,
 }
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
@@ -79,6 +145,15 @@ enum Change {
     Server(String),
     Problem(String),
     Chats { folder: String, chats: String },
+}
+
+/// One change to the open chat's properties.
+enum ChatChange {
+    Id(String),
+    State(&'static str),
+    Problem(String),
+    Rows(String),
+    Working(bool),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -101,8 +176,30 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
     });
 }
 
+fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<ChatChange>) {
+    let current = Arc::clone(generation);
+    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+        if current.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        for change in changes {
+            match change {
+                ChatChange::Id(id) => session.as_mut().set_chat_id(QString::from(id.as_str())),
+                ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
+                ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
+                ChatChange::Rows(rows) => session.as_mut().set_transcript(QString::from(rows.as_str())),
+                ChatChange::Working(working) => session.as_mut().set_working(working),
+            }
+        }
+    });
+}
+
 fn me() -> ClientInfo {
     ClientInfo { name: "@omp-app/desktop".into(), version: env!("CARGO_PKG_VERSION").into() }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
 /// The name the server lists this computer under: "omp desktop on <hostname>".
@@ -133,6 +230,7 @@ fn chat_rows(listed: &Value) -> String {
                 "title": chat_title(session),
                 "updatedAt": session["updatedAt"],
                 "running": session["turn"].as_str() == Some("running"),
+                "sessionFile": session["sessionFile"],
             })
         })
         .collect();
@@ -140,54 +238,12 @@ fn chat_rows(listed: &Value) -> String {
     Value::Array(rows).to_string()
 }
 
-/// Connects with `saved` and keeps the link up: reads the chats each time it gets in, waits after a lost link, and
-/// stops at a refusal as not paired (forgetting the key) or when a newer start, pairing or forget took over.
-async fn stay_connected(qt: Qt, generation: Arc<AtomicU64>, mine: u64, saved: SavedServer) {
-    let mut backoff = Backoff::default();
-    let current = || generation.load(Ordering::SeqCst) == mine;
-    while current() {
-        let wait = backoff.next_wait();
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
-        }
-        if !current() {
-            return;
-        }
-        apply(&qt, &generation, mine, vec![Change::State("connecting")]);
-        let connection = match Connection::open(&saved.origin, &saved.key, me()).await {
-            Ok(connection) => connection,
-            Err(Ended::Unpaired) => return unpaired(&qt, &generation, mine).await,
-            Err(why) => {
-                apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())]);
-                continue;
-            }
-        };
-        backoff.reset();
-        apply(&qt, &generation, mine, vec![Change::State("connected"), Change::Problem(String::new())]);
-        match read_chats(&connection).await {
-            Ok((folder, chats)) => apply(&qt, &generation, mine, vec![Change::Chats { folder, chats }]),
-            Err(words) => apply(&qt, &generation, mine, vec![Change::Problem(words)]),
-        }
-        // Until the link ends, or a newer start takes over (checked each second: it closes this one).
-        let ended = loop {
-            tokio::select! {
-                why = connection.wait_ended() => break Some(why),
-                () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
-                    if !current() {
-                        connection.close();
-                        break None;
-                    }
-                }
-            }
-        };
-        match ended {
-            None => return,
-            Some(Ended::Unpaired) => return unpaired(&qt, &generation, mine).await,
-            Some(why) => {
-                apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())])
-            }
-        }
-    }
+/// The open chat's rows as the list draws them.
+fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>) -> String {
+    let snapshot = state.snapshot();
+    let failures = call_failures(&snapshot.entries);
+    let rows: Vec<Value> = transcript(&snapshot, keys).iter().map(|row| view_row(row, &failures)).collect();
+    Value::Array(rows).to_string()
 }
 
 async fn read_chats(connection: &Connection) -> Result<(String, String), String> {
@@ -200,7 +256,69 @@ async fn read_chats(connection: &Connection) -> Result<(String, String), String>
     Ok((folder, chat_rows(&listed)))
 }
 
-async fn unpaired(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64) {
+/// Connects with `saved` and keeps the link up: reads the chats each time it gets in (and follows the open chat
+/// again), waits after a lost link, and stops at a refusal as not paired (forgetting the key) or when a newer start,
+/// pairing or forget took over.
+async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, generation: Arc<AtomicU64>, mine: u64, saved: SavedServer) {
+    let mut backoff = Backoff::default();
+    let current = || generation.load(Ordering::SeqCst) == mine;
+    while current() {
+        let wait = backoff.next_wait();
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        if !current() {
+            return;
+        }
+        apply(&qt, &generation, mine, vec![Change::State("connecting")]);
+        let connection = match Connection::open(&saved.origin, &saved.key, me()).await {
+            Ok(connection) => Arc::new(connection),
+            Err(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
+            Err(why) => {
+                apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())]);
+                continue;
+            }
+        };
+        backoff.reset();
+        *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
+        apply(&qt, &generation, mine, vec![Change::State("connected"), Change::Problem(String::new())]);
+        match read_chats(&connection).await {
+            Ok((folder, list)) => {
+                *shared.folder.lock().unwrap() = folder.clone();
+                apply(&qt, &generation, mine, vec![Change::Chats { folder, chats: list }]);
+            }
+            Err(words) => apply(&qt, &generation, mine, vec![Change::Problem(words)]),
+        }
+        // The chat open in the window is followed again over the new link.
+        let reopen = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
+        if let Some((thread_id, session_file)) = reopen {
+            follow_chat(qt.clone(), Arc::clone(&shared), Arc::clone(&chats), Some((thread_id, session_file)), None);
+        }
+        // Until the link ends, or a newer start takes over (checked each second: it closes this one).
+        let ended = loop {
+            tokio::select! {
+                why = connection.wait_ended() => break Some(why),
+                () = tokio::time::sleep(Duration::from_secs(1)) => {
+                    if !current() {
+                        connection.close();
+                        break None;
+                    }
+                }
+            }
+        };
+        *shared.connection.lock().unwrap() = None;
+        match ended {
+            None => return,
+            Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
+            Some(why) => {
+                apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())])
+            }
+        }
+    }
+}
+
+async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
+    *shared.connection.lock().unwrap() = None;
     let _ = tokio::task::spawn_blocking(keystore::forget).await;
     apply(
         qt,
@@ -215,6 +333,117 @@ async fn unpaired(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64) {
     );
 }
 
+/// Follows a chat in the window: `existing` names one of the list (its id and file), else a new chat starts in the
+/// launch folder, with `first` as its first message. Any chat followed before is let go.
+fn follow_chat(
+    qt: Qt,
+    shared: Arc<Shared>,
+    chats: Arc<AtomicU64>,
+    existing: Option<(String, Option<String>)>,
+    first: Option<String>,
+) {
+    let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
+    let working = Arc::new(AtomicBool::new(false));
+    let task_working = Arc::clone(&working);
+    let task_shared = Arc::clone(&shared);
+    let task_qt = qt.clone();
+    let task_chats = Arc::clone(&chats);
+    let previous = shared.chat.lock().unwrap().take();
+    // What the window holds while the open runs: the chat named, or none yet for a new one.
+    let (thread_id, session_file) = existing.clone().unwrap_or_default();
+    let handle = runtime().spawn(async move {
+        let (qt, shared, chats, working) = (task_qt, task_shared, task_chats, task_working);
+        if let (Some(previous), Some(connection)) = (previous, shared.connection()) {
+            previous.task.abort();
+            follow::close(&connection, &previous.thread_id).await;
+        }
+        let Some(connection) = shared.connection() else {
+            apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
+            return;
+        };
+        apply_chat(&qt, &chats, mine, vec![ChatChange::State("opening"), ChatChange::Problem(String::new())]);
+        let mut state = ChatState::new(now);
+        let opened = match &existing {
+            Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
+            None => {
+                let folder = shared.folder.lock().unwrap().clone();
+                follow::open_new(&connection, &folder).await
+            }
+        };
+        let Followed { thread_id, session_file, mut events } = match opened {
+            Ok(followed) => followed,
+            Err(error) => {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem(error.to_string())]);
+                return;
+            }
+        };
+        if let Some(chat) = shared.chat.lock().unwrap().as_mut() {
+            chat.thread_id = thread_id.clone();
+            chat.session_file = session_file.clone();
+        }
+        let mut keys = HashMap::new();
+        apply_chat(
+            &qt,
+            &chats,
+            mine,
+            vec![
+                ChatChange::Id(thread_id.clone()),
+                ChatChange::State("open"),
+                ChatChange::Rows(rows_json(&state, &mut keys)),
+            ],
+        );
+        if let Some(text) = first {
+            if let Err(error) = follow::send(&connection, &thread_id, &text, false).await {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+            }
+        }
+        let mut file = session_file;
+        let mut dirty = false;
+        let mut tick = tokio::time::interval(PUBLISH_EVERY);
+        loop {
+            tokio::select! {
+                event = events.recv() => {
+                    let Some(event) = event else { break };
+                    state.apply(&event.payload);
+                    dirty = true;
+                    if follow::ends_turn(&event.payload) {
+                        // A new chat's file is written with omp's first reply: the server names it now.
+                        if file.is_none() {
+                            file = connection
+                                .call("A0.chatSession", "open", json!({ "threadId": thread_id }))
+                                .await
+                                .ok()
+                                .and_then(|opened| opened["sessionFile"].as_str().map(str::to_owned));
+                        }
+                        if let Some(file) = &file {
+                            if let Ok((entries, has_older)) = follow::read_window(&connection, file, None).await {
+                                state.set_window(entries, has_older, true);
+                            }
+                        }
+                        if let Ok((folder, list)) = read_chats(&connection).await {
+                            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                                session.as_mut().set_folder(QString::from(folder.as_str()));
+                                session.as_mut().set_chats(QString::from(list.as_str()));
+                            });
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    if dirty {
+                        dirty = false;
+                        let busy = state.snapshot().working;
+                        working.store(busy, Ordering::SeqCst);
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::Rows(rows_json(&state, &mut keys)), ChatChange::Working(busy)]);
+                    }
+                }
+            }
+        }
+        // The link ended: the chat is followed again once it is back (`stay_connected`).
+        apply_chat(&qt, &chats, mine, vec![ChatChange::Working(false)]);
+    });
+    *shared.chat.lock().unwrap() = Some(OpenChat { thread_id, session_file, working, task: handle.abort_handle() });
+}
+
 impl qobject::Session {
     /// A new generation: older work stops at its next step.
     fn take_over(self: Pin<&mut Self>) -> (Qt, Arc<AtomicU64>, u64) {
@@ -223,14 +452,21 @@ impl qobject::Session {
         (self.qt_thread(), generation, mine)
     }
 
+    fn handles(&self) -> (Arc<Shared>, Arc<AtomicU64>) {
+        (Arc::clone(&self.rust().shared), Arc::clone(&self.rust().chat_generation))
+    }
+
     pub fn start(mut self: Pin<&mut Self>) {
         self.as_mut().set_state(QString::from("starting"));
+        self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().set_transcript(QString::from("[]"));
+        let (shared, chats) = self.handles();
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             match tokio::task::spawn_blocking(keystore::load).await {
                 Ok(Ok(Some(saved))) => {
                     apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
-                    stay_connected(qt, generation, mine, saved).await;
+                    stay_connected(qt, shared, chats, generation, mine, saved).await;
                 }
                 Ok(Ok(None)) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
                 Ok(Err(error)) => apply(
@@ -256,6 +492,7 @@ impl qobject::Session {
         }
         self.as_mut().set_state(QString::from("pairing"));
         self.as_mut().set_problem(QString::default());
+        let (shared, chats) = self.handles();
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             let back = |words: String| vec![Change::State("unpaired"), Change::Problem(words)];
@@ -283,11 +520,18 @@ impl qobject::Session {
                 Err(_) => return apply(&qt, &generation, mine, back("The keyring could not be used.".into())),
             }
             apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
-            stay_connected(qt, generation, mine, saved).await;
+            stay_connected(qt, shared, chats, generation, mine, saved).await;
         });
     }
 
     pub fn forget(mut self: Pin<&mut Self>) {
+        let (shared, _) = self.handles();
+        if let Some(chat) = shared.chat.lock().unwrap().take() {
+            chat.task.abort();
+        }
+        self.as_mut().set_chat_id(QString::default());
+        self.as_mut().set_transcript(QString::from("[]"));
+        self.as_mut().set_chat_state(QString::from("none"));
         let (qt, generation, mine) = self.as_mut().take_over();
         runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(keystore::forget).await;
@@ -301,6 +545,63 @@ impl qobject::Session {
             }
             apply(&qt, &generation, mine, changes);
         });
+    }
+
+    pub fn open_chat(mut self: Pin<&mut Self>, id: &QString, session_file: &QString) {
+        let id = id.to_string();
+        if id.is_empty() {
+            return;
+        }
+        let file = session_file.to_string();
+        self.as_mut().set_chat_id(QString::from(id.as_str()));
+        self.as_mut().set_transcript(QString::from("[]"));
+        self.as_mut().set_working(false);
+        let (shared, chats) = self.handles();
+        follow_chat(self.qt_thread(), shared, chats, Some((id, (!file.is_empty()).then_some(file))), None);
+    }
+
+    pub fn new_chat(mut self: Pin<&mut Self>) {
+        let (shared, chats) = self.handles();
+        chats.fetch_add(1, Ordering::SeqCst);
+        if let Some(chat) = shared.chat.lock().unwrap().take() {
+            chat.task.abort();
+            let id = chat.thread_id;
+            if let Some(connection) = shared.connection() {
+                runtime().spawn(async move { follow::close(&connection, &id).await });
+            }
+        }
+        self.as_mut().set_chat_id(QString::default());
+        self.as_mut().set_transcript(QString::from("[]"));
+        self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().set_chat_problem(QString::default());
+        self.as_mut().set_working(false);
+    }
+
+    pub fn send(mut self: Pin<&mut Self>, text: &QString) {
+        let text = text.to_string();
+        if text.trim().is_empty() {
+            return;
+        }
+        let (shared, chats) = self.handles();
+        let open = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.working.load(Ordering::SeqCst)));
+        match open {
+            Some((thread_id, working)) if !thread_id.is_empty() => {
+                let qt = self.qt_thread();
+                let mine = chats.load(Ordering::SeqCst);
+                runtime().spawn(async move {
+                    let Some(connection) = shared.connection() else {
+                        return apply_chat(&qt, &chats, mine, vec![ChatChange::Problem("Not sent: not connected.".into())]);
+                    };
+                    if let Err(error) = follow::send(&connection, &thread_id, &text, working).await {
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+                    }
+                });
+            }
+            _ => {
+                self.as_mut().set_chat_problem(QString::default());
+                follow_chat(self.qt_thread(), shared, chats, None, Some(text));
+            }
+        }
     }
 }
 
@@ -318,12 +619,13 @@ mod tests {
     #[test]
     fn rows_are_newest_first_with_running_marked() {
         let listed = json!({"sessions": [
-            {"id": "a", "title": "old", "updatedAt": "2026-12-01T00:00:00Z", "turn": "idle"},
-            {"id": "b", "title": "new", "updatedAt": "2026-12-03T00:00:00Z", "turn": "running"},
+            {"id": "a", "title": "old", "updatedAt": "2026-12-01T00:00:00Z", "turn": "idle", "sessionFile": "/a.jsonl"},
+            {"id": "b", "title": "new", "updatedAt": "2026-12-03T00:00:00Z", "turn": "running", "sessionFile": "/b.jsonl"},
         ]});
         let rows: Value = serde_json::from_str(&chat_rows(&listed)).unwrap();
         assert_eq!(rows[0]["id"], "b");
         assert_eq!(rows[0]["running"], true);
+        assert_eq!(rows[0]["sessionFile"], "/b.jsonl");
         assert_eq!(rows[1]["running"], false);
     }
 }
