@@ -6,8 +6,6 @@ import { isJsonObject } from "./parser";
 
 /** A tool output or bash output longer than this is shortened to its head and tail. */
 export const OUTPUT_CUT_BYTES = 64 * 1024;
-const OUTPUT_HEAD_BYTES = 48 * 1024;
-const OUTPUT_TAIL_BYTES = 16 * 1024;
 /** The serialized entries of one window: about 4 MB, well under the 5 MB first-frame goal. */
 export const DEFAULT_WINDOW_BYTES = 4 * 1024 * 1024;
 /** The largest saved picture a window carries: no card draws a bigger one. */
@@ -75,6 +73,8 @@ export interface WindowRequest {
   readonly leafId?: EntryId;
   readonly before?: EntryId;
   readonly byteBudget?: number;
+  /** A tool or bash output over this many bytes is cut to its head and tail: `OUTPUT_CUT_BYTES` by default. */
+  readonly outputBytes?: number;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
@@ -459,27 +459,33 @@ async function withIndex<T>(file: string, read: (index: FileIndex) => Promise<T>
   }
 }
 
-/** Shortens one long text to its head and tail, with a note of how much was left out. */
+/** Shortens one long text to its head (three quarters of `limit`) and tail, with a note of how much was left out. */
 function cutText(
   text: string,
+  limit: number,
 ): { text: string; shownBytes: number; totalBytes: number } | undefined {
   const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= OUTPUT_CUT_BYTES) return undefined;
-  const head = bytes.subarray(0, OUTPUT_HEAD_BYTES).toString("utf8");
-  const tail = bytes.subarray(bytes.length - OUTPUT_TAIL_BYTES).toString("utf8");
-  const omitted = bytes.length - OUTPUT_HEAD_BYTES - OUTPUT_TAIL_BYTES;
+  if (bytes.length <= limit) return undefined;
+  const headBytes = Math.floor((limit * 3) / 4);
+  const tailBytes = limit - headBytes;
+  const head = bytes.subarray(0, headBytes).toString("utf8");
+  const tail = bytes.subarray(bytes.length - tailBytes).toString("utf8");
+  const omitted = bytes.length - limit;
   return {
     text: `${head}\n… ${omitted} bytes left out (load the full output to see them) …\n${tail}`,
-    shownBytes: OUTPUT_HEAD_BYTES + OUTPUT_TAIL_BYTES,
+    shownBytes: limit,
     totalBytes: bytes.length,
   };
 }
 
 /**
- * Shortens the text of a tool result or a bash execution that is over the cut limit. The message keeps
+ * Shortens the text of a tool result or a bash execution that is over the cut limit (`limit` bytes). The message keeps
  * its place and identity; it gains `outputCut` with the bytes shown and the bytes in full.
  */
-export function cutOutputs(entry: Record<string, unknown>): Record<string, unknown> {
+export function cutOutputs(
+  entry: Record<string, unknown>,
+  limit: number = OUTPUT_CUT_BYTES,
+): Record<string, unknown> {
   const message = entry.message;
   if (!isJsonObject(message)) return entry;
   let shownBytes = 0;
@@ -487,7 +493,7 @@ export function cutOutputs(entry: Record<string, unknown>): Record<string, unkno
   let changed = false;
   const cutPart = (part: unknown): unknown => {
     if (!isJsonObject(part) || part.type !== "text" || typeof part.text !== "string") return part;
-    const cut = cutText(part.text);
+    const cut = cutText(part.text, limit);
     if (cut === undefined) return part;
     changed = true;
     shownBytes += cut.shownBytes;
@@ -498,7 +504,7 @@ export function cutOutputs(entry: Record<string, unknown>): Record<string, unkno
   if (message.role === "toolResult" && Array.isArray(message.content)) {
     nextMessage = { ...message, content: message.content.map(cutPart) };
   } else if (message.role === "bashExecution" && typeof message.output === "string") {
-    const cut = cutText(message.output);
+    const cut = cutText(message.output, limit);
     if (cut !== undefined) {
       changed = true;
       shownBytes += cut.shownBytes;
@@ -641,7 +647,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
 
       nextParent = parsed.record.parentId;
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(parsed.entry)),
+        cutOutputs(leaveOutUnread(parsed.entry), request.outputBytes),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -709,7 +715,7 @@ async function readEntryWindowFromIndex(
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(await readEntry(file, id, record))),
+        cutOutputs(leaveOutUnread(await readEntry(file, id, record)), request.outputBytes),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");

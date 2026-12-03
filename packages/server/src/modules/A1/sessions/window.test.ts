@@ -397,6 +397,35 @@ describe("session entry windows", () => {
     }
   });
 
+  test("cuts outputs to the asked size, head and tail, and leaves them whole by default", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "asked.jsonl");
+      const output = `HEAD-${"y".repeat(10_000)}-TAIL`;
+      await writeFile(
+        file,
+        `${[header("asked"), message("u1", null, "go"), toolResult("t2", "u1", output)].join("\n")}\n`,
+        "utf8",
+      );
+
+      const whole = await readEntryWindow(file, {});
+      expect(textOf(whole.entries.find((entry) => entry.id === "t2"))).toBe(output);
+
+      const lean = await readEntryWindow(file, { outputBytes: 2048 });
+      const result = lean.entries.find((entry) => entry.id === "t2");
+      expect(messageField(result, "outputCut")).toEqual({
+        shownBytes: 2048,
+        totalBytes: Buffer.byteLength(output, "utf8"),
+      });
+      const shortened = textOf(result);
+      expect(shortened.startsWith("HEAD-")).toBe(true);
+      expect(shortened.endsWith("-TAIL")).toBe(true);
+      expect(shortened.length).toBeLessThan(2048 + 128);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("leaves out what no card draws and keeps what one does; the whole entry is still readable", async () => {
     const root = await makeTempRoot();
     try {

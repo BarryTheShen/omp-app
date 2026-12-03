@@ -685,6 +685,7 @@ export class SessionFileStore {
       ...(args.leafId === undefined ? {} : { leafId: args.leafId }),
       ...(args.before === undefined ? {} : { before: args.before }),
       ...(args.byteBudget === undefined ? {} : { byteBudget: args.byteBudget }),
+      ...(args.outputBytes === undefined ? {} : { outputBytes: args.outputBytes }),
       ...(args.countOlder === true ? { countOlder: true } : {}),
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
       blobsDir: this.blobsDir,

@@ -162,6 +162,12 @@ export const SessionEntryWindowArgs = z.strictObject({
   /** The budget for the serialized entries, in bytes: 4 MB by default, 8 MB at most. */
   byteBudget: z.int().min(1024).max(8_388_608).optional(),
   /**
+   * A tool or bash output over this many bytes comes cut to its head and tail, marked `outputCut` (64 KB by default):
+   * a phone asks a few KB, as a closed tool card shows none of it, and reads an opened card's whole entry with
+   * `readEntryOutput`.
+   */
+  outputBytes: z.int().min(1024).max(65_536).optional(),
+  /**
    * With `before`: also say how many entries of the branch are older than the window (`olderEntries`), which a page
    * sizes the room above its first message by. Asked for, so a page from before it never gets a field it does not know.
    */
