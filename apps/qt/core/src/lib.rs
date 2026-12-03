@@ -7,8 +7,10 @@
 pub mod backoff;
 pub mod chat;
 pub mod client;
+pub mod follow;
 pub mod keystore;
 pub mod origin;
 pub mod pairing;
 pub mod protocol;
 pub mod rows;
+pub mod view;

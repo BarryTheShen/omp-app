@@ -1,0 +1,213 @@
+//! What the window's transcript list draws for each row (`rows::Row`): plain values QML reads, the row's key kept so
+//! the list keeps a row's place and height while it changes. A message's Markdown, a reply's thinking and its calls, a
+//! group of calls with its title (its last lead-in, as the web app's head shows it, or how many calls), a run, a
+//! notice, a failure.
+
+use crate::rows::{GroupItem, Row};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+/// The longest one-line summary of a call's arguments.
+const SUMMARY_MAX: usize = 120;
+
+fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+/// The words of a message's content: a string, or its text blocks joined.
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|block| str_of(block, "type") == Some("text"))
+            .filter_map(|block| str_of(block, "text"))
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        _ => String::new(),
+    }
+}
+
+fn cut(text: &str, max: usize) -> String {
+    let line = text.lines().next().unwrap_or_default().trim();
+    if line.chars().count() <= max {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(max - 1).collect();
+    format!("{kept}…")
+}
+
+/// A call in one line: its tool and what it works on (a path, a command, a pattern, a query, an address).
+pub fn call_summary(name: &str, args: &Value) -> String {
+    let main = ["path", "file_path", "command", "cmd", "pattern", "query", "url", "description", "prompt"]
+        .iter()
+        .find_map(|key| str_of(args, key))
+        .map(|value| cut(value, SUMMARY_MAX));
+    match main {
+        Some(main) if !main.is_empty() => format!("{name} · {main}"),
+        _ => name.to_owned(),
+    }
+}
+
+/// A lead-in as a group's title: plain words, without its colon, code marks, emphasis or a link's address.
+pub fn lead_title(text: &str) -> String {
+    let mut title = text.trim().trim_end_matches(':').to_owned();
+    // A link keeps its words: [words](address) → words.
+    while let Some(open) = title.find('[') {
+        let Some(close) = title[open..].find("](").map(|at| open + at) else { break };
+        let Some(end) = title[close..].find(')').map(|at| close + at) else { break };
+        let words = title[open + 1..close].to_owned();
+        title.replace_range(open..=end, &words);
+    }
+    for mark in ["**", "__", "~~", "`"] {
+        title = title.replace(mark, "");
+    }
+    title
+}
+
+/// The results of calls, by call id: whether each failed.
+pub fn call_failures(entries: &[Value]) -> HashMap<String, bool> {
+    entries
+        .iter()
+        .filter(|entry| str_of(entry, "type") == Some("message") && entry["message"]["role"] == "toolResult")
+        .filter_map(|entry| {
+            let message = &entry["message"];
+            Some((str_of(message, "toolCallId")?.to_owned(), message["isError"] == true))
+        })
+        .collect()
+}
+
+fn call_view(id: &str, name: &str, args: &Value, pending: bool, failures: &HashMap<String, bool>) -> Value {
+    let state = match failures.get(id) {
+        Some(true) => "failed",
+        Some(false) => "done",
+        None if pending => "running",
+        None => "done",
+    };
+    json!({ "id": id, "name": name, "summary": call_summary(name, args), "state": state })
+}
+
+/// A reply's parts: its words (Markdown), its thinking, and its calls.
+fn reply_view(message: &Value, failures: &HashMap<String, bool>, pending: bool) -> Value {
+    let blocks = message["content"].as_array().cloned().unwrap_or_default();
+    let thinking: Vec<String> = blocks
+        .iter()
+        .filter(|block| str_of(block, "type") == Some("thinking"))
+        .filter_map(|block| str_of(block, "thinking").map(str::to_owned))
+        .collect();
+    let calls: Vec<Value> = blocks
+        .iter()
+        .filter(|block| str_of(block, "type") == Some("toolCall"))
+        .map(|block| {
+            call_view(
+                str_of(block, "id").unwrap_or_default(),
+                str_of(block, "name").unwrap_or_default(),
+                &block["arguments"],
+                pending,
+                failures,
+            )
+        })
+        .collect();
+    json!({
+        "markdown": text_of(&message["content"]),
+        "thinking": thinking.join("\n\n"),
+        "calls": calls,
+        "stopped": message["stopReason"] == "aborted",
+    })
+}
+
+fn with(mut base: Value, more: Value) -> Value {
+    if let (Some(base), Value::Object(more)) = (base.as_object_mut(), more) {
+        base.extend(more);
+    }
+    base
+}
+
+/// The row as the list draws it.
+pub fn view_row(row: &Row, failures: &HashMap<String, bool>) -> Value {
+    let key = row.key();
+    match row {
+        Row::Entry { entry, .. } => {
+            let message = &entry["message"];
+            match (str_of(entry, "type"), str_of(message, "role")) {
+                (Some("message"), Some("user")) => {
+                    json!({ "kind": "user", "key": key, "markdown": text_of(&message["content"]) })
+                }
+                (Some("message"), Some("assistant")) => {
+                    with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, failures, false))
+                }
+                (Some("message"), _) => json!({ "kind": "note", "key": key, "text": text_of(&message["content"]) }),
+                (Some("compaction"), _) => json!({ "kind": "note", "key": key, "text": "The chat was compacted." }),
+                (Some("branch_summary"), _) => json!({
+                    "kind": "note", "key": key,
+                    "text": format!("Branch summary: {}", str_of(entry, "summary").unwrap_or_default()),
+                }),
+                (Some("model_change"), _) => json!({
+                    "kind": "note", "key": key,
+                    "text": format!("Model: {}", str_of(entry, "modelId").unwrap_or_default()),
+                }),
+                (Some("thinking_level_change"), _) => json!({
+                    "kind": "note", "key": key,
+                    "text": format!("Thinking: {}", str_of(entry, "thinkingLevel").unwrap_or_default()),
+                }),
+                _ => json!({ "kind": "note", "key": key, "text": text_of(&entry["content"]) }),
+            }
+        }
+        Row::Failure { error, latest, .. } => json!({ "kind": "failure", "key": key, "text": error, "latest": latest }),
+        Row::Stream { message, pending, .. } => {
+            with(json!({ "kind": "assistant", "key": key, "pending": pending }), reply_view(message, failures, *pending))
+        }
+        Row::Tools { tools, .. } => json!({
+            "kind": "tools", "key": key,
+            "calls": tools.iter().map(|tool| call_view(&tool.id, &tool.name, &tool.args, true, failures)).collect::<Vec<_>>(),
+        }),
+        Row::Working { .. } => json!({ "kind": "working", "key": key }),
+        Row::Shell { run, .. } => json!({
+            "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
+            "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
+        }),
+        Row::Notice { text, level, .. } => json!({ "kind": "notice", "key": key, "text": text, "level": level }),
+        Row::ToolGroup { items, busy, .. } => {
+            let calls: Vec<Value> = items
+                .iter()
+                .filter_map(|item| match item {
+                    GroupItem::Call { id, name, args, pending, .. } => Some(call_view(id, name, args, *pending, failures)),
+                    _ => None,
+                })
+                .collect();
+            let lead = items.iter().rev().find_map(|item| match item {
+                GroupItem::Lead { text, .. } => Some(lead_title(text)),
+                _ => None,
+            });
+            let title = lead.unwrap_or_else(|| format!("{} tool calls", calls.len()));
+            json!({ "kind": "group", "key": key, "title": title, "busy": busy, "calls": calls })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_reads_as_its_tool_and_what_it_works_on() {
+        assert_eq!(call_summary("read", &json!({"path": "src/a.ts"})), "read · src/a.ts");
+        assert_eq!(call_summary("bash", &json!({"command": "make\nmore"})), "bash · make");
+        assert_eq!(call_summary("todo", &json!({"ops": []})), "todo");
+        assert!(call_summary("grep", &json!({"pattern": "x".repeat(300)})).ends_with('…'));
+    }
+
+    #[test]
+    fn a_lead_in_titles_its_group_in_plain_words() {
+        assert_eq!(lead_title("Checking the **queue**:"), "Checking the queue");
+        assert_eq!(lead_title("Reading [the docs](https://x.y/z) and `rows.ts`:"), "Reading the docs and rows.ts");
+    }
+
+    #[test]
+    fn a_call_is_running_until_its_result_and_failed_when_it_says_so() {
+        let failures = HashMap::from([("c1".to_owned(), true), ("c2".to_owned(), false)]);
+        assert_eq!(call_view("c1", "read", &json!({}), false, &failures)["state"], "failed");
+        assert_eq!(call_view("c2", "read", &json!({}), true, &failures)["state"], "done");
+        assert_eq!(call_view("c3", "read", &json!({}), true, &failures)["state"], "running");
+    }
+}
