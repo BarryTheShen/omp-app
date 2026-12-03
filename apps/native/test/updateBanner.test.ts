@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { updateBannerState } from "../src/updateBanner";
+import { updateBannerState } from "../src/updateBannerState";
 
 const idle = {
   enabled: true,

@@ -9,7 +9,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { restarting } from "./diagnostics";
 import { colors } from "./theme";
-import { updateBannerState } from "./updateBanner";
+import { updateBannerState } from "./updateBannerState";
 
 /** Below the top bar's buttons (44 pt, with their margins). */
 const BELOW_BAR = 58;
