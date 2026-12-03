@@ -7,7 +7,7 @@
  * the window, from the first event the server holds (`afterSeq: 0`), so nothing between them is lost; the replay applies
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import {
   AppFailure,
@@ -80,6 +80,12 @@ const WINDOW_BYTES = 128 * 1024;
  * steps fold into one group), and window after window took about 5 s to fill the screen (2026-12-02).
  */
 export const FILL_WINDOW_BYTES = 1024 * 1024;
+/**
+ * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
+ * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
+ * what no card draws (2026-12-03).
+ */
+const OUTPUT_BYTES = 2 * 1024;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
@@ -98,6 +104,8 @@ export class NativeChat {
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
   #sessionFile: string | null = null;
+  /** Opened tool cards' whole results, by call id (`wholeResult`). */
+  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
   #live = false;
   #disposed = false;
@@ -661,6 +669,7 @@ export class NativeChat {
         sessionFile: this.#sessionFile,
         before: before as EntryId,
         byteBudget,
+        outputBytes: OUTPUT_BYTES,
       });
       if (this.#disposed) return;
       const read = performance.now();
@@ -688,6 +697,33 @@ export class NativeChat {
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
     }
+  }
+
+  /**
+   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
+   * file, once per call. Undefined while the call's result is not in the chat's entries.
+   */
+  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
+    const known = this.#wholeResults.get(toolCallId);
+    if (known !== undefined) return known;
+    const entry = this.store
+      .getSnapshot()
+      .entries.find(
+        (each) =>
+          each.type === "message" &&
+          each.message.role === "toolResult" &&
+          each.message.toolCallId === toolCallId,
+      );
+    const sessionFile = this.#sessionFile;
+    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
+      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeResults.delete(toolCallId));
+    this.#wholeResults.set(toolCallId, read);
+    return read;
   }
 
   /**
@@ -1131,6 +1167,7 @@ export class NativeChat {
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: WINDOW_BYTES,
+        outputBytes: OUTPUT_BYTES,
         prepareOlder: true,
       });
       // The file's end: what came by events after it stays until the file holds it too.

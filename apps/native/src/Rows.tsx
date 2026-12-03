@@ -76,6 +76,11 @@ export const AgentsContext = createContext<{
   readonly open: (id: string) => void;
 } | null>(null);
 
+/** A tool call's whole result, for an opened card whose output the window cut (`ChatController.wholeResult`). */
+export const WholeResultContext = createContext<
+  ((toolCallId: string) => Promise<ToolResultMessage | undefined>) | null
+>(null);
+
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
  * chat screen keeps the list where it is for it rather than following the end.
@@ -226,6 +231,22 @@ function CallLine({
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
   const look = styleLook(useLookPrefs().style);
+  // A window's outputs come cut to a few KB (`outputCut`); an opened card reads its whole result, once.
+  const wholeOf = useContext(WholeResultContext);
+  const cut = result !== undefined && "outputCut" in result;
+  const [whole, setWhole] = useRecyclingState<ToolResultMessage | null>(null, [id]);
+  useEffect(() => {
+    if (!open || !cut || whole !== null || wholeOf === null) return;
+    let live = true;
+    wholeOf(id)
+      .then((full) => {
+        if (live && full !== undefined) setWhole(full);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, cut, whole, wholeOf, id, setWhole]);
   return (
     <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
       <Pressable
@@ -265,7 +286,7 @@ function CallLine({
           <ToolBody
             name={name}
             args={args}
-            result={result}
+            result={whole ?? result}
             running={running}
             look={webLook()}
             onHeight={async (next) => setHeight(next)}

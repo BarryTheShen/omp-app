@@ -37,6 +37,10 @@ function fakeLink(options: {
   windowFailures?: number;
   /** The chats the server continues by itself after a usage limit (`listContinuing`). */
   continuing?: { id: string; continuesAt: number }[];
+  /** What a file read answers (none: no entries). */
+  windowEntries?: Record<string, unknown>[];
+  /** What `readEntryOutput` answers, by entry id. */
+  wholeEntries?: Record<string, Record<string, unknown>>;
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -84,7 +88,13 @@ function fakeLink(options: {
               windowFailures -= 1;
               throw new Error("Connection to the app server closed");
             }
-            return { entries: [], hasOlder: false };
+            return { entries: options.windowEntries ?? [], hasOlder: false };
+          },
+          readEntryOutput: async (args: { entryId: string }) => {
+            calls.push({ what: "readEntryOutput", args });
+            const entry = options.wholeEntries?.[args.entryId];
+            if (entry === undefined) throw notFound(`Entry ${args.entryId}`);
+            return { entry };
           },
           listContinuing: async () => ({ chats: options.continuing ?? [] }),
           listUsagePauses: async () => ({ chats: [] }),
@@ -364,5 +374,47 @@ describe("NativeChat", () => {
     link.event({ type: "btw_delta", recordId: "b-1", delta: "of it." });
     expect(chat.btw.getSnapshot().records?.[0]?.answer).toBe("Because of it.");
     expect(chat.store.getSnapshot()).toBe(before);
+  });
+
+  test("an opened card's cut output is read whole from its own entry, once, and an unknown call reads nothing", async () => {
+    const at = "2026-12-03T07:00:00.000Z";
+    const cut = {
+      type: "message",
+      id: "e-result",
+      parentId: null,
+      timestamp: at,
+      message: {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "bash",
+        content: [{ type: "text", text: "head … tail" }],
+        outputCut: { shownBytes: 2048, totalBytes: 90_000 },
+        timestamp: 1,
+      },
+    };
+    const whole = {
+      ...cut,
+      message: { ...cut.message, content: [{ type: "text", text: "all of it" }] },
+    };
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      windowEntries: [cut],
+      wholeEntries: { "e-result": whole },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+
+    const first = await chat.wholeResult("call-1");
+    expect(first?.content).toEqual([{ type: "text", text: "all of it" }]);
+    await chat.wholeResult("call-1");
+    expect(
+      link.calls.filter((call) => call.what === "readEntryOutput").map((call) => call.args),
+    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", entryId: "e-result" }]);
+    expect(await chat.wholeResult("call-unknown")).toBeUndefined();
+    expect(link.count("readEntryOutput")).toBe(1);
   });
 });
