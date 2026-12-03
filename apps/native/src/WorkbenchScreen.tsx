@@ -13,16 +13,21 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
-import { useMemo, useState } from "react";
+import * as Haptics from "expo-haptics";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -48,7 +53,13 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
-import { KINDS, kindLabel, tagsInUse, titleOf } from "../../ui/src/panels/workbench/words";
+import {
+  KINDS,
+  kindLabel,
+  SORTED_KINDS,
+  tagsInUse,
+  titleOf,
+} from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -202,6 +213,89 @@ export function WorkbenchScreen({
     onOpen(summary);
   };
 
+  /** A row's change through the server; the list follows what the server kept, and a refusal is said. */
+  const edit = (change: () => Promise<unknown>): void => {
+    void Haptics.selectionAsync();
+    change().catch((failure: unknown) =>
+      Alert.alert("Not changed", failure instanceof Error ? failure.message : String(failure)),
+    );
+  };
+
+  /** Touch and hold a row: rename it, give it its kind, pin it or close it, without opening it (as the web's row). */
+  const rowMenu = (thread: WorkThreadSummary): void => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const port = () => client.port(WorkThreadsPort);
+    const pinned = thread.pinnedAt !== undefined;
+    const sortable = thread.kind !== "briefing";
+    const actions: { label: string; run: () => void }[] = [
+      ...(sortable
+        ? [
+            {
+              label: "Rename…",
+              run: () =>
+                Alert.prompt(
+                  "Rename thread",
+                  undefined,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Rename",
+                      onPress: (value?: string) => {
+                        const title = value?.trim() ?? "";
+                        if (title !== "" && title !== thread.title)
+                          edit(() => port().setTitle({ id: thread.id, title }));
+                      },
+                    },
+                  ],
+                  "plain-text",
+                  thread.title,
+                ),
+            },
+            {
+              label: "Kind…",
+              run: () =>
+                ActionSheetIOS.showActionSheetWithOptions(
+                  {
+                    title: "Kind",
+                    options: [
+                      ...SORTED_KINDS.map(
+                        (kind) => `${kind === thread.kind ? "✓ " : ""}${kindLabel(kind)}`,
+                      ),
+                      "Cancel",
+                    ],
+                    cancelButtonIndex: SORTED_KINDS.length,
+                  },
+                  (index) => {
+                    const kind = SORTED_KINDS[index];
+                    if (kind !== undefined && kind !== thread.kind)
+                      edit(() => port().setKind({ id: thread.id, kind }));
+                  },
+                ),
+            },
+          ]
+        : []),
+      {
+        label: pinned ? "Unpin" : "Pin to the top",
+        run: () => edit(() => port().setPinned({ id: thread.id, pinned: !pinned })),
+      },
+      {
+        label: thread.state === "open" ? "Close" : "Reopen",
+        run: () =>
+          edit(() =>
+            port().setState({ id: thread.id, state: thread.state === "open" ? "closed" : "open" }),
+          ),
+      },
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: thread.title,
+        options: [...actions.map((one) => one.label), "Cancel"],
+        cancelButtonIndex: actions.length,
+      },
+      (index) => actions[index]?.run(),
+    );
+  };
+
   if (list === null)
     return (
       <View style={styles.center}>
@@ -333,54 +427,80 @@ export function WorkbenchScreen({
           const subs = subsOf(own, thread.id);
           const parent = item.under ? null : titleOf(own, thread.parent);
           return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
-              onPress={() => onOpen(thread)}
-              style={({ pressed }) => [
-                styles.row,
-                item.under && styles.under,
-                waiting && styles.waitingRow,
-                pressed && styles.pressed,
-              ]}
+            <ThreadSwipe
+              thread={thread}
+              onPin={() =>
+                edit(() =>
+                  client
+                    .port(WorkThreadsPort)
+                    .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
+                )
+              }
+              onState={() =>
+                edit(() =>
+                  client
+                    .port(WorkThreadsPort)
+                    .setState({
+                      id: thread.id,
+                      state: thread.state === "open" ? "closed" : "open",
+                    }),
+                )
+              }
             >
-              <View style={styles.top}>
-                <KindMark kind={thread.kind} color={litTint(lit)} />
-                <Text
-                  style={[
-                    styles.title,
-                    lit !== "quiet" && styles.fresh,
-                    thread.state !== "open" && styles.closed,
-                  ]}
-                  numberOfLines={2}
-                >
-                  {thread.title}
-                </Text>
-                <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
-              </View>
-              {waiting || thread.progress !== null ? (
-                <View style={styles.line}>
-                  {waiting ? (
-                    <Text style={styles.waits}>
-                      {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for
-                      you
-                    </Text>
-                  ) : null}
-                  {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
+                accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
+                onPress={() => onOpen(thread)}
+                onLongPress={() => rowMenu(thread)}
+                style={({ pressed }) => [
+                  styles.row,
+                  item.under && styles.under,
+                  waiting && styles.waitingRow,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={styles.top}>
+                  <KindMark kind={thread.kind} color={litTint(lit)} />
+                  <Text
+                    style={[
+                      styles.title,
+                      lit !== "quiet" && styles.fresh,
+                      thread.state !== "open" && styles.closed,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {thread.title}
+                  </Text>
+                  {thread.pinnedAt === undefined ? null : (
+                    <Icon name="pin.fill" size={11} color={colors.muted} />
+                  )}
+                  <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
                 </View>
-              ) : null}
-              {subs.total > 0 ? (
-                <Text style={styles.meta}>
-                  {subs.closed}/{subs.total} sub-threads closed
-                </Text>
-              ) : null}
-              {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
-              {thread.last === null ? null : (
-                <Text style={styles.last} numberOfLines={1}>
-                  {thread.last.text}
-                </Text>
-              )}
-            </Pressable>
+                {waiting || thread.progress !== null ? (
+                  <View style={styles.line}>
+                    {waiting ? (
+                      <Text style={styles.waits}>
+                        {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for
+                        you
+                      </Text>
+                    ) : null}
+                    {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
+                  </View>
+                ) : null}
+                {subs.total > 0 ? (
+                  <Text style={styles.meta}>
+                    {subs.closed}/{subs.total} sub-threads closed
+                  </Text>
+                ) : null}
+                {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
+                {thread.last === null ? null : (
+                  <Text style={styles.last} numberOfLines={1}>
+                    {thread.last.text}
+                  </Text>
+                )}
+              </Pressable>
+            </ThreadSwipe>
           );
         }}
       />
@@ -413,6 +533,71 @@ export function WorkbenchScreen({
         </>
       )}
     </Animated.View>
+  );
+}
+
+/**
+ * A thread's row that swipes left to show Pin (or Unpin) and Close (or Reopen), as the chat list's rows do; a tap on
+ * one closes the row and does it.
+ */
+function ThreadSwipe({
+  thread,
+  onPin,
+  onState,
+  children,
+}: {
+  thread: WorkThreadSummary;
+  onPin: () => void;
+  onState: () => void;
+  children: ReactNode;
+}) {
+  const swipe = useRef<SwipeableMethods>(null);
+  const act = (then: () => void) => () => {
+    swipe.current?.close();
+    then();
+  };
+  const pinned = thread.pinnedAt !== undefined;
+  const open = thread.state === "open";
+  return (
+    <ReanimatedSwipeable
+      ref={swipe}
+      friction={1.5}
+      rightThreshold={40}
+      overshootRight={false}
+      // The row's own layer is opaque, so the actions behind it never show through a shut row.
+      childrenContainerStyle={styles.swipeFace}
+      onSwipeableWillOpen={() => void Haptics.selectionAsync()}
+      renderRightActions={() => (
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={pinned ? `Unpin ${thread.title}` : `Pin ${thread.title}`}
+            onPress={act(onPin)}
+            style={[styles.action, styles.actionPin]}
+          >
+            <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
+            <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={open ? `Close ${thread.title}` : `Reopen ${thread.title}`}
+            onPress={act(onState)}
+            style={[styles.action, styles.actionState]}
+          >
+            <Icon
+              name={open ? "checkmark.circle" : "arrow.uturn.backward.circle"}
+              size={16}
+              color={colors.text}
+            />
+            <Text style={[styles.actionText, styles.actionStateText]}>
+              {open ? "Close" : "Reopen"}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    >
+      {children}
+    </ReanimatedSwipeable>
   );
 }
 
@@ -485,6 +670,21 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.warning,
   },
   pressed: { backgroundColor: colors.surface },
+  // A row's swipe actions, as the chat list's (`ChatDrawer`'s SwipeRow).
+  swipeFace: { backgroundColor: colors.background },
+  actions: { flexDirection: "row", alignItems: "stretch", marginLeft: 8 },
+  action: {
+    width: 72,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    borderRadius: 10,
+    marginLeft: 4,
+  },
+  actionPin: { backgroundColor: colors.accent },
+  actionState: { backgroundColor: colors.surface },
+  actionText: { color: colors.onAccent, fontSize: 12, fontWeight: "600" },
+  actionStateText: { color: colors.text },
   top: { flexDirection: "row", alignItems: "center", gap: 8 },
   title: { flex: 1, color: colors.text, fontSize: 16 },
   fresh: { fontWeight: "600" },
