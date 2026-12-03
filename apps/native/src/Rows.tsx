@@ -8,7 +8,7 @@ import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contra
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, useContext, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -48,6 +48,7 @@ import { openMessageMenu } from "./messageMenu";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
+import { KnownThreadsContext, linkThreadIds } from "./threadIds";
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
@@ -184,7 +185,8 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
 
 /**
  * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
- * in the look's style; a tapped link follows `LinkPlace`'s rules.
+ * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
+ * (`linkThreadIds`).
  */
 export function Md({
   text,
@@ -199,9 +201,11 @@ export function Md({
 }) {
   const follow = useFollowLink();
   const { style } = useLookPrefs();
+  const known = useContext(KnownThreadsContext);
+  const markdown = useMemo(() => linkThreadIds(text, known), [text, known]);
   return (
     <EnrichedMarkdownText
-      markdown={text}
+      markdown={markdown}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming}
