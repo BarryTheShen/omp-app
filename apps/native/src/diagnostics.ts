@@ -126,6 +126,12 @@ export function restarting(why: string): void {
   save();
 }
 
+/** A problem the app noticed itself (an update that would not download), for the server's debug log. */
+export function reportProblem(message: string): void {
+  crumb(`problem ${message.slice(0, 120)}`);
+  report("error", message);
+}
+
 /** Reads the last run's recording, then watches this one. Runs once, before the first screen. */
 function start(): void {
   let last: Recorder | null = null;
