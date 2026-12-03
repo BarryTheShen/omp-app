@@ -34,13 +34,92 @@ pub async fn read_window(
     session_file: &str,
     before: Option<&str>,
 ) -> Result<(Vec<Value>, bool), CallError> {
+    window(connection, session_file, before, None).await
+}
+
+async fn window(
+    connection: &Connection,
+    session_file: &str,
+    before: Option<&str>,
+    leaf: Option<&str>,
+) -> Result<(Vec<Value>, bool), CallError> {
     let mut args = json!({ "sessionFile": session_file, "byteBudget": WINDOW_BYTES, "outputBytes": OUTPUT_BYTES });
     if let Some(before) = before {
         args["before"] = json!(before);
     }
+    if let Some(leaf) = leaf {
+        args["leafId"] = json!(leaf);
+    }
     let window = connection.call(SESSION_FILES, "readEntryWindow", args).await?;
     let entries = window["entries"].as_array().cloned().unwrap_or_default();
     Ok((entries, window["hasOlder"].as_bool().unwrap_or(false)))
+}
+
+/// Where omp continues in a chat, as the web app's controller follows it (`#leaf`): the file's end, an entry an Edit
+/// moved back to (in this window or another), or nothing at all (an Edit of the chat's first message).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Leaf {
+    End,
+    At(String),
+    Nothing,
+}
+
+impl Leaf {
+    /// From omp's `leafId` and whether it is the file's end (`get_state`, `leaf_changed`).
+    pub fn of(leaf_id: &Value, at_end: bool) -> Leaf {
+        match (at_end, leaf_id.as_str()) {
+            (true, _) => Leaf::End,
+            (false, Some(id)) => Leaf::At(id.to_owned()),
+            (false, None) => Leaf::Nothing,
+        }
+    }
+}
+
+/// The leaf an event moves to: an Edit made anywhere (`leaf_changed`), or a new turn, written on at the file's end.
+pub fn leaf_change(payload: &Value) -> Option<Leaf> {
+    if payload["kind"] != "event" {
+        return None;
+    }
+    let event = &payload["event"];
+    match event["type"].as_str() {
+        Some("leaf_changed") => Some(Leaf::of(&event["leafId"], event["atEnd"] == true)),
+        Some("agent_start") => Some(Leaf::End),
+        _ => None,
+    }
+}
+
+/// The newest window from where omp continues.
+pub async fn read_newest(connection: &Connection, session_file: &str, leaf: &Leaf) -> Result<(Vec<Value>, bool), CallError> {
+    match leaf {
+        Leaf::End => window(connection, session_file, None, None).await,
+        Leaf::At(id) => window(connection, session_file, None, Some(id)).await,
+        Leaf::Nothing => Ok((Vec::new(), false)),
+    }
+}
+
+/// Where omp continues at the open (`get_state`); the file's end when omp does not say.
+pub async fn leaf_at_open(connection: &Connection, thread_id: &str) -> Leaf {
+    let state = connection
+        .call(CHAT, "request", json!({ "threadId": thread_id, "method": "get_state", "params": {} }))
+        .await
+        .unwrap_or(Value::Null);
+    match state.get("leafAtEnd").and_then(Value::as_bool) {
+        Some(at_end) => Leaf::of(&state["leafId"], at_end),
+        None => Leaf::End,
+    }
+}
+
+/// Edits one of your messages as omp's tree does (`navigate_tree`): omp goes on from before it, and the message's text
+/// comes back for the message box. None when omp turned it down.
+pub async fn rewind(connection: &Connection, thread_id: &str, entry_id: &str) -> Result<Option<(String, Leaf)>, CallError> {
+    let result = connection
+        .call(CHAT, "request", json!({ "threadId": thread_id, "method": "navigate_tree", "params": { "entryId": entry_id } }))
+        .await?;
+    if result["cancelled"] == true {
+        return Ok(None);
+    }
+    let text = result["editorText"].as_str().unwrap_or_default().to_owned();
+    Ok(Some((text, Leaf::of(&result["leafId"], false))))
 }
 
 /// Opens the chat `thread_id` into `state` and follows its events; `session_file` (from the chat list) lets the
@@ -148,4 +227,24 @@ pub async fn stop(connection: &Connection, thread_id: &str) -> Result<Vec<Value>
 /// Whether an event ends a turn: then messages shown from events are read back from the file, with omp's ids.
 pub fn ends_turn(payload: &Value) -> bool {
     payload["kind"] == "event" && payload["event"]["type"] == "agent_end"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omp_continues_from_the_end_an_edited_place_or_nothing() {
+        assert_eq!(Leaf::of(&json!("e9"), true), Leaf::End);
+        assert_eq!(Leaf::of(&json!("e4"), false), Leaf::At("e4".into()));
+        assert_eq!(Leaf::of(&Value::Null, false), Leaf::Nothing);
+        let changed = |leaf: Value, at_end: bool| {
+            json!({ "kind": "event", "event": { "type": "leaf_changed", "leafId": leaf, "atEnd": at_end } })
+        };
+        assert_eq!(leaf_change(&changed(json!("e4"), false)), Some(Leaf::At("e4".into())));
+        assert_eq!(leaf_change(&changed(json!("e9"), true)), Some(Leaf::End));
+        assert_eq!(leaf_change(&json!({ "kind": "event", "event": { "type": "agent_start" } })), Some(Leaf::End));
+        assert_eq!(leaf_change(&json!({ "kind": "event", "event": { "type": "agent_end" } })), None);
+        assert_eq!(leaf_change(&json!({ "kind": "process", "status": "running" })), None);
+    }
 }

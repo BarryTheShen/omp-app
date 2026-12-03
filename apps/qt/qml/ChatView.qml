@@ -32,6 +32,17 @@ Rectangle {
     }
     property string answering: ""
     readonly property var approval: asks.length > 0 && asks[0].method === "ui.approve" ? asks[0] : null
+    // An Edit runs: no other Edit until its text is back in the box (or it failed).
+    property bool editing: false
+
+    // The clipboard, through a text field of its own (Qt Quick has no clipboard type).
+    TextEdit { id: clipboard; visible: false }
+    function copyText(text) {
+        clipboard.text = text
+        clipboard.selectAll()
+        clipboard.copy()
+        clipboard.text = ""
+    }
 
     ListModel { id: rowsModel }
 
@@ -104,9 +115,13 @@ Rectangle {
         }
         // An answer taken (its card went) or refused (the problem says why): the card can be answered again.
         function onAsksChanged() { view.answering = "" }
-        function onChatProblemChanged() { view.answering = "" }
-        // Stop gave back the messages still queued: they are in the box again.
+        function onChatProblemChanged() {
+            view.answering = ""
+            view.editing = false
+        }
+        // Stop gave back the messages still queued, or an Edit its message: they are in the box again.
         function onRestored(text) {
+            view.editing = false
             box.text = text
             box.cursorPosition = text.length
             box.forceActiveFocus()
@@ -373,14 +388,46 @@ Rectangle {
 
     // —— Rows ——
 
-    // Your message: a bubble at the right, as the web app's Tern turn.
+    // Your message: a bubble at the right, as the web app's Tern turn, with Copy and Edit under it while the pointer is
+    // on it (`MessageActions.tsx`); Edit once omp has saved the message and while omp is idle.
     Component {
         id: userRow
         Item {
             id: r
             readonly property var row: parent ? parent.row : ({})
+            readonly property bool canEdit: r.row.editable === true && !view.session.working
+                                            && view.session.chatState === "open" && !view.editing
+            property bool copied: false
             width: parent ? parent.width : 0
-            height: bubble.height
+            height: bubble.height + 30
+            HoverHandler { id: messageHover }
+            Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
+            Row {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                spacing: 2
+                opacity: messageHover.hovered || copyButton.activeFocus || editButton.activeFocus ? 1 : 0
+                MessageButton {
+                    id: copyButton
+                    glyph: r.copied ? "✓" : "copy"
+                    label: r.copied ? "Copied" : "Copy this message"
+                    onClicked: {
+                        view.copyText(r.row.markdown)
+                        r.copied = true
+                        copiedFor.restart()
+                    }
+                }
+                MessageButton {
+                    id: editButton
+                    visible: r.canEdit
+                    glyph: "✎"
+                    label: "Edit this message"
+                    onClicked: {
+                        view.editing = true
+                        view.session.edit(r.row.entryId, box.text)
+                    }
+                }
+            }
             Rectangle {
                 id: bubble
                 anchors.right: parent.right
@@ -599,6 +646,38 @@ Rectangle {
             color: r.row.kind === "failure" || r.row.level === "error" ? Theme.bad : Theme.t3
             font.pixelSize: 13
         }
+    }
+
+    // A message's small button: its sign, its words as a tooltip and for screen readers. "copy" is drawn (two
+    // overlapping sheets, the web app's icon): no font on a plain desktop has a sign for it.
+    component MessageButton: ToolButton {
+        id: action
+        property string glyph: ""
+        property string label: ""
+        readonly property color ink: action.hovered ? Theme.t1 : Theme.t3
+        implicitWidth: 28
+        implicitHeight: 26
+        Accessible.name: label
+        ToolTip.visible: hovered
+        ToolTip.text: label
+        contentItem: Item {
+            Label {
+                anchors.centerIn: parent
+                visible: action.glyph !== "copy"
+                text: action.glyph
+                color: action.ink
+                font.pixelSize: 14
+            }
+            Item {
+                anchors.centerIn: parent
+                visible: action.glyph === "copy"
+                width: 13
+                height: 13
+                Rectangle { x: 4; y: 0; width: 9; height: 9; radius: 2; color: "transparent"; border.color: action.ink; border.width: 1.5 }
+                Rectangle { x: 0; y: 4; width: 9; height: 9; radius: 2; color: Theme.panel; border.color: action.ink; border.width: 1.5 }
+            }
+        }
+        background: Rectangle { radius: 6; color: action.hovered ? Theme.l1 : "transparent" }
     }
 
     // A call on one line: its state's mark, its tool and what it works on; a click shows what it returned.

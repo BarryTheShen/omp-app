@@ -46,6 +46,21 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 6
   shot 4-new-chat-reply
+  # Edit the message (under it, while the pointer is on it): omp goes back to before it, its text is in the box;
+  # sent again, omp answers anew.
+  xdotool mousemove 1003 47
+  sleep 0.5
+  xdotool mousemove 1084 83
+  sleep 0.3
+  shot 4a-message-actions
+  xdotool click 1
+  sleep 4
+  shot 4b-edited
+  xdotool key End
+  xdotool type --delay 20 " again"
+  xdotool key Return
+  sleep 6
+  shot 4c-sent-again
   # The first row of the chat list, the chat just made: opened again from its file.
   xdotool key ctrl+n
   sleep 1

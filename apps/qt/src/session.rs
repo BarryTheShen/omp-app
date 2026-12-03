@@ -99,6 +99,11 @@ pub mod qobject {
         /// What the message box holds after Stop gave back the messages still queued.
         #[qsignal]
         fn restored(self: Pin<&mut Session>, text: QString);
+
+        /// Edits one of your messages (its entry id): omp goes on from before it, and its text comes back to the box
+        /// (`restored`), with `current`, what the box holds.
+        #[qinvokable]
+        fn edit(self: Pin<&mut Session>, entry_id: &QString, current: &QString);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -112,7 +117,7 @@ use omp_core::asks::{restored_text, Asks};
 use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
 use omp_core::client::{Connection, Ended};
-use omp_core::follow::{self, Followed};
+use omp_core::follow::{self, Followed, Leaf};
 use omp_core::keystore::{self, SavedServer};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing, PairingError};
@@ -145,6 +150,8 @@ enum Command {
     Older,
     /// A dialog was answered here: its card goes.
     Answered(String),
+    /// Edit one of your messages; `current` is what the message box holds.
+    Edit { entry_id: String, current: String },
 }
 
 #[derive(Default)]
@@ -464,6 +471,13 @@ fn follow_chat(
         if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
             asks.restore(&listed);
         }
+        // Where omp continues: an Edit made before the open moved it back from the file's end.
+        let mut leaf = follow::leaf_at_open(&connection, &thread_id).await;
+        if let (false, Some(file)) = (leaf == Leaf::End, &session_file) {
+            if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
+                state.set_window(entries, has_older, false);
+            }
+        }
         let mut keys = HashMap::new();
         apply_chat(
             &qt,
@@ -493,6 +507,17 @@ fn follow_chat(
                     state.apply(&event.payload);
                     asks.apply(&event.payload, true);
                     dirty = true;
+                    // An Edit in any window moved where omp continues: the window is read from there. A new turn is
+                    // written on at the file's end.
+                    if let Some(next) = follow::leaf_change(&event.payload) {
+                        let moved = next != leaf;
+                        leaf = next;
+                        if let (true, true, Some(file)) = (moved, event.payload["event"]["type"] == "leaf_changed", &file) {
+                            if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
+                                state.set_window(entries, has_older, leaf == Leaf::End);
+                            }
+                        }
+                    }
                     if follow::ends_turn(&event.payload) {
                         // A new chat's file is written with omp's first reply: the server names it now.
                         if file.is_none() {
@@ -503,8 +528,8 @@ fn follow_chat(
                                 .and_then(|opened| opened["sessionFile"].as_str().map(str::to_owned));
                         }
                         if let Some(file) = &file {
-                            if let Ok((entries, has_older)) = follow::read_window(&connection, file, None).await {
-                                state.set_window(entries, has_older, true);
+                            if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
+                                state.set_window(entries, has_older, leaf == Leaf::End);
                             }
                         }
                         if let Ok((folder, list)) = read_chats(&connection).await {
@@ -524,9 +549,48 @@ fn follow_chat(
                             continue;
                         }
                     };
-                    if let Command::Answered(id) = command {
-                        dirty |= asks.remove(&id);
-                        continue;
+                    match command {
+                        Command::Answered(id) => {
+                            dirty |= asks.remove(&id);
+                            continue;
+                        }
+                        Command::Edit { entry_id, current } => {
+                            match follow::rewind(&connection, &thread_id, &entry_id).await {
+                                Ok(Some((text, next))) => {
+                                    leaf = next;
+                                    if let Some(file) = &file {
+                                        if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
+                                            state.set_window(entries, has_older, false);
+                                            dirty = true;
+                                        }
+                                    }
+                                    let text = restored_text(&[json!({ "text": text })], &current);
+                                    let still = Arc::clone(&chats);
+                                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                        if still.load(Ordering::SeqCst) == mine {
+                                            session.restored(QString::from(text.as_str()));
+                                        }
+                                    });
+                                }
+                                // omp turned it down: the box stays as it was.
+                                Ok(None) => {
+                                    let still = Arc::clone(&chats);
+                                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                        if still.load(Ordering::SeqCst) == mine {
+                                            session.restored(QString::from(current.as_str()));
+                                        }
+                                    });
+                                }
+                                Err(error) => apply_chat(
+                                    &qt,
+                                    &chats,
+                                    mine,
+                                    vec![ChatChange::Problem(format!("Could not edit that message: {error}"))],
+                                ),
+                            }
+                            continue;
+                        }
+                        Command::Older => {}
                     }
                     let Some(file) = &file else { continue };
                     let Some(oldest) = state.oldest_id().map(str::to_owned) else { continue };
@@ -546,12 +610,6 @@ fn follow_chat(
                             mine,
                             vec![ChatChange::LoadingOlder(false), ChatChange::Problem(format!("Older messages: {error}"))],
                         ),
-                    }
-                    // Asks for older windows made while this one ran are the same ask; an answer is not.
-                    while let Ok(command) = asked.try_recv() {
-                        if let Command::Answered(id) = command {
-                            dirty |= asks.remove(&id);
-                        }
                     }
                 }
                 _ = tick.tick() => {
@@ -806,6 +864,13 @@ impl qobject::Session {
                 Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not stop: {error}"))]),
             }
         });
+    }
+
+    pub fn edit(self: Pin<&mut Self>, entry_id: &QString, current: &QString) {
+        let command = Command::Edit { entry_id: entry_id.to_string(), current: current.to_string() };
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(command);
+        }
     }
 }
 

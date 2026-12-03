@@ -17,6 +17,9 @@ ApplicationWindow {
     palette.link: Theme.accentInk
     palette.highlight: Theme.accentFill
     palette.highlightedText: "#ffffff"
+    // Tooltips in the theme (Qt's own style draws them light).
+    palette.toolTipBase: Theme.raise
+    palette.toolTipText: Theme.t1
 
     Session {
         id: session

@@ -159,7 +159,12 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             let message = &entry["message"];
             match (str_of(entry, "type"), str_of(message, "role")) {
                 (Some("message"), Some("user")) => {
-                    json!({ "kind": "user", "key": key, "markdown": text_of(&message["content"]) })
+                    // Edit needs omp's own id for it, which a message shown from events gets once the file holds it.
+                    let id = str_of(entry, "id").unwrap_or_default();
+                    json!({
+                        "kind": "user", "key": key, "markdown": text_of(&message["content"]),
+                        "entryId": id, "editable": !id.is_empty() && !id.starts_with("live-"),
+                    })
                 }
                 (Some("message"), Some("assistant")) => {
                     with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, results, false))
