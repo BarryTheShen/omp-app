@@ -82,6 +82,8 @@ These are the variables you may set. Each is read by the server when it starts, 
 | `OMP_APP_DEVICE_ACCESS` | `1` offers agent access to your other computers ([Agent access](agent-access.md)). It needs `OMP_APP_REMOTE_ORIGIN` too: computers enroll with that address. | Off |
 | `OMP_APP_BIN` | With agent access: the `omp-app` program that chats' `ssh` runs as its proxy (`omp-app device-ssh`). | `omp-app` on the path |
 
+The variables that only a build, a source checkout or the tests use, such as `OMP_APP_CHAT_HOST_BIN` (a compiled chat host) and `OMP_APP_UI_ROOT` (the built UI the launcher serves), are in [Testing](testing.md#the-variables-used-only-by-tests-and-the-build).
+
 More variables that the app reads, and that are not its own:
 
 | Variable | Meaning |
