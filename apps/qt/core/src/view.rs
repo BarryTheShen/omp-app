@@ -3,7 +3,7 @@
 //! group of calls with its title (its last lead-in, as the web app's head shows it, or how many calls), a run, a
 //! notice, a failure.
 
-use crate::notices;
+use crate::{notices, pictures};
 use crate::rows::{GroupItem, Row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -29,6 +29,18 @@ fn text_of(content: &Value) -> String {
             .join("\n\n"),
         _ => String::new(),
     }
+}
+
+/// The pictures a message carries, as the files the list shows them from (`pictures::saved`), in their order: the web
+/// transcript draws them under the bubble, each captioned with its number (`SentImages`).
+fn pictures_of(content: &Value) -> Vec<String> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| str_of(block, "type") == Some("image"))
+        .filter_map(|block| pictures::saved_url(str_of(block, "mimeType")?, str_of(block, "data")?))
+        .collect()
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -189,7 +201,7 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                     // Edit needs omp's own id for it, which a message shown from events gets once the file holds it.
                     let id = str_of(entry, "id").unwrap_or_default();
                     json!({
-                        "kind": "user", "key": key, "markdown": text,
+                        "kind": "user", "key": key, "markdown": text, "pictures": pictures_of(&message["content"]),
                         "entryId": id, "editable": !id.is_empty() && !id.starts_with("live-"),
                     })
                 }
@@ -205,7 +217,8 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                 (Some("message"), _) => Value::Null,
                 // Another person's prompt in a shared chat: their message, with who wrote it.
                 (Some("custom_message"), _) if str_of(entry, "customType") == Some("collab-prompt") => json!({
-                    "kind": "user", "key": key, "markdown": text_of(&entry["content"]), "entryId": "", "editable": false,
+                    "kind": "user", "key": key, "markdown": text_of(&entry["content"]), "pictures": pictures_of(&entry["content"]),
+                    "entryId": "", "editable": false,
                     "from": str_of(&entry["details"], "from").unwrap_or("guest"),
                 }),
                 (Some("custom_message"), _) if entry["display"] == json!(true) => {

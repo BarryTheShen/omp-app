@@ -105,17 +105,20 @@ pub fn leaf_of_state(state: &Value) -> Leaf {
     }
 }
 
-/// Edits one of your messages as omp's tree does (`navigate_tree`): omp goes on from before it, and the message's text
-/// comes back for the message box. None when omp turned it down.
-pub async fn rewind(connection: &Connection, thread_id: &str, entry_id: &str) -> Result<Option<(String, Leaf)>, CallError> {
+/// Edits one of your messages as omp's tree does (`navigate_tree`): omp goes on from before it, and the message comes
+/// back for the message box as `{text, images}`. None when omp turned it down.
+pub async fn rewind(connection: &Connection, thread_id: &str, entry_id: &str) -> Result<Option<(Value, Leaf)>, CallError> {
     let result = connection
         .call(CHAT, "request", json!({ "threadId": thread_id, "method": "navigate_tree", "params": { "entryId": entry_id } }))
         .await?;
     if result["cancelled"] == true {
         return Ok(None);
     }
-    let text = result["editorText"].as_str().unwrap_or_default().to_owned();
-    Ok(Some((text, Leaf::of(&result["leafId"], false))))
+    let message = json!({
+        "text": result["editorText"].as_str().unwrap_or_default(),
+        "images": result["editorImages"].as_array().cloned().unwrap_or_default(),
+    });
+    Ok(Some((message, Leaf::of(&result["leafId"], false))))
 }
 
 /// Opens the chat `thread_id` into `state` and follows its events; `session_file` (from the chat list) lets the
@@ -183,9 +186,19 @@ async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(
     options.map(|_| ())
 }
 
-/// Sends a message: it starts a turn, or, while omp works, steers the reply running (as the web app's Send does).
-pub async fn send(connection: &Connection, thread_id: &str, text: &str, working: bool) -> Result<Value, CallError> {
+/// Sends a message with its pictures (omp's image blocks): it starts a turn, or, while omp works, steers the reply
+/// running (as the web app's Send does).
+pub async fn send(
+    connection: &Connection,
+    thread_id: &str,
+    text: &str,
+    images: &[Value],
+    working: bool,
+) -> Result<Value, CallError> {
     let mut params = json!({ "text": text });
+    if !images.is_empty() {
+        params["images"] = json!(images);
+    }
     if working {
         params["streamingBehavior"] = json!("steer");
     }

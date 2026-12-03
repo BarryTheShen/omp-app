@@ -22,12 +22,17 @@ fn main() {
         QmlFile::from("qml/meaning.mjs"),
         QmlFile::from("qml/pairing.mjs"),
         QmlFile::from("qml/access.mjs"),
+        QmlFile::from("qml/attach.mjs"),
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
         QmlFile::from("qml/Windows.qml").singleton(true),
     ]))
     // Agent access's tray icon, beside the QML that names it (`qml/Windows.qml`).
     .qrc_resources(["qml/icons/access-on.png"])
-    .files(["src/session.rs"])
+    .files(["src/session.rs", "src/clipboard.rs"])
+    // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
+    .qt_module("Gui")
+    .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
+    .cpp_file("cpp/clipboard.cpp")
     .build();
 }

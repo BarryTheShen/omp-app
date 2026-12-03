@@ -11,7 +11,7 @@ deb=$1 origin=$2 code=$3 chat=${4:-}
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "/deb/$deb" xvfb xdotool imagemagick dbus dbus-x11 gnome-keyring \
-  fonts-dejavu-core dunst x11-utils curl >/dev/null 2>&1
+  fonts-dejavu-core dunst x11-utils curl xclip >/dev/null 2>&1
 mkdir -p /out
 export DISPLAY=:99 QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=Basic
 Xvfb :99 -screen 0 1280x860x24 >/dev/null 2>&1 &
@@ -257,6 +257,49 @@ dbus-run-session -- bash -c '
   xdotool key Escape
   sleep 1
   shot 23-pair-put-away
+  # Attachments, as the web box takes them: a picture pasted from the clipboard goes in as its marker, a file a file
+  # manager copied (its address) uploads into the chat folder; both show as chips over the text and go with the message.
+  convert -size 64x48 xc:skyblue /tmp/sky.png
+  printf "the attached notes\n" > "/tmp/notes one.txt"
+  xdotool mousemove 640 400
+  xdotool search --name "omp app" windowfocus --sync
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "compare "
+  xclip -selection clipboard -t image/png -i /tmp/sky.png
+  xdotool key ctrl+v
+  sleep 1
+  printf "file:///tmp/notes%%20one.txt\n" | xclip -selection clipboard -t text/uri-list
+  xdotool key ctrl+v
+  sleep 4
+  shot 25-attached
+  xdotool key Return
+  sleep 6
+  shot 26-sent-with-attachments
+  xdotool mousemove 700 60
+  sleep 0.6
+  shot 26b-message-hover
+  # Edit gives the message back with what went with it: its text with the marker in the box, its picture and its file
+  # as chips again (the file stays in the chat folder; nothing uploads again). Edit is under the message, at its end.
+  xdotool mousemove 753 339
+  sleep 0.3
+  xdotool click 1
+  sleep 3
+  shot 27-edit-gave-back
+  xdotool key ctrl+a BackSpace
+  # A steer with a picture: typed and pasted while a slow step runs, sent with Enter; omp takes it at once.
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "slow_tool 8"
+  xdotool key Return
+  sleep 2
+  xdotool type --delay 20 "again with "
+  xclip -selection clipboard -t image/png -i /tmp/sky.png
+  xdotool key ctrl+v
+  sleep 1
+  xdotool key Return
+  sleep 4
+  shot 27b-steered-with-picture
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1

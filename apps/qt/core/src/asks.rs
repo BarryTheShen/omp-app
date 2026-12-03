@@ -167,6 +167,19 @@ pub fn restored_text(messages: &[Value], current: &str) -> String {
     parts.into_iter().filter(|part| !part.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
+/// The messages given back to the box (Stop's queue, an edited message) as the box takes them (`restoreMessages`): each
+/// one's typed text with its pictures (`{text, images}`); a notice is not the person's and stays out.
+pub fn given_back(messages: &[Value]) -> Vec<Value> {
+    messages
+        .iter()
+        .filter_map(|message| Some((str_of(message, "text")?, message)))
+        .filter(|(text, _)| !is_app_notice(text))
+        .map(|(text, message)| {
+            json!({ "text": typed_text(text), "images": message["images"].as_array().cloned().unwrap_or_default() })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,5 +251,9 @@ mod tests {
         assert_eq!(restored_text(&messages, "first"), "look here\n\nfirst");
         assert_eq!(restored_text(&[], "kept"), "kept");
         assert!(!is_app_notice("<app-notice source=\"Wake\">\nx\n</app-notice>"));
+        let picture = json!({ "type": "image", "data": "AAAA", "mimeType": "image/png" });
+        let back = given_back(&[json!({ "text": with_context, "images": [picture] }), json!({ "text": notice })]);
+        assert_eq!(back, vec![json!({ "text": "look here", "images": [picture] })]);
+        assert_eq!(given_back(&[json!({ "text": "plain" })]), vec![json!({ "text": "plain", "images": [] })]);
     }
 }

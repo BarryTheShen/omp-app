@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
+import "attach.mjs" as Attach
 
 // The chat open in the window: its rows as the web app draws them (`omp_core::view`, from the same rows as the web's
 // `rows.ts`), in a column as wide as the web app's (760 px), and the message box under them. The list is kept in step
@@ -34,6 +36,87 @@ Rectangle {
     readonly property var approval: asks.length > 0 && asks[0].method === "ui.approve" ? asks[0] : null
     // An Edit runs: no other Edit until its text is back in the box (or it failed).
     property bool editing: false
+    // What the box holds besides its text (`session.attachments`): pictures that go with the next message, named in the
+    // text by their markers, and files in the chat's folder or on their way there.
+    readonly property var held: {
+        try {
+            return JSON.parse(session.attachments)
+        } catch (error) {
+            return { pictures: [], files: [] }
+        }
+    }
+    readonly property bool holding: held.pictures.length > 0 || held.files.length > 0
+    readonly property bool uploading: held.files.some((file) => file.progress !== null)
+    // Send pressed while a file uploads: the message goes once the files are up, as the web box holds it.
+    property bool waitingToSend: false
+    onUploadingChanged: if (!uploading && waitingToSend) sendMessage()
+    // What the box itself says went wrong (a file too large), over the chat's problem.
+    property string boxProblem: ""
+
+    // Takes files by path (picked, dropped or copied): pictures go in at the caret as their markers, others upload.
+    function attachPaths(paths) {
+        if (paths.length > 0) took(session.attachPaths(JSON.stringify(paths)))
+    }
+    // What the session took: the new pictures' markers at the caret, and the files left out for their size.
+    function took(answer) {
+        if (answer === "") return false
+        const result = JSON.parse(answer)
+        view.boxProblem = result.tooLarge.length > 0 ? Attach.tooLargeText(result.tooLarge[0].name, result.tooLarge[0].size) : ""
+        if (result.added.length > 0) {
+            const at = box.cursorPosition
+            const markers = result.added.map((picture) => Attach.imageMarker(picture.n, picture.size))
+            const words = Attach.markersAt(box.text.slice(0, at), markers)
+            box.insert(at, words)
+            box.cursorPosition = at + words.length
+        }
+        box.forceActiveFocus()
+        return true
+    }
+    // A paste: the files a file manager copied, else text as text, else a copied picture (QML pastes only text).
+    function pasteAttachments() {
+        const copied = JSON.parse(session.clipboardFiles())
+        if (Attach.pastesCopiedFiles(copied.uriList, copied.text)) {
+            attachPaths(Attach.copiedPaths(copied.uriList, copied.text))
+            return true
+        }
+        if (copied.text !== "") return false
+        return took(session.pastePicture())
+    }
+    // Takes the `place`th picture out of the box and its marker out of the text: the later ones move down by one.
+    function removePicture(place, id) {
+        const gone = place + 1
+        box.text = Attach.renumberImageMarkers(box.text, (n) => (n === gone ? null : n > gone ? n - 1 : n))
+        session.removeAttachment(id)
+    }
+    // Sends the box: only the pictures its text still names go, numbered 1..K; its files as a paragraph after the text.
+    function sendMessage() {
+        view.boxProblem = ""
+        if (!view.holding) {
+            view.session.send(box.text)
+        } else {
+            if (view.uploading) {
+                view.waitingToSend = true
+                return
+            }
+            const compacted = Attach.compactImageMarkers(box.text.trim(), view.held.pictures.length)
+            const files = view.held.files.map((file) => ({ name: file.name, size: file.size }))
+            view.session.sendWith(Attach.withAttached(compacted.text, files), JSON.stringify(compacted.keep))
+        }
+        view.waitingToSend = false
+        box.text = ""
+        transcript.follow = true
+    }
+
+    FileDialog {
+        id: picker
+        title: "Attach files"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            const addresses = []
+            for (const address of selectedFiles) addresses.push(String(address))
+            view.attachPaths(Attach.copiedPaths(addresses.join("\n"), ""))
+        }
+    }
 
     // The clipboard, through a text field of its own (Qt Quick has no clipboard type).
     TextEdit { id: clipboard; visible: false }
@@ -123,6 +206,8 @@ Rectangle {
         function onTranscriptChanged() { view.sync(view.session.transcript) }
         function onChatIdChanged() {
             transcript.follow = true
+            view.waitingToSend = false
+            view.boxProblem = ""
             box.forceActiveFocus()
         }
         // An answer taken (its card went) or refused (the problem says why): the card can be answered again.
@@ -131,9 +216,21 @@ Rectangle {
             view.answering = ""
             view.editing = false
         }
-        // Stop gave back the messages still queued, or an Edit its message: they are in the box again.
-        function onRestored(text) {
+        // Stop gave back the messages still queued, or an Edit its message: their text is in the box again, and their
+        // pictures and files are its attachments again (each message's markers follow where its pictures land).
+        function onRestored(messages, current) {
             view.editing = false
+            const given = JSON.parse(messages)
+            const texts = []
+            const files = []
+            for (const message of given) {
+                const part = Attach.splitAttached(message.text)
+                const places = JSON.parse(view.session.holdPictures(JSON.stringify(message.images)))
+                texts.push(Attach.renumberImageMarkers(part.text, (n) => places[n - 1] ?? n))
+                for (const file of part.files) files.push(file)
+            }
+            if (files.length > 0) view.session.holdFiles(JSON.stringify(files))
+            const text = view.session.restoredText(JSON.stringify(texts), current)
             box.text = text
             box.cursorPosition = text.length
             box.forceActiveFocus()
@@ -311,7 +408,21 @@ Rectangle {
                 implicitHeight: boxColumn.implicitHeight + 12
                 radius: 14
                 color: Theme.card
-                border.color: box.activeFocus ? Theme.l4 : Theme.l3
+                border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l3
+
+                // Files dropped on the box are attached, as the web box takes them.
+                DropArea {
+                    id: dropArea
+                    anchors.fill: parent
+                    onEntered: (drag) => { drag.accepted = drag.hasUrls }
+                    onDropped: (drop) => {
+                        if (!drop.hasUrls) return
+                        const addresses = []
+                        for (const address of drop.urls) addresses.push(String(address))
+                        view.attachPaths(Attach.copiedPaths(addresses.join("\n"), ""))
+                        drop.accept(Qt.CopyAction)
+                    }
+                }
 
                 ColumnLayout {
                     id: boxColumn
@@ -320,6 +431,97 @@ Rectangle {
                     anchors.top: parent.top
                     anchors.margins: 6
                     spacing: 2
+
+                    // What goes with the message: each picture as "Image N" (its marker's number), each file with its
+                    // size, or how much of it is up; × takes one out.
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 2
+                        visible: view.holding
+                        spacing: 8
+                        Accessible.name: "Attachments"
+                        Repeater {
+                            model: view.held.pictures
+                            delegate: Rectangle {
+                                id: pictureChip
+                                required property var modelData
+                                required property int index
+                                width: pictureRow.implicitWidth + 10
+                                height: 36
+                                radius: 6
+                                color: Theme.raise
+                                border.color: Theme.l2
+                                ToolTip.visible: pictureHover.hovered
+                                ToolTip.text: modelData.name
+                                HoverHandler { id: pictureHover }
+                                RowLayout {
+                                    id: pictureRow
+                                    x: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+                                    Image {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        source: pictureChip.modelData.thumb
+                                        sourceSize: Qt.size(56, 56)
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                    }
+                                    Label { text: "Image " + (pictureChip.index + 1); color: Theme.t2; font.pixelSize: 12 }
+                                    RemoveButton {
+                                        label: "Remove Image " + (pictureChip.index + 1)
+                                        onClicked: view.removePicture(pictureChip.index, pictureChip.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                        Repeater {
+                            model: view.held.files
+                            delegate: Rectangle {
+                                id: fileChip
+                                required property var modelData
+                                width: fileRow.implicitWidth + 10
+                                height: 36
+                                radius: 6
+                                color: Theme.raise
+                                border.color: Theme.l2
+                                RowLayout {
+                                    id: fileRow
+                                    x: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+                                    Rectangle {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        radius: 4
+                                        color: Theme.l2
+                                        FileIcon { anchors.centerIn: parent; width: 16; height: 16; ink: Theme.t2 }
+                                    }
+                                    Label {
+                                        Layout.maximumWidth: 160
+                                        text: fileChip.modelData.name
+                                        elide: Text.ElideRight
+                                        color: Theme.t2
+                                        font.pixelSize: 12
+                                    }
+                                    Label {
+                                        text: fileChip.modelData.progress === null ? fileChip.modelData.size
+                                                                                   : Math.floor(fileChip.modelData.progress * 100) + "%"
+                                        color: Theme.t3
+                                        font.pixelSize: 12
+                                        font.features: ({ "tnum": 1 })
+                                    }
+                                    RemoveButton {
+                                        label: "Remove " + fileChip.modelData.name
+                                        onClicked: view.session.removeAttachment(fileChip.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     ScrollView {
                         Layout.fillWidth: true
@@ -338,6 +540,10 @@ Rectangle {
                             font.pixelSize: Theme.body
                             background: null
                             padding: 4
+                            // A paste takes copied files or a copied picture as attachments; text goes in as text.
+                            Keys.onPressed: (event) => {
+                                event.accepted = event.matches(StandardKey.Paste) && view.pasteAttachments()
+                            }
                             Keys.onReturnPressed: (event) => {
                                 // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does.
                                 if ((event.modifiers & Qt.ControlModifier) && view.approval !== null) {
@@ -362,14 +568,15 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
+                        AttachButton { onClicked: picker.open() }
                         ModelChip { id: modelChip; session: view.session }
                         ThinkingChip { session: view.session }
                         PlanChip { id: planChip; session: view.session }
                         Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
-                            visible: view.session.chatState === "open"
-                            text: view.session.chatProblem
+                            visible: view.session.chatState === "open" || view.boxProblem !== ""
+                            text: view.boxProblem !== "" ? view.boxProblem : view.session.chatProblem
                             color: Theme.bad
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -377,27 +584,27 @@ Rectangle {
                             ToolTip.text: text
                             HoverHandler { id: problemHover }
                         }
-                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" }
+                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxProblem === "" }
 
-                        // Send; while omp works it steers the reply, and with nothing typed it is Stop.
+                        // Send; while omp works it steers the reply, and with nothing typed or attached it is Stop.
                         Button {
                             id: sendButton
-                            readonly property bool stops: view.session.working && box.text.trim() === ""
+                            readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding
                             implicitWidth: 32
                             implicitHeight: 32
-                            enabled: view.session.state === "connected" && (stops || box.text.trim() !== "")
+                            enabled: view.session.state === "connected" && !view.waitingToSend
+                                     && (stops || box.text.trim() !== "" || view.holding)
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
-                            ToolTip.visible: hovered
-                            ToolTip.text: stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
+                            ToolTip.visible: hovered || view.waitingToSend
+                            ToolTip.text: view.waitingToSend ? "Sends once the files are uploaded"
+                                          : stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
                             onClicked: {
                                 if (!enabled) return
                                 if (stops) {
                                     view.session.stop(box.text)
                                     return
                                 }
-                                view.session.send(box.text)
-                                box.text = ""
-                                transcript.follow = true
+                                view.sendMessage()
                             }
                             contentItem: Label {
                                 text: sendButton.stops ? "■" : "↑"
@@ -421,17 +628,21 @@ Rectangle {
     // —— Rows ——
 
     // Your message: a bubble at the right, as the web app's Tern turn, with Copy and Edit under it while the pointer is
-    // on it (`MessageActions.tsx`); Edit once omp has saved the message and while omp is idle.
+    // on it (`MessageActions.tsx`); Edit once omp has saved the message and while omp is idle. The files it names are
+    // chips in the bubble, its pictures under it, each captioned as its marker names it (`AttachedFiles`, `SentImages`).
     Component {
         id: userRow
         Item {
             id: r
             readonly property var row: parent ? parent.row : ({})
+            readonly property var sent: Attach.splitAttached(r.row.markdown ?? "")
+            readonly property var pictures: r.row.pictures ?? []
             readonly property bool canEdit: r.row.editable === true && !view.session.working
                                             && view.session.chatState === "open" && !view.editing
+            readonly property real widest: width * 0.8
             property bool copied: false
             width: parent ? parent.width : 0
-            height: bubble.height + 30
+            height: sentColumn.height + 30
             HoverHandler { id: messageHover }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
             Row {
@@ -444,7 +655,7 @@ Rectangle {
                     glyph: r.copied ? "✓" : "copy"
                     label: r.copied ? "Copied" : "Copy this message"
                     onClicked: {
-                        view.copyText(r.row.markdown)
+                        view.copyText(r.sent.text)
                         r.copied = true
                         copiedFor.restart()
                     }
@@ -460,34 +671,117 @@ Rectangle {
                     }
                 }
             }
-            Rectangle {
-                id: bubble
+            ColumnLayout {
+                id: sentColumn
                 anchors.right: parent.right
-                width: Math.min(parent.width * 0.8, words.implicitWidth + 32)
-                height: words.implicitHeight + 20
-                radius: 14
-                color: Theme.raise
-                TextEdit {
-                    id: words
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: Text.Wrap
-                    textFormat: TextEdit.PlainText
-                    text: r.row.markdown
-                    color: Theme.t1
-                    font.pixelSize: Theme.body
-                    selectionColor: Theme.accentFill
+                width: r.widest
+                spacing: 6
+                Rectangle {
+                    id: bubble
+                    Layout.alignment: Qt.AlignRight
+                    visible: r.sent.text !== "" || r.sent.files.length > 0
+                    Layout.preferredWidth: Math.min(r.widest, Math.max(words.implicitWidth, r.sent.files.length > 0 ? 280 : 0) + 32)
+                    Layout.preferredHeight: bubbleColumn.implicitHeight + 20
+                    radius: 14
+                    color: Theme.raise
+                    ColumnLayout {
+                        id: bubbleColumn
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        spacing: 6
+                        TextEdit {
+                            id: words
+                            Layout.fillWidth: true
+                            visible: r.sent.text !== ""
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: Text.Wrap
+                            textFormat: TextEdit.PlainText
+                            text: r.sent.text
+                            color: Theme.t1
+                            font.pixelSize: Theme.body
+                            selectionColor: Theme.accentFill
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: r.sent.files.length > 0
+                            spacing: 6
+                            Accessible.name: "Attached files"
+                            Repeater {
+                                model: r.sent.files
+                                delegate: Rectangle {
+                                    id: sentFile
+                                    required property var modelData
+                                    width: Math.min(bubbleColumn.width, sentFileRow.implicitWidth + 20)
+                                    height: 28
+                                    radius: 6
+                                    color: "transparent"
+                                    border.color: Theme.l3
+                                    RowLayout {
+                                        id: sentFileRow
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 6
+                                        FileIcon { Layout.preferredWidth: 14; Layout.preferredHeight: 14; ink: Theme.t3 }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: sentFile.modelData.name
+                                            elide: Text.ElideRight
+                                            color: Theme.t1
+                                            font.pixelSize: 12
+                                        }
+                                        Label { text: sentFile.modelData.size; color: Theme.t3; font.pixelSize: 12 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    visible: r.pictures.length > 0
+                    layoutDirection: Qt.RightToLeft
+                    spacing: 8
+                    Accessible.name: "Pictures sent with the message"
+                    Repeater {
+                        model: r.pictures
+                        delegate: Column {
+                            id: sentPicture
+                            required property var modelData
+                            required property int index
+                            spacing: 2
+                            Rectangle {
+                                width: shot.width + 2
+                                height: shot.height + 2
+                                radius: 6
+                                color: "transparent"
+                                border.color: Theme.l2
+                                Image {
+                                    id: shot
+                                    x: 1
+                                    y: 1
+                                    readonly property real fit: implicitHeight > 0
+                                        ? Math.min(1, 240 / implicitHeight, (r.widest - 2) / implicitWidth) : 1
+                                    width: implicitWidth * fit
+                                    height: implicitHeight * fit
+                                    source: sentPicture.modelData
+                                    asynchronous: true
+                                    Accessible.name: "Image " + (sentPicture.index + 1)
+                                }
+                            }
+                            Label { text: "Image " + (sentPicture.index + 1); color: Theme.t3; font.pixelSize: 11 }
+                        }
+                    }
                 }
             }
             // Another person's prompt in a shared chat: who wrote it, beside it.
             Label {
-                anchors.right: bubble.left
-                anchors.rightMargin: 8
-                anchors.verticalCenter: bubble.verticalCenter
+                anchors.right: sentColumn.right
+                anchors.rightMargin: bubble.width + 8
+                y: bubble.y + (bubble.height - height) / 2
                 visible: (r.row.from ?? "") !== ""
                 text: r.row.from ?? ""
                 color: Theme.t2
@@ -859,6 +1153,67 @@ Rectangle {
             }
         }
         background: Rectangle { radius: 6; color: action.hovered ? Theme.l1 : "transparent" }
+    }
+
+    // A line drawing from the web app's icons (lucide, 24 units square), in `ink`.
+    component Glyph: Canvas {
+        id: glyph
+        property color ink: Theme.t3
+        property string path: ""
+        onInkChanged: requestPaint()
+        onPathChanged: requestPaint()
+        onPaint: {
+            const context = getContext("2d")
+            context.reset()
+            context.scale(width / 24, height / 24)
+            context.lineWidth = 2
+            context.lineCap = "round"
+            context.lineJoin = "round"
+            context.strokeStyle = glyph.ink
+            context.path = glyph.path
+            context.stroke()
+        }
+    }
+    // A file (lucide's file-text), on a file's chip.
+    component FileIcon: Glyph {
+        path: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8"
+    }
+    // The box's paperclip: attach files (a picker), as the web box's; files dropped on the box are attached too.
+    component AttachButton: ToolButton {
+        id: attach
+        implicitWidth: 28
+        implicitHeight: 28
+        Accessible.name: "Attach files"
+        ToolTip.visible: hovered
+        ToolTip.text: "Attach files, or drop them on the box"
+        contentItem: Item {
+            Glyph {
+                anchors.centerIn: parent
+                width: 16
+                height: 16
+                ink: attach.hovered ? Theme.t1 : Theme.t3
+                path: "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
+            }
+        }
+        background: Rectangle { radius: 6; color: attach.hovered ? Theme.l1 : "transparent" }
+    }
+    // × on an attachment's chip: takes it out of the box.
+    component RemoveButton: ToolButton {
+        id: remove
+        property string label: ""
+        implicitWidth: 20
+        implicitHeight: 20
+        Accessible.name: label
+        ToolTip.visible: hovered
+        ToolTip.text: label
+        contentItem: Label {
+            text: "×"
+            color: remove.hovered ? Theme.t1 : Theme.t3
+            font.pixelSize: 15
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle { radius: 4; color: remove.hovered ? Theme.l2 : "transparent" }
     }
 
     // A call on one line: its state's mark, its tool and what it works on; a click shows what it returned.

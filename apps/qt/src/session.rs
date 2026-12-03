@@ -87,6 +87,9 @@ pub mod qobject {
         #[qproperty(QString, app_version, cxx_name = "appVersion")]
         #[qproperty(QString, app_update, cxx_name = "appUpdate")]
         #[qproperty(QString, update_problem, cxx_name = "updateProblem")]
+        /// The message box's attachments (JSON `{pictures: [{id, name, thumb}], files: [{id, name, size, progress, own}]}`):
+        /// pictures go with the next message; files are in the chat's folder, or on their way (`progress` 0 to 1).
+        #[qproperty(QString, attachments)]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -134,9 +137,10 @@ pub mod qobject {
         #[qinvokable]
         fn stop(self: Pin<&mut Session>, current: &QString);
 
-        /// What the message box holds after Stop gave back the messages still queued.
+        /// Messages given back to the box (Stop's queue, an edited message): JSON `[{text, images}]`, each text as typed
+        /// (what a side panel added taken off, a notice left out), with `current`, what the box held.
         #[qsignal]
-        fn restored(self: Pin<&mut Session>, text: QString);
+        fn restored(self: Pin<&mut Session>, messages: QString, current: QString);
 
         /// Edits one of your messages (its entry id): omp goes on from before it, and its text comes back to the box
         /// (`restored`), with `current`, what the box holds.
@@ -288,6 +292,50 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "quitRequested"]
         fn quit_requested(self: Pin<&mut Session>);
+
+        /// Attaches files (JSON list of paths or `file://` addresses: picked, dropped or copied): pictures within the
+        /// limit go with the message, any other file uploads into the chat's folder. Answers JSON `{added: [{n, width,
+        /// height}], tooLarge: [{name, size}]}`: the pictures' numbers for their markers, and the files left out.
+        #[qinvokable]
+        #[cxx_name = "attachPaths"]
+        fn attach_paths(self: Pin<&mut Session>, paths: &QString) -> QString;
+
+        /// Attaches the picture copied to the clipboard as "Pasted image N.png", answered as `attachPaths`; empty when
+        /// no picture was copied.
+        #[qinvokable]
+        #[cxx_name = "pastePicture"]
+        fn paste_picture(self: Pin<&mut Session>) -> QString;
+
+        /// What the clipboard holds for a paste of files (JSON `{uriList, text}`).
+        #[qinvokable]
+        #[cxx_name = "clipboardFiles"]
+        fn clipboard_files(self: &Session) -> QString;
+
+        /// Takes an attachment out of the box: its upload stops, and a file this box uploaded leaves the chat's folder.
+        #[qinvokable]
+        #[cxx_name = "removeAttachment"]
+        fn remove_attachment(self: Pin<&mut Session>, id: i32);
+
+        /// Sends `text` (markers renumbered, files paragraph written) with the box's pictures at `keep` (JSON places).
+        #[qinvokable]
+        #[cxx_name = "sendWith"]
+        fn send_with(self: Pin<&mut Session>, text: &QString, keep: &QString);
+
+        /// Holds pictures given back (JSON image blocks) and answers each one's place in the box (JSON, from 1): one the
+        /// box holds already keeps its place.
+        #[qinvokable]
+        #[cxx_name = "holdPictures"]
+        fn hold_pictures(self: Pin<&mut Session>, images: &QString) -> QString;
+
+        /// Holds the files a message given back names (JSON `[{name, size}]`), as they are in the chat's folder.
+        #[qinvokable]
+        #[cxx_name = "holdFiles"]
+        fn hold_files(self: Pin<&mut Session>, files: &QString);
+
+        /// The box's text after messages came back (JSON list of their texts), with `current`, what it held.
+        #[qinvokable]
+        #[cxx_name = "restoredText"]
+        fn restored_text(self: &Session, texts: &QString, current: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for Session {}
@@ -300,7 +348,7 @@ use cxx_qt_lib::QString;
 use omp_core::chat_link;
 use omp_core::instance;
 use omp_core::access;
-use omp_core::asks::{restored_text, Asks};
+use omp_core::asks::{given_back, Asks};
 use omp_core::attention::{Attention, AttentionTracker};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
@@ -323,6 +371,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+#[path = "attachments.rs"]
+mod attachments;
 
 /// What `main` hands the window: the socket later launches reach this app on, and the first launch's link.
 static LAUNCH: Mutex<Option<(Option<std::os::unix::net::UnixListener>, Option<String>)>> = Mutex::new(None);
@@ -385,8 +436,8 @@ enum Command {
     Answered(String),
     /// Edit one of your messages; `current` is what the message box holds.
     Edit { entry_id: String, current: String },
-    /// A message typed while a new chat was opening: sent once it is open.
-    Send(String),
+    /// A message typed while a new chat was opening, with its pictures: sent once it is open.
+    Send(String, Vec<Value>),
 }
 
 #[derive(Default)]
@@ -396,6 +447,8 @@ struct Shared {
     folder: Mutex<String>,
     menu: Mutex<MenuData>,
     workbench: Mutex<WorkbenchData>,
+    /// The message box's attachments.
+    held: Mutex<attachments::Held>,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -477,6 +530,7 @@ pub struct SessionRust {
     app_version: QString,
     app_update: QString,
     update_problem: QString,
+    attachments: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -807,7 +861,7 @@ fn follow_chat(
     shared: Arc<Shared>,
     chats: Arc<AtomicU64>,
     existing: Option<(String, Option<String>)>,
-    first: Option<String>,
+    first: Option<(String, Vec<Value>)>,
 ) {
     let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
     let working = Arc::new(AtomicBool::new(false));
@@ -906,8 +960,8 @@ fn follow_chat(
                 ChatChange::Asks(asks.view().to_string()),
             ],
         );
-        if let Some(text) = first {
-            if let Err(error) = follow::send(&connection, &thread_id, &text, false).await {
+        if let Some((text, images)) = first {
+            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, false).await {
                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
             }
         }
@@ -986,8 +1040,9 @@ fn follow_chat(
                     };
                     match command {
                         // A message typed while a new chat was opening.
-                        Command::Send(text) => {
-                            if let Err(error) = follow::send(&connection, &thread_id, &text, state.snapshot().working).await {
+                        Command::Send(text, images) => {
+                            let working = state.snapshot().working;
+                            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, working).await {
                                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
                             }
                             continue;
@@ -998,7 +1053,7 @@ fn follow_chat(
                         }
                         Command::Edit { entry_id, current } => {
                             match follow::rewind(&connection, &thread_id, &entry_id).await {
-                                Ok(Some((text, next))) => {
+                                Ok(Some((message, next))) => {
                                     leaf = next;
                                     if let Some(file) = &file {
                                         if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
@@ -1006,11 +1061,11 @@ fn follow_chat(
                                             dirty = true;
                                         }
                                     }
-                                    let text = restored_text(&[json!({ "text": text })], &current);
+                                    let back = json!(given_back(&[message])).to_string();
                                     let still = Arc::clone(&chats);
                                     let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                                         if still.load(Ordering::SeqCst) == mine {
-                                            session.restored(QString::from(text.as_str()));
+                                            session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
                                         }
                                     });
                                 }
@@ -1019,7 +1074,7 @@ fn follow_chat(
                                     let still = Arc::clone(&chats);
                                     let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                                         if still.load(Ordering::SeqCst) == mine {
-                                            session.restored(QString::from(current.as_str()));
+                                            session.restored(QString::from("[]"), QString::from(current.as_str()));
                                         }
                                     });
                                 }
@@ -1226,6 +1281,9 @@ impl qobject::Session {
             return;
         }
         let file = session_file.to_string();
+        if self.rust().shared.chat.lock().unwrap().as_ref().is_none_or(|chat| chat.thread_id != id) {
+            self.as_mut().drop_attachments();
+        }
         self.as_mut().set_chat_id(QString::from(id.as_str()));
         self.as_mut().set_transcript(QString::from("[]"));
         self.as_mut().set_working(false);
@@ -1257,6 +1315,10 @@ impl qobject::Session {
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().clear_controls();
+        // What the box holds belongs to the chat it was for; with none open, it goes with the new chat's first message.
+        if self.rust().shared.chat.lock().unwrap().is_some() {
+            self.as_mut().drop_attachments();
+        }
         follow_chat(self.qt_thread(), shared, chats, None, None);
     }
 
@@ -1269,9 +1331,14 @@ impl qobject::Session {
         self.as_mut().set_plan(QString::default());
     }
 
-    pub fn send(mut self: Pin<&mut Self>, text: &QString) {
-        let text = text.to_string();
-        if text.trim().is_empty() {
+    pub fn send(self: Pin<&mut Self>, text: &QString) {
+        self.send_message(text.to_string(), Vec::new(), Vec::new());
+    }
+
+    /// Sends `text` with `images` (omp's image blocks) to the open chat, a new chat when none is open; the box's
+    /// attachments `sent` (their ids) leave the box once the message is sent, or handed to a chat still opening.
+    fn send_message(mut self: Pin<&mut Self>, text: String, images: Vec<Value>, sent: Vec<u32>) {
+        if text.trim().is_empty() && images.is_empty() {
             return;
         }
         let (shared, chats) = self.handles();
@@ -1286,19 +1353,24 @@ impl qobject::Session {
                     let Some(connection) = shared.connection() else {
                         return apply_chat(&qt, &chats, mine, vec![ChatChange::Problem("Not sent: not connected.".into())]);
                     };
-                    if let Err(error) = follow::send(&connection, &thread_id, &text, working).await {
-                        apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+                    match follow::send(&connection, &thread_id, &text, &images, working).await {
+                        Ok(_) => {
+                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
+                        }
+                        Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]),
                     }
                 });
             }
             // A new chat still opening: the message goes once it is open.
             Some((_, _, commands)) => {
                 self.as_mut().set_chat_problem(QString::default());
-                let _ = commands.send(Command::Send(text));
+                let _ = commands.send(Command::Send(text, images));
+                self.as_mut().let_go_of(&sent);
             }
             None => {
                 self.as_mut().set_chat_problem(QString::default());
-                follow_chat(self.qt_thread(), shared, chats, None, Some(text));
+                follow_chat(self.qt_thread(), shared, chats, None, Some((text, images)));
+                self.as_mut().let_go_of(&sent);
             }
         }
     }
@@ -1344,11 +1416,11 @@ impl qobject::Session {
             let Some(connection) = shared.connection() else { return };
             match follow::stop(&connection, &thread_id).await {
                 Ok(messages) if !messages.is_empty() => {
-                    let text = restored_text(&messages, &current);
+                    let back = json!(given_back(&messages)).to_string();
                     let still = Arc::clone(&chats);
                     let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                         if still.load(Ordering::SeqCst) == mine {
-                            session.restored(QString::from(text.as_str()));
+                            session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
                         }
                     });
                 }

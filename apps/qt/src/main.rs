@@ -5,6 +5,7 @@
 //! running, which brings its window forward, and ends. Quitting the app leaves this computer's server running.
 
 mod access_hub;
+mod clipboard;
 mod runtime;
 mod session;
 
