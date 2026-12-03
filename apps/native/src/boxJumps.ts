@@ -56,7 +56,7 @@ export function useBoxJumps(
 ): BoxJumps {
   const ref = useAnimatedRef<View>();
   const keyboard = useAnimatedKeyboard();
-  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0, extra: 0 });
+  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 });
   const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
   const reported = useRef<number[]>([]);
 
@@ -99,7 +99,7 @@ export function useBoxJumps(
     const shape = measure(ref);
     if (shape === null) {
       // Off screen or gone: where it shows again is not a jump.
-      last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0 };
+      last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 };
       return;
     }
     const top = shape.pageY;
@@ -107,13 +107,20 @@ export function useBoxJumps(
     const height = keyboard.height.value;
     const under = extra?.value ?? 0;
     const was = last.value;
-    last.value = { top, bottom, keyboard: height, extra: under };
-    if (was.bottom < 0) return;
     // The keyboard (and the panel) rising by k should lift the box's bottom by k (up is negative on screen).
-    const expected = -(height - was.keyboard + under - was.extra);
+    const expected = was.bottom < 0 ? 0 : -(height - was.keyboard + under - was.extra);
+    last.value = { top, bottom, keyboard: height, extra: under, expected };
+    if (was.bottom < 0) return;
     const moved = bottom - was.bottom;
-    if (Math.abs(moved - expected) > JUMP_PT)
-      runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
+    // The box's layout lands a frame after what moves it: a glide reads as "expected 58, moved 0", then "moved 58"
+    // (the ⚡ panel), or two frames' worth at once (104 + 35 = 139 pt as the keyboard closed), 2026-12-02. So a move
+    // that matches this frame's motion, the last frame's, or both is a glide, not a jump.
+    const off = Math.min(
+      Math.abs(moved - expected),
+      Math.abs(moved - was.expected),
+      Math.abs(moved - was.expected - expected),
+    );
+    if (off > JUMP_PT) runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
     const grew = bottom - top - (was.bottom - was.top);
     if (Math.abs(grew) > GROW_PT) runOnJS(report)("height", -grew, 0, height, keyboard.state.value);
   }, false);
@@ -136,7 +143,7 @@ export function useBoxJumps(
   const watching = on && front && laidOut;
   useEffect(() => {
     // Where the box is when watching starts again is not a jump from where it was before.
-    last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0 };
+    last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 };
     frames.setActive(watching);
   }, [watching, frames, last]);
 
