@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 import UserNotifications
 
-/// Local notifications for the omp RN app: ones the app makes itself (its background check of the server), which need
+/// Local notifications for the iPhone app: ones the app makes itself (its background check of the server), which need
 /// no push and so no entitlement a free Apple ID lacks. A tap opens the link the notification carries
 /// (`ompapp-native://chat/<id>`), which the app's own link handler takes.
 public class LocalNotifyModule: Module {
