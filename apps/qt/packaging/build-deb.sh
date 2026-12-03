@@ -14,6 +14,10 @@ apt-get install -y -qq --no-install-recommends \
   qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript >/dev/null
 export QMAKE=/usr/lib/qt6/bin/qmake
 cd /src
+# The app's own build-script output is made again each build: cxx-qt-build compiles each QML file ahead of time only
+# when that file changed, so a file calling a type that changed kept calling its methods by their old numbers (a crash
+# at start). The dependencies' builds stay cached.
+rm -rf "$CARGO_TARGET_DIR"/release/build/omp-desktop-*
 cargo build --release
 
 root=$(mktemp -d)

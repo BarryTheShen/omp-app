@@ -15,10 +15,18 @@ Rectangle {
     border.color: Theme.l1
 
     readonly property int column: 760
+    // The calls whose output is open, by call id: kept here, as a streaming row rebuilds its call lines.
+    property var openCalls: ({})
+    function toggleCall(id) {
+        const next = Object.assign({}, openCalls)
+        next[id] = !next[id]
+        openCalls = next
+    }
 
     ListModel { id: rowsModel }
 
-    // The rows, kept by key: a row whose JSON changed is set in place, a new key inserted, a gone one removed.
+    // The rows, kept by key: a row whose JSON changed is set in place, a new key inserted, a gone one removed. A key the
+    // list does not hold yet is inserted without a search, so a window of older rows goes in front in one pass.
     function sync(text) {
         let rows = []
         try {
@@ -26,6 +34,10 @@ Rectangle {
         } catch (error) {
             rows = []
         }
+        const held = new Set()
+        for (let index = 0; index < rowsModel.count; index++) held.add(rowsModel.get(index).key)
+        const firstBefore = rowsModel.count > 0 ? rowsModel.get(0).key : null
+        const anchor = transcript.follow ? null : onScreen()
         for (let at = 0; at < rows.length; at++) {
             const row = rows[at]
             const json = JSON.stringify(row)
@@ -34,8 +46,10 @@ Rectangle {
                 continue
             }
             let found = -1
-            for (let later = at + 1; later < rowsModel.count; later++) {
-                if (rowsModel.get(later).key === row.key) { found = later; break }
+            if (held.has(row.key)) {
+                for (let later = at + 1; later < rowsModel.count; later++) {
+                    if (rowsModel.get(later).key === row.key) { found = later; break }
+                }
             }
             if (found >= 0) {
                 rowsModel.remove(at, found - at)
@@ -45,6 +59,30 @@ Rectangle {
             }
         }
         if (rowsModel.count > rows.length) rowsModel.remove(rows.length, rowsModel.count - rows.length)
+        // Older rows went in front while the reader is up in the chat: the row they were reading stays where it was
+        // (at the very top the list itself would show the new rows and push it down).
+        if (anchor !== null && firstBefore !== null && rowsModel.count > 0 && rowsModel.get(0).key !== firstBefore)
+            putBack(anchor)
+    }
+
+    // The first row on screen, by key, and how far its top is from the view's top.
+    function onScreen() {
+        for (let y = transcript.contentY; y < transcript.contentY + transcript.height; y += 8) {
+            const index = transcript.indexAt(transcript.width / 2, y)
+            if (index < 0) continue
+            const item = transcript.itemAtIndex(index)
+            return { key: rowsModel.get(index).key, offset: item ? item.y - transcript.contentY : 0 }
+        }
+        return null
+    }
+
+    function putBack(anchor) {
+        for (let index = 0; index < rowsModel.count; index++) {
+            if (rowsModel.get(index).key !== anchor.key) continue
+            transcript.positionViewAtIndex(index, ListView.Beginning)
+            transcript.contentY -= anchor.offset
+            return
+        }
     }
 
     Connections {
@@ -74,12 +112,83 @@ Rectangle {
             topMargin: 20
             bottomMargin: 20
             boundsBehavior: Flickable.StopAtBounds
-            // At the end while the reader is there; a scroll up lets go of it, back at the end takes it again.
+            // At the end while the reader is there; a scroll up (by wheel, drag or the bar) lets go of it, back at the
+            // end takes it again. Near the top the next older messages are read; the list keeps the rows on screen in
+            // place when they arrive above them.
             property bool follow: true
             onMovementEnded: follow = atYEnd
+            onContentYChanged: {
+                if (bar.pressed)
+                    follow = atYEnd
+                if (contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder)
+                    view.session.loadOlder()
+            }
             onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
             onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            ScrollBar.vertical: ScrollBar { id: bar; policy: ScrollBar.AsNeeded; width: 8 }
+            header: Item {
+                width: ListView.view.width
+                height: view.session.hasOlder ? 32 : 0
+                Label {
+                    anchors.centerIn: parent
+                    visible: view.session.hasOlder
+                    text: view.session.loadingOlder ? "Loading older messages…" : "Older messages"
+                    color: Theme.t3
+                    font.pixelSize: 12
+                }
+            }
+            // Why the chat could not open, under its messages, with what to do: Try again, or New chat when opening it
+            // again would fail the same way (the web app's notice, `openFailure.ts`).
+            footer: Item {
+                width: ListView.view.width
+                height: failure.visible ? failure.height + 16 : 0
+                Rectangle {
+                    id: failure
+                    visible: view.session.chatState === "failed"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    width: Math.min(view.column, parent.width - 48)
+                    height: failureColumn.implicitHeight + 20
+                    radius: 10
+                    color: Theme.card
+                    border.color: Theme.bad
+                    ColumnLayout {
+                        id: failureColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 10
+                        anchors.leftMargin: 14
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            text: view.session.chatProblem
+                            color: Theme.t1
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                        Button {
+                            id: failureAction
+                            visible: view.session.chatAction !== ""
+                            text: view.session.chatAction === "new-chat" ? "New chat" : "Try again"
+                            onClicked: view.session.chatAction === "new-chat" ? view.session.newChat() : view.session.reopen()
+                            contentItem: Label {
+                                text: failureAction.text
+                                color: Theme.t1
+                                font.pixelSize: 13
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            background: Rectangle {
+                                implicitHeight: 28
+                                implicitWidth: 96
+                                radius: 6
+                                color: failureAction.hovered ? Theme.l2 : Theme.chip
+                                border.color: Theme.l3
+                            }
+                        }
+                    }
+                }
+            }
 
             delegate: Item {
                 id: slot
@@ -110,14 +219,13 @@ Rectangle {
 
             Label {
                 anchors.centerIn: parent
-                visible: rowsModel.count === 0
+                visible: rowsModel.count === 0 && view.session.chatState !== "failed"
                 width: Math.min(view.column, parent.width - 48)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 color: Theme.t3
                 font.pixelSize: Theme.body
                 text: view.session.chatState === "opening" ? "Opening the chat…"
-                    : view.session.chatState === "failed" ? view.session.chatProblem
                     : view.session.chatId === "" ? "A new chat: write what you want below." : ""
             }
         }
@@ -288,7 +396,7 @@ Rectangle {
             }
             Repeater {
                 model: r.row.calls
-                delegate: CallLine { required property var modelData; call: modelData }
+                delegate: CallLine { required property var modelData; call: modelData; holder: view }
             }
             Label {
                 visible: r.row.stopped === true
@@ -354,7 +462,7 @@ Rectangle {
                 }
                 Repeater {
                     model: card.open ? card.row.calls : []
-                    delegate: CallLine { required property var modelData; call: modelData }
+                    delegate: CallLine { required property var modelData; call: modelData; holder: view }
                 }
             }
         }
@@ -440,23 +548,55 @@ Rectangle {
         }
     }
 
-    // A call on one line: its state's mark, its tool and what it works on.
-    component CallLine: RowLayout {
+    // A call on one line: its state's mark, its tool and what it works on; a click shows what it returned.
+    component CallLine: ColumnLayout {
+        id: line
         property var call
-        width: parent ? parent.width : 0
-        spacing: 8
-        Label {
-            text: call.state === "failed" ? "✕" : call.state === "running" ? "●" : "✓"
-            color: call.state === "failed" ? Theme.bad : call.state === "running" ? Theme.live : Theme.t3
-            font.pixelSize: 11
-        }
-        Label {
+        // The chat view, which keeps which calls are open.
+        property var holder
+        readonly property bool open: holder !== null && holder !== undefined && holder.openCalls[call.id] === true
+        Layout.fillWidth: true
+        spacing: 4
+        RowLayout {
             Layout.fillWidth: true
-            text: call.summary
-            color: Theme.t2
-            font.family: Theme.mono
-            font.pixelSize: 12
-            elide: Text.ElideRight
+            spacing: 8
+            Label {
+                text: line.call.state === "failed" ? "✕" : line.call.state === "running" ? "●" : "✓"
+                color: line.call.state === "failed" ? Theme.bad : line.call.state === "running" ? Theme.live : Theme.t3
+                font.pixelSize: 11
+            }
+            Label {
+                Layout.fillWidth: true
+                text: line.call.summary
+                color: callHover.hovered ? Theme.t1 : Theme.t2
+                font.family: Theme.mono
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+            HoverHandler { id: callHover; enabled: line.call.output !== "" }
+            TapHandler { enabled: line.call.output !== ""; onTapped: line.holder.toggleCall(line.call.id) }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.leftMargin: 19
+            visible: line.open
+            implicitHeight: output.implicitHeight + 12
+            radius: 6
+            color: Theme.codeBg
+            TextEdit {
+                id: output
+                anchors.fill: parent
+                anchors.margins: 6
+                readOnly: true
+                selectByMouse: true
+                wrapMode: Text.WrapAnywhere
+                textFormat: TextEdit.PlainText
+                text: line.open ? line.call.output : ""
+                color: line.call.state === "failed" ? Theme.bad : Theme.t2
+                font.family: Theme.mono
+                font.pixelSize: 12
+                selectionColor: Theme.accentFill
+            }
         }
     }
 }

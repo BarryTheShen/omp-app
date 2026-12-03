@@ -41,6 +41,12 @@ pub mod qobject {
         #[qproperty(QString, chat_problem, cxx_name = "chatProblem")]
         /// omp works in the open chat.
         #[qproperty(bool, working)]
+        /// The open chat's file holds messages older than those shown.
+        #[qproperty(bool, has_older, cxx_name = "hasOlder")]
+        /// Older messages are being read.
+        #[qproperty(bool, loading_older, cxx_name = "loadingOlder")]
+        /// What the person can do about a chat that could not open: "reopen", "new-chat", or empty.
+        #[qproperty(QString, chat_action, cxx_name = "chatAction")]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -69,6 +75,15 @@ pub mod qobject {
         /// Sends a message to the open chat (a new chat when none is open); it steers the reply while omp works.
         #[qinvokable]
         fn send(self: Pin<&mut Session>, text: &QString);
+
+        /// Reads the open chat's next older messages in front of those shown (the list asks near its top).
+        #[qinvokable]
+        #[cxx_name = "loadOlder"]
+        fn load_older(self: Pin<&mut Session>);
+
+        /// Opens again the chat that could not open (its Try again).
+        #[qinvokable]
+        fn reopen(self: Pin<&mut Session>);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -87,7 +102,8 @@ use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
 use omp_core::rows::transcript;
-use omp_core::view::{call_failures, view_row};
+use omp_core::open_failure::{open_failure_action, open_failure_text};
+use omp_core::view::{call_results, view_row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -103,6 +119,8 @@ struct OpenChat {
     session_file: Option<String>,
     working: Arc<AtomicBool>,
     task: tokio::task::AbortHandle,
+    /// Asks the chat's task for the next older window.
+    older: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
 #[derive(Default)]
@@ -130,6 +148,9 @@ pub struct SessionRust {
     chat_state: QString,
     chat_problem: QString,
     working: bool,
+    has_older: bool,
+    loading_older: bool,
+    chat_action: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -154,6 +175,9 @@ enum ChatChange {
     Problem(String),
     Rows(String),
     Working(bool),
+    HasOlder(bool),
+    LoadingOlder(bool),
+    Action(&'static str),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -189,6 +213,9 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
                 ChatChange::Rows(rows) => session.as_mut().set_transcript(QString::from(rows.as_str())),
                 ChatChange::Working(working) => session.as_mut().set_working(working),
+                ChatChange::HasOlder(has) => session.as_mut().set_has_older(has),
+                ChatChange::LoadingOlder(loading) => session.as_mut().set_loading_older(loading),
+                ChatChange::Action(action) => session.as_mut().set_chat_action(QString::from(action)),
             }
         }
     });
@@ -241,8 +268,8 @@ fn chat_rows(listed: &Value) -> String {
 /// The open chat's rows as the list draws them.
 fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>) -> String {
     let snapshot = state.snapshot();
-    let failures = call_failures(&snapshot.entries);
-    let rows: Vec<Value> = transcript(&snapshot, keys).iter().map(|row| view_row(row, &failures)).collect();
+    let results = call_results(&snapshot.entries);
+    let rows: Vec<Value> = transcript(&snapshot, keys).iter().map(|row| view_row(row, &results)).collect();
     Value::Array(rows).to_string()
 }
 
@@ -348,6 +375,7 @@ fn follow_chat(
     let task_shared = Arc::clone(&shared);
     let task_qt = qt.clone();
     let task_chats = Arc::clone(&chats);
+    let (older, mut older_asked) = tokio::sync::mpsc::unbounded_channel::<()>();
     let previous = shared.chat.lock().unwrap().take();
     // What the window holds while the open runs: the chat named, or none yet for a new one.
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
@@ -361,7 +389,12 @@ fn follow_chat(
             apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
             return;
         };
-        apply_chat(&qt, &chats, mine, vec![ChatChange::State("opening"), ChatChange::Problem(String::new())]);
+        apply_chat(
+            &qt,
+            &chats,
+            mine,
+            vec![ChatChange::State("opening"), ChatChange::Problem(String::new()), ChatChange::Action("")],
+        );
         let mut state = ChatState::new(now);
         let opened = match &existing {
             Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
@@ -373,7 +406,19 @@ fn follow_chat(
         let Followed { thread_id, session_file, mut events } = match opened {
             Ok(followed) => followed,
             Err(error) => {
-                apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem(error.to_string())]);
+                // As the web app: the file's messages, then why it could not open and what to do about it.
+                let mut keys = HashMap::new();
+                apply_chat(
+                    &qt,
+                    &chats,
+                    mine,
+                    vec![
+                        ChatChange::Rows(rows_json(&state, &mut keys)),
+                        ChatChange::State("failed"),
+                        ChatChange::Problem(open_failure_text(&error)),
+                        ChatChange::Action(open_failure_action(&error).as_str()),
+                    ],
+                );
                 return;
             }
         };
@@ -390,6 +435,7 @@ fn follow_chat(
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
                 ChatChange::Rows(rows_json(&state, &mut keys)),
+                ChatChange::HasOlder(state.has_older()),
             ],
         );
         if let Some(text) = first {
@@ -399,6 +445,7 @@ fn follow_chat(
         }
         let mut file = session_file;
         let mut dirty = false;
+        let mut older_open = true;
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
         loop {
             tokio::select! {
@@ -428,12 +475,49 @@ fn follow_chat(
                         }
                     }
                 }
+                asked = older_asked.recv(), if older_open => {
+                    // The window's chat changed (its sender went with it): no more asks come.
+                    if asked.is_none() {
+                        older_open = false;
+                        continue;
+                    }
+                    let Some(file) = &file else { continue };
+                    let Some(oldest) = state.oldest_id().map(str::to_owned) else { continue };
+                    if !state.has_older() {
+                        continue;
+                    }
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(true)]);
+                    match follow::read_window(&connection, file, Some(&oldest)).await {
+                        Ok((entries, has_older)) => {
+                            state.prepend_window(entries, has_older);
+                            dirty = true;
+                            apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(false)]);
+                        }
+                        Err(error) => apply_chat(
+                            &qt,
+                            &chats,
+                            mine,
+                            vec![ChatChange::LoadingOlder(false), ChatChange::Problem(format!("Older messages: {error}"))],
+                        ),
+                    }
+                    // Asks made while this one ran are the same ask.
+                    while older_asked.try_recv().is_ok() {}
+                }
                 _ = tick.tick() => {
                     if dirty {
                         dirty = false;
                         let busy = state.snapshot().working;
                         working.store(busy, Ordering::SeqCst);
-                        apply_chat(&qt, &chats, mine, vec![ChatChange::Rows(rows_json(&state, &mut keys)), ChatChange::Working(busy)]);
+                        apply_chat(
+                            &qt,
+                            &chats,
+                            mine,
+                            vec![
+                                ChatChange::Rows(rows_json(&state, &mut keys)),
+                                ChatChange::Working(busy),
+                                ChatChange::HasOlder(state.has_older()),
+                            ],
+                        );
                     }
                 }
             }
@@ -441,7 +525,7 @@ fn follow_chat(
         // The link ended: the chat is followed again once it is back (`stay_connected`).
         apply_chat(&qt, &chats, mine, vec![ChatChange::Working(false)]);
     });
-    *shared.chat.lock().unwrap() = Some(OpenChat { thread_id, session_file, working, task: handle.abort_handle() });
+    *shared.chat.lock().unwrap() = Some(OpenChat { thread_id, session_file, working, task: handle.abort_handle(), older });
 }
 
 impl qobject::Session {
@@ -556,8 +640,17 @@ impl qobject::Session {
         self.as_mut().set_chat_id(QString::from(id.as_str()));
         self.as_mut().set_transcript(QString::from("[]"));
         self.as_mut().set_working(false);
+        self.as_mut().set_has_older(false);
+        self.as_mut().set_loading_older(false);
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id, (!file.is_empty()).then_some(file))), None);
+    }
+
+    pub fn reopen(self: Pin<&mut Self>) {
+        let open = self.rust().shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
+        if let Some((id, file)) = open {
+            self.open_chat(&QString::from(id.as_str()), &QString::from(file.unwrap_or_default().as_str()));
+        }
     }
 
     pub fn new_chat(mut self: Pin<&mut Self>) {
@@ -575,6 +668,8 @@ impl qobject::Session {
         self.as_mut().set_chat_state(QString::from("none"));
         self.as_mut().set_chat_problem(QString::default());
         self.as_mut().set_working(false);
+        self.as_mut().set_has_older(false);
+        self.as_mut().set_loading_older(false);
     }
 
     pub fn send(mut self: Pin<&mut Self>, text: &QString) {
@@ -601,6 +696,15 @@ impl qobject::Session {
                 self.as_mut().set_chat_problem(QString::default());
                 follow_chat(self.qt_thread(), shared, chats, None, Some(text));
             }
+        }
+    }
+
+    pub fn load_older(self: Pin<&mut Self>) {
+        if self.rust().loading_older || !self.rust().has_older {
+            return;
+        }
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.older.send(());
         }
     }
 }

@@ -59,7 +59,16 @@ pub async fn open(
         }
     };
     let (opened, window) = tokio::join!(opening, reading);
-    let opened = opened?;
+    let opened = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            // The file's messages still show, with why the chat could not open under them.
+            if let Ok(Some((entries, has_older))) = window {
+                state.set_window(entries, has_older, false);
+            }
+            return Err(error);
+        }
+    };
     let thread_id = opened["threadId"].as_str().unwrap_or(thread_id).to_owned();
     let opened_file = opened["sessionFile"].as_str().map(str::to_owned);
     // Opened by its id alone, or moved to another file: the window is read from the file the open named.

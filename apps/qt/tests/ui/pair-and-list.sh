@@ -52,6 +52,39 @@ dbus-run-session -- bash -c '
   xdotool mousemove 120 121 click 1
   sleep 4
   shot 5-opened-from-list
+  # The long chat (long-chat.py <folder> "Older test", put on the server before the run; listed by its first
+  # question): found by search, opened at its end; scrolled to the top, its older messages are read in front.
+  xdotool key ctrl+k
+  xdotool type --delay 20 "Older test 1:"
+  sleep 1
+  xdotool mousemove 120 121 click 1
+  sleep 6
+  shot 6-long-chat-end
+  # Up past the first window (the newest 1 MB, about 470 of its 800 turns): the handle of the scroll bar, at the
+  # bottom while the chat shows its end, dragged near the top and let go (a held handle keeps the view where it
+  # points, as a browser does); then the wheel the last bit up. There the next older window is read in front and the
+  # rows on screen stay; further up by wheel shows turns only the older window holds.
+  xdotool mousemove 1186 729
+  sleep 0.5
+  xdotool mousedown 1 mousemove 1186 400 mousemove 1186 24
+  sleep 0.3
+  xdotool mouseup 1
+  sleep 1
+  xdotool mousemove 700 400
+  for _ in $(seq 1 40); do xdotool click 4; done
+  sleep 5
+  shot 7a-long-chat-top-of-window
+  for _ in $(seq 1 200); do xdotool click 4; done
+  sleep 2
+  shot 7-long-chat-older
+  # A chat omp cannot resume (a file whose header it refuses, put there before the run, listed as "Question 1: …"):
+  # its messages, then why it could not open, with what to do.
+  xdotool key ctrl+k ctrl+a
+  xdotool type --delay 20 "Question 1:"
+  sleep 1
+  xdotool mousemove 120 121 click 1
+  sleep 6
+  shot 8-could-not-open
   kill $app; wait $app 2>/dev/null || true
 
   run_app 5

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 /// The longest one-line summary of a call's arguments.
 const SUMMARY_MAX: usize = 120;
+/// The most of a call's result an opened card shows (the file's window already cuts long results).
+const OUTPUT_MAX: usize = 4000;
 
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
@@ -65,30 +67,46 @@ pub fn lead_title(text: &str) -> String {
     title
 }
 
-/// The results of calls, by call id: whether each failed.
-pub fn call_failures(entries: &[Value]) -> HashMap<String, bool> {
+/// A call's result: whether it failed, and what it returned (its text, cut to `OUTPUT_MAX`).
+pub struct CallResult {
+    pub failed: bool,
+    pub output: String,
+}
+
+/// The results of calls, by call id.
+pub fn call_results(entries: &[Value]) -> HashMap<String, CallResult> {
     entries
         .iter()
         .filter(|entry| str_of(entry, "type") == Some("message") && entry["message"]["role"] == "toolResult")
         .filter_map(|entry| {
             let message = &entry["message"];
-            Some((str_of(message, "toolCallId")?.to_owned(), message["isError"] == true))
+            let text = text_of(&message["content"]);
+            let output = if text.chars().count() > OUTPUT_MAX {
+                format!("{}…", text.chars().take(OUTPUT_MAX).collect::<String>())
+            } else {
+                text
+            };
+            Some((str_of(message, "toolCallId")?.to_owned(), CallResult { failed: message["isError"] == true, output }))
         })
         .collect()
 }
 
-fn call_view(id: &str, name: &str, args: &Value, pending: bool, failures: &HashMap<String, bool>) -> Value {
-    let state = match failures.get(id) {
-        Some(true) => "failed",
-        Some(false) => "done",
+pub type Results = HashMap<String, CallResult>;
+
+fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Results) -> Value {
+    let result = results.get(id);
+    let state = match result {
+        Some(result) if result.failed => "failed",
+        Some(_) => "done",
         None if pending => "running",
         None => "done",
     };
-    json!({ "id": id, "name": name, "summary": call_summary(name, args), "state": state })
+    let output = result.map_or("", |result| result.output.as_str());
+    json!({ "id": id, "name": name, "summary": call_summary(name, args), "state": state, "output": output })
 }
 
 /// A reply's parts: its words (Markdown), its thinking, and its calls.
-fn reply_view(message: &Value, failures: &HashMap<String, bool>, pending: bool) -> Value {
+fn reply_view(message: &Value, results: &Results, pending: bool) -> Value {
     let blocks = message["content"].as_array().cloned().unwrap_or_default();
     let thinking: Vec<String> = blocks
         .iter()
@@ -104,7 +122,7 @@ fn reply_view(message: &Value, failures: &HashMap<String, bool>, pending: bool) 
                 str_of(block, "name").unwrap_or_default(),
                 &block["arguments"],
                 pending,
-                failures,
+                results,
             )
         })
         .collect();
@@ -124,7 +142,7 @@ fn with(mut base: Value, more: Value) -> Value {
 }
 
 /// The row as the list draws it.
-pub fn view_row(row: &Row, failures: &HashMap<String, bool>) -> Value {
+pub fn view_row(row: &Row, results: &Results) -> Value {
     let key = row.key();
     match row {
         Row::Entry { entry, .. } => {
@@ -134,7 +152,7 @@ pub fn view_row(row: &Row, failures: &HashMap<String, bool>) -> Value {
                     json!({ "kind": "user", "key": key, "markdown": text_of(&message["content"]) })
                 }
                 (Some("message"), Some("assistant")) => {
-                    with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, failures, false))
+                    with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, results, false))
                 }
                 (Some("message"), _) => json!({ "kind": "note", "key": key, "text": text_of(&message["content"]) }),
                 (Some("compaction"), _) => json!({ "kind": "note", "key": key, "text": "The chat was compacted." }),
@@ -155,11 +173,11 @@ pub fn view_row(row: &Row, failures: &HashMap<String, bool>) -> Value {
         }
         Row::Failure { error, latest, .. } => json!({ "kind": "failure", "key": key, "text": error, "latest": latest }),
         Row::Stream { message, pending, .. } => {
-            with(json!({ "kind": "assistant", "key": key, "pending": pending }), reply_view(message, failures, *pending))
+            with(json!({ "kind": "assistant", "key": key, "pending": pending }), reply_view(message, results, *pending))
         }
         Row::Tools { tools, .. } => json!({
             "kind": "tools", "key": key,
-            "calls": tools.iter().map(|tool| call_view(&tool.id, &tool.name, &tool.args, true, failures)).collect::<Vec<_>>(),
+            "calls": tools.iter().map(|tool| call_view(&tool.id, &tool.name, &tool.args, true, results)).collect::<Vec<_>>(),
         }),
         Row::Working { .. } => json!({ "kind": "working", "key": key }),
         Row::Shell { run, .. } => json!({
@@ -171,7 +189,7 @@ pub fn view_row(row: &Row, failures: &HashMap<String, bool>) -> Value {
             let calls: Vec<Value> = items
                 .iter()
                 .filter_map(|item| match item {
-                    GroupItem::Call { id, name, args, pending, .. } => Some(call_view(id, name, args, *pending, failures)),
+                    GroupItem::Call { id, name, args, pending, .. } => Some(call_view(id, name, args, *pending, results)),
                     _ => None,
                 })
                 .collect();
@@ -205,9 +223,17 @@ mod tests {
 
     #[test]
     fn a_call_is_running_until_its_result_and_failed_when_it_says_so() {
-        let failures = HashMap::from([("c1".to_owned(), true), ("c2".to_owned(), false)]);
-        assert_eq!(call_view("c1", "read", &json!({}), false, &failures)["state"], "failed");
-        assert_eq!(call_view("c2", "read", &json!({}), true, &failures)["state"], "done");
-        assert_eq!(call_view("c3", "read", &json!({}), true, &failures)["state"], "running");
+        let results = call_results(&[
+            json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "isError": true,
+                "content": [{"type": "text", "text": "no such file"}]}}),
+            json!({"type": "message", "message": {"role": "toolResult", "toolCallId": "c2", "isError": false,
+                "content": [{"type": "text", "text": "x".repeat(OUTPUT_MAX + 10)}]}}),
+        ]);
+        let failed = call_view("c1", "read", &json!({}), false, &results);
+        assert_eq!((failed["state"].as_str(), failed["output"].as_str()), (Some("failed"), Some("no such file")));
+        let done = call_view("c2", "read", &json!({}), true, &results);
+        assert_eq!(done["state"], "done");
+        assert_eq!(done["output"].as_str().unwrap().chars().count(), OUTPUT_MAX + 1);
+        assert_eq!(call_view("c3", "read", &json!({}), true, &results)["state"], "running");
     }
 }
