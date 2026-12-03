@@ -59,6 +59,36 @@ export function ChatSheet({
       setProblem(null);
     }
   }, [visible]);
+  // omp's roles, for the Role row: read again each time the sheet opens (another chat or the terminal may change them).
+  const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
+  useEffect(() => {
+    if (visible) chat.refreshRoles().catch(() => undefined);
+  }, [visible, chat]);
+  // The roles whose model (and level, when they name one) the chat runs now (two roles may name the same); none when
+  // it runs another model.
+  const currentRoles =
+    model === null
+      ? []
+      : roles.filter(
+          (each) =>
+            each.provider === model.provider &&
+            each.modelId === model.id &&
+            (each.thinkingLevel === null || each.thinkingLevel === thinking),
+        );
+  /** omp's roles in one list, as its Ctrl+P switches them: a pick takes the role's model and level. */
+  const pickRole = () => {
+    const words = roles.map(
+      (each) =>
+        `${each.role}: ${each.name}${each.thinkingLevel === null ? "" : ` · ${each.thinkingLevel}`}`,
+    );
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: "Role", options: [...words, "Cancel"], cancelButtonIndex: words.length },
+      (index) => {
+        const role = roles[index];
+        if (role !== undefined) void act(() => chat.applyRole(role));
+      },
+    );
+  };
 
   const act = async (run: () => Promise<void>) => {
     setProblem(null);
@@ -121,6 +151,17 @@ export function ChatSheet({
             <Row label="File" value="" onPress={() => onAttach("files")} />
             <Row label="Add a secret" value="" onPress={onSecret} />
             <Text style={styles.group}>This chat</Text>
+            {roles.length > 1 ? (
+              <Row
+                label="Role"
+                value={
+                  currentRoles.length === 0
+                    ? "other model"
+                    : currentRoles.map((each) => each.role).join(", ")
+                }
+                onPress={pickRole}
+              />
+            ) : null}
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
             <Row
               label="Thinking"
