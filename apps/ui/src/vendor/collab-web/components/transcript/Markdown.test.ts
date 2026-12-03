@@ -52,6 +52,21 @@ describe("references to a passage of a web page", () => {
   });
 });
 
+describe("links to a Workbench thread", () => {
+  test("an omp-thread: link opens the thread in the app, never as an address; a bad id stays text", () => {
+    // A title's brackets come as entities (the briefing writes them so): `\[…\]` would read as a formula.
+    const html = render("- [Native desktop &#91;Qt&#93;](omp-thread:mx772rugka1b7v) · omp-app");
+    expect(html).toContain('class="tr-thread" data-thread="mx772rugka1b7v"');
+    // The page shows the entities as "[Qt]"; no formula is made of them.
+    expect(html).toContain(">Native desktop &#91;Qt&#93;</a>");
+    expect(html).not.toContain("katex");
+    expect(html).not.toContain('href="omp-thread:');
+    for (const href of ["omp-thread:", "omp-thread:x/../y", "omp-thread:<b>"]) {
+      expect(render(`[x](${href})`)).not.toContain("data-thread");
+    }
+  });
+});
+
 describe("links to a heading of the same text", () => {
   test("headings carry GitHub's anchors, in any script", () => {
     expect(headingSlug("For AI agents")).toBe("for-ai-agents");

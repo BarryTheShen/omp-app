@@ -28,19 +28,41 @@ const waitsOnYou = (thread: WorkThreadSummary): boolean =>
 /** A chat's name as the chat list shows it; null before omp named it. */
 export type ChatTitleOf = (threadId: ThreadId) => Promise<string | null>;
 
-/** A thread as a line of the briefing: its title, its chat, state, bar, and its latest words. */
-function line(thread: WorkThreadSummary, chats: ReadonlyMap<ThreadId, string>): string {
-  const chat = thread.owner === null ? "" : ` in ${chats.get(thread.owner) ?? "a chat"}`;
-  const bar = thread.progress === null ? "" : `, ${thread.progress.done}/${thread.progress.total}`;
-  const asks = thread.unanswered > 0 ? `, ${thread.unanswered} question(s) for you` : "";
-  const last = thread.last === null ? "" : `: ${thread.last.text}`;
-  return `- **${thread.title}**${chat} (${thread.state}${bar}${asks})${last}`;
+/**
+ * The link the apps open as the thread (`omp-thread:<id>`). Brackets and backslashes in its title are written as HTML
+ * entities: a backslash before a bracket would make the app's Markdown read `\[…\]` as a formula.
+ */
+export function threadLink(thread: Pick<WorkThreadSummary, "id" | "title">): string {
+  const title = thread.title.replace(/[[\]\\]/g, (char) => `&#${char.charCodeAt(0)};`);
+  return `[${title}](omp-thread:${thread.id})`;
 }
 
+/** At most this many threads a tier lists; the rest are counted. Threads waiting on the person are all listed. */
+const SHOWN = 5;
+
+/** The headers of a thread's questions with no answer yet (the question itself when it has none), oldest first. */
+function openQuestions(store: WorkThreadStore, thread: WorkThreadSummary): string[] {
+  const headers: string[] = [];
+  for (const entry of store.read(thread.id)?.entries ?? []) {
+    if (entry.type !== "question") continue;
+    const ask = store.askOf(thread.id, entry.id);
+    if (ask === null) continue;
+    for (const question of ask.questions)
+      if (!ask.answers.has(question.id)) headers.push(question.header ?? question.question);
+  }
+  return headers;
+}
+
+const more = (count: number): string[] =>
+  count > 0 ? [`- … and ${count} more, in Workbench`] : [];
+
 /**
- * Writes the day's briefing over every chat's threads, for the dashboard: the threads that moved in the 24 hours before
- * `now`, those waiting on you, and those in progress, each with its chat's name. Nothing when the day's is written
- * already (a restart after 09:00), so a day has one. Answers it, or null when there was nothing to write.
+ * Writes the day's briefing over every chat's threads, for the dashboard, in tiers, each thread once in its highest:
+ * a focus line with the counts; what needs the person (open threads with questions, each question's header); what is
+ * in progress (open and moved in the 24 hours before `now`, with its step bar); what was done since yesterday (closed
+ * in those hours, titles only); and how many open threads have been quiet longer. Every title links to its thread
+ * (`omp-thread:<id>`). Nothing when the day's is written already (a restart after 09:00), so a day has one. Answers
+ * it, or null when there was nothing to write.
  */
 export async function writeBriefing(
   store: WorkThreadStore,
@@ -60,26 +82,70 @@ export async function writeBriefing(
       const title = await titleOf(owner).catch(() => null);
       if (title !== null) chats.set(owner, title.slice(0, 80));
     }
-  const moved = threads.filter((summary) => summary.updatedAt > now - DAY_MS);
-  const waiting = threads.filter(waitsOnYou);
-  const going = threads.filter((summary) => summary.state === "open" && !waitsOnYou(summary));
+  const chatOf = (thread: WorkThreadSummary): string =>
+    thread.owner === null ? "" : ` · ${chats.get(thread.owner) ?? "a chat"}`;
+  const recent = (thread: WorkThreadSummary): boolean => thread.updatedAt > now - DAY_MS;
+  const needs = threads.filter(waitsOnYou);
+  const open = threads.filter((thread) => thread.state === "open" && !waitsOnYou(thread));
+  const going = open.filter(recent);
+  const quiet = open.filter((thread) => !recent(thread));
+  const done = threads.filter((thread) => thread.state === "closed" && recent(thread));
+  const questions = needs.reduce((sum, thread) => sum + thread.unanswered, 0);
+
   const day = new Intl.DateTimeFormat("en", {
     weekday: "long",
     month: "long",
     day: "numeric",
   }).format(now);
-  const part = (heading: string, list: readonly WorkThreadSummary[], none: string): string =>
-    [`**${heading}**`, ...(list.length === 0 ? [none] : list.map((one) => line(one, chats)))].join(
-      "\n",
+  const focus = [
+    `${questions} question${questions === 1 ? "" : "s"} for you`,
+    `${going.length} in progress`,
+    `${done.length} done since yesterday`,
+    `${quiet.length} quiet`,
+  ].join(" · ");
+  const parts = [`**${day}:** ${focus}.`];
+  if (needs.length > 0)
+    parts.push(
+      [
+        "**Needs you**",
+        ...needs.map((thread) => {
+          const asked = openQuestions(store, thread);
+          const what = asked.length > 0 ? asked.join(", ") : `${thread.unanswered} question(s)`;
+          return `- ${threadLink(thread)}${chatOf(thread)} — ${what}`;
+        }),
+      ].join("\n"),
     );
-  const text = [
-    `Briefing for ${day}.`,
-    part("Moved since yesterday", moved, "Nothing moved."),
-    part("Waiting on you", waiting, "Nothing waits on you."),
-    part("Open", going, "Nothing else is open."),
-  ]
-    .join("\n\n")
-    .slice(0, 20_000);
+  if (going.length > 0)
+    parts.push(
+      [
+        "**In progress**",
+        ...going.slice(0, SHOWN).map((thread) => {
+          const progress = thread.progress;
+          const next = progress?.steps?.[progress.done];
+          const bar =
+            progress === null
+              ? ""
+              : ` · ${progress.done}/${progress.total}${next === undefined ? "" : ` ${next}`}`;
+          return `- ${threadLink(thread)}${chatOf(thread)}${bar}`;
+        }),
+        ...more(going.length - SHOWN),
+      ].join("\n"),
+    );
+  if (done.length > 0)
+    parts.push(
+      [
+        "**Done since yesterday**",
+        [
+          ...done.slice(0, SHOWN).map(threadLink),
+          ...(done.length > SHOWN ? [`and ${done.length - SHOWN} more`] : []),
+        ].join(" · "),
+      ].join("\n"),
+    );
+  if (quiet.length > 0)
+    parts.push(
+      `**Quiet:** ${quiet.length} open thread${quiet.length === 1 ? "" : "s"} with no change for over a day, in Workbench.`,
+    );
+  const text = parts.join("\n\n").slice(0, 20_000);
   const briefing = { at: now, text };
   await store.setBriefing(briefing);
   return briefing;

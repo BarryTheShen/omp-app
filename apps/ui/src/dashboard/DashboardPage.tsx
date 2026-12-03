@@ -33,6 +33,7 @@ import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
 import { DashboardWorkbench } from "../panels/workbench/DashboardWorkbench";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
+import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { ChatsSection } from "./ChatsSection";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
@@ -841,6 +842,13 @@ export function DashboardBody({
       ?.querySelector(`#dashboard-${id}`)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+  // A briefing's thread link: the Workbench below picks that thread and comes into view.
+  const workbench = useRef<HTMLDivElement>(null);
+  const [threadAsk, setThreadAsk] = useState<{ id: string; at: number } | null>(null);
+  const openThread = useCallback((id: string): void => {
+    setThreadAsk({ id, at: Date.now() });
+    workbench.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, []);
   return (
     <div data-tour="dashboard" className="flex h-full min-h-0 flex-col bg-l0">
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-l2 px-2 py-1">
@@ -876,18 +884,23 @@ export function DashboardBody({
             <Part id="workbench">
               <Section
                 title="Briefing"
-                hint="Each morning at 9:00: what moved since the day before, what waits on you and what is in progress, in every chat."
+                hint="Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread."
               >
-                <DashboardBriefing client={client} />
+                <ThreadLinkContext value={openThread}>
+                  <DashboardBriefing client={client} />
+                </ThreadLinkContext>
               </Section>
               <Section
                 title="Workbench"
                 hint="Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it."
               >
-                <DashboardWorkbench
-                  client={client}
-                  {...(onOpenChat === undefined ? {} : { onOpenChat })}
-                />
+                <div ref={workbench} className="scroll-mt-2">
+                  <DashboardWorkbench
+                    client={client}
+                    open={threadAsk}
+                    {...(onOpenChat === undefined ? {} : { onOpenChat })}
+                  />
+                </div>
               </Section>
               <Section
                 title="Questions"
