@@ -16,8 +16,8 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { FlashList, useRecyclingState } from "@shopify/flash-list";
-import { useEffect } from "react";
+import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
+import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -88,13 +88,27 @@ export function ThreadScreen({
       .port(WorkThreadsPort)
       .message({ id, text, ...(images.length === 0 ? {} : { images }) });
   };
+  // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
+  // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
+  // `initialScrollIndex` alone lands part-way down: it is placed once, by estimated heights, and not at all when the
+  // entries come after the list's first layout.
+  const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
+  const stayAtEnd = useRef(true);
 
   return (
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
       <Animated.View style={[styles.screen, room.screenStyle]}>
         <FlashList<WorkThreadEntry>
+          ref={listRef}
           automaticallyAdjustsScrollIndicatorInsets={false}
           data={shown}
+          onScrollBeginDrag={() => {
+            stayAtEnd.current = false;
+          }}
+          onContentSizeChange={() => {
+            if (stayAtEnd.current && shown.length > 0)
+              listRef.current?.scrollToEnd({ animated: false });
+          }}
           keyExtractor={(entry) => entry.id}
           getItemType={(entry) => entry.type}
           // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
