@@ -1664,7 +1664,7 @@ const PAUSE_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Pause a chat",
-      text: "Type <b>/pause</b> here and send it. Every agent of this chat (the main one, its subagents and the advisor) holds at its next step, as omp's /pause does; a reply or tool already under way finishes. While omp works, <b>Pause</b> sits beside “esc to stop”.",
+      text: "Type <b>/pause</b> here and send it. Every agent of this chat (the main one, its subagents and the advisor) holds at its next step, as omp's /pause does; a reply or tool already under way finishes. While omp works, <b>Pause</b> sits at the end of the line above the box.",
       action: { kind: "appears", selector: PAUSED_ROW },
     },
     {
@@ -1691,7 +1691,7 @@ const PAUSE_LIST_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "Paused chats",
-      text: "A paused chat has a pause mark before its title here, in every window that shows the list, also when the chat is open somewhere else. Pause a chat with <b>/pause</b>, or <b>Pause</b> beside “esc to stop”.",
+      text: "A paused chat has a pause mark before its title here, in every window that shows the list, also when the chat is open somewhere else. Pause a chat with <b>/pause</b>, or <b>Pause</b> at the end of the working line above the box.",
       action: next,
     },
   ],

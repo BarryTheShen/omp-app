@@ -77,16 +77,16 @@ With voice input on (Settings → App → **Voice input**, below), the box has a
 
 ### Stop, queue and steer
 
-One button sits beside the box. With nothing running it is **Send**. While omp works and the box is empty it is the square **Stop** (also Esc). Once you type while omp works it becomes **Queue**, an outlined arrow, and the message goes in without stopping omp.
+One button sits beside the box. With nothing running it is **Send**. While omp works and the box is empty it is the square **Stop**, the only way to stop a reply (Esc does not). Once you type while omp works it becomes **Queue**, an outlined arrow, and the message goes in without stopping omp.
 
 - **Enter steers:** while omp works, Enter hands omp your message at once or after its current step, as omp's Interrupt Mode setting says. **Ctrl+Enter queues a follow-up** instead.
-- **Queued messages** show above the box as "Steer" or "Follow-up", with their pictures small beside the words, and an edit button. **Alt+↑** takes the last queued message back into the box, and Esc stops omp and brings every queued message back, in order, with its pictures. A notice (a thread's answers from Workbench, say) waits there as "Notice", without an edit button.
+- **Queued messages** show above the box as "Steer" or "Follow-up", with their pictures small beside the words, and an edit button. **Alt+↑** takes the last queued message back into the box, and **Stop** stops omp and brings every queued message back, in order, with its pictures. A notice (a thread's answers from Workbench, say) waits there as "Notice", without an edit button.
 - On a phone this is how you queue, and to stop omp you empty the box and tap the square.
 - **Queue for later**, the clock beside Send once you type (on a phone, a row of **＋**), makes the message a task for this chat instead of sending it: it goes **when this chat is free**, **after its window resets** (its provider's 5-hour window), or **at a time**. Until then it waits on the dashboard's **Tasks**, and the box clears at once.
 
 ### Pause a chat
 
-Type `/pause` and send it, or press **Pause**, which sits beside "esc to stop" while omp works. Every agent of the chat (the main one, its subagents and the advisor) holds at its next step; a reply or tool already under way finishes. The line above the box says "Paused" with a clock, and "1 message waits" or "N messages wait" for what you send meanwhile. **Resume** goes on, as does Esc, Enter or Space in the empty box. **Pause all chats** (at the top of the Jobs panel, and in the palette, with **Resume all chats**) does the same for every running chat. A chat that is paused shows a pause mark in the chat list.
+Type `/pause` and send it, or press **Pause**, which sits at the end of the working line above the box while omp works. Every agent of the chat (the main one, its subagents and the advisor) holds at its next step; a reply or tool already under way finishes. The line above the box says "Paused" with a clock, and "1 message waits" or "N messages wait" for what you send meanwhile. **Resume** goes on, as does Esc, Enter or Space in the empty box. **Pause all chats** (at the top of the Jobs panel, and in the palette, with **Resume all chats**) does the same for every running chat. A chat that is paused shows a pause mark in the chat list.
 
 ## Models, thinking and roles
 
@@ -252,7 +252,7 @@ Open the settings with Ctrl+, (Ctrl and a comma), the gear at the foot of the ch
 | Send (while omp works: steer) | Enter |
 | New line | Shift+Enter, Alt+Enter |
 | Queue a follow-up; approve when an approval waits | Ctrl+Enter |
-| Stop omp; deny when an approval waits | Esc |
+| Deny when an approval waits | Esc |
 | Go through what was sent | ↑ and ↓ |
 | Take the last queued message back | Alt+↑ |
 | Retry the failed turn | Alt+R |

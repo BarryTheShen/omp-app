@@ -205,8 +205,8 @@ realTest.describe("new UI chat rename and delete", () => {
       await expect(chats(page).getByRole("button", { name: /^Seeded chat 1/ })).toBeVisible();
       await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible();
 
-      // Esc in the box stops the turn; the chat is still there to stop.
-      await boxes(page).press("Escape");
+      // Stop ends the turn; the chat is still there to stop.
+      await page.getByRole("button", { name: "Stop" }).click();
       await expect(
         chats(page).getByRole("button", { name: /^Seeded chat 1, running/ }),
       ).toHaveCount(0, { timeout: 60_000 });

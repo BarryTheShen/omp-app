@@ -666,9 +666,10 @@ export const Composer = memo(function Composer({
     if (!disabled && !uploading && waitingToSend !== null) send(waitingToSend);
   }, [disabled, uploading]);
 
-  const stop = (how: "escape" | "button"): void => {
+  // Only the Stop button stops a reply: Esc no longer does, as a stray Esc (in a side panel's box, say) stopped chats.
+  const stop = (): void => {
     controller
-      .stop(how)
+      .stop()
       .then((restored) => {
         if (restored.length > 0) restoreMessages(restored);
       })
@@ -801,11 +802,6 @@ export const Composer = memo(function Composer({
     if (pausedAt !== null && resumes && textRef.current === "" && !modified && !event.altKey) {
       event.preventDefault();
       resume();
-      return;
-    }
-    if (event.key === "Escape" && working) {
-      event.preventDefault();
-      stop("escape");
       return;
     }
     if (event.key === "Tab" && event.shiftKey && !modified && !event.altKey) {
@@ -1059,7 +1055,7 @@ export const Composer = memo(function Composer({
               className={phone ? PHONE_BOX_KEY : "tablet:size-11"}
               aria-label="Stop"
               data-tour="send-button"
-              onClick={() => stop("button")}
+              onClick={stop}
             />
           }
         >
@@ -1129,7 +1125,7 @@ export const Composer = memo(function Composer({
             resumeKey={!phone}
           />
         ) : activity !== null ? (
-          <WorkingRow activity={activity} stopKey={!phone} {...(phone ? {} : { onPause: pause })} />
+          <WorkingRow activity={activity} {...(phone ? {} : { onPause: pause })} />
         ) : (
           // On a computer the line keeps its room while nothing runs, so the chat does not move when a turn starts or ends.
           !phone && <WorkingRowSpace />

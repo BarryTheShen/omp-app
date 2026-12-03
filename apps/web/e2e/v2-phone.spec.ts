@@ -292,14 +292,13 @@ realTest.describe("new UI on a phone", () => {
   );
 
   realTest(
-    "while omp works the working line names no key, and Stop is a full-size target",
+    "while omp works, Stop is a full-size target",
     async ({ realApp, browser }) => {
       const { page, context } = await phone(realApp, browser);
       await box(page).fill("stream_steady");
       await page.getByRole("button", { name: "Send" }).tap();
       const working = page.getByRole("status").filter({ hasText: /\d+s/ });
       await expect(working).toBeVisible({ timeout: 60_000 });
-      await expect(working).not.toContainText("to stop");
       const stop = page.getByRole("button", { name: "Stop" });
       expect((await stop.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await stop.tap();

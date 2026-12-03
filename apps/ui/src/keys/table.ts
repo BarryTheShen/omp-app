@@ -273,11 +273,12 @@ const TABLE = {
     group: "Message box",
     label: "Queue a follow-up; approve when an approval waits",
   },
-  stop: {
+  // Esc no longer stops omp (a stray Esc stopped chats): the Stop button does.
+  deny: {
     hotkey: "escape",
     scope: "box",
     group: "Message box",
-    label: "Stop omp; deny when an approval waits",
+    label: "Deny when an approval waits",
   },
   history: {
     hotkey: "up, down",

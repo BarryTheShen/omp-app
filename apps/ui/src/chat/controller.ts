@@ -1057,10 +1057,10 @@ export class ChatController {
   /**
    * Stops the reply as omp's Escape does: every queued message comes back, in order, with its pictures, for the message
    * box. In another app's side panel, what the stopped reply held there goes (`letGo`, `lite/embed.ts`). Each stop is
-   * logged as a `trace` line tagged `stop` with how it was asked (`how`: Esc in the box or the Stop button) and how long
-   * after this page sent a message, so a chat that stopped "by itself" shows where the stop came from.
+   * logged as a `trace` line tagged `stop` with how long after this page sent a message, so a chat that stopped "by
+   * itself" shows where the stop came from. Only the Stop button asks for it.
    */
-  async stop(how: "escape" | "button"): Promise<readonly QueuedMessage[]> {
+  async stop(): Promise<readonly QueuedMessage[]> {
     if (this.#threadId === null) return [];
     void this.client
       .port(AppPort)
@@ -1072,7 +1072,7 @@ export class ChatController {
           framed: window.self === window.top ? 0 : 1,
         },
         gaps: [],
-        supported: ["stop", how, ...clientTags()],
+        supported: ["stop", ...clientTags()],
       })
       .catch(() => undefined);
     embed?.letGo(this);
