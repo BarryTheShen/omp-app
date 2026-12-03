@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Builds the Qt desktop client and its .deb inside a clean Ubuntu 26.04 container (the distribution it targets):
+#   docker run --rm -v <apps/qt>:/src -v <cargo cache>:/cargo -v <out>:/out ubuntu:26.04 bash /src/packaging/build-deb.sh <version>
+# The package links against the system's Qt 6 (6.10 on 26.04): dpkg-shlibdeps names the libraries the binary links;
+# the QML modules, the Wayland platform plugin and the fcitx5 input-method plugin are loaded at run time, so they are named
+# here.
+set -euo pipefail
+version=${1:-0.0.1}
+export DEBIAN_FRONTEND=noninteractive CARGO_HOME=/cargo CARGO_TARGET_DIR=/cargo/target
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends \
+  ca-certificates build-essential pkg-config cargo rustc dpkg-dev \
+  qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+  qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript >/dev/null
+export QMAKE=/usr/lib/qt6/bin/qmake
+cd /src
+cargo build --release
+
+root=$(mktemp -d)
+install -Dm755 "$CARGO_TARGET_DIR/release/omp-desktop" "$root/usr/bin/omp-desktop"
+install -Dm644 packaging/omp-desktop.desktop "$root/usr/share/applications/omp-desktop.desktop"
+mkdir -p "$root/DEBIAN" debian
+printf 'Source: omp-desktop\nPackage: omp-desktop\n' > debian/control
+libs=$(dpkg-shlibdeps -O -e "$root/usr/bin/omp-desktop" 2>/dev/null | sed 's/^shlibs:Depends=//')
+rm -rf debian
+cat > "$root/DEBIAN/control" <<EOF
+Package: omp-desktop
+Version: $version
+Architecture: amd64
+Maintainer: omp-app
+Depends: $libs, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland
+Recommends: fcitx5-frontend-qt6
+Description: omp app on Qt Quick (spike)
+ omp app's desktop client drawn by Qt Quick, with no web engine.
+EOF
+mkdir -p /out
+dpkg-deb --root-owner-group --build "$root" "/out/omp-desktop_${version}_amd64.deb" >/dev/null
+ls -la "/out/omp-desktop_${version}_amd64.deb"
+grep '^Depends' "$root/DEBIAN/control"

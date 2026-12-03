@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=omp app (Qt)
+Comment=omp app's desktop client on Qt Quick
+Exec=omp-desktop
+Terminal=false
+Categories=Development;
+StartupWMClass=omp-desktop
