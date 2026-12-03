@@ -262,10 +262,10 @@ function CallLine({
   );
 }
 
+/** A thinking block as the web's (`ThinkingBlock`): a chevron and "thinking" in italics; a tap shows what it thought. */
 function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
   const [open, setOpen] = useRecyclingState(false, [text]);
   const toggled = useContext(ReaderToggleContext);
-  if (redacted) return <Text style={styles.muted}>Thinking (hidden)</Text>;
   return (
     <Pressable
       onPress={() => {
@@ -273,9 +273,15 @@ function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
         setOpen(!open);
       }}
       accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
     >
-      <Text style={styles.muted}>{open ? "▾ Thinking" : "▸ Thinking"}</Text>
-      {open ? <Text style={styles.thinking}>{text}</Text> : null}
+      <View style={styles.thinkHead}>
+        <Icon name={open ? "chevron.down" : "chevron.right"} size={11} color={colors.muted} />
+        <Text style={styles.thinkWord}>thinking{redacted ? " · redacted" : ""}</Text>
+      </View>
+      {open ? (
+        <Text style={styles.thinking}>{redacted ? "(redacted by provider)" : text}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -1038,6 +1044,8 @@ const styles = StyleSheet.create({
   working: { flexShrink: 1, color: colors.text, fontSize: 14 },
   elapsed: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  thinkHead: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 },
+  thinkWord: { color: colors.muted, fontSize: 14, fontStyle: "italic" },
   failed: { color: colors.danger },
   divider: { color: colors.muted, fontSize: 13, textAlign: "center", paddingVertical: 4 },
   noticeBox: {
