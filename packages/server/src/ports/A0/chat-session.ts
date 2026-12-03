@@ -1276,9 +1276,15 @@ export class ChatSessionPortRuntime {
    * URI scheme registration is merged with every other owner's; only a viewer of the chat may make one.
    */
   async request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
-    // Stop also stops the app's own continue after a usage limit (#2781).
+    // Stop also stops the app's own continue after a usage limit (#2781). Who asked is logged, as for a pause: a chat
+    // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
     if (args.method === "abort" || args.method === "abort_and_restore_queue") {
       this.#usageResume?.cancel(args.threadId);
+      this.#context.logger?.info("chat_session.stop_asked", {
+        threadId: args.threadId,
+        method: args.method,
+        connection: call.connectionId,
+      });
     }
     // A chat that is not held here has nothing to pause; any other takes it as `#setPause` says.
     if (args.method === "pause" || args.method === "resume") {

@@ -666,9 +666,9 @@ export const Composer = memo(function Composer({
     if (!disabled && !uploading && waitingToSend !== null) send(waitingToSend);
   }, [disabled, uploading]);
 
-  const stop = (): void => {
+  const stop = (how: "escape" | "button"): void => {
     controller
-      .stop()
+      .stop(how)
       .then((restored) => {
         if (restored.length > 0) restoreMessages(restored);
       })
@@ -805,7 +805,7 @@ export const Composer = memo(function Composer({
     }
     if (event.key === "Escape" && working) {
       event.preventDefault();
-      stop();
+      stop("escape");
       return;
     }
     if (event.key === "Tab" && event.shiftKey && !modified && !event.altKey) {
@@ -1059,7 +1059,7 @@ export const Composer = memo(function Composer({
               className={phone ? PHONE_BOX_KEY : "tablet:size-11"}
               aria-label="Stop"
               data-tour="send-button"
-              onClick={stop}
+              onClick={() => stop("button")}
             />
           }
         >
