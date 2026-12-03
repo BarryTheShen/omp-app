@@ -109,6 +109,8 @@ export function conditionWords(rule: UsageRule): string {
   if (rule.weeklyAt !== null) parts.push(`weekly window at ${rule.weeklyAt}%`);
   if (rule.paceAt !== null) parts.push(`pace past ${rule.paceAt}% at the reset`);
   if (rule.hours !== null) parts.push(`${rule.hours.from} to ${rule.hours.to}`);
+  if (rule.accounts === "together" && (rule.fiveHourAt !== null || rule.weeklyAt !== null))
+    parts.push("accounts together");
   return parts.join(" · ");
 }
 
