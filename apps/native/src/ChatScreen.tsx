@@ -267,26 +267,39 @@ export function ChatScreen({
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
   /**
-   * Rows that don't fill the list leave nothing to scroll, so its top is never reached: while the list's first row is
-   * on screen and the file has more, earlier windows load, until rows fill the screen or none are left. Asked of the
-   * list itself each time (when the rows on screen change, when a load ends, and once more after the new rows are laid
-   * out): a chat whose turns fold into one "N tool calls" card gains no row from a window, and a remembered "first row
-   * seen" went stale there, leaving an empty screen above three rows (2026-12-02). Each check after a load is logged
-   * (`fill` in the server's log) with the room FlashList left above the first row (`getFirstItemOffset`, the header's
-   * included, so it is logged, not used).
+   * Earlier windows load by themselves while the chat's first row is near: on screen, or less than two screens above
+   * it (the reach `onStartReachedThreshold` gives a scroll), until rows fill that far or none are left. FlashList calls
+   * `onStartReached` only for a scroll, so rows that never scroll (a short chat, or a turn's tool calls folded into one
+   * card) would wait at an empty screen. Asked of the list each time the rows on screen or their height change, when a
+   * load ends, and once more after the new rows are laid out. Measured from the first row's place (its bottom:
+   * `getFirstItemOffset`, the header's included, plus its layout) against the scroll position: FlashList's first
+   * visible index said 1 with the first row ending exactly at the screen's top edge, and nothing loaded for 12 s, the
+   * screen empty above three rows (2026-12-03); its content height is padded to the screen when it renders from the
+   * bottom. Each check after a load is logged (`fill` in the server's log) with those numbers.
    */
   const fillList = useCallback(
     (after: "rows" | "load") => {
       const shown = list.current;
       if (shown === null) return;
       const start = shown.computeVisibleIndices().startIndex;
-      const room = Math.round(shown.getFirstItemOffset());
-      const fill = start === 0;
+      const room = shown.getFirstItemOffset();
+      const first = shown.getLayout(0);
+      const offset = shown.getAbsoluteLastScrollOffset();
+      const reach = 2 * shown.getWindowSize().height;
+      const firstBottom = first === undefined ? null : room + first.y + first.height;
+      const fill = start === 0 || (firstBottom !== null && firstBottom > offset - reach);
       if (after === "load")
         void client
           .port(AppPort)
           .reportClientTrace({
-            marks: { start, room, rows: rows.length, fill: fill ? 1 : 0 },
+            marks: {
+              start,
+              room: Math.round(room),
+              rows: rows.length,
+              fill: fill ? 1 : 0,
+              offset: Math.max(0, Math.round(offset)),
+              first_bottom: Math.max(0, Math.round(firstBottom ?? 0)),
+            },
             gaps: [],
             supported: ["fill", "native", "react-native"],
           })
@@ -560,9 +573,12 @@ export function ChatScreen({
                                       widths.current.list = nativeEvent.layout.width;
                                       checkWidths("layout");
                                     }}
+                                    // The rows' height changed (a row measured, a window read): the first row may be on
+                                    // screen now with nothing above it.
                                     onContentSizeChange={(width) => {
                                       widths.current.content = width;
                                       checkWidths("content");
+                                      fillList("rows");
                                     }}
                                     onScroll={({ nativeEvent }) => {
                                       metrics.current = {
