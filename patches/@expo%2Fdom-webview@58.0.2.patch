@@ -1,0 +1,35 @@
+diff --git a/build/DomWebView.js b/build/DomWebView.js
+index 9c61f8347f7bd96b51b5277df3e8bf3073aebc3f..dfd2fa6dcbd9a6302f517ccac4e3dada9a48a7b4 100644
+--- a/build/DomWebView.js
++++ b/build/DomWebView.js
+@@ -9,7 +9,11 @@ const WebView = /*#__PURE__*/ React.forwardRef(({ containerStyle, style, injecte
+     const viewRef = React.useRef(null);
+     React.useImperativeHandle(ref, ()=>({
+             scrollTo: (params)=>viewRef.current?.scrollTo(params),
+-            injectJavaScript: (script)=>viewRef.current?.injectJavaScript(script),
++            // The native call rejects once the view is gone (a closed or recycled row): the script has nowhere to go.
++            injectJavaScript: (script)=>{
++                const done = viewRef.current?.injectJavaScript(script);
++                done?.catch?.(()=>{});
++            },
+             reload: ()=>viewRef.current?.reload()
+         }), []);
+     const webViewStyles = [
+diff --git a/src/DomWebView.tsx b/src/DomWebView.tsx
+index 3a07ac938325385dc7e314f0e6d557068bc6f622..47109e0c6b1e9c117f4660ec3ca59eb1dd35b588 100644
+--- a/src/DomWebView.tsx
++++ b/src/DomWebView.tsx
+@@ -23,7 +23,12 @@ const WebView = React.forwardRef<DomWebViewRef, DomWebViewProps>(
+       ref,
+       () => ({
+         scrollTo: (params) => viewRef.current?.scrollTo(params),
+-        injectJavaScript: (script: string) => viewRef.current?.injectJavaScript(script),
++        // The native call is async and rejects once the view is gone (a closed or recycled row): a script for a web
++        // view that no longer exists has nowhere to go, so the rejection is dropped rather than left unhandled.
++        injectJavaScript: (script: string) => {
++          const done = viewRef.current?.injectJavaScript(script) as unknown as Promise<void> | undefined;
++          done?.catch?.(() => {});
++        },
+         reload: () => viewRef.current?.reload(),
+       }),
+       []

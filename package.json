@@ -18,5 +18,8 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
     "typescript": "^7.0.2"
+  },
+  "patchedDependencies": {
+    "@expo/dom-webview@58.0.2": "patches/@expo%2Fdom-webview@58.0.2.patch"
   }
 }
