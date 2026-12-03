@@ -964,6 +964,8 @@ export function ThreadView({
   // On a phone the thread's head folds to one line once you scroll into the thread, and unfolds at its top (#147).
   const phone = usePhone();
   const [folded, setFolded] = useState(false);
+  // Unfolded with Details while scrolled into the thread: it stays open as you scroll, until Less or the thread's top.
+  const [held, setHeld] = useState(false);
   const back = (
     <Button
       size="sm"
@@ -1104,8 +1106,10 @@ export function ThreadView({
             onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
           />
         </h2>
+        {/* Folded on a phone it stays one line, kind, steps and tags packed beside the state, and Details unfolds the
+          whole head where you are, without scrolling to the top. */}
         <div
-          className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "max-sm:hidden" : ""}`}
+          className={`flex items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "flex-nowrap overflow-hidden whitespace-nowrap" : "flex-wrap"}`}
         >
           <StateBadge state={summary.state} />
           {waitsOnYou(summary) && (
@@ -1172,6 +1176,25 @@ export function ThreadView({
               run={run}
             />
           )}
+          {folded && summary.progress !== null && (
+            <span className="shrink-0 tabular-nums sm:hidden">
+              {summary.progress.done}/{summary.progress.total}
+              <span className="sr-only"> steps done</span>
+            </span>
+          )}
+          {phone && (folded || held) && (
+            <button
+              type="button"
+              aria-expanded={!folded}
+              className="ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-t2 hover:bg-l2 hover:text-t1"
+              onClick={() => {
+                setHeld(folded);
+                setFolded(!folded);
+              }}
+            >
+              {folded ? "Details" : "Less"}
+            </button>
+          )}
         </div>
         {summary.progress !== null && (
           <div className={folded ? "max-sm:hidden" : ""}>
@@ -1209,10 +1232,19 @@ export function ThreadView({
           atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
           // Folded once well into the thread, unfolded at its top; only a thread with room to spare folds, so the head
           // giving its height back cannot pull the timeline to its top and unfold it again.
+          // Details holds it open while you read on, until Less or the thread's top.
           if (!phone) return;
-          if (!folded && list.scrollTop > 48 && list.scrollHeight - list.clientHeight > 200)
+          if (
+            !folded &&
+            !held &&
+            list.scrollTop > 48 &&
+            list.scrollHeight - list.clientHeight > 200
+          )
             setFolded(true);
-          else if (folded && list.scrollTop < 8) setFolded(false);
+          else if (list.scrollTop < 8) {
+            setFolded(false);
+            setHeld(false);
+          }
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >

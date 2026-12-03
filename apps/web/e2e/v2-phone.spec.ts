@@ -1473,23 +1473,42 @@ realTest.describe("new UI on a phone", () => {
       const head = thread.locator("header");
       const tags = thread.getByRole("list", { name: "Tags" });
       const timeline = thread.getByRole("list", { name: "Timeline" }).locator("..");
-      // At the thread's top its head shows its state, kind and tags; read into the thread, it folds to one row.
+      const steps = thread.getByRole("progressbar", { name: /of 5 steps/ });
+      const detailsButton = thread.getByRole("button", { name: "Details" });
+      // At the thread's top its head shows its state, kind, tags and steps; read into the thread, it folds to the title
+      // and one line, the tags and "n/5" still in it, and Details unfolds it where you are.
       await timeline.evaluate((list) => {
         list.scrollTop = 0;
       });
       await expect(tags).toBeVisible();
+      await expect(steps).toBeVisible();
       const open = (await head.boundingBox())?.height ?? 0;
       await timeline.evaluate((list) => {
         list.scrollTop = list.scrollHeight;
       });
-      await expect(tags).toBeHidden();
+      await expect(steps).toBeHidden();
+      await expect(tags).toBeVisible();
+      await expect(head).toContainText(/\d\/5/);
       const folded = (await head.boundingBox())?.height ?? 0;
-      expect(folded).toBeLessThan(60);
+      // The title row and one line of finger-size tag chips (44 px each).
+      expect(folded).toBeLessThan(110);
       expect(folded).toBeLessThan(open);
+      await detailsButton.tap();
+      await expect(steps).toBeVisible();
+      // Held open while you read on, until Less.
+      await timeline.evaluate((list) => {
+        list.scrollTop = list.scrollHeight - list.clientHeight - 40;
+      });
+      await timeline.evaluate((list) => {
+        list.scrollTop = list.scrollHeight;
+      });
+      await expect(steps).toBeVisible();
+      await thread.getByRole("button", { name: "Less" }).tap();
+      await expect(steps).toBeHidden();
       await timeline.evaluate((list) => {
         list.scrollTop = 0;
       });
-      await expect(tags).toBeVisible();
+      await expect(steps).toBeVisible();
 
       // The reply box is one row: its text beside Send.
       const reply = thread.getByRole("textbox", { name: "Write in the thread" });
