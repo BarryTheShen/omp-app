@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { Icon } from "../chrome";
 import { colors } from "../theme";
+import { BundlePart } from "./app/BundlePart";
 import { DevicesPart } from "./app/DevicesPart";
 import { LookPart } from "./app/LookPart";
 import { NotificationsPart } from "./app/NotificationsPart";
@@ -45,6 +46,7 @@ export function AppScreen({
         devices paired with it, and its debug log.
       </Text>
       <VersionPart client={client} />
+      <BundlePart />
       <Pressable
         accessibilityRole="button"
         onPress={() => setWhatsNew(true)}

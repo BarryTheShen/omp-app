@@ -40,3 +40,7 @@ yarn-error.*
 # module's own ios/ (modules/*/ios) is source
 /ios
 /android
+
+# Made by `expo prebuild` on CI (Continuous Native Generation); left out of the runtime fingerprint too.
+/ios
+/android

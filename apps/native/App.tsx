@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { resumed, stepDone, timeWith } from "./src/appTimes";
+import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { connect } from "./src/connection";
 import { crumb, reportWith } from "./src/diagnostics";
 import { watchLink } from "./src/linkWatch";
@@ -100,6 +101,7 @@ function Connected({
       else if (now === "active" && away) {
         away = false;
         resumed();
+        lookForBundleUpdate();
       }
     });
     return () => {
