@@ -77,6 +77,19 @@ const FOLLOW_AT_LEAST = 120;
 /** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 
+/** The day a chat began, as the web's transcript says it above its first entry. */
+const START_DATE = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+function beginningWords(firstAt: string | undefined): string {
+  const began = firstAt === undefined ? null : new Date(firstAt);
+  return began === null || Number.isNaN(began.getTime())
+    ? "Beginning of the chat"
+    : `Beginning of the chat · ${START_DATE.format(began)}`;
+}
+
 export function ChatScreen({
   client,
   target,
@@ -585,6 +598,11 @@ export function ChatScreen({
                                             Older messages did not load. Tap to try again.
                                           </Text>
                                         </Pressable>
+                                      ) : !snapshot.hasOlder && snapshot.entries.length > 0 ? (
+                                        // The chat's first entry is shown: its beginning and the day, as the web's.
+                                        <Text style={styles.beginning}>
+                                          {beginningWords(snapshot.entries[0]?.timestamp)}
+                                        </Text>
                                       ) : null}
                                     </View>
                                   }
@@ -782,6 +800,7 @@ const styles = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
   hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
   older: { paddingVertical: 12 },
+  beginning: { color: colors.muted, fontSize: 12, textAlign: "center", paddingVertical: 12 },
   retry: { color: colors.accent, fontSize: 16, fontWeight: "600", paddingTop: 12 },
   banner: {
     marginHorizontal: 10,

@@ -106,9 +106,10 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
       backgroundColor: colors.surface,
     },
     cardFailed: { borderLeftColor: colors.danger },
-    cardHead: { paddingVertical: 7, backgroundColor: colors.background },
+    cardHead: { paddingVertical: 7 },
     user: {
-      backgroundColor: colors.surface,
+      // A well below the page, as the web's prompt line.
+      backgroundColor: "rgba(0,0,0,0.3)",
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: 3,

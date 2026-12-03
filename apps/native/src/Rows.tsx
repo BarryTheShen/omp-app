@@ -22,7 +22,13 @@ import {
 } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
 import { workingClock } from "../../ui/src/chat/pauseClock";
-import type { GroupItem, ShellRunView, TranscriptRow } from "../../ui/src/chat/rows";
+import {
+  countsByTool,
+  type GroupItem,
+  leadTitle,
+  type ShellRunView,
+  type TranscriptRow,
+} from "../../ui/src/chat/rows";
 import type { ChatActivity, ChatNotice } from "../../ui/src/chat/store";
 import {
   contentText,
@@ -33,6 +39,7 @@ import {
   noticeFolds,
   noticeStart,
 } from "../../ui/src/vendor/collab-web/lib/notices";
+import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
 import { useFollowLink } from "./links";
@@ -192,8 +199,9 @@ export function Md({
 }
 
 /**
- * One line for a tool call: its name and what it is for; a cross when its result failed, a spinner while it runs. A tap
- * opens it as the web app's tool card opens: the web's own view of that tool under the line (`ToolBody`), sized to it.
+ * A tool call as the web app's tool card heads it: a status dot (a spinner while it runs), its name and what it is for
+ * (`callSummary`). A tap opens it as the web's card opens: the web's own view of that tool under the head (`ToolBody`),
+ * sized to it.
  */
 function CallLine({
   id,
@@ -217,8 +225,9 @@ function CallLine({
   const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
+  const look = styleLook(useLookPrefs().style);
   return (
-    <View>
+    <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
       <Pressable
         onPress={() => {
           toggled();
@@ -226,19 +235,27 @@ function CallLine({
         }}
         accessibilityRole="button"
         accessibilityState={{ expanded: open, busy: running }}
-        style={styles.callLine}
+        style={({ pressed }) => [styles.cardHead, look.cardHead, pressed && styles.cardPressed]}
       >
         {running ? (
-          <ActivityIndicator size="small" color={colors.muted} />
+          <ActivityIndicator size="small" color={colors.muted} style={styles.cardSpin} />
         ) : (
-          <Text style={[styles.callMark, failed && styles.failed]}>
-            {failed ? "✕" : open ? "▾" : "›"}
-          </Text>
+          <View
+            style={[
+              styles.cardDot,
+              {
+                backgroundColor: failed
+                  ? webColor("--err", colors.danger)
+                  : webColor("--ok", "#6fbf86"),
+              },
+            ]}
+          />
         )}
-        <Text style={styles.callText} numberOfLines={1}>
-          <Text style={styles.callName}>{name}</Text>
-          {intent === undefined ? "" : `  ${intent}`}
+        <Text style={styles.cardName}>{name}</Text>
+        <Text style={[styles.cardSum, failed && styles.failed]} numberOfLines={1}>
+          {intent ?? callSummary(name, args)}
         </Text>
+        <Text style={styles.cardChev}>{open ? "⌄" : "›"}</Text>
       </Pressable>
       {open ? (
         <View style={styles.callView}>
@@ -670,16 +687,18 @@ function Group({
   const toggled = useContext(ReaderToggleContext);
   const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
-  const running = calls.some((call) => call.pending && !results.has(call.id)) || busy;
+  const pending = calls.filter((call) => call.pending && !results.has(call.id));
+  const running = pending.length > 0 || busy;
   const failed = calls.filter((call) => results.get(call.id)?.isError === true).length;
+  // As the web's group head: the last lead-in's words, else the call running now, else the calls by tool.
   const lastLead = [...items].reverse().find((item) => item.kind === "lead");
-  const lastCall = calls[calls.length - 1];
+  const now = pending[pending.length - 1];
   const title =
     lastLead?.kind === "lead"
-      ? lastLead.text
-      : lastCall === undefined
-        ? ""
-        : (lastCall.intent ?? lastCall.name);
+      ? leadTitle(lastLead.text)
+      : now !== undefined
+        ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args)}`)
+        : countsByTool(calls.map((call) => call.name));
   return (
     <View
       style={[
@@ -957,8 +976,9 @@ const styles = StyleSheet.create({
   userWrap: { alignItems: "flex-end", gap: 4 },
   // Styles whose turn is a line across the column (paper, console, blocks), not a bubble at the right.
   userAtStart: { alignItems: "stretch" },
-  userMarked: { flexDirection: "row", alignItems: "baseline", gap: 10 },
-  userMark: { color: colors.accent, fontWeight: "700", fontFamily: "Menlo" },
+  // The mark on the first line of the words: the box's top, at the words' line height.
+  userMarked: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  userMark: { color: colors.accent, fontWeight: "700", fontFamily: "Menlo", lineHeight: 20 },
   grow: { flex: 1 },
   user: {
     maxWidth: "80%",
@@ -1033,9 +1053,10 @@ const styles = StyleSheet.create({
   cardSum: { flex: 1, color: colors.muted, fontFamily: "Menlo", fontSize: 11.5 },
   cardChev: { color: colors.muted, fontSize: 14, marginLeft: 2 },
   cardBody: {
-    gap: 2,
+    gap: 6,
     paddingHorizontal: 10,
-    paddingBottom: 6,
+    paddingTop: 8,
+    paddingBottom: 8,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },

@@ -97,6 +97,16 @@ export function leadTitle(text: string): string {
     .replaceAll("`", "");
 }
 
+/** "bash 3 · read 2 · edit 1": a group's calls by tool, most used first (its title without a lead-in or a running call). */
+export function countsByTool(names: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => (count === 1 ? name : `${name} ${count}`))
+    .join(" · ");
+}
+
 /** A `!` or `$` run omp saved in the session (its `bashExecution` and `pythonExecution` messages). */
 function savedShellRun(entry: SessionEntry): ShellRunView | null {
   if (entry.type !== "message") return null;
