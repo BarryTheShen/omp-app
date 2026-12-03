@@ -29,9 +29,11 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   takes the update; the script checks and stops when they differ.
 - The server signs each manifest when it serves it, with `app-updates/signing/private-key.pem`, and sends the bundle
   and assets gzipped to a phone that accepts it.
-- The phone looks at launch, and again when it comes back to the front (at most every ten minutes). An update runs
-  from the next start, or at once from Settings → App → This app (**Restart to update**). A look that fails (iOS
-  froze a download when the phone locked, a slow connection) is tried again on the next return after a minute.
+- The phone looks at launch, and again when it comes back to the front (at most every ten minutes). An update found
+  at launch runs at once; one found while the app is open shows a banner under the top bar with the download's bar,
+  then **Restart** (or **Later**: it runs from the next start). Settings → App → This app has the same
+  (**Restart to update**). A look that fails (iOS froze a download when the phone locked, a slow connection) is tried
+  again on the next return after a minute.
 
 ## What is different from the web app
 

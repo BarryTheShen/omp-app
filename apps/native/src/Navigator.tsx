@@ -59,6 +59,7 @@ import { useStrayBars } from "./strayBars";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
+import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
 import { WorkbenchScreen } from "./WorkbenchScreen";
@@ -696,6 +697,7 @@ export function Navigator({
           </Drawer.Screen>
         </Drawer.Navigator>
       </NavigationContainer>
+      <UpdateBanner />
       <InboxBanner
         news={banner.news}
         onClose={banner.clear}
