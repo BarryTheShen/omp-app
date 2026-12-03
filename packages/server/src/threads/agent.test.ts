@@ -127,6 +127,24 @@ describe("Workbench's tools, as the server answers them", () => {
     expect(store.list()).toHaveLength(1);
   });
 
+  test("a thread link names a thread there is, under its title unless given one", async () => {
+    const { store, call } = await setup();
+    await call(OWNER, "thread_open", { title: "Remove the hints", kind: "bug", text: "x" });
+    await call(OWNER, "thread_open", { title: "Links", kind: "bug", text: "y" });
+    const id = WorkThreadId.parse("thread2");
+    const linked = await call(OWNER, "thread_link", { id, kind: "thread", thread: "thread1" });
+    expect(linked.isError).toBeUndefined();
+    await call(OWNER, "thread_link", { id, kind: "thread", thread: "thread1", title: "The hints" });
+    const first = WorkThreadId.parse("thread1");
+    expect(store.read(id)?.summary.links).toEqual([
+      { kind: "thread", id: first, title: "Remove the hints" },
+      { kind: "thread", id: first, title: "The hints" },
+    ]);
+    const nowhere = await call(OWNER, "thread_link", { id, kind: "thread", thread: "nothread9" });
+    expect(words(nowhere)).toBe("There is no thread nothread9; thread_read lists them.");
+    expect((await call(OWNER, "thread_link", { id, kind: "thread" })).isError).toBe(true);
+  });
+
   test("a question answered in the chat is resolved: it shows answered with the person's words, and waits on nobody", async () => {
     const { store, call } = await setup();
     await call(OWNER, "thread_open", { title: "Recall", kind: "question", text: "limit" });

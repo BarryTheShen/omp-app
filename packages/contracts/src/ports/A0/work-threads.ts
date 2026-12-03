@@ -149,6 +149,8 @@ export const WorkThreadLink = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("issue"), url: z.url(), title: Label.optional() }),
   z.strictObject({ kind: z.literal("release"), version: Label }),
   z.strictObject({ kind: z.literal("url"), url: z.url(), title: Label.optional() }),
+  /** Another Workbench thread; it opens in the Workbench of the chat it belongs to. */
+  z.strictObject({ kind: z.literal("thread"), id: WorkThreadId, title: Label.optional() }),
 ]);
 export type WorkThreadLink = z.infer<typeof WorkThreadLink>;
 
