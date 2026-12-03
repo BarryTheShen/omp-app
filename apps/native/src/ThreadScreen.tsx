@@ -93,6 +93,7 @@ export function ThreadScreen({
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
       <Animated.View style={[styles.screen, room.screenStyle]}>
         <FlashList<WorkThreadEntry>
+          automaticallyAdjustsScrollIndicatorInsets={false}
           data={shown}
           keyExtractor={(entry) => entry.id}
           getItemType={(entry) => entry.type}
@@ -146,7 +147,7 @@ export function ThreadScreen({
             label="Write in the thread"
             placeholder="Reply in the thread…"
             sendLabel="Send reply"
-            hint={owner === null ? "The main chat gets it" : "Its chat gets it"}
+            hint=""
             kept={`reply:${id}`}
             onSend={send}
             chat={mentionChat}
