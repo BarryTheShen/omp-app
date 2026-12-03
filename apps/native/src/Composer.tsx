@@ -32,7 +32,13 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
@@ -75,6 +81,8 @@ const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 /** The input's height: one line at least, about seven at most (then it scrolls). */
 const INPUT_MIN = 24;
 const INPUT_MAX = 160;
+/** The ⚡ panel opens and closes in about the keyboard's time, easing out as it does. */
+const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
 
 /** `next` before `current` in the box, a blank line between. */
 const joined = (next: string, current: string): string =>
@@ -232,7 +240,9 @@ export function Composer({
   };
   const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
-  const jumps = useBoxJumps(client, "chat");
+  // The ⚡ panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
+  const panelHeight = useSharedValue(0);
+  const jumps = useBoxJumps(client, "chat", panelHeight);
   // The look's style shapes the box (`styleLook.ts`: corners, shadow, blocks' mono words).
   const look = styleLook(useLookPrefs().style);
   const menuOpen = menu.trigger !== null;
@@ -299,17 +309,21 @@ export function Composer({
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
   // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
   const room = useKeyboardRoom(insets.bottom, 8);
-  /** How far the ⚡ panel is open: it opens quickly when no keyboard leaves room for it, and closes after. */
+  /**
+   * How far the ⚡ panel is open: it opens when no keyboard leaves room for it, and closes after, over the keyboard's
+   * own time and curve (iOS's keyboard takes about 250 ms, easing out), so the box glides as it does with the keyboard:
+   * at 160 ms the box moved up to 71 pt in a frame (box-jump detector, 2026-12-02).
+   */
   const panelOpen = useSharedValue(0);
   useEffect(() => {
-    if (quick) panelOpen.value = withTiming(1, { duration: 160 });
+    if (quick) panelOpen.value = withTiming(1, PANEL_TIMING);
   }, [quick, panelOpen]);
   useEffect(() => {
     if (!closing) return;
     // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
     const done = () => {
       setClosing(false);
-      panelOpen.value = withTiming(0, { duration: 160 });
+      panelOpen.value = withTiming(0, PANEL_TIMING);
     };
     const shown = Keyboard.addListener("keyboardDidShow", done);
     const later = setTimeout(done, 700);
@@ -321,11 +335,17 @@ export function Composer({
   const bottomInset = insets.bottom;
   // The panel takes the room the keyboard leaves, so the box stays where it is: the keyboard's full height less where
   // it is now and less the home indicator's room the box keeps below.
-  const panelStyle = useAnimatedStyle(() => {
-    const keyboard = room.height.value;
-    const left = Math.max(0, room.full.value - keyboard - Math.max(bottomInset - keyboard, 0));
-    return { height: Math.min(left, (room.full.value - bottomInset) * panelOpen.value) };
-  });
+  useAnimatedReaction(
+    () => {
+      const keyboard = room.height.value;
+      const left = Math.max(0, room.full.value - keyboard - Math.max(bottomInset - keyboard, 0));
+      return Math.min(left, (room.full.value - bottomInset) * panelOpen.value);
+    },
+    (height) => {
+      panelHeight.value = height;
+    },
+  );
+  const panelStyle = useAnimatedStyle(() => ({ height: panelHeight.value }));
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );

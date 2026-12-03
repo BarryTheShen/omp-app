@@ -92,7 +92,8 @@ export function WorkbenchScreen({
   // keyboard's height in one frame (the box-jump detector's 357 pt, 2026-12-02). Only the keyboard over this view
   // counts: in the details panel or on the dashboard its bottom is not the window's.
   const insets = useSafeAreaInsets();
-  const room = useRoomBelow();
+  // The panel ends above the home indicator: that is the room below it until it is measured.
+  const room = useRoomBelow(insets.bottom);
   const keyboardRoom = useKeyboardRoom(insets.bottom, 4, room.below);
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");

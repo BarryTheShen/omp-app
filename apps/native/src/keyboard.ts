@@ -47,10 +47,12 @@ export function useKeyboardRoom(bottomInset: number, gap: number, below?: Shared
 
 /**
  * The room between a view's bottom and the window's, measured each time the view is laid out (its padding for the
- * keyboard does not move its frame): give `ref` and `onLayout` to the view, `below` to `useKeyboardRoom`.
+ * keyboard does not move its frame): give `ref` and `onLayout` to the view, `below` to `useKeyboardRoom`. `guess` is
+ * the room until the first measure: guessed 0, the box first sat a home indicator higher and dropped 34 pt when the
+ * measure came in (box-jump detector, Workbench in the details panel, 2026-12-02).
  */
-export function useRoomBelow() {
-  const below = useSharedValue(0);
+export function useRoomBelow(guess = 0) {
+  const below = useSharedValue(guess);
   const ref = useRef<ComponentRef<typeof View>>(null);
   const { height } = useWindowDimensions();
   const onLayout = useCallback(() => {

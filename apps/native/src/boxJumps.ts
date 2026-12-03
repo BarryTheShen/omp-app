@@ -17,6 +17,7 @@ import type { View } from "react-native";
 import {
   measure,
   runOnJS,
+  type SharedValue,
   useAnimatedKeyboard,
   useAnimatedRef,
   useFrameCallback,
@@ -44,13 +45,18 @@ export interface BoxJumps {
   readonly tag: (what: string) => void;
 }
 
+/**
+ * `extra`: another height under the box that moves it on purpose (the chat box's ⚡ panel): its change in a frame is
+ * expected of the box, as the keyboard's.
+ */
 export function useBoxJumps(
   client: AppClient | null,
   box: "chat" | "workbench" | "thread",
+  extra?: SharedValue<number>,
 ): BoxJumps {
   const ref = useAnimatedRef<View>();
   const keyboard = useAnimatedKeyboard();
-  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0 });
+  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0, extra: 0 });
   const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
   const reported = useRef<number[]>([]);
 
@@ -93,17 +99,18 @@ export function useBoxJumps(
     const shape = measure(ref);
     if (shape === null) {
       // Off screen or gone: where it shows again is not a jump.
-      last.value = { top: -1, bottom: -1, keyboard: 0 };
+      last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0 };
       return;
     }
     const top = shape.pageY;
     const bottom = shape.pageY + shape.height;
     const height = keyboard.height.value;
+    const under = extra?.value ?? 0;
     const was = last.value;
-    last.value = { top, bottom, keyboard: height };
+    last.value = { top, bottom, keyboard: height, extra: under };
     if (was.bottom < 0) return;
-    // The keyboard rising by k should lift the box's bottom by k (up is negative on screen).
-    const expected = -(height - was.keyboard);
+    // The keyboard (and the panel) rising by k should lift the box's bottom by k (up is negative on screen).
+    const expected = -(height - was.keyboard + under - was.extra);
     const moved = bottom - was.bottom;
     if (Math.abs(moved - expected) > JUMP_PT)
       runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
@@ -129,7 +136,7 @@ export function useBoxJumps(
   const watching = on && front && laidOut;
   useEffect(() => {
     // Where the box is when watching starts again is not a jump from where it was before.
-    last.value = { top: -1, bottom: -1, keyboard: 0 };
+    last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0 };
     frames.setActive(watching);
   }, [watching, frames, last]);
 
