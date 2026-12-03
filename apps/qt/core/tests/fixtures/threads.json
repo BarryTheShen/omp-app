@@ -1,0 +1,2307 @@
+{
+ "changes": [
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t1",
+    "at": 60,
+    "summary": {
+     "id": "t1",
+     "title": "Moved up",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 60,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t1",
+      "title": "Moved up",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 60,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t9",
+    "at": 70,
+    "summary": {
+     "id": "t9",
+     "title": "Thread t9",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 70,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t9",
+      "title": "Thread t9",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 70,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t8",
+    "at": 30,
+    "summary": {
+     "id": "t8",
+     "title": "Thread t8",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 30,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t8",
+      "title": "Thread t8",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t2",
+    "at": 30,
+    "summary": {
+     "id": "t2",
+     "title": "Thread t2",
+     "kind": "task",
+     "state": "closed",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 30,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "closed",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t3",
+    "at": 5,
+    "summary": {
+     "id": "t3",
+     "title": "Thread t3",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 5,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3,
+     "pinnedAt": 99
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 5,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3,
+      "pinnedAt": 99
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t6",
+    "at": 80,
+    "summary": {
+     "id": "t6",
+     "title": "Thread t6",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-z",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 80,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": null
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t7",
+    "at": 80,
+    "summary": {
+     "id": "t7",
+     "title": "Thread t7",
+     "kind": "task",
+     "state": "open",
+     "owner": null,
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 80,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t7",
+      "title": "Thread t7",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 80,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   }
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": null,
+    "at": 90
+   },
+   "output": null
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": "chat-a",
+    "chats": [
+     {
+      "threadId": "chat-a",
+      "title": "Main",
+      "folder": "/demo/folder"
+     }
+    ],
+    "briefing": null
+   },
+   "change": {
+    "id": "t1",
+    "at": 90
+   },
+   "output": null
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": null
+   },
+   "change": {
+    "id": "t2",
+    "at": 95,
+    "summary": {
+     "id": "t2",
+     "title": "Thread t2",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 95,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": null
+  },
+  {
+   "list": {
+    "threads": [
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": null
+   },
+   "change": {
+    "id": "t2",
+    "at": 95,
+    "summary": {
+     "id": "t2",
+     "title": "Thread t2",
+     "kind": "task",
+     "state": "open",
+     "owner": null,
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 95,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": {
+    "threads": [
+     {
+      "id": "t2",
+      "title": "Thread t2",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 95,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t5",
+      "title": "Thread t5",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 50,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t4",
+      "title": "Thread t4",
+      "kind": "task",
+      "state": "open",
+      "owner": null,
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 40,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t3",
+      "title": "Thread t3",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 30,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     },
+     {
+      "id": "t1",
+      "title": "Thread t1",
+      "kind": "task",
+      "state": "open",
+      "owner": "chat-a",
+      "createdAt": 1,
+      "createdBy": {
+       "kind": "person"
+      },
+      "updatedAt": 10,
+      "progress": null,
+      "unanswered": 0,
+      "links": [],
+      "last": null,
+      "entries": 3
+     }
+    ],
+    "mainChat": null
+   }
+  }
+ ],
+ "reads": [
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ]
+   },
+   "change": {
+    "id": "t1",
+    "at": 11,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 11,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3,
+     "seenAt": 11
+    }
+   },
+   "output": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 11,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3,
+     "seenAt": 11
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ]
+   }
+  },
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ]
+   },
+   "change": {
+    "id": "t1",
+    "at": 12,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 12,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 4
+    }
+   },
+   "output": null
+  },
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ]
+   },
+   "change": {
+    "id": "t1",
+    "at": 13
+   },
+   "output": null
+  },
+  {
+   "shown": null,
+   "change": {
+    "id": "t1",
+    "at": 14,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 14,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    }
+   },
+   "output": null
+  }
+ ]
+}

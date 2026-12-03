@@ -1,0 +1,248 @@
+import { describe, expect, test } from "bun:test";
+import * as card from "../../ui/src/panels/btw/QuestionCard";
+import * as search from "../../ui/src/panels/workbench/search";
+import * as web from "../../ui/src/panels/workbench/threads";
+import * as words from "../../ui/src/panels/workbench/words";
+import * as qt from "../qml/threads.mjs";
+
+// The desktop app's Workbench follows the web app's rules: each function of `qml/threads.mjs` gives what the web app's
+// gives, on lists of threads of every kind, state, pin, parent and tag, and on timelines with asks.
+
+/** A small seeded random: the same lists each run. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+}
+
+const KINDS = ["new", "bug", "feature", "task", "question", "briefing"];
+const TAGS = ["ios", "desktop", "qt", "workbench", "perf"];
+const CHATS = ["chat-a", "chat-b", null];
+
+/** A list of `count` threads as the server sends them, newest activity first. */
+function list(seed: number, count: number) {
+  const next = random(seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)] as T;
+  const threads = Array.from({ length: count }, (_, at) => {
+    const id = `t${seed}x${at}`;
+    const thread: Record<string, unknown> = {
+      id,
+      title: pick(["Fix the scroll bar", "Pin threads", "iPhone keyboard jump", "Qt model menu", "Release notes"]),
+      kind: pick(KINDS),
+      state: next() < 0.7 ? "open" : "closed",
+      owner: pick(CHATS),
+      createdAt: 1000 + at,
+      createdBy: { kind: "person" },
+      updatedAt: 100_000 - at * 10,
+      progress: next() < 0.3 ? { done: 1, total: 3 } : null,
+      unanswered: next() < 0.3 ? Math.floor(next() * 3) : 0,
+      links: [],
+      last: next() < 0.6 ? { type: "update", text: pick(["works on the server", "needs a phone test", "Merged"]), at: 5 } : null,
+      entries: 3,
+    };
+    if (next() < 0.4) thread.heardAt = 50 + Math.floor(next() * 50);
+    if (next() < 0.4) thread.seenAt = 50 + Math.floor(next() * 50);
+    if (next() < 0.25) thread.pinnedAt = Math.floor(next() * 1000);
+    if (next() < 0.5) thread.tags = TAGS.filter(() => next() < 0.35);
+    return thread;
+  });
+  // Sub-threads: some threads go under an earlier one.
+  for (const [at, thread] of threads.entries()) if (at > 2 && next() < 0.3) thread.parent = threads[Math.floor(next() * at)]?.id;
+  return threads as never[];
+}
+
+const LISTS = [list(1, 0), list(2, 1), list(3, 7), list(4, 20), list(5, 40), list(6, 60)];
+const QUERIES = [
+  "",
+  "scroll",
+  "Pin",
+  "kind:bug",
+  "kind:bug kind:task phone",
+  "tag:ios",
+  "tag:ios tag:qt",
+  "is:waiting",
+  "is:waiting server",
+  "KIND:Feature works",
+  "is:new release",
+  "  menu   qt  ",
+];
+
+describe("Workbench's list as the web app's", () => {
+  test("each tab's order, its rows under their parents, the tab's name and the sub-thread counts", () => {
+    for (const threads of LISTS)
+      for (const filter of ["Open", "Closed"] as const) {
+        expect(qt.filtered(threads, filter)).toEqual(web.filtered(threads, filter));
+        expect(qt.nested(qt.filtered(threads, filter))).toEqual(web.nested(web.filtered(threads, filter)));
+        expect(qt.tabName(filter, threads)).toBe(web.tabName(filter, threads));
+      }
+    for (const threads of LISTS)
+      for (const thread of threads as { id: string }[]) expect(qt.subsOf(threads, thread.id)).toEqual(web.subsOf(threads, thread.id));
+  });
+
+  test("what waits on you, what is new, how it lights up", () => {
+    for (const threads of LISTS) {
+      for (const thread of threads) {
+        expect(qt.waitsOnYou(thread)).toBe(web.waitsOnYou(thread));
+        expect(qt.isNew(thread)).toBe(web.isNew(thread));
+        expect(qt.isOpen(thread)).toBe(web.isOpen(thread));
+      }
+      for (const here of ["chat-a", "chat-b", null]) expect(qt.newIn(here, threads)).toBe(web.newIn(here, threads));
+    }
+    expect(qt.newIn("chat-a", null)).toBe(web.newIn("chat-a", null));
+    for (const waiting of [true, false]) for (const fresh of [true, false]) expect(qt.litOf(waiting, fresh)).toBe(web.litOf(waiting, fresh));
+  });
+
+  test("how long ago, and the day and time", () => {
+    const now = new Date(2026, 11, 3, 14, 30).getTime();
+    for (const ago of [0, 30_000, 60_000, 59 * 60_000, 60 * 60_000, 23 * 3600_000, 24 * 3600_000, 6 * 86_400_000, 7 * 86_400_000, 400 * 86_400_000])
+      expect(qt.sinceText(now - ago, now)).toBe(web.sinceText(now - ago, now));
+    const when = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    for (const at of [new Date(2026, 0, 1, 0, 5), new Date(2026, 10, 3, 9, 5), new Date(2026, 11, 31, 12, 0), new Date(2026, 5, 15, 23, 59)])
+      expect(qt.whenText(at.getTime())).toBe(when.format(at));
+  });
+
+  test("a message's thread, and what stays in the box once sent", () => {
+    const long = "word ".repeat(30);
+    for (const message of [
+      "",
+      "   ",
+      "Fix the scroll bar",
+      "  Fix the scroll bar  \nIt jumps on the iPhone",
+      "[Image #1, 800x600]",
+      "See [Image #1, 800x600] this",
+      "[Image #1]\nThe chip is cut off",
+      long,
+      `${"a".repeat(100)} b`,
+      "x".repeat(81),
+      "\n\n  second   line  words\n",
+    ])
+      expect(qt.threadFromMessage(message)).toEqual(web.threadFromMessage(message));
+    for (const [now, sent] of [
+      ["hello", "hello"],
+      ["hello there", "hello"],
+      ["hello\n  there", "hello"],
+      ["changed", "hello"],
+      ["", "hello"],
+    ] as const)
+      expect(qt.afterSend(now, sent)).toBe(web.afterSend(now, sent));
+  });
+});
+
+describe("Workbench's search as the web app's", () => {
+  test("the query's words and filters, and the threads it finds", () => {
+    for (const text of QUERIES) {
+      const query = qt.parseQuery(text);
+      expect(query).toEqual(search.parseQuery(text));
+      expect(qt.emptyQuery(query)).toBe(search.emptyQuery(search.parseQuery(text)));
+      for (const threads of LISTS)
+        for (const thread of threads) {
+          expect(qt.matchesQuery(thread, query, null)).toBe(search.matchesQuery(thread, search.parseQuery(text), null));
+          const found = new Set([(thread as { id: string }).id]);
+          expect(qt.matchesQuery(thread, query, found)).toBe(search.matchesQuery(thread, search.parseQuery(text), found));
+          expect(qt.matchesQuery(thread, query, new Set())).toBe(search.matchesQuery(thread, search.parseQuery(text), new Set()));
+        }
+    }
+  });
+
+  test("the Filter menu's words", () => {
+    for (const text of QUERIES)
+      for (const token of ["kind:bug", "tag:ios", "is:waiting", "KIND:BUG"]) {
+        expect(qt.toggleFilter(text, token)).toBe(search.toggleFilter(text, token));
+        expect(qt.hasFilter(text, token)).toBe(search.hasFilter(text, token));
+      }
+  });
+});
+
+describe("Workbench's words as the web app's", () => {
+  test("kinds, states, titles, authors and tags", () => {
+    expect(qt.KINDS).toEqual(words.KINDS);
+    expect(qt.STATE_LABELS).toEqual(words.STATE_LABELS);
+    expect(qt.SORTED_KINDS).toEqual(words.SORTED_KINDS);
+    for (const kind of KINDS) expect(qt.kindLabel(kind)).toBe(words.kindLabel(kind as never));
+    for (const threads of LISTS) {
+      expect(qt.tagsInUse(threads)).toEqual(words.tagsInUse(threads));
+      for (const id of ["t4x3", "t5x10", "nope", null, undefined]) expect(qt.titleOf(threads, id)).toBe(words.titleOf(threads, id as never));
+    }
+    const authors = [
+      { kind: "person" },
+      { kind: "app" },
+      { kind: "chat", threadId: "chat-a", title: "hello" },
+      { kind: "chat", threadId: "chat-b", title: "Other chat" },
+      { kind: "chat", threadId: "chat-b" },
+    ];
+    for (const author of authors)
+      for (const owner of ["chat-a", null]) expect(qt.authorName(author, owner)).toBe(words.authorName(author as never, owner as never));
+  });
+
+  test("each ask's answers and what was sent, read from the timeline", () => {
+    const entries = [
+      { id: "e1", type: "created" },
+      { id: "e2", type: "question", questions: [{ id: "a" }, { id: "b" }] },
+      { id: "e3", type: "answer", ask: "e2", questionId: "a", answer: { picked: ["Red"], skipped: false } },
+      { id: "e4", type: "answer", ask: "e2", questionId: "a", answer: { picked: ["Blue"], skipped: false } },
+      { id: "e5", type: "sent", ask: "e2", questionIds: ["a"] },
+      { id: "e6", type: "question", questions: [{ id: "c" }] },
+      { id: "e7", type: "answer", ask: "gone", questionId: "x", answer: { picked: [], skipped: true } },
+      { id: "e8", type: "answer", ask: "e6", questionId: "c", answer: { picked: [], typed: "yes", skipped: false } },
+    ];
+    const plain = (asks: Map<string, { answers: Map<string, unknown>; sent: Set<string> }>) =>
+      [...asks.entries()].map(([id, ask]) => [id, [...ask.answers.entries()], [...ask.sent]]);
+    expect(plain(qt.asksIn(entries))).toEqual(plain(words.asksIn(entries as never)));
+  });
+});
+
+describe("a thread's question card as the web app's", () => {
+  const questions = [
+    { id: "a", question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }], multi: false },
+    { id: "b", question: "Which sizes?", options: [{ label: "S" }, { label: "M" }], multi: true, recommended: 1 },
+    { id: "c", question: "Anything else?", options: [], multi: false },
+    { id: "d", question: "Order?", options: [{ label: "First" }], multi: false, recommended: 4 },
+  ];
+  const held = [
+    null,
+    { picked: ["Red"], skipped: false },
+    { picked: ["S"], typed: "XL", note: "big", skipped: false },
+    { picked: ["S"], skipped: true },
+    { picked: [], note: "later", skipped: true },
+  ];
+
+  test("where an answer starts, whether it is decided, and Other…", () => {
+    for (const question of questions)
+      for (const answer of held) {
+        const record = { ...question, toolCallId: "e1", questionId: question.id, askedAt: 1, answer: null };
+        const draft = qt.draftOf(question, answer);
+        expect(draft).toEqual(card.draftOf(record as never, answer === null ? null : ({ ...answer, answeredAt: 1 } as never)));
+        expect(qt.decided(draft)).toBe(card.decided(draft));
+      }
+    for (const label of ["Other", "other…", "Other:", " OTHER. ", "Others", "Another"]) expect(qt.isOtherLabel(label)).toBe(card.isOtherLabel(label));
+  });
+
+  test("what Send sends", () => {
+    expect(qt.answerOf({ picked: ["Red"], typed: "  ", note: " why ", skipped: false })).toEqual({ picked: ["Red"], note: "why", skipped: false });
+    expect(qt.answerOf({ picked: [], typed: " green ", note: undefined, skipped: false })).toEqual({ picked: [], typed: "green", skipped: false });
+    expect(qt.answerOf({ picked: ["S"], typed: "XL", note: "n", skipped: true })).toEqual({ picked: [], skipped: true });
+  });
+
+  test("an answered card's heading and lines", () => {
+    const answers = new Map<string, unknown>([
+      ["a", { picked: ["Red"], typed: "and blue", note: "why", skipped: false }],
+      ["b", { picked: [], skipped: true }],
+      ["c", { picked: ["Yes"], note: "Answered in the chat", skipped: false }],
+    ]);
+    expect(qt.answeredCard(questions.slice(0, 3), answers)).toEqual({
+      heading: "Answered (in the chat)",
+      lines: [
+        { question: "Which colour?", said: "Red; and blue", note: "why" },
+        { question: "Which sizes?", said: "Skipped", note: null },
+        { question: "Anything else?", said: "Yes", note: null },
+      ],
+    });
+    const withdrawn = new Map([["a", { picked: [], note: "Withdrawn by the chat: moot now", skipped: true }]]);
+    expect(qt.answeredCard(questions.slice(0, 1), withdrawn)).toEqual({
+      heading: "Withdrawn",
+      lines: [{ question: "Which colour?", said: "Withdrawn", note: "moot now" }],
+    });
+  });
+});

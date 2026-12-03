@@ -63,6 +63,15 @@ pub mod qobject {
         #[qproperty(QString, roles)]
         /// omp's plan mode in the chat (JSON `{enabled, available}`), empty before it is read.
         #[qproperty(QString, plan)]
+        /// Workbench's list (`WorkThreadList` JSON), empty until read.
+        #[qproperty(QString, threads)]
+        /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown.
+        #[qproperty(QString, thread)]
+        /// Why Workbench's list could not be read, empty when it was.
+        #[qproperty(QString, threads_problem, cxx_name = "threadsProblem")]
+        /// The search by meaning for the chat list's words (JSON `{query, kind, matches | message}`, `kind` one of
+        /// `searching`, `off`, `found`, `failed`), empty while nothing is searched.
+        #[qproperty(QString, meaning)]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -163,6 +172,32 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setPlanMode"]
         fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
+
+        /// Shows one Workbench thread (`thread` holds it once read, then keeps it current); an empty id shows none.
+        #[qinvokable]
+        #[cxx_name = "showThread"]
+        fn show_thread(self: Pin<&mut Session>, id: &QString);
+
+        /// The person's side of Workbench (`A0.threads`): `method` with `args` (JSON). The result comes back as
+        /// `threadsAnswered` with `tag`, a refusal as `threadsFailed`; a thread it changed shows at once.
+        #[qinvokable]
+        #[cxx_name = "threadsCall"]
+        fn threads_call(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
+
+        /// A Workbench call's result (JSON), with the tag it was asked with.
+        #[qsignal]
+        #[cxx_name = "threadsAnswered"]
+        fn threads_answered(self: Pin<&mut Session>, tag: QString, result: QString);
+
+        /// A Workbench call the server refused, with the tag it was asked with and the reason in words.
+        #[qsignal]
+        #[cxx_name = "threadsFailed"]
+        fn threads_failed(self: Pin<&mut Session>, tag: QString, words: QString);
+
+        /// The chats closest in meaning to `query` (`A0.chatSearch`), into `meaning`; an empty query clears it.
+        #[qinvokable]
+        #[cxx_name = "searchByMeaning"]
+        fn search_by_meaning(self: Pin<&mut Session>, query: &QString);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -185,6 +220,7 @@ use omp_core::protocol::ClientInfo;
 use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, view_row};
+use omp_core::threads;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -222,6 +258,15 @@ struct Shared {
     chat: Mutex<Option<OpenChat>>,
     folder: Mutex<String>,
     menu: Mutex<MenuData>,
+    workbench: Mutex<WorkbenchData>,
+}
+
+/// Workbench as the window shows it: the list, and the thread shown with its id.
+#[derive(Default)]
+struct WorkbenchData {
+    list: Option<Value>,
+    shown_id: String,
+    shown: Option<Value>,
 }
 
 /// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
@@ -282,6 +327,10 @@ pub struct SessionRust {
     role: QString,
     roles: QString,
     plan: QString,
+    threads: QString,
+    thread: QString,
+    threads_problem: QString,
+    meaning: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -297,6 +346,15 @@ enum Change {
     Server(String),
     Problem(String),
     Chats { folder: String, chats: String },
+    /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
+    Threads(String),
+    Thread(String),
+    ThreadsProblem(String),
+    /// A Workbench call's result or refusal, with its tag.
+    ThreadsAnswered(String, String),
+    ThreadsFailed(String, String),
+    /// The search by meaning (JSON), empty for none.
+    Meaning(String),
 }
 
 /// One change to the open chat's properties.
@@ -333,6 +391,16 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().set_folder(QString::from(folder.as_str()));
                     session.as_mut().set_chats(QString::from(chats.as_str()));
                 }
+                Change::Threads(list) => session.as_mut().set_threads(QString::from(list.as_str())),
+                Change::Thread(shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
+                Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
+                Change::ThreadsAnswered(tag, result) => {
+                    session.as_mut().threads_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
+                }
+                Change::ThreadsFailed(tag, words) => {
+                    session.as_mut().threads_failed(QString::from(tag.as_str()), QString::from(words.as_str()))
+                }
+                Change::Meaning(found) => session.as_mut().set_meaning(QString::from(found.as_str())),
             }
         }
     });
@@ -418,7 +486,9 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>) -> String {
     let snapshot = state.snapshot();
     let running: Vec<&str> = snapshot.active_tools.iter().map(|tool| tool.id.as_str()).collect();
     let results = call_results(&snapshot.entries, &running);
-    let rows: Vec<Value> = transcript(&snapshot, keys).iter().map(|row| view_row(row, &results)).collect();
+    // What the web app's transcript does not draw (a tool's result, a message omp keeps from view) comes back null.
+    let rows: Vec<Value> =
+        transcript(&snapshot, keys).iter().map(|row| view_row(row, &results)).filter(|row| !row.is_null()).collect();
     Value::Array(rows).to_string()
 }
 
@@ -458,6 +528,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         apply(&qt, &generation, mine, vec![Change::State("connected"), Change::Problem(String::new())]);
+        runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -505,6 +576,8 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
             Change::Server(String::new()),
             Change::Problem("The server no longer knows this computer: pair it again.".into()),
             Change::Chats { folder: String::new(), chats: "[]".into() },
+            Change::Threads(String::new()),
+            Change::Thread(String::new()),
         ],
     );
 }
@@ -879,6 +952,8 @@ impl qobject::Session {
                 Change::State("unpaired"),
                 Change::Server(String::new()),
                 Change::Chats { folder: String::new(), chats: "[]".into() },
+                Change::Threads(String::new()),
+                Change::Thread(String::new()),
             ];
             if let Ok(Err(error)) = result {
                 changes.push(Change::Problem(error.to_string()));
@@ -1214,6 +1289,148 @@ impl qobject::Session {
             }
         });
     }
+
+    pub fn show_thread(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let shared = Arc::clone(&self.rust().shared);
+        {
+            let mut workbench = shared.workbench.lock().unwrap();
+            workbench.shown_id = id.clone();
+            workbench.shown = None;
+        }
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        apply(&qt, &generation, mine, vec![Change::Thread(String::new())]);
+        let Some(connection) = shared.connection() else { return };
+        if !id.is_empty() {
+            runtime().spawn(async move { read_shown(&qt, &shared, &generation, mine, &connection).await });
+        }
+    }
+
+    pub fn threads_call(self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let shared = Arc::clone(&self.rust().shared);
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let Ok(args) = serde_json::from_str::<Value>(&args.to_string()) else {
+            return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "The request was not JSON.".into())]);
+        };
+        let Some(connection) = shared.connection() else {
+            return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "Not connected to the server.".into())]);
+        };
+        runtime().spawn(async move {
+            match connection.call(threads::PORT, &method, args).await {
+                Ok(result) => {
+                    // A thread's summary back (most calls): the list and the thread shown take it at once, as the
+                    // `changed` every device hears would.
+                    if result["id"].is_string() && result["entries"].is_u64() {
+                        let change = json!({ "id": result["id"], "at": result["updatedAt"], "summary": result });
+                        take_change(&qt, &shared, &generation, mine, &connection, &change).await;
+                    }
+                    apply(&qt, &generation, mine, vec![Change::ThreadsAnswered(tag, result.to_string())]);
+                }
+                Err(error) => apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, error.to_string())]),
+            }
+        });
+    }
+
+    pub fn search_by_meaning(self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string().trim().to_owned();
+        let shared = Arc::clone(&self.rust().shared);
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        if query.is_empty() {
+            return apply(&qt, &generation, mine, vec![Change::Meaning(String::new())]);
+        }
+        let Some(connection) = shared.connection() else { return };
+        apply(&qt, &generation, mine, vec![Change::Meaning(json!({ "query": query, "kind": "searching" }).to_string())]);
+        runtime().spawn(async move {
+            let found = async {
+                let state = connection.call("A0.chatSearch", "state", json!({})).await?;
+                if state["settings"]["enabled"] != json!(true) {
+                    return Ok(json!({ "query": query, "kind": "off" }));
+                }
+                let words: String = query.chars().take(1000).collect();
+                let result = connection.call("A0.chatSearch", "search", json!({ "query": words, "limit": 20 })).await?;
+                Ok::<Value, omp_core::client::CallError>(json!({ "query": query, "kind": "found", "matches": result["matches"] }))
+            }
+            .await
+            .unwrap_or_else(|error| json!({ "query": query, "kind": "failed", "message": error.to_string() }));
+            apply(&qt, &generation, mine, vec![Change::Meaning(found.to_string())]);
+        });
+    }
+}
+
+/// Workbench over one connection: the list read, then each `changed` placed (or the list read again), the thread shown
+/// kept current; ends with the connection, whose next one starts it again.
+async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let Ok(mut events) = connection.subscribe(threads::CHANGED, None) else { return };
+    read_list(&qt, &shared, &generation, mine, &connection).await;
+    read_shown(&qt, &shared, &generation, mine, &connection).await;
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        take_change(&qt, &shared, &generation, mine, &connection, &event.payload).await;
+    }
+    connection.unsubscribe(threads::CHANGED);
+}
+
+/// One change to Workbench: placed in the list and the thread shown when it can be, else they are read again.
+async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, change: &Value) {
+    let placed = {
+        let mut workbench = shared.workbench.lock().unwrap();
+        let next = workbench.list.as_ref().and_then(|list| threads::with_change(list, change));
+        if let Some(next) = &next {
+            workbench.list = Some(next.clone());
+        }
+        next
+    };
+    match placed {
+        Some(list) => apply(qt, generation, mine, vec![Change::Threads(list.to_string())]),
+        None => read_list(qt, shared, generation, mine, connection).await,
+    }
+    let shown = {
+        let mut workbench = shared.workbench.lock().unwrap();
+        if workbench.shown_id.is_empty() || change["id"].as_str() != Some(workbench.shown_id.as_str()) {
+            return;
+        }
+        let next = threads::after_change(workbench.shown.as_ref(), change);
+        if let Some(next) = &next {
+            workbench.shown = Some(next.clone());
+        }
+        next
+    };
+    match shown {
+        Some(thread) => apply(qt, generation, mine, vec![Change::Thread(thread.to_string())]),
+        None => read_shown(qt, shared, generation, mine, connection).await,
+    }
+}
+
+async fn read_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection) {
+    match threads::list(connection).await {
+        Ok(list) => {
+            shared.workbench.lock().unwrap().list = Some(list.clone());
+            apply(qt, generation, mine, vec![Change::Threads(list.to_string()), Change::ThreadsProblem(String::new())]);
+        }
+        Err(error) => apply(qt, generation, mine, vec![Change::ThreadsProblem(error.to_string())]),
+    }
+}
+
+/// Reads the thread shown, if any; a thread no longer shown when the read comes back is dropped.
+async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection) {
+    let id = shared.workbench.lock().unwrap().shown_id.clone();
+    if id.is_empty() {
+        return;
+    }
+    let Ok(thread) = threads::read(connection, &id).await else { return };
+    let mut workbench = shared.workbench.lock().unwrap();
+    if workbench.shown_id != id {
+        return;
+    }
+    workbench.shown = Some(thread.clone());
+    drop(workbench);
+    apply(qt, generation, mine, vec![Change::Thread(thread.to_string())]);
 }
 
 /// The chat's model and thinking level from omp's state (`get_state`).

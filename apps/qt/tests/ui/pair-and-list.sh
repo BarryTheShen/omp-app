@@ -48,9 +48,9 @@ dbus-run-session -- bash -c '
   shot 4-new-chat-reply
   # Edit the message (under it, while the pointer is on it): omp goes back to before it, its text is in the box;
   # sent again, omp answers anew.
-  xdotool mousemove 1003 47
+  xdotool mousemove 983 47
   sleep 0.5
-  xdotool mousemove 1084 83
+  xdotool mousemove 1064 83
   sleep 0.3
   shot 4a-message-actions
   xdotool click 1
@@ -62,7 +62,7 @@ dbus-run-session -- bash -c '
   sleep 6
   shot 4c-sent-again
   # The model menu, from the chip under the text (Alt+P opens it too): the fake server has several models.
-  xdotool mousemove 400 762 click 1
+  xdotool mousemove 380 762 click 1
   sleep 3
   shot 4d-model-menu
   # Found by its name and picked with Enter: the chip names Claude Fable 5 once omp took it.
@@ -73,7 +73,7 @@ dbus-run-session -- bash -c '
   sleep 3
   shot 4e-model-chosen
   # The thinking levels omp offers for it.
-  xdotool mousemove 520 752 click 1
+  xdotool mousemove 500 752 click 1
   sleep 2
   shot 4f-thinking-levels
   xdotool key Escape
@@ -103,9 +103,9 @@ dbus-run-session -- bash -c '
   # bottom while the chat shows its end, dragged near the top and let go (a held handle keeps the view where it
   # points, as a browser does); then the wheel the last bit up. There the next older window is read in front and the
   # rows on screen stay; further up by wheel shows turns only the older window holds.
-  xdotool mousemove 1186 729
+  xdotool mousemove 1166 729
   sleep 0.5
-  xdotool mousedown 1 mousemove 1186 400 mousemove 1186 24
+  xdotool mousedown 1 mousemove 1166 400 mousemove 1166 24
   sleep 0.3
   xdotool mouseup 1
   sleep 1
@@ -132,9 +132,9 @@ dbus-run-session -- bash -c '
   sleep 8
   shot 9-ask-one
   # Answered on the card (omp sends its form): SQLite, then Submit; omp goes on with the answer.
-  xdotool mousemove 400 634 click 1
+  xdotool mousemove 380 634 click 1
   sleep 0.5
-  xdotool mousemove 387 699 click 1
+  xdotool mousemove 367 699 click 1
   sleep 6
   shot 9b-ask-one-answered
   xdotool key ctrl+n
@@ -144,14 +144,14 @@ dbus-run-session -- bash -c '
   sleep 8
   shot 10-ask-two
   # A round mark and two tick boxes, then Submit.
-  xdotool mousemove 400 461 click 1
+  xdotool mousemove 380 461 click 1
   sleep 0.3
-  xdotool mousemove 395 578 click 1
+  xdotool mousemove 375 578 click 1
   sleep 0.3
-  xdotool mousemove 395 634 click 1
+  xdotool mousemove 375 634 click 1
   sleep 0.5
   shot 10a-ask-two-picked
-  xdotool mousemove 387 699 click 1
+  xdotool mousemove 367 699 click 1
   sleep 6
   shot 10b-ask-two-answered
   # A long tool call: the button is Stop while omp works; Esc in the message box stops it.
@@ -164,6 +164,51 @@ dbus-run-session -- bash -c '
   xdotool key Escape
   sleep 4
   shot 12-stopped
+  # Workbench (Ctrl+Alt+B): this chat has no threads yet. What is typed in its message box opens a thread of its own,
+  # which shows with its reply box ready; a reply goes into it; Escape with the box empty goes back to the list.
+  xdotool key ctrl+alt+b
+  sleep 2
+  shot 13-workbench
+  xdotool mousemove 960 744 click 1
+  sleep 0.5
+  xdotool type --delay 20 "Fix the scroll bar in the Qt app"
+  xdotool key Return
+  sleep 4
+  shot 14-thread-opened
+  xdotool type --delay 20 "It jumps when a reply streams"
+  xdotool key Return
+  sleep 4
+  shot 15-thread-reply
+  # The chat asks in the thread (the fake model on cue): a card with its questions, the recommended choice picked.
+  xdotool type --delay 20 "thread_ask_probe"
+  xdotool key Return
+  sleep 10
+  shot 16-thread-ask
+  # Answered on the card: SQLite stays picked (recommended), the written answer typed, then Send answers; the card
+  # folds to what went to the chat, and nothing waits on you any more.
+  xdotool mousemove 980 614 click 1
+  sleep 0.3
+  xdotool type --delay 20 "Nothing else"
+  sleep 0.5
+  shot 16a-thread-ask-filled
+  xdotool mousemove 870 697 click 1
+  sleep 6
+  shot 16b-thread-answered
+  xdotool mousemove 1000 400 click 1
+  xdotool key Escape
+  sleep 1
+  shot 17-workbench-row
+  # The row with the pointer on it shows its actions: pin, rename, kind, close.
+  xdotool mousemove 960 125
+  sleep 0.6
+  shot 17b-row-hover
+  # Search by meaning (the throwaway server indexes with a stand-in embedder, fake-embed.ts): under the title matches,
+  # "By meaning" lists the chats whose talk has the words, each with its passage and folder (the web app lists two
+  # chats for these words).
+  xdotool key ctrl+k ctrl+a
+  xdotool type --delay 20 "hello desktop"
+  sleep 4
+  shot 18-by-meaning
   kill $app; wait $app 2>/dev/null || true
 
   run_app 5

@@ -1,0 +1,390 @@
+// Workbench's rules as the web app's panel follows them: the list's tabs and order (`panels/workbench/threads.ts`), its
+// search (`search.ts`), its words (`words.ts`) and a thread's question card (`panels/btw/QuestionCard.tsx`, the
+// answered card of `WorkbenchPanel.tsx`). `tools/threads.test.ts` holds each function to the web app's on the same
+// inputs. (No spread syntax: Qt's compiler for QML modules does not take it.)
+
+/** Whether a thread waits on the person: it is open and holds a question with no answer. */
+export function waitsOnYou(thread) {
+  return thread.state === "open" && thread.unanswered > 0;
+}
+
+/** Whether a thread is open: work on it goes on; a closed one is done or dropped. */
+export function isOpen(thread) {
+  return thread.state === "open";
+}
+
+/** Whether a chat or the app added something to a thread since the person last read it (on any device). */
+export function isNew(thread) {
+  return thread.heardAt != null && thread.heardAt > (thread.seenAt ?? 0);
+}
+
+/** How many of a chat's threads have something new for the person: Workbench's button lights up for them. */
+export function newIn(here, threads) {
+  if (here === null) return 0;
+  return (threads ?? []).filter((thread) => thread.owner === here && isNew(thread)).length;
+}
+
+/** `waits` (amber: a question waits on you) wins over `news` (the accent: new from its chat), else `quiet`. */
+export function litOf(waiting, fresh) {
+  return waiting ? "waits" : fresh ? "news" : "quiet";
+}
+
+/** What of a chat waits on you on Workbench's button: what stops the chat, and its threads that wait on you. */
+export function workbenchWaiting(here, stops, threads) {
+  if (here === null) return 0;
+  return stops + (threads ?? []).filter((thread) => thread.owner === here && waitsOnYou(thread)).length;
+}
+
+/** The list's tabs, as a repository's issues have them. */
+export const FILTERS = ["Open", "Closed"];
+
+/**
+ * The threads a tab shows: pinned ones first, the earliest pinned first; then, on the Open tab, those that wait on you,
+ * then newest activity first (the server's order); on the Closed tab newest activity first.
+ */
+export function filtered(threads, filter) {
+  const tab = filter === "Closed" ? threads.filter((thread) => !isOpen(thread)) : threads.filter(isOpen);
+  const pinned = tab
+    .filter((thread) => thread.pinnedAt !== undefined)
+    .sort((left, right) => (left.pinnedAt ?? 0) - (right.pinnedAt ?? 0));
+  const rest = tab.filter((thread) => thread.pinnedAt === undefined);
+  if (filter === "Closed") return pinned.concat(rest);
+  return pinned.concat(rest.filter(waitsOnYou), rest.filter((thread) => !waitsOnYou(thread)));
+}
+
+/**
+ * A list (as `filtered` orders it) with each sub-thread right under its parent (`under`), in the list's own order among
+ * them. A sub-thread whose parent is not in this list keeps its own place.
+ */
+export function nested(threads) {
+  const shown = new Set(threads.map((thread) => thread.id));
+  const subs = new Map();
+  for (const thread of threads) {
+    const parent = thread.parent ?? null;
+    if (parent === null || !shown.has(parent)) continue;
+    subs.set(parent, (subs.get(parent) ?? []).concat([thread]));
+  }
+  const rows = [];
+  for (const thread of threads) {
+    const parent = thread.parent ?? null;
+    if (parent !== null && shown.has(parent)) continue;
+    rows.push({ thread: thread, under: false });
+    for (const sub of subs.get(thread.id) ?? []) rows.push({ thread: sub, under: true });
+  }
+  return rows;
+}
+
+/** A thread's sub-threads in the whole list, open or closed: how many there are and how many are closed. */
+export function subsOf(threads, id) {
+  const subs = threads.filter((thread) => thread.parent === id);
+  return { total: subs.length, closed: subs.filter((thread) => !isOpen(thread)).length };
+}
+
+/** A tab's name with its count: "Open 5", "Closed 3". */
+export function tabName(filter, threads) {
+  return `${filter} ${filtered(threads, filter).length}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The day, as "Nov 3" (the web's `Intl.DateTimeFormat("en", {month: "short", day: "numeric"})`). */
+export function dayText(at) {
+  const date = new Date(at);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** The day and time, as "Nov 3, 09:05 PM" (the web's `WHEN`: month short, day, hour and minute two digits). */
+export function whenText(at) {
+  const date = new Date(at);
+  const hours = date.getHours();
+  const twelve = hours % 12 === 0 ? 12 : hours % 12;
+  const two = (value) => (value < 10 ? `0${value}` : `${value}`);
+  return `${dayText(at)}, ${two(twelve)}:${two(date.getMinutes())} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+/** How long ago something moved, as a list row says it: "now", "5m", "3h", "2d", then the day ("Nov 3"). */
+export function sinceText(at, now) {
+  const minutes = Math.floor((now - at) / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days}d` : dayText(at);
+}
+
+/** What stays in a box once its text was sent: what was typed after it meanwhile, else the box as it is, else nothing. */
+export function afterSend(now, sent) {
+  if (now === sent) return "";
+  return now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now;
+}
+
+/** How long a title taken from a message may be. */
+export const MESSAGE_TITLE_MAX = 80;
+
+const SPACED_MARKER = / ?\[Image #([1-9]\d*)(?:,[^\]\n]*)?\]/g;
+
+/**
+ * A thread from what was typed in a Workbench's message box: its first line with words is the title (cut at a word,
+ * with "…", when longer than 80 characters; pictures' markers left out), the text the whole message unless the title
+ * says it all. Null for a message of nothing but spaces and markers.
+ */
+export function threadFromMessage(message) {
+  const whole = message.trim();
+  if (whole === "") return null;
+  const first =
+    whole
+      .replace(SPACED_MARKER, "")
+      .split("\n")
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .find((line) => line !== "") ?? "";
+  if (first === "") return null;
+  let title = first;
+  if (first.length > MESSAGE_TITLE_MAX) {
+    const room = first.slice(0, MESSAGE_TITLE_MAX - 1);
+    const space = room.lastIndexOf(" ");
+    title = `${(space > MESSAGE_TITLE_MAX / 2 ? room.slice(0, space) : room).trimEnd()}…`;
+  }
+  return { title: title, text: title === whole ? "" : whole };
+}
+
+// The search (#146): words, and filters typed among them, `kind:bug`, `tag:ios`, `is:waiting`.
+
+const FILTER = /^(kind|tag|is):(\S+)$/i;
+
+export function parseQuery(text) {
+  const kinds = [];
+  const tags = [];
+  const words = [];
+  let waiting = false;
+  for (const token of text.split(/\s+/).filter((one) => one !== "")) {
+    const filter = FILTER.exec(token);
+    const value = filter?.[2]?.toLowerCase() ?? "";
+    const name = filter?.[1]?.toLowerCase();
+    if (name === "kind") kinds.push(value);
+    else if (name === "tag") tags.push(value);
+    else if (name === "is" && value === "waiting") waiting = true;
+    else words.push(token);
+  }
+  return { words: words.join(" "), kinds: kinds, tags: tags, waiting: waiting };
+}
+
+/** Whether nothing is asked: the list shows as without a search. */
+export function emptyQuery(query) {
+  return query.words === "" && query.kinds.length === 0 && query.tags.length === 0 && !query.waiting;
+}
+
+/**
+ * Whether a thread is one the query asks for. `found`: the ids the server found for the words (a Set); null while it
+ * has not answered, when the title, the tags and the latest words stand in.
+ */
+export function matchesQuery(thread, query, found) {
+  if (query.kinds.length > 0 && !query.kinds.includes(thread.kind)) return false;
+  const tags = thread.tags ?? [];
+  if (!query.tags.every((tag) => tags.includes(tag))) return false;
+  if (query.waiting && !waitsOnYou(thread)) return false;
+  if (query.words === "") return true;
+  if (found !== null) return found.has(thread.id);
+  const text = [thread.title].concat(tags, [thread.last?.text ?? ""]).join("\n").toLowerCase();
+  return query.words
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
+/** The text with a filter word added, or taken out when it is there (the Filter menu's checkboxes). */
+export function toggleFilter(text, token) {
+  const tokens = text.split(/\s+/).filter((one) => one !== "");
+  const at = tokens.findIndex((one) => one.toLowerCase() === token.toLowerCase());
+  const next = at === -1 ? tokens.concat([token]) : tokens.filter((_, index) => index !== at);
+  return next.join(" ") + (next.length > 0 && at === -1 ? " " : "");
+}
+
+/** Whether the text holds a filter word. */
+export function hasFilter(text, token) {
+  return text.split(/\s+/).some((one) => one.toLowerCase() === token.toLowerCase());
+}
+
+// Workbench's words.
+
+/** The kinds a person picks from; New (not sorted yet) first. */
+export const KINDS = [
+  { kind: "new", label: "New" },
+  { kind: "bug", label: "Bug" },
+  { kind: "feature", label: "Feature" },
+  { kind: "task", label: "Task" },
+  { kind: "question", label: "Question" },
+];
+
+export const STATE_LABELS = { open: "Open", closed: "Closed" };
+
+export function kindLabel(kind) {
+  return kind === "briefing" ? "Briefing" : (KINDS.find((one) => one.kind === kind)?.label ?? kind);
+}
+
+/** The kinds a thread can be given once opened (not New again). */
+export const SORTED_KINDS = ["bug", "feature", "task", "question"];
+
+/** A thread's title by its id in the list, or null (none, or not in it). */
+export function titleOf(threads, id) {
+  return id == null ? null : (threads.find((one) => one.id === id)?.title ?? null);
+}
+
+/** Who wrote something, as the person reads it: You, The app, This chat (the thread's own), or a chat by name. */
+export function authorName(author, owner) {
+  if (author.kind === "person") return "You";
+  if (author.kind === "app") return "The app";
+  if (author.threadId === owner) return "This chat";
+  return author.title ?? "A chat";
+}
+
+/** Every tag the threads carry, the most used first, then by name. */
+export function tagsInUse(threads) {
+  const counts = new Map();
+  for (const thread of threads) for (const tag of thread.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  return Array.from(counts.entries())
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .map((pair) => pair[0]);
+}
+
+/** Each ask's latest answers and the questions already sent, read from the timeline (Maps and Sets by id). */
+export function asksIn(entries) {
+  const asks = new Map();
+  for (const entry of entries) {
+    if (entry.type === "question") asks.set(entry.id, { answers: new Map(), sent: new Set() });
+    else if (entry.type === "answer") asks.get(entry.ask)?.answers.set(entry.questionId, entry.answer);
+    else if (entry.type === "sent") for (const id of entry.questionIds) asks.get(entry.ask)?.sent.add(id);
+  }
+  return asks;
+}
+
+/** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */
+export function linkText(link) {
+  switch (link.kind) {
+    case "issue":
+    case "url":
+      return link.title ?? link.url;
+    case "commit":
+      return link.sha.slice(0, 9);
+    case "release":
+      return `Release ${link.version}`;
+    case "chat":
+      return link.title ?? "A chat";
+  }
+  return "";
+}
+
+/**
+ * What an event entry says after who did it, as one muted line (`icon` names its mark), or null for an entry with
+ * words (the opening with words or images, messages, updates, asks).
+ */
+export function eventText(entry) {
+  switch (entry.type) {
+    case "created":
+      return entry.text === "" && (entry.images?.length ?? 0) === 0 ? { icon: "open", text: "opened it" } : null;
+    case "state":
+      return entry.state === "open" ? { icon: "open", text: "reopened it" } : { icon: "closed", text: "closed it" };
+    case "progress":
+      return {
+        icon: "steps",
+        text: `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
+      };
+    case "link":
+      return { icon: "link", text: `linked ${linkText(entry.link)}` };
+    case "owner":
+      return { icon: "link", text: entry.owner === null ? "left it to no chat" : "handed it to a chat" };
+    case "kind":
+      return { icon: "tag", text: `made it a ${kindLabel(entry.kind)}` };
+    case "tags":
+      return { icon: "tag", text: entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}` };
+    case "title":
+      return { icon: "title", text: `named it “${entry.title}”` };
+  }
+  return null;
+}
+
+/** The step line of a thread's steps: "Step 3 of 5" with the next step's name, or "All 5 steps done". */
+export function stepLine(progress) {
+  const done = progress.done;
+  const total = progress.total;
+  return {
+    count: done === total ? `All ${total} steps done` : `Step ${done + 1} of ${total}`,
+    next: progress.steps?.[done] ?? null,
+  };
+}
+
+// A thread's question card.
+
+/** Whether an option is the Other… choice the card adds itself. */
+export function isOtherLabel(label) {
+  return /^other[\s.…:]*$/i.test(label.trim());
+}
+
+/** Where a question's answer starts: its waiting answer, else the recommended choice already picked. */
+export function draftOf(question, held) {
+  const written = question.options.length === 0 ? "" : undefined;
+  if (held !== null)
+    return {
+      picked: held.skipped ? [] : held.picked,
+      typed: held.typed ?? written,
+      note: held.note,
+      skipped: held.skipped,
+    };
+  const recommended = question.recommended === undefined ? undefined : question.options[question.recommended]?.label;
+  return { picked: recommended === undefined ? [] : [recommended], typed: written, note: undefined, skipped: false };
+}
+
+/** A question has what its card needs: a choice, a written answer, or a skip. */
+export function decided(draft) {
+  return draft.skipped || draft.picked.length > 0 || (draft.typed ?? "").trim() !== "";
+}
+
+/** The answer a draft sends (`answer`'s `answer`): a skip, or the choices with the written answer and note trimmed. */
+export function answerOf(draft) {
+  if (draft.skipped) return { picked: [], skipped: true };
+  const answer = { picked: draft.picked.slice() };
+  if (draft.typed !== undefined && draft.typed.trim() !== "") answer.typed = draft.typed.trim();
+  if (draft.note !== undefined && draft.note.trim() !== "") answer.note = draft.note.trim();
+  answer.skipped = false;
+  return answer;
+}
+
+/** The note on an answer the chat recorded for the person, and how a withdrawn question's note starts (contracts). */
+export const ANSWERED_IN_CHAT = "Answered in the chat";
+export const WITHDRAWN = "Withdrawn by the chat:";
+
+/** A withdrawn question's reason, or null. */
+export function reasonOf(answer) {
+  return answer?.skipped === true && answer.note?.startsWith(WITHDRAWN) === true
+    ? answer.note.slice(WITHDRAWN.length).trim()
+    : null;
+}
+
+/**
+ * An ask whose every question went to the chat, as its folded card says it: the heading (Answered, Answered (in the
+ * chat), Withdrawn) and each question with what was said and its note.
+ */
+export function answeredCard(questions, answers) {
+  const inChat = questions.some((question) => answers.get(question.id)?.note === ANSWERED_IN_CHAT);
+  const allWithdrawn = questions.every((question) => reasonOf(answers.get(question.id)) !== null);
+  return {
+    heading: allWithdrawn ? "Withdrawn" : inChat ? "Answered (in the chat)" : "Answered",
+    lines: questions.map((question) => {
+      const answer = answers.get(question.id);
+      const reason = reasonOf(answer);
+      const said =
+        reason !== null
+          ? "Withdrawn"
+          : answer === undefined || answer.skipped
+            ? "Skipped"
+            : answer.picked.concat(answer.typed === undefined ? [] : [answer.typed]).join("; ");
+      const note =
+        reason !== null
+          ? reason
+          : answer === undefined || answer.skipped || answer.note === ANSWERED_IN_CHAT
+            ? null
+            : (answer.note ?? null);
+      return { question: question.question, said: said, note: note };
+    }),
+  };
+}

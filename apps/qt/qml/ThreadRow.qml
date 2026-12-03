@@ -1,0 +1,233 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "threads.mjs" as T
+
+// A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
+// it waits on you and in the accent while its chat added something since you read it; its title and how long ago it
+// moved (a pin before it when pinned); under them the questions for you or how far it is, how many of its sub-threads
+// are closed, and its latest words. A sub-thread sits indented under its parent (`under`). Hovering it shows its actions
+// in place of the time: pin, rename (the title becomes a field), its kind and close or reopen.
+Rectangle {
+    id: row
+    required property var bench
+    required property var thread
+    property bool under: false
+    property var subs: null
+    property string partOf: ""
+    property bool editable: true
+    signal opened()
+
+    readonly property bool waiting: T.waitsOnYou(thread)
+    readonly property bool fresh: T.isNew(thread)
+    readonly property string lit: T.litOf(waiting, fresh)
+    readonly property bool pinned: thread.pinnedAt !== undefined
+    readonly property string questions: thread.unanswered + " question" + (thread.unanswered === 1 ? "" : "s")
+    readonly property bool canEdit: editable && thread.kind !== "briefing"
+    readonly property bool showActions: editable && (hover.hovered || actions.activeFocus) && !renaming
+    property bool renaming: false
+
+    implicitHeight: column.implicitHeight + 16
+    radius: 6
+    color: hover.hovered && !renaming ? Theme.l1 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
+    Accessible.role: Accessible.Button
+    Accessible.name: thread.title + ", " + T.STATE_LABELS[thread.state] + (pinned ? ", pinned" : "")
+                     + (waiting ? ", waiting on you: " + questions : "") + (fresh ? ", new since you read it" : "")
+                     + (partOf !== "" ? ", sub-thread of " + partOf : "")
+
+    // What waits on you, as a bar on the row's left edge.
+    Rectangle { visible: row.waiting; width: 2; height: parent.height; color: Theme.warn }
+    Rectangle { visible: row.under; x: -8; width: 1; height: parent.height; color: Theme.l2 }
+
+    HoverHandler { id: hover }
+    TapHandler { enabled: !row.renaming; onTapped: row.opened() }
+
+    ColumnLayout {
+        id: column
+        x: 8
+        y: 8
+        width: parent.width - 16
+        spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: row.bench.kindMark(row.thread.kind)
+                color: row.lit === "waits" ? Theme.warn : row.lit === "news" ? Theme.accentInk : Theme.t3
+                font.pixelSize: 12
+                ToolTip.visible: markHover.hovered
+                ToolTip.text: T.kindLabel(row.thread.kind) + (row.lit === "waits" ? ", waiting on you" : row.lit === "news" ? ", new since you read it" : "")
+                HoverHandler { id: markHover }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: !row.renaming
+                text: row.thread.title
+                color: Theme.t1
+                font.pixelSize: 13
+                font.weight: row.fresh ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
+            }
+            TextField {
+                id: rename
+                Layout.fillWidth: true
+                visible: row.renaming
+                text: row.thread.title
+                maximumLength: 200
+                color: Theme.t1
+                font.pixelSize: 13
+                Accessible.name: "Thread name"
+                background: Rectangle { implicitHeight: 26; radius: 6; color: Theme.panel; border.color: Theme.accent }
+                property bool done: false
+                function finish(value) {
+                    if (done) return
+                    done = true
+                    row.renaming = false
+                    const next = value === null ? "" : value.trim()
+                    if (next !== "" && next !== row.thread.title) row.bench.edit("setTitle", { id: row.thread.id, title: next })
+                }
+                Keys.onReturnPressed: finish(text)
+                Keys.onEnterPressed: finish(text)
+                Keys.onEscapePressed: finish(null)
+                onActiveFocusChanged: if (!activeFocus && visible) finish(text)
+            }
+            Label { visible: row.pinned && !row.renaming; text: "⚑"; font.pixelSize: 11; color: Theme.t3 }
+            Label {
+                visible: !row.renaming
+                opacity: row.showActions ? 0 : 1
+                text: T.sinceText(row.thread.updatedAt, row.bench.now)
+                color: Theme.t3
+                font.pixelSize: 11
+                ToolTip.visible: timeHover.hovered && !row.showActions
+                ToolTip.text: T.whenText(row.thread.updatedAt)
+                HoverHandler { id: timeHover }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            visible: row.waiting || row.thread.progress !== null
+            spacing: 8
+            Label {
+                visible: row.waiting
+                text: row.questions + " for you"
+                color: Theme.warn
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                leftPadding: 6
+                rightPadding: 6
+                background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+            }
+            Label {
+                visible: row.thread.progress !== null
+                text: row.thread.progress ? row.thread.progress.done + "/" + row.thread.progress.total : ""
+                color: Theme.t3
+                font.pixelSize: 11
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                visible: row.thread.progress !== null
+                implicitHeight: 4
+                radius: 2
+                color: Theme.l2
+                Rectangle {
+                    height: parent.height
+                    radius: 2
+                    color: Theme.accent
+                    width: row.thread.progress ? parent.width * row.thread.progress.done / row.thread.progress.total : 0
+                }
+            }
+        }
+        Label {
+            Layout.leftMargin: 18
+            visible: row.subs !== null && row.subs.total > 0
+            text: row.subs ? row.subs.closed + "/" + row.subs.total + " sub-thread" + (row.subs.total === 1 ? "" : "s") + " closed" : ""
+            color: Theme.t3
+            font.pixelSize: 11
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            visible: row.partOf !== "" && !row.under
+            text: "Part of " + row.partOf
+            color: Theme.t3
+            font.pixelSize: 11
+            elide: Text.ElideRight
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            visible: row.thread.last !== null
+            text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
+            color: Theme.t3
+            font.pixelSize: 11
+            elide: Text.ElideRight
+        }
+    }
+
+    // The row's actions, over the time while the row is hovered.
+    Row {
+        id: actions
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 5
+        anchors.rightMargin: 4
+        visible: row.showActions
+        spacing: 2
+        RowAction {
+            text: row.pinned ? "Unpin" : "Pin"
+            tip: row.pinned ? "Unpin" : "Pin to the top"
+            onClicked: row.bench.edit("setPinned", { id: row.thread.id, pinned: !row.pinned })
+        }
+        RowAction {
+            visible: row.canEdit
+            text: "Rename"
+            tip: "Rename"
+            onClicked: {
+                rename.done = false
+                rename.text = row.thread.title
+                row.renaming = true
+                rename.forceActiveFocus()
+                rename.selectAll()
+            }
+        }
+        RowAction {
+            id: kindButton
+            visible: row.canEdit
+            text: row.bench.kindMark(row.thread.kind)
+            tip: "Kind"
+            onClicked: kindMenu.popup()
+            Menu {
+                id: kindMenu
+                Repeater {
+                    model: T.SORTED_KINDS
+                    MenuItem {
+                        required property string modelData
+                        text: row.bench.kindMark(modelData) + "  " + T.kindLabel(modelData)
+                        checkable: true
+                        checked: row.thread.kind === modelData
+                        onTriggered: if (modelData !== row.thread.kind) row.bench.edit("setKind", { id: row.thread.id, kind: modelData })
+                    }
+                }
+            }
+        }
+        RowAction {
+            text: row.thread.state === "open" ? "Close" : "Reopen"
+            tip: row.thread.state === "open" ? "Close" : "Reopen"
+            onClicked: row.bench.edit("setState", { id: row.thread.id, state: row.thread.state === "open" ? "closed" : "open" })
+        }
+    }
+
+    component RowAction: ToolButton {
+        property string tip: ""
+        implicitHeight: 22
+        leftPadding: 5
+        rightPadding: 5
+        font.pixelSize: 11
+        Accessible.name: tip
+        ToolTip.visible: hovered
+        ToolTip.text: tip
+        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t3; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+        background: Rectangle { radius: 4; color: parent.hovered ? Theme.l2 : Theme.panel }
+    }
+}

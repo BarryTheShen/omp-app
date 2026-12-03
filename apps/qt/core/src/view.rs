@@ -3,6 +3,7 @@
 //! group of calls with its title (its last lead-in, as the web app's head shows it, or how many calls), a run, a
 //! notice, a failure.
 
+use crate::notices;
 use crate::rows::{GroupItem, Row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -151,7 +152,27 @@ fn with(mut base: Value, more: Value) -> Value {
     base
 }
 
-/// The row as the list draws it.
+/// One of omp's messages it shows, drawn from its details (`CustomBody` of the web app's transcript): a finished
+/// background job as its rows, with what it delivered to fold out; any other kind as a note under its heading, folded to
+/// a line when it is longer than a short one; a kind not known keeps its type as a chip.
+fn custom_view(key: &str, custom_type: &str, details: &Value, content: &Value) -> Value {
+    if custom_type == "async-result" {
+        return json!({
+            "kind": "custom", "key": key, "jobs": notices::job_rows(details), "delivered": notices::delivered_text(content),
+            "folds": true, "heading": Value::Null, "rows": [], "body": "", "start": "", "chip": "",
+        });
+    }
+    let note = notices::describe_notice(custom_type, details, &notices::content_text(content));
+    json!({
+        "kind": "custom", "key": key, "jobs": [], "delivered": "",
+        "folds": notices::notice_folds(&note), "start": notices::notice_start(&note.body),
+        "heading": note.heading.clone().unwrap_or_else(|| "Message".into()),
+        "rows": note.rows, "body": note.body, "chip": if note.known { "" } else { custom_type },
+    })
+}
+
+/// The row as the list draws it, as the web app's transcript (`EntryRow`): `null` for what it does not draw (a tool's
+/// result, which its call shows; a message omp keeps from view; an entry of a kind it does not know).
 pub fn view_row(row: &Row, results: &Results) -> Value {
     let key = row.key();
     match row {
@@ -159,31 +180,53 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             let message = &entry["message"];
             match (str_of(entry, "type"), str_of(message, "role")) {
                 (Some("message"), Some("user")) => {
+                    // A message something other than the person put into the chat (a watcher, a wake-up, Workbench) is
+                    // a notice under its source's name, never the person's message.
+                    let text = text_of(&message["content"]);
+                    if let Some(notice) = notices::split_app_notice(&notices::content_text(&message["content"])) {
+                        return custom_view(&key, "app-notice", &json!({ "source": notice.source }), &json!(notice.text));
+                    }
                     // Edit needs omp's own id for it, which a message shown from events gets once the file holds it.
                     let id = str_of(entry, "id").unwrap_or_default();
                     json!({
-                        "kind": "user", "key": key, "markdown": text_of(&message["content"]),
+                        "kind": "user", "key": key, "markdown": text,
                         "entryId": id, "editable": !id.is_empty() && !id.starts_with("live-"),
                     })
                 }
                 (Some("message"), Some("assistant")) => {
                     with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, results, false))
                 }
-                (Some("message"), _) => json!({ "kind": "note", "key": key, "text": text_of(&message["content"]) }),
-                (Some("compaction"), _) => json!({ "kind": "note", "key": key, "text": "The chat was compacted." }),
+                (Some("message"), Some("custom")) if message["display"] == json!(true) => custom_view(
+                    &key,
+                    str_of(message, "customType").unwrap_or_default(),
+                    &message["details"],
+                    &message["content"],
+                ),
+                (Some("message"), _) => Value::Null,
+                // Another person's prompt in a shared chat: their message, with who wrote it.
+                (Some("custom_message"), _) if str_of(entry, "customType") == Some("collab-prompt") => json!({
+                    "kind": "user", "key": key, "markdown": text_of(&entry["content"]), "entryId": "", "editable": false,
+                    "from": str_of(&entry["details"], "from").unwrap_or("guest"),
+                }),
+                (Some("custom_message"), _) if entry["display"] == json!(true) => {
+                    custom_view(&key, str_of(entry, "customType").unwrap_or_default(), &entry["details"], &entry["content"])
+                }
+                (Some("compaction"), _) => json!({
+                    "kind": "divider", "key": key,
+                    "text": format!("context compacted · {} tokens", notices::fmt_tokens(entry["tokensBefore"].as_f64().unwrap_or(f64::NAN))),
+                    "title": str_of(entry, "shortSummary").or_else(|| str_of(entry, "summary")).unwrap_or_default(),
+                }),
                 (Some("branch_summary"), _) => json!({
-                    "kind": "note", "key": key,
-                    "text": format!("Branch summary: {}", str_of(entry, "summary").unwrap_or_default()),
+                    "kind": "divider", "key": key, "text": "branch summary", "title": str_of(entry, "summary").unwrap_or_default(),
                 }),
                 (Some("model_change"), _) => json!({
-                    "kind": "note", "key": key,
-                    "text": format!("Model: {}", str_of(entry, "modelId").unwrap_or_default()),
+                    "kind": "marker", "key": key, "text": format!("model → {}", str_of(entry, "model").unwrap_or_default()),
                 }),
                 (Some("thinking_level_change"), _) => json!({
-                    "kind": "note", "key": key,
-                    "text": format!("Thinking: {}", str_of(entry, "thinkingLevel").unwrap_or_default()),
+                    "kind": "marker", "key": key,
+                    "text": format!("thinking → {}", str_of(entry, "thinkingLevel").unwrap_or("off")),
                 }),
-                _ => json!({ "kind": "note", "key": key, "text": text_of(&entry["content"]) }),
+                _ => Value::Null,
             }
         }
         Row::Failure { error, latest, .. } => json!({ "kind": "failure", "key": key, "text": error, "latest": latest }),

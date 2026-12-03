@@ -1,0 +1,787 @@
+{
+ "durations": [
+  {
+   "input": -1,
+   "output": "0ms"
+  },
+  {
+   "input": 0,
+   "output": "0ms"
+  },
+  {
+   "input": 0.4,
+   "output": "0ms"
+  },
+  {
+   "input": 999.4,
+   "output": "999ms"
+  },
+  {
+   "input": 999.5,
+   "output": "1000ms"
+  },
+  {
+   "input": 1000,
+   "output": "1.0s"
+  },
+  {
+   "input": 1250,
+   "output": "1.3s"
+  },
+  {
+   "input": 1349.99,
+   "output": "1.3s"
+  },
+  {
+   "input": 59949,
+   "output": "59.9s"
+  },
+  {
+   "input": 59950,
+   "output": "60.0s"
+  },
+  {
+   "input": 60000,
+   "output": "1m00s"
+  },
+  {
+   "input": 187400,
+   "output": "3m07s"
+  },
+  {
+   "input": 3599400,
+   "output": "59m59s"
+  },
+  {
+   "input": 3600000,
+   "output": "1h00m"
+  },
+  {
+   "input": 3900000,
+   "output": "1h05m"
+  },
+  {
+   "input": 90061000,
+   "output": "25h01m"
+  },
+  {
+   "input": null,
+   "output": "0ms"
+  }
+ ],
+ "tokens": [
+  {
+   "input": -5,
+   "output": "0"
+  },
+  {
+   "input": 0,
+   "output": "0"
+  },
+  {
+   "input": 0.6,
+   "output": "1"
+  },
+  {
+   "input": 842,
+   "output": "842"
+  },
+  {
+   "input": 999.5,
+   "output": "1000"
+  },
+  {
+   "input": 1000,
+   "output": "1.0k"
+  },
+  {
+   "input": 1049,
+   "output": "1.0k"
+  },
+  {
+   "input": 1050,
+   "output": "1.1k"
+  },
+  {
+   "input": 1250,
+   "output": "1.3k"
+  },
+  {
+   "input": 99949,
+   "output": "99.9k"
+  },
+  {
+   "input": 99950,
+   "output": "100.0k"
+  },
+  {
+   "input": 312400,
+   "output": "312k"
+  },
+  {
+   "input": 999999,
+   "output": "1000k"
+  },
+  {
+   "input": 1000000,
+   "output": "1.0M"
+  },
+  {
+   "input": 4550000,
+   "output": "4.5M"
+  },
+  {
+   "input": 120000000,
+   "output": "120M"
+  }
+ ],
+ "splits": [
+  {
+   "input": "<app-notice source=\"thread\">\nThread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat.\n</app-notice>",
+   "output": {
+    "source": "thread",
+    "text": "Thread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat."
+   }
+  },
+  {
+   "input": "<app-notice source=\"wake\">\nTime to check the build &lt;now&gt; &amp; then\n</app-notice>",
+   "output": {
+    "source": "wake",
+    "text": "Time to check the build <now> & then"
+   }
+  },
+  {
+   "input": "<app-notice source=\"issue-watch\">\nIssue #12 was opened\n</app-notice>",
+   "output": {
+    "source": "issue-watch",
+    "text": "Issue #12 was opened"
+   }
+  },
+  {
+   "input": "<app-notice source=\"Wake\">\nx\n</app-notice>",
+   "output": null
+  },
+  {
+   "input": "<app-notice source=\"wake\">\n   \n</app-notice>",
+   "output": null
+  },
+  {
+   "input": "<app-notice source=\"wake\">\nhas <b>tag</b>\n</app-notice>",
+   "output": null
+  },
+  {
+   "input": "<app-notice source=\"wake\">\nno close",
+   "output": null
+  },
+  {
+   "input": "hello <app-notice source=\"wake\">\nx\n</app-notice>",
+   "output": null
+  },
+  {
+   "input": "just words",
+   "output": null
+  },
+  {
+   "input": "<app-notice source=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\">\nx\n</app-notice>",
+   "output": null
+  }
+ ],
+ "wrapped": [
+  {
+   "input": "<irc from=\"a\">\n  hello there  \n</irc>",
+   "output": "hello there"
+  },
+  {
+   "input": "<IRC>hi</irc>",
+   "output": "hi"
+  },
+  {
+   "input": "  <system-notice>\nBackground job done\n</system-notice>  ",
+   "output": "Background job done"
+  },
+  {
+   "input": "<a1-b_c x=1>body</a1-b_c>",
+   "output": "body"
+  },
+  {
+   "input": "<1x>no</1x>",
+   "output": "<1x>no</1x>"
+  },
+  {
+   "input": "<irc>unclosed",
+   "output": "<irc>unclosed"
+  },
+  {
+   "input": "<irc>one</irc> after",
+   "output": "<irc>one</irc> after"
+  },
+  {
+   "input": "plain text  ",
+   "output": "plain text"
+  },
+  {
+   "input": "<irc>x</ir>",
+   "output": "<irc>x</ir>"
+  }
+ ],
+ "jobs": [
+  {
+   "input": null,
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  },
+  {
+   "input": null,
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  },
+  {
+   "input": "text",
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  },
+  {
+   "input": {},
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  },
+  {
+   "input": {
+    "type": "bash",
+    "jobId": "j1",
+    "status": "completed",
+    "durationMs": 4200
+   },
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "bash",
+     "jobId": "j1",
+     "duration": "4.2s"
+    }
+   ]
+  },
+  {
+   "input": {
+    "type": "task",
+    "jobId": "j2",
+    "status": "failed",
+    "durationMs": 125000
+   },
+   "output": [
+    {
+     "tone": "err",
+     "text": "Background job failed",
+     "type": "task",
+     "jobId": "j2",
+     "duration": "2m05s"
+    }
+   ]
+  },
+  {
+   "input": {
+    "jobs": [
+     {
+      "type": "bash",
+      "jobId": "a",
+      "status": "cancelled"
+     },
+     {
+      "jobId": "b",
+      "durationMs": null
+     },
+     5,
+     {
+      "type": "",
+      "jobId": ""
+     }
+    ]
+   },
+   "output": [
+    {
+     "tone": "muted",
+     "text": "Background job cancelled",
+     "type": "bash",
+     "jobId": "a"
+    },
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "b"
+    },
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  },
+  {
+   "input": {
+    "jobs": []
+   },
+   "output": [
+    {
+     "tone": "ok",
+     "text": "Background job completed",
+     "type": "job",
+     "jobId": "unknown"
+    }
+   ]
+  }
+ ],
+ "delivered": [
+  {
+   "input": "<system-notice>\nBackground job j1 completed\nResume your work.\nThe output was 42.\n</system-notice>",
+   "output": "The output was 42.",
+   "text": "<system-notice>\nBackground job j1 completed\nResume your work.\nThe output was 42.\n</system-notice>"
+  },
+  {
+   "input": "<system-notice>3 background jobs finished\nall good</system-notice>",
+   "output": "all good",
+   "text": "<system-notice>3 background jobs finished\nall good</system-notice>"
+  },
+  {
+   "input": [
+    {
+     "type": "text",
+     "text": "<system-notice>\nBackground job x"
+    },
+    {
+     "type": "image",
+     "data": ""
+    },
+    {
+     "type": "text",
+     "text": "Resume your work\nkept\n</system-notice>"
+    }
+   ],
+   "output": "Resume your work\nkept",
+   "text": "<system-notice>\nBackground job x\nResume your work\nkept\n</system-notice>"
+  },
+  {
+   "input": "No header here\nsecond",
+   "output": "No header here\nsecond",
+   "text": "No header here\nsecond"
+  },
+  {
+   "input": 42,
+   "output": "",
+   "text": ""
+  }
+ ],
+ "notices": [
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "thread"
+   },
+   "text": "<app-notice source=\"thread\">\nThread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat.\n</app-notice>",
+   "output": {
+    "known": true,
+    "heading": "From Workbench",
+    "rows": [],
+    "body": "<app-notice source=\"thread\">\nThread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat.\n</app-notice>"
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "wake"
+   },
+   "text": "short",
+   "output": {
+    "known": true,
+    "heading": "Scheduled wake-up",
+    "rows": [],
+    "body": "short"
+   },
+   "folds": false
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "custom-bot"
+   },
+   "text": "x",
+   "output": {
+    "known": true,
+    "heading": "Notice from custom-bot",
+    "rows": [],
+    "body": "x"
+   },
+   "folds": false
+  },
+  {
+   "type": "app-notice",
+   "details": {},
+   "text": "x",
+   "output": {
+    "known": true,
+    "heading": "Notice from the app",
+    "rows": [],
+    "body": "x"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:incoming",
+   "details": {
+    "from": "Builder",
+    "message": "  done  "
+   },
+   "text": "<irc>ignored</irc>",
+   "output": {
+    "known": true,
+    "heading": "Message from Builder",
+    "rows": [],
+    "body": "done"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:incoming",
+   "details": {},
+   "text": "<irc from=\"x\">\nthe body\n</irc>",
+   "output": {
+    "known": true,
+    "heading": "Message from another agent",
+    "rows": [],
+    "body": "the body"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:autoreply",
+   "details": {
+    "to": "Main",
+    "body": "on it"
+   },
+   "text": "",
+   "output": {
+    "known": true,
+    "heading": "Automatic reply to Main",
+    "rows": [],
+    "body": "on it"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:autoreply",
+   "details": {
+    "to": "  "
+   },
+   "text": "<irc>auto</irc>",
+   "output": {
+    "known": true,
+    "heading": "Automatic reply",
+    "rows": [],
+    "body": "auto"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:relay",
+   "details": {
+    "from": "A"
+   },
+   "text": "<irc>relayed</irc>",
+   "output": {
+    "known": true,
+    "heading": "Message from A to another agent",
+    "rows": [],
+    "body": "relayed"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:workpool",
+   "details": {
+    "pool": "p1",
+    "to": "w2",
+    "mode": "steer",
+    "body": "go"
+   },
+   "text": "",
+   "output": {
+    "known": true,
+    "heading": "Pool p1 to w2 (steer)",
+    "rows": [],
+    "body": "go"
+   },
+   "folds": false
+  },
+  {
+   "type": "irc:workpool",
+   "details": {},
+   "text": "<irc>pool text</irc>",
+   "output": {
+    "known": true,
+    "heading": "Pool ? to ?",
+    "rows": [],
+    "body": "pool text"
+   },
+   "folds": false
+  },
+  {
+   "type": "advisor",
+   "details": {
+    "notes": [
+     {
+      "note": "First"
+     },
+     {
+      "note": ""
+     },
+     "x",
+     {
+      "note": "Second"
+     }
+    ]
+   },
+   "text": "<advisor>fallback</advisor>",
+   "output": {
+    "known": true,
+    "heading": "Advisor note",
+    "rows": [],
+    "body": "First\n\nSecond"
+   },
+   "folds": true
+  },
+  {
+   "type": "advisor",
+   "details": {
+    "notes": []
+   },
+   "text": "<advisor>fallback</advisor>",
+   "output": {
+    "known": true,
+    "heading": "Advisor note",
+    "rows": [],
+    "body": "fallback"
+   },
+   "folds": false
+  },
+  {
+   "type": "launch-completion",
+   "details": {
+    "daemons": [
+     {
+      "name": "server",
+      "state": "exited",
+      "exitCode": 0,
+      "startedAt": 1000,
+      "exitedAt": 66000
+     },
+     {
+      "name": "",
+      "exitCode": 3
+     },
+     {
+      "state": "failed"
+     },
+     7
+    ]
+   },
+   "text": "",
+   "output": {
+    "known": true,
+    "rows": [
+     {
+      "tone": "ok",
+      "text": "Supervised process completed",
+      "name": "server",
+      "exit": 0,
+      "duration": "1m05s"
+     },
+     {
+      "tone": "err",
+      "text": "Supervised process failed",
+      "name": "process",
+      "exit": 3
+     },
+     {
+      "tone": "err",
+      "text": "Supervised process failed",
+      "name": "process"
+     }
+    ],
+    "body": ""
+   },
+   "folds": false
+  },
+  {
+   "type": "launch-completion",
+   "details": {
+    "daemons": []
+   },
+   "text": "<launch>it ended</launch>",
+   "output": {
+    "known": true,
+    "heading": "Process finished",
+    "rows": [],
+    "body": "it ended"
+   },
+   "folds": false
+  },
+  {
+   "type": "background-tan-dispatch",
+   "details": {
+    "jobId": "t9",
+    "work": "  look   into the\nflaky test that fails on the build server when the queue is full  "
+   },
+   "text": "<tan>sent</tan>",
+   "output": {
+    "known": true,
+    "heading": "Tangent sent to background job t9: look into the flaky test that fails on the build server…",
+    "rows": [],
+    "body": "sent"
+   },
+   "folds": false
+  },
+  {
+   "type": "background-tan-dispatch",
+   "details": {
+    "work": "short"
+   },
+   "text": "x",
+   "output": {
+    "known": true,
+    "heading": "Tangent sent to a background job: short",
+    "rows": [],
+    "body": "x"
+   },
+   "folds": false
+  },
+  {
+   "type": "background-tan-dispatch",
+   "details": {},
+   "text": "x",
+   "output": {
+    "known": true,
+    "heading": "Tangent sent to a background job",
+    "rows": [],
+    "body": "x"
+   },
+   "folds": false
+  },
+  {
+   "type": "something-new",
+   "details": {
+    "a": 1
+   },
+   "text": "<new-kind>its text</new-kind>",
+   "output": {
+    "known": false,
+    "rows": [],
+    "body": "its text"
+   },
+   "folds": false
+  }
+ ],
+ "starts": [
+  {
+   "input": "",
+   "output": "",
+   "folds": false
+  },
+  {
+   "input": "one short line",
+   "output": "one short line",
+   "folds": false
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "folds": false
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "folds": true
+  },
+  {
+   "input": "first\nsecond",
+   "output": "first",
+   "folds": true
+  },
+  {
+   "input": "# Heading\n\n- **bold** item\n> quote",
+   "output": "Heading",
+   "folds": true
+  },
+  {
+   "input": "  12. numbered `code` _em_ line\nmore",
+   "output": "numbered code em line",
+   "folds": true
+  },
+  {
+   "input": "##NoSpace\nnext",
+   "output": "##NoSpace",
+   "folds": true
+  },
+  {
+   "input": "Thread mx7a \"Fix it\": the person wrote:\n\nIt jumps\n\nReply in the thread, not in this chat",
+   "output": "Fix it: It jumps",
+   "folds": true
+  },
+  {
+   "input": "Thread mx7a \"Fix it\" (no kind yet), opened by the person\n\nThread mx7a still has no kind, and its title\n\nReply in the thread",
+   "output": "Fix it",
+   "folds": true
+  },
+  {
+   "input": "Thread mx7a \"Only title\"",
+   "output": "Only title",
+   "folds": false
+  },
+  {
+   "input": "Thread  two spaces \"x\"",
+   "output": "Thread  two spaces \"x\"",
+   "folds": false
+  },
+  {
+   "input": "The person sent an image\nreal words",
+   "output": "The person sent an image",
+   "folds": true
+  },
+  {
+   "input": "\n\n   \n",
+   "output": "",
+   "folds": false
+  },
+  {
+   "input": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+   "output": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+   "folds": true
+  }
+ ]
+}

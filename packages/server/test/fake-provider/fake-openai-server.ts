@@ -578,6 +578,34 @@ function reply(request: Request): Reply {
   }
   if (last?.role === "tool") return { text: `tool said: ${text(last.content)}` };
   const prompt = last?.role === "user" ? text(last.content) : "";
+  // `thread_ask_probe` written in a Workbench thread: the chat asks there, one question with choices (its pick
+  // recommended, with context) and one to write, for the apps' answer cards. The thread's id comes in the notice that
+  // brings the words (`Thread <id> "<title>": the person wrote:`).
+  if (prompt.includes("thread_ask_probe")) {
+    const id = /Thread ([a-z0-9]{6,32}) "/.exec(prompt)?.[1];
+    if (id !== undefined)
+      return {
+        tool: "thread_ask",
+        args: {
+          id,
+          questions: [
+            {
+              id: "db",
+              header: "Database",
+              question: "Which database?",
+              context: "SQLite needs no server of its own.",
+              options: [
+                { label: "Postgres", description: "A server of its own" },
+                { label: "SQLite" },
+              ],
+              recommended: 1,
+            },
+            { id: "notes", question: "Anything else to know?", options: [] },
+          ],
+        },
+        thinking: "I need to ask in the thread.",
+      };
+  }
   // `count_images`: how many images came with the message that asks (a Workbench message's images, #119), as `images: N`.
   if (prompt.includes("count_images")) {
     const parts = Array.isArray(last?.content) ? (last.content as unknown[]) : [];

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
+import "meaning.mjs" as Meaning
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -35,6 +36,20 @@ ApplicationWindow {
             return []
         }
     }
+    // The search by meaning for the words in the chat list's search, while it answers those words.
+    readonly property var meaning: {
+        try {
+            const found = session.meaning === "" ? null : JSON.parse(session.meaning)
+            return found !== null && found.query === search.text.trim() ? found : null
+        } catch (error) {
+            return null
+        }
+    }
+    Timer {
+        id: meaningPause
+        interval: Meaning.MEANING_PAUSE_MS
+        onTriggered: session.searchByMeaning(search.text)
+    }
     // The session as the chat view takes it (inside that view, `session` names its own property).
     readonly property var appSession: session
     // The keys go where the window shows: the message box once paired, the address field when pairing. A hidden
@@ -50,6 +65,13 @@ ApplicationWindow {
         sequences: ["Ctrl+N"]
         enabled: root.paired
         onActivated: session.newChat()
+    }
+    // The side panel, as the web app's Ctrl+Alt+B.
+    property bool sidePanel: false
+    Shortcut {
+        sequences: ["Ctrl+Alt+B"]
+        enabled: root.paired
+        onActivated: root.sidePanel = !root.sidePanel
     }
 
     // —— Pairing ——
@@ -219,6 +241,10 @@ ApplicationWindow {
                             background: null
                             padding: 0
                             Keys.onEscapePressed: text = ""
+                            onTextChanged: {
+                                if (text.trim() === "") session.searchByMeaning("")
+                                else meaningPause.restart()
+                            }
                         }
                     }
                 }
@@ -273,11 +299,90 @@ ApplicationWindow {
                     }
                     Label {
                         anchors.centerIn: parent
-                        visible: chatList.count === 0
+                        visible: chatList.count === 0 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
                         text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
                                                         : session.state === "connected" ? "No chats here yet." : ""
                         color: Theme.t3
                         font.pixelSize: 12
+                    }
+                    // Under the title matches, the chats whose talk is closest in meaning to the words, each with the
+                    // passage that matched and its folder; a chat the titles already show is not listed again
+                    // (`ByMeaning` of the web app's `Sidebar.tsx`).
+                    footer: ColumnLayout {
+                        readonly property var found: root.meaning
+                        readonly property var shownByTitle: new Set(chatList.model.map((chat) => chat.id))
+                        readonly property var matches: found !== null && found.kind === "found" ? found.matches.filter((match) => !shownByTitle.has(match.threadId)) : []
+                        width: chatList.width
+                        spacing: 2
+                        Label {
+                            Layout.fillWidth: true
+                            visible: parent.found !== null && parent.found.kind !== "found"
+                            topPadding: 16
+                            leftPadding: 8
+                            text: parent.found === null ? ""
+                                : parent.found.kind === "searching" ? "Searching by meaning…"
+                                : parent.found.kind === "off" ? "Search by meaning is off."
+                                : parent.found.kind === "failed" ? "Search by meaning failed: " + parent.found.message : ""
+                            color: Theme.t3
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            visible: parent.matches.length > 0
+                            topPadding: 12
+                            leftPadding: 8
+                            bottomPadding: 2
+                            text: "By meaning"
+                            color: Theme.t3
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                        Repeater {
+                            model: parent.matches
+                            Rectangle {
+                                id: meaningRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: meaningColumn.implicitHeight + 8
+                                radius: 6
+                                color: modelData.threadId === session.chatId ? Theme.l2 : meaningHover.hovered ? Theme.l1 : "transparent"
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.title === "" ? "Untitled chat" : modelData.title
+                                HoverHandler { id: meaningHover }
+                                TapHandler { onTapped: session.openChat(meaningRow.modelData.threadId, meaningRow.modelData.sessionFile) }
+                                ColumnLayout {
+                                    id: meaningColumn
+                                    x: 8
+                                    y: 4
+                                    width: parent.width - 16
+                                    spacing: 1
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: meaningRow.modelData.title === "" ? "Untitled chat" : meaningRow.modelData.title
+                                        color: meaningHover.hovered ? Theme.t1 : Theme.t2
+                                        font.pixelSize: 13
+                                        elide: Text.ElideRight
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        textFormat: Text.StyledText
+                                        text: Meaning.styled(Meaning.snippet(meaningRow.modelData.passage, search.text))
+                                        color: Theme.t3
+                                        font.pixelSize: 11
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: meaningRow.modelData.folder.split("/").filter((part) => part !== "").pop() ?? meaningRow.modelData.folder
+                                        color: Theme.t3
+                                        font.pixelSize: 10
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -343,6 +448,75 @@ ApplicationWindow {
             Layout.bottomMargin: 8
             Layout.rightMargin: 8
             session: root.appSession
+        }
+
+        // The side panel (Workbench), beside the chat.
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 360
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            visible: root.sidePanel
+            radius: 10
+            color: Theme.panel
+            border.color: Theme.l2
+            Workbench {
+                id: workbench
+                anchors.fill: parent
+                anchors.margins: 1
+                session: root.appSession
+            }
+        }
+
+        // The side panel's opener along the window's right edge: one button per panel; a click shows the panel on it, or
+        // hides it when it shows that one already. Workbench's counts what waits on you there, amber, and lights up in
+        // the accent for news (`PanelRail.tsx`).
+        ColumnLayout {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 40
+            Layout.topMargin: 8
+            spacing: 4
+            ToolButton {
+                id: workbenchButton
+                readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 32
+                implicitHeight: 32
+                Accessible.name: lit === "waits" ? "Workbench, " + workbench.waitingCount + " waiting for you"
+                               : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
+                Accessible.checked: root.sidePanel
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name + "  Ctrl+Alt+B"
+                onClicked: root.sidePanel = !root.sidePanel
+                contentItem: Label {
+                    text: "☷"
+                    color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
+                         : root.sidePanel || workbenchButton.hovered ? Theme.t1 : Theme.t3
+                    font.pixelSize: 17
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle { radius: 8; color: root.sidePanel ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
+                Rectangle {
+                    visible: workbench.waitingCount > 0
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: -2
+                    width: Math.max(14, count.implicitWidth + 6)
+                    height: 14
+                    radius: 7
+                    color: Theme.warn
+                    Label {
+                        id: count
+                        anchors.centerIn: parent
+                        text: workbench.waitingCount
+                        color: Theme.page
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true }
         }
     }
 

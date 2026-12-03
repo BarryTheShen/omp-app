@@ -257,6 +257,9 @@ Rectangle {
                         case "shell": return shellRow
                         case "failure": return lineRow
                         case "notice": return lineRow
+                        case "custom": return customRow
+                        case "divider": return dividerRow
+                        case "marker": return dividerRow
                         default: return lineRow
                         }
                     }
@@ -480,6 +483,21 @@ Rectangle {
                     selectionColor: Theme.accentFill
                 }
             }
+            // Another person's prompt in a shared chat: who wrote it, beside it.
+            Label {
+                anchors.right: bubble.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: bubble.verticalCenter
+                visible: (r.row.from ?? "") !== ""
+                text: r.row.from ?? ""
+                color: Theme.t2
+                font.pixelSize: 11
+                leftPadding: 6
+                rightPadding: 6
+                topPadding: 2
+                bottomPadding: 2
+                background: Rectangle { radius: 4; color: Theme.l2 }
+            }
         }
     }
 
@@ -674,6 +692,140 @@ Rectangle {
             text: (r.row.kind === "failure" ? "⚠ " : "") + (r.row.text || "")
             color: r.row.kind === "failure" || r.row.level === "error" ? Theme.bad : Theme.t3
             font.pixelSize: 13
+        }
+    }
+
+    // One of omp's messages it shows, or a notice the app or a program put into the chat (`Note` and `JobNotice` of the
+    // web app's transcript): its heading (a kind not known shows its type as a chip), processes a launch ended, and its
+    // words; one longer than a short line starts folded to its heading and its first line, and a click opens it. A
+    // finished background job shows its rows, and folds out what it delivered.
+    Component {
+        id: customRow
+        ColumnLayout {
+            id: r
+            readonly property var row: parent ? parent.row : ({})
+            readonly property bool job: r.row.jobs !== undefined && r.row.jobs.length > 0
+            property bool open: false
+            width: parent ? parent.width : 0
+            spacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label {
+                    visible: r.row.chip !== ""
+                    text: r.row.chip
+                    color: Theme.t2
+                    font.pixelSize: 11
+                    font.family: Theme.mono
+                    leftPadding: 5
+                    rightPadding: 5
+                    background: Rectangle { radius: 3; color: Theme.l2 }
+                }
+                Label { visible: r.row.folds; text: r.open ? "▾" : "▸"; color: Theme.t3; font.pixelSize: 11 }
+                Label {
+                    visible: !r.job && (r.row.folds || r.row.chip === "")
+                    text: r.row.heading ?? ""
+                    color: Theme.t2
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !r.job && r.row.folds && !r.open
+                    text: r.row.start
+                    color: Theme.t3
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+                // A finished job's rows: what happened, its type and id, how long it ran.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: r.job
+                    spacing: 2
+                    Repeater {
+                        model: r.job ? r.row.jobs : []
+                        Label {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: (modelData.tone === "err" ? "✕ " : "✓ ") + modelData.text + "  [" + modelData.type + "]  " + modelData.jobId
+                                  + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
+                            color: modelData.tone === "err" ? Theme.bad : modelData.tone === "muted" ? Theme.t3 : Theme.t2
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+                TapHandler { enabled: r.row.folds; onTapped: r.open = !r.open }
+                HoverHandler { enabled: r.row.folds; cursorShape: Qt.PointingHandCursor }
+            }
+            Repeater {
+                model: r.row.rows ?? []
+                Label {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: (modelData.tone === "err" ? "✕ " : "✓ ") + modelData.text + "  " + modelData.name
+                          + (modelData.exit !== undefined ? "  (exit " + modelData.exit + ")" : "")
+                          + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
+                    color: modelData.tone === "err" ? Theme.bad : Theme.t2
+                    font.pixelSize: 12
+                }
+            }
+            TextEdit {
+                Layout.fillWidth: true
+                visible: !r.job && r.row.body !== "" && (!r.row.folds || r.open)
+                readOnly: true
+                selectByMouse: true
+                wrapMode: Text.Wrap
+                textFormat: TextEdit.MarkdownText
+                text: r.job ? "" : r.row.body
+                color: Theme.t2
+                font.pixelSize: 13
+                selectionColor: Theme.accentFill
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                visible: r.job && r.open && r.row.delivered !== ""
+                implicitHeight: delivered.implicitHeight + 16
+                radius: 6
+                color: Theme.codeBg
+                TextEdit {
+                    id: delivered
+                    x: 8
+                    y: 8
+                    width: parent.width - 16
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: Text.Wrap
+                    textFormat: TextEdit.PlainText
+                    text: r.row.delivered ?? ""
+                    color: Theme.t2
+                    font.family: Theme.mono
+                    font.pixelSize: 12
+                }
+            }
+        }
+    }
+
+    // A line across the transcript (compacted, a branch summary) or a small marker (the model or thinking level
+    // changed), as the web app's dividers and markers.
+    Component {
+        id: dividerRow
+        RowLayout {
+            id: r
+            readonly property var row: parent ? parent.row : ({})
+            width: parent ? parent.width : 0
+            spacing: 8
+            Rectangle { Layout.fillWidth: true; visible: r.row.kind === "divider"; implicitHeight: 1; color: Theme.l2 }
+            Label {
+                Layout.alignment: r.row.kind === "divider" ? Qt.AlignHCenter : Qt.AlignLeft
+                text: r.row.text
+                color: Theme.t3
+                font.pixelSize: 11
+                ToolTip.visible: (r.row.title ?? "") !== "" && dividerHover.hovered
+                ToolTip.text: r.row.title ?? ""
+                HoverHandler { id: dividerHover }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: r.row.kind === "divider" ? Theme.l2 : "transparent" }
         }
     }
 
