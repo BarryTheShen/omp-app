@@ -1074,13 +1074,7 @@ export function ThreadView({
           setText={setReply}
           onSend={send}
           busy={busy}
-          hint={
-            busy
-              ? "Sending…"
-              : summary.owner === null
-                ? "The main chat gets it"
-                : "Its chat gets it"
-          }
+          hint={busy ? "Sending…" : ""}
           images={{ list: replyImages, set: setReplyImages }}
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
           mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
