@@ -1,22 +1,17 @@
 /**
  * The right panel's tab bar, at its foot where the thumb is, as iOS's tab bars: the first `BAR_SLOTS` modules of the
- * person's order (icon over name, each at least 44 pt wide and 49 pt tall), then More with the rest. A tap opens a module
- * (a light tap felt); tapping the open one again takes it to its top. A long press lifts a module: dragged along the bar
- * it moves to the slot it is dropped on, dragged up off the bar it leaves it. A swipe along the bar goes to the module
- * beside, in the person's order. More holds every module: one held there is dragged onto a slot of the bar, or onto
- * another module to take its place.
+ * person's order (icon over name, each at least 44 pt wide and 49 pt tall), then More. A tap opens a module (a light
+ * tap felt); tapping the open one again takes it to its top. A swipe along the bar goes to the module beside, in the
+ * person's order. Holding a tab opens Edit.
+ *
+ * More shows the modules that are not in the bar, each once; a tap opens one. Its Edit is the one place the order
+ * changes, as iOS's own reorder screens: every module once, a row each, the first `BAR_SLOTS` under "In the bar" and
+ * the rest under "More"; a row dragged up or down takes the place it is let go at, across the line into or out of the
+ * bar. VoiceOver moves a row with its Move up and Move down actions.
  */
 import * as Haptics from "expo-haptics";
-import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  type LayoutChangeEvent,
-  type LayoutRectangle,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -29,20 +24,25 @@ import { Icon } from "./chrome";
 import {
   BAR_SLOTS,
   type DetailsTab,
+  EDIT_LABEL,
+  EDIT_ROW,
+  editIndexAt,
+  editTop,
   moveTab,
   neighbour,
-  placeDropped,
   tabOf,
-  takeOutOfBar,
 } from "./panelTabs";
 import { colors } from "./theme";
 
 /** How far a finger moves along the bar before it is a swipe to the next module, not a tap. */
 const SWIPE_X = 40;
-/** How far up a module held in the bar is dragged before it leaves the bar when let go. */
-const OFF_BAR_Y = 36;
-/** How long a module is held before it lifts to be dragged. */
-const LIFT_MS = 300;
+/** How long a tab is held before Edit opens. */
+const HOLD_MS = 400;
+/** How long a row takes to slide to its new place. */
+const SLIDE_MS = 150;
+
+/** More's sheet: shut, open on the modules past the bar, or open on Edit. */
+type MoreState = "shut" | "more" | "edit";
 
 export function PanelTabBar({
   order,
@@ -58,8 +58,7 @@ export function PanelTabBar({
   onAgain: () => void;
   onReorder: (order: readonly DetailsTab[]) => void;
 }) {
-  const [slot, setSlot] = useState(0);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<MoreState>("shut");
   const bar = order.slice(0, BAR_SLOTS);
   const inMore = !bar.includes(current);
   const step = (direction: -1 | 1): void => {
@@ -79,33 +78,15 @@ export function PanelTabBar({
     if (tab === current) onAgain();
     else onPick(tab);
   };
+  const edit = useCallback((): void => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setMore("edit");
+  }, []);
   return (
     <GestureDetector gesture={swipe}>
-      <View
-        style={styles.bar}
-        accessibilityRole="tablist"
-        onLayout={(event: LayoutChangeEvent) =>
-          setSlot(event.nativeEvent.layout.width / (BAR_SLOTS + 1))
-        }
-      >
-        {bar.map((id, index) => (
-          <BarTab
-            key={id}
-            id={id}
-            on={id === current}
-            index={index}
-            slot={slot}
-            onPress={() => pick(id)}
-            onDrop={(to) => {
-              if (to === index) return;
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onReorder(moveTab(order, id, to));
-            }}
-            onTakeOut={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onReorder(takeOutOfBar(order, id));
-            }}
-          />
+      <View style={styles.bar} accessibilityRole="tablist">
+        {bar.map((id) => (
+          <BarTab key={id} id={id} on={id === current} onPress={() => pick(id)} onHold={edit} />
         ))}
         <Pressable
           accessibilityRole="tab"
@@ -113,8 +94,10 @@ export function PanelTabBar({
           accessibilityState={{ selected: inMore }}
           onPress={() => {
             void Haptics.selectionAsync();
-            setMore(true);
+            setMore("more");
           }}
+          onLongPress={edit}
+          delayLongPress={HOLD_MS}
           style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
         >
           <Icon
@@ -127,12 +110,12 @@ export function PanelTabBar({
           </Text>
         </Pressable>
         <MoreSheet
-          open={more}
+          state={more}
           order={order}
           current={current}
-          onClose={() => setMore(false)}
+          onState={setMore}
           onPick={(tab) => {
-            setMore(false);
+            setMore("shut");
             pick(tab);
           }}
           onReorder={onReorder}
@@ -145,266 +128,126 @@ export function PanelTabBar({
 function BarTab({
   id,
   on,
-  index,
-  slot,
   onPress,
-  onDrop,
-  onTakeOut,
+  onHold,
 }: {
   id: DetailsTab;
   on: boolean;
-  index: number;
-  slot: number;
   onPress: () => void;
-  onDrop: (to: number) => void;
-  /** Dragged up off the bar and let go. */
-  onTakeOut: () => void;
+  /** Held: Edit opens. */
+  onHold: () => void;
 }) {
   const tab = tabOf(id);
-  const shiftX = useSharedValue(0);
-  const shiftY = useSharedValue(0);
-  const lifted = useSharedValue(0);
   const gesture = useMemo(() => {
     const tap = Gesture.Tap().onEnd((_event, done) => {
       if (done) runOnJS(onPress)();
     });
-    const drag = Gesture.Pan()
-      .activateAfterLongPress(LIFT_MS)
+    const hold = Gesture.LongPress()
+      .minDuration(HOLD_MS)
       .onStart(() => {
-        lifted.value = withTiming(1, { duration: 120 });
-        runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
-      })
-      .onChange((event) => {
-        shiftX.value = event.translationX;
-        shiftY.value = Math.min(0, event.translationY);
-      })
-      .onEnd((event) => {
-        shiftX.value = withTiming(0, { duration: 160 });
-        shiftY.value = withTiming(0, { duration: 160 });
-        lifted.value = withTiming(0, { duration: 160 });
-        if (event.translationY <= -OFF_BAR_Y) {
-          runOnJS(onTakeOut)();
-          return;
-        }
-        const to = slot > 0 ? Math.round(index + event.translationX / slot) : index;
-        runOnJS(onDrop)(Math.max(0, Math.min(BAR_SLOTS - 1, to)));
+        runOnJS(onHold)();
       });
-    return Gesture.Exclusive(drag, tap);
-  }, [index, slot, onPress, onDrop, onTakeOut, shiftX, shiftY, lifted]);
-  const moved = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: shiftX.value },
-      { translateY: shiftY.value },
-      { scale: 1 + lifted.value * 0.12 },
-    ],
-    // Up far enough to leave the bar: it fades, as what it does when let go.
-    opacity: shiftY.value <= -OFF_BAR_Y ? 0.45 : 1,
-    zIndex: lifted.value > 0 ? 1 : 0,
-  }));
+    return Gesture.Exclusive(hold, tap);
+  }, [onPress, onHold]);
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View
+      <View
         accessible
         accessibilityRole="tab"
         accessibilityLabel={tab.title}
-        accessibilityHint="Hold and drag along the bar to move it, or up to take it out"
+        accessibilityHint="Hold to change the bar"
         accessibilityState={{ selected: on }}
-        style={[styles.tab, moved]}
+        style={styles.tab}
       >
         <Icon name={tab.icon} size={20} color={on ? colors.accent : colors.muted} />
         <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1}>
           {tab.title}
         </Text>
-      </Animated.View>
+      </View>
     </GestureDetector>
   );
 }
 
-/** A place a held module can be dropped, in the sheet's own coordinates: a bar slot (`slot:N`) or a module (`tile:ID`). */
-interface Target {
-  key: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** The target under a point, or "" for none. */
-function hit(targets: readonly Target[], x: number, y: number): string {
-  "worklet";
-  for (const target of targets) {
-    if (x >= target.x && x <= target.x + target.w && y >= target.y && y <= target.y + target.h)
-      return target.key;
-  }
-  return "";
-}
-
-/** A held module's copy under the finger: where it is, its size, and how lifted it is. */
-interface Float {
-  x: SharedValue<number>;
-  y: SharedValue<number>;
-  w: SharedValue<number>;
-  h: SharedValue<number>;
-  lift: SharedValue<number>;
-  hover: SharedValue<string>;
-}
-
-/**
- * More: every module as a large tile with its name, and the bar below as its four slots. A tap opens a module; held, it
- * lifts and follows the finger: dropped on a slot it goes to that place in the bar, dropped on another module it takes
- * that module's place, dropped anywhere else nothing changes. What it would land on lights up.
- */
 function MoreSheet({
-  open,
+  state,
   order,
   current,
-  onClose,
+  onState,
   onPick,
   onReorder,
 }: {
-  open: boolean;
+  state: MoreState;
   order: readonly DetailsTab[];
   current: DetailsTab;
-  onClose: () => void;
+  onState: (state: MoreState) => void;
   onPick: (tab: DetailsTab) => void;
   onReorder: (order: readonly DetailsTab[]) => void;
 }) {
-  const bar = order.slice(0, BAR_SLOTS);
-  const [held, setHeld] = useState<DetailsTab | null>(null);
-  const [hover, setHover] = useState("");
-  // Where each target is: a tile or slot's box within its row, and where the grid and the bar sit in the sheet.
-  const boxes = useRef(new Map<string, LayoutRectangle>());
-  const gridAt = useRef({ x: 0, y: 0 });
-  const barAt = useRef({ x: 0, y: 0 });
-  const targets = useSharedValue<Target[]>([]);
-  const floatX = useSharedValue(0);
-  const floatY = useSharedValue(0);
-  const floatW = useSharedValue(0);
-  const floatH = useSharedValue(0);
-  const lift = useSharedValue(0);
-  const hoverKey = useSharedValue("");
-  // One object for the sheet's life: the tiles' gestures depend on it, and one remade while a module is held would end
-  // the drag.
-  const float: Float = useMemo(
-    () => ({ x: floatX, y: floatY, w: floatW, h: floatH, lift, hover: hoverKey }),
-    [floatX, floatY, floatW, floatH, lift, hoverKey],
-  );
-  const publish = useCallback((): void => {
-    const next: Target[] = [];
-    for (const [key, box] of boxes.current) {
-      const at = key.startsWith("slot:") ? barAt.current : gridAt.current;
-      next.push({ key, x: at.x + box.x, y: at.y + box.y, w: box.width, h: box.height });
-    }
-    targets.value = next;
-  }, [targets]);
-  const place = (key: string) => (event: LayoutChangeEvent) => {
-    boxes.current.set(key, event.nativeEvent.layout);
-    publish();
-  };
-  const lifted = useCallback((id: DetailsTab): void => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setHeld(id);
-  }, []);
-  const over = useCallback((key: string): void => {
-    if (key !== "") void Haptics.selectionAsync();
-    setHover(key);
-  }, []);
-  const dropped = useCallback(
-    (id: DetailsTab, key: string): void => {
-      setHeld(null);
-      setHover("");
-      const next = placeDropped(order, id, key === "" ? null : key);
-      if (next === order) return;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      onReorder(next);
-    },
-    [order, onReorder],
-  );
-  const copy = useAnimatedStyle(() => ({
-    left: float.x.value,
-    top: float.y.value,
-    width: float.w.value,
-    height: float.h.value,
-    opacity: float.lift.value,
-    transform: [{ scale: 1 + float.lift.value * 0.08 }],
-  }));
+  const editing = state === "edit";
+  const rest = order.slice(BAR_SLOTS);
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible={state !== "shut"}
+      transparent
+      animationType="fade"
+      onRequestClose={() => onState("shut")}
+    >
       {/* A modal is its own window: its gestures need a root of their own. */}
       <GestureHandlerRootView style={styles.root}>
-        {/* The dimmed backdrop closes More; it lies behind the sheet, not around it, so the modules stay reachable to
+        {/* The dimmed backdrop closes More; it lies behind the sheet, not around it, so the rows stay reachable to
             VoiceOver (a labelled button around them hides them). */}
         <View style={styles.scrim}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={onClose}
+            onPress={() => onState("shut")}
             accessibilityRole="button"
             accessibilityLabel="Close More"
           />
           <View style={styles.sheet}>
-            <Text style={styles.sheetTitle}>Modules</Text>
-            <Text style={styles.sheetHint}>
-              Tap to open · hold and drag onto the bar, or onto another to swap places
-            </Text>
-            <View
-              style={styles.grid}
-              onLayout={(event) => {
-                gridAt.current = { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y };
-                publish();
-              }}
-            >
-              {order.map((id) => (
-                <Tile
-                  key={id}
-                  id={id}
-                  on={id === current}
-                  inBar={bar.includes(id)}
-                  held={held === id}
-                  lit={hover === `tile:${id}` && held !== id}
-                  float={float}
-                  targets={targets}
-                  onLayout={place(`tile:${id}`)}
-                  onOpen={onPick}
-                  onLift={lifted}
-                  onOver={over}
-                  onDrop={dropped}
-                />
-              ))}
+            <View style={styles.head}>
+              <Text style={styles.sheetTitle} accessibilityRole="header">
+                {editing ? "Edit the bar" : "More"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={editing ? "Done" : "Edit the bar"}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onState(editing ? "more" : "edit");
+                }}
+                hitSlop={12}
+              >
+                <Text style={styles.headButton}>{editing ? "Done" : "Edit"}</Text>
+              </Pressable>
             </View>
-            <Text style={styles.barTitle}>In the bar</Text>
-            <View
-              style={styles.slots}
-              onLayout={(event) => {
-                barAt.current = { x: event.nativeEvent.layout.x, y: event.nativeEvent.layout.y };
-                publish();
-              }}
-            >
-              {bar.map((id, index) => {
-                const tab = tabOf(id);
-                const lit = hover === `slot:${index}`;
-                return (
-                  <View
-                    key={id}
-                    onLayout={place(`slot:${index}`)}
-                    accessibilityLabel={`Bar slot ${index + 1}: ${tab.title}`}
-                    style={[styles.slot, lit && styles.slotLit]}
-                  >
-                    <Icon name={tab.icon} size={18} color={lit ? colors.accent : colors.muted} />
-                    <Text style={[styles.label, lit && styles.labelOn]} numberOfLines={1}>
-                      {tab.title}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-            {held !== null ? (
-              <Animated.View pointerEvents="none" style={[styles.copy, copy]}>
-                <Icon name={tabOf(held).icon} size={24} color={colors.accent} />
-                <Text style={[styles.tileLabel, styles.labelOn]} numberOfLines={1}>
-                  {tabOf(held).title}
-                </Text>
-              </Animated.View>
-            ) : null}
+            {editing ? (
+              <EditList order={order} current={current} onReorder={onReorder} />
+            ) : (
+              <View style={styles.grid}>
+                {rest.map((id) => {
+                  const tab = tabOf(id);
+                  const on = id === current;
+                  return (
+                    <Pressable
+                      key={id}
+                      accessibilityRole="button"
+                      accessibilityLabel={tab.title}
+                      onPress={() => onPick(id)}
+                      style={({ pressed }) => [
+                        styles.tile,
+                        on && styles.tileOn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Icon name={tab.icon} size={24} color={on ? colors.accent : colors.text} />
+                      <Text style={[styles.tileLabel, on && styles.labelOn]} numberOfLines={1}>
+                        {tab.title}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </View>
         </View>
       </GestureHandlerRootView>
@@ -412,95 +255,136 @@ function MoreSheet({
   );
 }
 
-/** One module in More: a tap opens it; held, its copy follows the finger and it waits, faded, where it was. */
-function Tile({
+/** Edit: every module once, a row each, under "In the bar" and "More"; rows are dragged to their new places. */
+function EditList({
+  order,
+  current,
+  onReorder,
+}: {
+  order: readonly DetailsTab[];
+  current: DetailsTab;
+  onReorder: (order: readonly DetailsTab[]) => void;
+}) {
+  // The order as the rows show it while one is dragged (the others slide aside); the person's order once let go.
+  const places = useSharedValue<readonly DetailsTab[]>(order);
+  useEffect(() => {
+    places.value = order;
+  }, [order, places]);
+  const dropped = useCallback(
+    (next: readonly DetailsTab[]): void => {
+      if (next.every((id, index) => order[index] === id)) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onReorder(next);
+    },
+    [order, onReorder],
+  );
+  const passed = useCallback((): void => {
+    void Haptics.selectionAsync();
+  }, []);
+  return (
+    <View style={{ height: editTop(order.length) }}>
+      <Text style={[styles.editLabel, { top: 0 }]}>In the bar</Text>
+      <Text style={[styles.editLabel, { top: editTop(BAR_SLOTS - 1) + EDIT_ROW }]}>More</Text>
+      {order.map((id, index) => (
+        <EditRow
+          key={id}
+          id={id}
+          index={index}
+          count={order.length}
+          on={id === current}
+          places={places}
+          onPassed={passed}
+          onDropped={dropped}
+          onMove={(to) => onReorder(moveTab(order, id, to))}
+        />
+      ))}
+    </View>
+  );
+}
+
+function EditRow({
   id,
+  index,
+  count,
   on,
-  inBar,
-  held,
-  lit,
-  float,
-  targets,
-  onLayout,
-  onOpen,
-  onLift,
-  onOver,
-  onDrop,
+  places,
+  onPassed,
+  onDropped,
+  onMove,
 }: {
   id: DetailsTab;
+  index: number;
+  count: number;
   on: boolean;
-  inBar: boolean;
-  held: boolean;
-  lit: boolean;
-  float: Float;
-  targets: SharedValue<Target[]>;
-  onLayout: (event: LayoutChangeEvent) => void;
-  onOpen: (id: DetailsTab) => void;
-  onLift: (id: DetailsTab) => void;
-  onOver: (key: string) => void;
-  onDrop: (id: DetailsTab, key: string) => void;
+  places: SharedValue<readonly DetailsTab[]>;
+  /** The dragged row took another place. */
+  onPassed: () => void;
+  /** Let go: the order as the rows show it. */
+  onDropped: (order: readonly DetailsTab[]) => void;
+  /** VoiceOver's Move up / Move down: to place `to`. */
+  onMove: (to: number) => void;
 }) {
   const tab = tabOf(id);
-  // Where the held copy started (this tile's box in the sheet).
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
-  const gesture = useMemo(() => {
-    const tap = Gesture.Tap().onEnd((_event, done) => {
-      if (done) runOnJS(onOpen)(id);
-    });
-    const drag = Gesture.Pan()
-      .activateAfterLongPress(LIFT_MS)
-      .onStart(() => {
-        const box = targets.value.find((target) => target.key === `tile:${id}`);
-        if (box === undefined) return;
-        startX.value = box.x;
-        startY.value = box.y;
-        float.x.value = box.x;
-        float.y.value = box.y;
-        float.w.value = box.w;
-        float.h.value = box.h;
-        float.hover.value = "";
-        float.lift.value = withTiming(1, { duration: 120 });
-        runOnJS(onLift)(id);
-      })
-      .onChange((event) => {
-        float.x.value = startX.value + event.translationX;
-        float.y.value = startY.value + event.translationY;
-        const key = hit(
-          targets.value,
-          float.x.value + float.w.value / 2,
-          float.y.value + float.h.value / 2,
-        );
-        const found = key === `tile:${id}` ? "" : key;
-        if (found !== float.hover.value) {
-          float.hover.value = found;
-          runOnJS(onOver)(found);
-        }
-      })
-      .onEnd(() => {
-        float.lift.value = withTiming(0, { duration: 120 });
-        runOnJS(onDrop)(id, float.hover.value);
-      });
-    return Gesture.Exclusive(drag, tap);
-  }, [id, float, targets, startX, startY, onOpen, onLift, onOver, onDrop]);
+  const dragging = useSharedValue(false);
+  const top = useSharedValue(editTop(index));
+  const start = useSharedValue(0);
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        // The sheet does not scroll: a move up or down is this row's drag from its first points.
+        .activeOffsetY([-4, 4])
+        .onStart(() => {
+          start.value = editTop(places.value.indexOf(id));
+          top.value = start.value;
+          dragging.value = true;
+          runOnJS(onPassed)();
+        })
+        .onChange((event) => {
+          top.value = start.value + event.translationY;
+          const to = editIndexAt(top.value + EDIT_ROW / 2, count);
+          if (to !== places.value.indexOf(id)) {
+            places.value = moveTab(places.value, id, to);
+            runOnJS(onPassed)();
+          }
+        })
+        .onFinalize(() => {
+          if (!dragging.value) return;
+          dragging.value = false;
+          runOnJS(onDropped)(places.value);
+        }),
+    [id, count, places, dragging, top, start, onPassed, onDropped],
+  );
+  const moved = useAnimatedStyle(() => {
+    const at = places.value.indexOf(id);
+    return {
+      top: dragging.value ? top.value : withTiming(editTop(at), { duration: SLIDE_MS }),
+      zIndex: dragging.value ? 2 : 1,
+      transform: [{ scale: dragging.value ? 1.03 : 1 }],
+      shadowOpacity: dragging.value ? 0.35 : 0,
+    };
+  });
+  const where = index < BAR_SLOTS ? `in the bar, place ${index + 1}` : "in More";
   return (
     <GestureDetector gesture={gesture}>
-      <View
-        onLayout={onLayout}
+      <Animated.View
         accessible
-        accessibilityRole="button"
-        accessibilityLabel={tab.title}
-        accessibilityHint={
-          inBar ? "In the bar. Hold and drag to move it" : "Hold and drag it onto the bar"
-        }
-        style={[styles.tile, on && styles.tileOn, lit && styles.tileLit, held && styles.tileHeld]}
+        accessibilityLabel={`${tab.title}, ${where}`}
+        accessibilityActions={[
+          ...(index > 0 ? [{ name: "moveUp", label: "Move up" }] : []),
+          ...(index < count - 1 ? [{ name: "moveDown", label: "Move down" }] : []),
+        ]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "moveUp") onMove(index - 1);
+          if (event.nativeEvent.actionName === "moveDown") onMove(index + 1);
+        }}
+        style={[styles.row, moved]}
       >
-        <Icon name={tab.icon} size={24} color={on ? colors.accent : colors.text} />
-        <Text style={[styles.tileLabel, on && styles.labelOn]} numberOfLines={1}>
+        <Icon name={tab.icon} size={20} color={on ? colors.accent : colors.text} />
+        <Text style={[styles.rowLabel, on && styles.labelOn]} numberOfLines={1}>
           {tab.title}
         </Text>
-        {inBar ? <View style={styles.pinDot} /> : null}
-      </View>
+        <Icon name="line.3.horizontal" size={18} color={colors.muted} />
+      </Animated.View>
     </GestureDetector>
   );
 }
@@ -533,10 +417,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: 16,
     paddingBottom: 40,
-    gap: 6,
+    gap: 12,
   },
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sheetTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  sheetHint: { color: colors.muted, fontSize: 13, marginBottom: 8 },
+  headButton: { color: colors.accent, fontSize: 17, fontWeight: "500" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: {
     width: "30%",
@@ -550,49 +435,31 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   tileOn: { borderColor: colors.accent },
-  tileLit: { borderColor: colors.accent, borderWidth: 2, backgroundColor: colors.surface },
-  tileHeld: { opacity: 0.3 },
   tileLabel: { color: colors.text, fontSize: 13 },
-  pinDot: {
+  editLabel: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.accent,
+    left: 4,
+    height: EDIT_LABEL,
+    lineHeight: EDIT_LABEL,
+    color: colors.muted,
+    fontSize: 13,
   },
-  barTitle: { color: colors.muted, fontSize: 13, marginTop: 14 },
-  slots: { flexDirection: "row", gap: 8 },
-  slot: {
-    flex: 1,
-    minHeight: 58,
+  row: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: EDIT_ROW - 6,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 3,
+    gap: 12,
+    paddingHorizontal: 14,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderStyle: "dashed",
-  },
-  slotLit: {
-    borderColor: colors.accent,
-    borderWidth: 2,
-    borderStyle: "solid",
     backgroundColor: colors.surface,
-  },
-  copy: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    backgroundColor: colors.background,
     shadowColor: "#000",
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
+  rowLabel: { flex: 1, color: colors.text, fontSize: 15 },
 });

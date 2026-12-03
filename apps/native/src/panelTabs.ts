@@ -65,6 +65,7 @@ export function moveTab(
   id: DetailsTab,
   to: number,
 ): readonly DetailsTab[] {
+  "worklet";
   const rest = order.filter((tab) => tab !== id);
   if (rest.length === order.length) return order;
   const at = Math.max(0, Math.min(rest.length, to));
@@ -72,33 +73,30 @@ export function moveTab(
 }
 
 /**
- * Where a module dragged in More goes: dropped on one of the bar's slots (`slot:N`), to that place in the bar; dropped
- * on another module (`tile:ID`), to that module's place in the order (out of the bar when that module is in More);
- * dropped anywhere else (`null`), nowhere.
+ * Edit's list (More → Edit): every module once, in the order, a row each; "In the bar" above the first and "More"
+ * above the first past the bar, each label taking `EDIT_LABEL`.
  */
-export function placeDropped(
-  order: readonly DetailsTab[],
-  id: DetailsTab,
-  target: string | null,
-): readonly DetailsTab[] {
-  if (target === null) return order;
-  if (target.startsWith("slot:")) {
-    const slot = Number(target.slice(5));
-    return Number.isInteger(slot) && slot >= 0 && slot < BAR_SLOTS
-      ? moveTab(order, id, slot)
-      : order;
-  }
-  if (target.startsWith("tile:")) {
-    const other = target.slice(5);
-    const at = order.findIndex((tab) => tab === other);
-    return at < 0 || other === id ? order : moveTab(order, id, at);
-  }
-  return order;
+export const EDIT_ROW = 52;
+export const EDIT_LABEL = 32;
+
+/** Where row `index` of Edit's list starts. */
+export function editTop(index: number): number {
+  "worklet";
+  return EDIT_LABEL + index * EDIT_ROW + (index >= BAR_SLOTS ? EDIT_LABEL : 0);
 }
 
-/** A module dragged up off the bar: out of it, the first of More; the next module of the order takes its slot. */
-export function takeOutOfBar(order: readonly DetailsTab[], id: DetailsTab): readonly DetailsTab[] {
-  return order.indexOf(id) < BAR_SLOTS ? moveTab(order, id, BAR_SLOTS) : order;
+/**
+ * The place a row dragged with its middle at `middle` takes in Edit's list of `count` rows: the row it is over; over
+ * the "More" label, the bar's last place in its upper half and More's first in its lower half.
+ */
+export function editIndexAt(middle: number, count: number): number {
+  "worklet";
+  const barEnd = editTop(BAR_SLOTS - 1) + EDIT_ROW;
+  const index =
+    middle < barEnd + EDIT_LABEL / 2
+      ? Math.min(BAR_SLOTS - 1, Math.floor((middle - EDIT_LABEL) / EDIT_ROW))
+      : Math.max(BAR_SLOTS, BAR_SLOTS + Math.floor((middle - editTop(BAR_SLOTS)) / EDIT_ROW));
+  return Math.max(0, Math.min(count - 1, index));
 }
 
 /** The module `step` places from `id` in the order (a swipe on the bar), or null past either end. */

@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   BAR_SLOTS,
+  EDIT_LABEL,
+  EDIT_ROW,
+  editIndexAt,
+  editTop,
   moveTab,
   neighbour,
   normalizeOrder,
   PANEL_TABS,
-  placeDropped,
-  takeOutOfBar,
 } from "../src/panelTabs";
 
 const all = PANEL_TABS.map((tab) => tab.id);
@@ -33,45 +35,26 @@ describe("the right panel's tab order", () => {
     expect(neighbour(order, order.at(-1) ?? "access", 1)).toBeNull();
   });
 
-  test("a module dropped on a bar slot goes to that place in the bar; on another module, to that one's place", () => {
-    // progress, workbench, agents, files | jobs, usage, …
-    expect(placeDropped(all, "usage", "slot:1").slice(0, BAR_SLOTS)).toEqual([
-      "progress",
-      "usage",
-      "workbench",
-      "agents",
-    ]);
-    expect(placeDropped(all, "files", "slot:0").slice(0, BAR_SLOTS)).toEqual([
-      "files",
-      "progress",
-      "workbench",
-      "agents",
-    ]);
-    // Onto a module in More: it takes that place, so a bar module dropped there leaves the bar.
-    const out = placeDropped(all, "workbench", "tile:usage");
-    expect(out.indexOf("workbench")).toBe(all.indexOf("usage"));
-    expect(out.slice(0, BAR_SLOTS)).not.toContain("workbench");
-    // Onto a module in the bar: it comes in at that place.
-    expect(placeDropped(all, "browser", "tile:agents").slice(0, BAR_SLOTS)).toEqual([
-      "progress",
-      "workbench",
-      "browser",
-      "agents",
-    ]);
+  test("Edit's rows stack under 'In the bar', with the 'More' label's room before the first past the bar", () => {
+    expect(editTop(0)).toBe(EDIT_LABEL);
+    expect(editTop(1) - editTop(0)).toBe(EDIT_ROW);
+    expect(editTop(BAR_SLOTS) - editTop(BAR_SLOTS - 1)).toBe(EDIT_ROW + EDIT_LABEL);
+    expect(editTop(BAR_SLOTS + 1) - editTop(BAR_SLOTS)).toBe(EDIT_ROW);
   });
 
-  test("a module dropped on itself, outside every target, or on a target that is not one changes nothing", () => {
-    expect(placeDropped(all, "files", "tile:files")).toBe(all);
-    expect(placeDropped(all, "files", null)).toBe(all);
-    expect(placeDropped(all, "files", "slot:9")).toBe(all);
-    expect(placeDropped(all, "files", "tile:gone")).toBe(all);
-    expect(placeDropped(all, "files", "elsewhere")).toBe(all);
+  test("a row dragged over another row takes its place, every place of the list", () => {
+    for (let index = 0; index < all.length; index++)
+      expect(editIndexAt(editTop(index) + EDIT_ROW / 2, all.length)).toBe(index);
   });
 
-  test("a module dragged off the bar leaves it, first in More, and the next one fills its slot", () => {
-    const out = takeOutOfBar(all, "workbench");
-    expect(out.slice(0, BAR_SLOTS)).toEqual(["progress", "agents", "files", "jobs"]);
-    expect(out[BAR_SLOTS]).toBe("workbench");
-    expect(takeOutOfBar(all, "browser")).toBe(all);
+  test("over the 'More' label, the upper half is the bar's last place and the lower half More's first", () => {
+    const label = editTop(BAR_SLOTS - 1) + EDIT_ROW;
+    expect(editIndexAt(label + 2, all.length)).toBe(BAR_SLOTS - 1);
+    expect(editIndexAt(label + EDIT_LABEL - 2, all.length)).toBe(BAR_SLOTS);
+  });
+
+  test("a row dragged past either end of the list takes the first or the last place", () => {
+    expect(editIndexAt(-200, all.length)).toBe(0);
+    expect(editIndexAt(editTop(all.length) + 500, all.length)).toBe(all.length - 1);
   });
 });
