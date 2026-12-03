@@ -116,6 +116,16 @@ export function reportWith(next: AppClient): void {
   flush();
 }
 
+/**
+ * The app restarts itself (Restart to update): its run ends in front on purpose, so the next launch reports no crash.
+ * Written at once, before the restart ends the run.
+ */
+export function restarting(why: string): void {
+  recorder.running = false;
+  crumb(`restart: ${why}`);
+  save();
+}
+
 /** Reads the last run's recording, then watches this one. Runs once, before the first screen. */
 function start(): void {
   let last: Recorder | null = null;

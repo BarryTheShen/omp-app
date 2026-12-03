@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { UpdateSource } from "../../../modules/update-source";
 import { Button, kit } from "../../dashboard/kit";
+import { restarting } from "../../diagnostics";
 import { Section } from "../../UsageTab";
 import { failureWords, timeOf } from "./kit";
 
@@ -55,7 +56,10 @@ export function BundlePart() {
               <Button
                 label="Restart to update"
                 primary
-                onPress={() => void Updates.reloadAsync()}
+                onPress={() => {
+                  restarting("update");
+                  void Updates.reloadAsync();
+                }}
               />
             </>
           ) : (
