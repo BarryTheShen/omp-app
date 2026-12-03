@@ -14,6 +14,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { BriefingPart } from "./dashboard/BriefingPart";
 import { ChatsPart } from "./dashboard/ChatsPart";
 import { OverviewPart } from "./dashboard/OverviewPart";
 import { QuestionsPart } from "./dashboard/QuestionsPart";
@@ -82,7 +83,20 @@ export function DashboardScreen({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
         >
-          {part === "Overview" ? <OverviewPart client={client} running={running} /> : null}
+          {part === "Overview" ? (
+            <>
+              <BriefingPart
+                list={list}
+                onOpenThread={(thread) =>
+                  onOpenThread(
+                    thread,
+                    list?.chats?.find((each) => each.threadId === thread.owner)?.folder ?? null,
+                  )
+                }
+              />
+              <OverviewPart client={client} running={running} />
+            </>
+          ) : null}
           {part === "Questions" ? (
             <QuestionsPart client={client} onOpenChat={onOpenChat} onOpenFile={onOpenFile} />
           ) : null}

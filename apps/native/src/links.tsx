@@ -62,3 +62,26 @@ export function LinkPlace({
   );
   return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
 }
+
+/** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
+const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+
+/** Inside this, a thread's link opens the thread (`onOpenThread`); any other link is followed as around it. */
+export function ThreadLinks({
+  onOpenThread,
+  children,
+}: {
+  onOpenThread: (id: string) => void;
+  children: ReactNode;
+}) {
+  const around = useFollowLink();
+  const follow = useMemo<Follow>(
+    () => (href) => {
+      const thread = THREAD_LINK.exec(href.trim());
+      if (thread?.[1] !== undefined) onOpenThread(thread[1]);
+      else around(href);
+    },
+    [around, onOpenThread],
+  );
+  return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
+}
