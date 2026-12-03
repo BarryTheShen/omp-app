@@ -349,10 +349,19 @@ export function Navigator({
     }
   }, [current, loaded, rows, folder, seen]);
 
+  // The chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
+  // opened from the list's "Running in other folders", is in neither of the first two until its folder is read).
+  const shownId = current?.threadId ?? null;
   const row =
-    current?.threadId == null ? undefined : list.rows.find((each) => each.id === current.threadId);
+    shownId === null
+      ? undefined
+      : [...list.rows, ...list.elsewhere].find((each) => each.id === shownId);
+  const runningTitle =
+    shownId === null ? null : (running.find((each) => each.threadId === shownId)?.title ?? null);
   const title =
-    row?.title ?? (current === null || current.key.startsWith("new-") ? "New chat" : "Chat");
+    row?.title ??
+    runningTitle ??
+    (current === null || current.key.startsWith("new-") ? "New chat" : "Chat");
 
   const strip = (children: ReactNode) => (
     <View style={styles.app}>
