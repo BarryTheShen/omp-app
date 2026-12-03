@@ -226,7 +226,9 @@ export function ThreadBox({
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.box}>
         <TextInput
           ref={field}
-          style={styles.input}
+          // Empty, one line high: left to iOS, a multi-line field can keep a grown height after its text is gone (an
+          // empty reply box four lines tall, 2026-12-03); with text, it grows with it as before.
+          style={[styles.input, text === "" && styles.inputEmpty]}
           value={text}
           onChangeText={(next) => {
             const kept = keptEdit(latestText.current, next, taken.keys());
@@ -341,6 +343,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 6,
   },
+  inputEmpty: { height: 33 },
   send: {
     width: 30,
     height: 30,
