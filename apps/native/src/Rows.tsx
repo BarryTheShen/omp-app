@@ -104,7 +104,15 @@ const markdownStyle: MarkdownStyle = {
     gapWidth: 8,
     itemSpacing: 4,
   },
-  code: { color: colors.text, backgroundColor: colors.surface, fontSize: 14 },
+  // Inline code as the web's (`.tr-md code`, `.tr-md :not(pre) > code`): the theme's string colour on the card colour,
+  // a hairline of its border colour, monospace at 0.86 of the prose.
+  code: {
+    color: webLook()["--syn-string"] ?? colors.accent,
+    backgroundColor: colors.surface,
+    borderColor: webLook()["--border"] ?? colors.border,
+    fontFamily: "Menlo",
+    fontSize: 14.5,
+  },
   codeBlock: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
