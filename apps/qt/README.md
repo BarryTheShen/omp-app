@@ -1,0 +1,39 @@
+# The Qt desktop app
+
+`omp-desktop`, "omp app (Qt)": the omp app as a native Qt 6 window for Linux, written in Rust (cxx-qt) and QML. Like
+the iPhone app it is a client: it pairs with an omp app server and talks to it over the same WebSocket ports as the web
+app. On a computer with the `omp-app` package, the pairing screen also offers **Use this computer's server**, which
+starts that server and pairs with it by itself.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `core/` | `omp-core`, the Rust library with no Qt in it: the connection, pairing, the ports' calls and the chat's rows. |
+| `src/` | The Qt side: `session.rs` exposes the core to QML; drafts, attachments, the clipboard and agent access. |
+| `qml/` | The window. The `.mjs` files hold the logic the QML calls, kept apart so it can be tested without Qt. |
+| `cpp/` | The clipboard, in C++. |
+| `packaging/` | `build-deb.sh` and the desktop entry. |
+
+## Building
+
+The package is built in a clean Ubuntu 26.04 container, the distribution it targets, against the system's Qt 6:
+
+```sh
+docker run --rm -v <apps/qt>:/src -v <cargo cache>:/cargo -v <out>:/out ubuntu:26.04 \
+  bash /src/packaging/build-deb.sh <version>
+```
+
+The version given is the package's; the app compares it with a newer release's to update itself.
+
+## Checks
+
+- `cargo test` in `core/`: the core's tests (`core/tests/`). Their fixtures (`core/tests/fixtures/*.json`) are made by
+  the `.ts` beside each from the web app's own code, so the Rust core is held to what the web app shows for the same
+  chat. `live.rs` and `live_chat.rs` run against a real server only with `OMP_LIVE_ORIGIN` and `OMP_LIVE_CODE` (a code
+  from `omp-app pair`) set, and are skipped otherwise.
+- `bun test tools/` here: the QML's `.mjs` logic and the themes.
+- `tests/ui/`: the built `.deb` on a clean Ubuntu 26.04 in a container, each script's header giving its `docker run`
+  line. `pair-and-list.sh` pairs with a throwaway server on its fake model, sends a message and follows the reply, and
+  checks the chat list after a restart; `local-server.sh` checks **Use this computer's server**. Both write
+  screenshots to the folder given.
