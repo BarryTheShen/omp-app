@@ -16,7 +16,13 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { APP_RELEASES, AppFailure, type AppUpdates, AppVersion } from "@omp-app/contracts";
+import {
+  APP_RELEASES,
+  AppFailure,
+  type AppUpdateProgress,
+  type AppUpdates,
+  AppVersion,
+} from "@omp-app/contracts";
 import { z } from "zod";
 
 const LATEST = "https://api.github.com/repos/BarryTheShen/omp-app/releases/latest";
@@ -109,6 +115,9 @@ export class AppUpdater {
   #checkProblem: string | null = null;
   #checking: Promise<void> | null = null;
   #job: Job | null = null;
+  /** The package's bytes received so far by the update under way, and how many it has (null: the download did not say). */
+  #received = 0;
+  #total: number | null = null;
   #last: AppUpdates["last"] = null;
   readonly #ready: Promise<void>;
 
@@ -165,6 +174,17 @@ export class AppUpdater {
       install: await this.#install(),
       job: this.#job,
       last: this.#last,
+    };
+  }
+
+  /** How far the update this server started has gone, for a progress bar; null when it started none. */
+  progress(): AppUpdateProgress | null {
+    if (this.#job === null) return null;
+    return {
+      version: this.#job.version,
+      step: this.#job.step,
+      received: this.#received,
+      total: this.#total,
     };
   }
 
@@ -270,6 +290,8 @@ export class AppUpdater {
       throw new AppFailure({ code: "permission", message: install.reason, retryable: false });
     }
     this.#job = { version, step: "downloading", at: this.#now().toISOString() };
+    this.#received = 0;
+    this.#total = null;
     void this.#installRelease(version).catch((failure: unknown) => {
       this.#job = {
         version,
@@ -287,6 +309,21 @@ export class AppUpdater {
     return Buffer.from(await answer.arrayBuffer());
   }
 
+  /** The package, counted as it arrives (`progress`). */
+  async #downloadCounted(url: string): Promise<Buffer> {
+    const answer = await this.#fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+    const length = Number(answer.headers.get("content-length"));
+    this.#total = Number.isInteger(length) && length > 0 ? length : null;
+    if (answer.body === null) return Buffer.alloc(0);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of answer.body) {
+      chunks.push(chunk);
+      this.#received += chunk.byteLength;
+    }
+    return Buffer.concat(chunks);
+  }
+
   async #installRelease(version: string): Promise<void> {
     const { dir, installed } = this.#options;
     const name = `omp-app_${version}_amd64.deb`;
@@ -300,7 +337,7 @@ export class AppUpdater {
       .find((fields) => fields[1] === name)?.[0];
     if (expected === undefined)
       throw new Error(`The release ${version} lists no checksum for ${name}.`);
-    const deb = await this.#download(`${APP_RELEASES}/download/v${version}/${name}`);
+    const deb = await this.#downloadCounted(`${APP_RELEASES}/download/v${version}/${name}`);
     const actual = createHash("sha256").update(deb).digest("hex");
     if (actual !== expected.toLowerCase()) {
       throw new Error(

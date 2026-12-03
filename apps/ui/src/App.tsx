@@ -76,6 +76,7 @@ import { registerWorker, useNotificationOpens } from "./push/push";
 import { SecretNotice } from "./secrets/SecretNotice";
 import { loadSettingsData } from "./settings/data";
 import type { SettingsPlace } from "./settings/SettingsPage";
+import { UpdatePopup } from "./settings/UpdatePopup";
 import { interviewPrompt } from "./setup/proposal";
 import { SetupHost } from "./setup/SetupHost";
 import { ListEdge } from "./sidebar/ListEdge";
@@ -689,6 +690,7 @@ function Shell({
       <LinkEngine client={client}>
         <OpenImageContext value={openResultImage}>
           <ConnectionBanner client={client} onChangeServer={showServers} />
+          <UpdatePopup client={client} />
           <RequestPrompt client={client} />
           <SecretNotice client={client} />
           <Sidebar

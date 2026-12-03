@@ -125,7 +125,7 @@ To give the service environment variables, such as the address for other devices
 
 ## How do I update it?
 
-**From inside the app.** Settings → App → omp-app says when a newer release is out (a dot on the Settings button says so too) and when the server last looked; **Look for a newer release** looks now.
+**From inside the app.** When a newer release is out, a card says so at the corner of the app (at the top on a phone), with **Update** when this server can install it itself and **Later**, which hides it until the page loads again; after Update it shows the download with a progress bar, then the install. In the desktop window the same card offers **Update this app** for the window's own package. Settings → App → omp-app says the same (a dot on the Settings button too) and when the server last looked; **Look for a newer release** looks now.
 
 - **Update server** downloads the release's `omp-app` package, checks it against the release's `SHA256SUMS`, installs it and restarts the server; open pages reload into the new release. It is offered where the server is the installed package running as the `omp-app` user service and `sudo` needs no password; elsewhere the section says why and shows the command to run. After an update, **Go back** installs the release before it.
 - **Update this app**, in the desktop window, installs a newer desktop window the same way, asking your password (Linux only).
