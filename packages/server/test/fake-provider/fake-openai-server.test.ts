@@ -8,12 +8,21 @@ const SCRATCH = path.resolve(import.meta.dir, "../../../../.data");
 const decoder = new TextDecoder();
 
 interface Turn {
-  readonly role: "user" | "assistant";
+  readonly role: "user" | "assistant" | "tool";
   readonly content: string;
+  readonly tool_call_id?: string;
+  readonly tool_calls?: readonly unknown[];
 }
 
 interface SseChunk {
-  readonly choices: readonly { readonly delta: { readonly content?: string } }[];
+  readonly choices: readonly {
+    readonly delta: {
+      readonly content?: string;
+      readonly tool_calls?: readonly {
+        readonly function?: { readonly name?: string; readonly arguments?: string };
+      }[];
+    };
+  }[];
 }
 
 /** Resolves with the port the server prints once it is listening. */
@@ -68,6 +77,24 @@ function contentPieces(events: string): string[] {
   return pieces;
 }
 
+/** The tool calls a streamed completion makes: each one's name and its arguments as they arrived. */
+function toolCalls(events: string): { name: string; args: string }[] {
+  const calls: { name: string; args: string }[] = [];
+  for (const event of events.split("\n\n")) {
+    if (!event.startsWith("data: ") || event === "data: [DONE]") continue;
+    const chunk: SseChunk = JSON.parse(event.slice("data: ".length));
+    for (const choice of chunk.choices) {
+      for (const call of choice.delta.tool_calls ?? []) {
+        if (call.function?.name !== undefined) calls.push({ name: call.function.name, args: "" });
+        const last = calls.at(-1);
+        if (last !== undefined && call.function?.arguments !== undefined)
+          last.args += call.function.arguments;
+      }
+    }
+  }
+  return calls;
+}
+
 describe("fake OpenAI server", () => {
   test("a stream_code reply arrives as several content deltas that make up one fenced block", () =>
     withFakeServer(async (port) => {
@@ -106,5 +133,31 @@ describe("fake OpenAI server", () => {
         ]),
       );
       expect(pieces).toHaveLength(1);
+    }));
+
+  test("slow_then_ask runs a slow step first, then asks in the same turn, then ends it", () =>
+    withFakeServer(async (port) => {
+      const user: Turn = { role: "user", content: "slow_then_ask 3" };
+      const first = toolCalls(await complete(port, [user]));
+      expect(first.map((call) => call.name)).toEqual(["bash"]);
+      expect(JSON.parse(first[0]?.args ?? "{}").command).toBe("sleep 3; echo slow-step-done");
+      const call = {
+        id: "c1",
+        type: "function",
+        function: { name: "bash", arguments: first[0]?.args },
+      };
+      const afterStep: Turn[] = [
+        user,
+        { role: "assistant", content: "", tool_calls: [call] },
+        { role: "tool", tool_call_id: "c1", content: "slow-step-done" },
+      ];
+      expect(toolCalls(await complete(port, afterStep)).map((each) => each.name)).toEqual(["ask"]);
+      const ask = { id: "c2", type: "function", function: { name: "ask", arguments: "{}" } };
+      const afterAsk: Turn[] = [
+        ...afterStep,
+        { role: "assistant", content: "", tool_calls: [ask] },
+        { role: "tool", tool_call_id: "c2", content: '{"db":"SQLite"}' },
+      ];
+      expect(contentPieces(await complete(port, afterAsk)).join("")).toBe("Asked and answered.");
     }));
 });

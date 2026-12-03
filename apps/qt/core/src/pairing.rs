@@ -120,6 +120,27 @@ impl Pairing {
     pub async fn claim(&self, request_id: &str) -> Result<Claimed, PairingError> {
         self.post("/pair/claim", &Claim { request_id, keep: "host" }).await
     }
+
+    /// A one-time code made with the launch token, on the server's own computer only (`omp-app pair`'s way): this app
+    /// pairs with its own computer's server by itself.
+    pub async fn new_code(&self, token: &str) -> Result<String, PairingError> {
+        let response = self
+            .http
+            .post(format!("{}/pair/new-code", self.origin))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|_| PairingError::Unreachable)?;
+        let status = response.status();
+        let text = response.text().await.map_err(|_| PairingError::Unreachable)?;
+        let made: NewCode = answer(status.as_u16(), status.is_success(), &text)?;
+        Ok(made.code)
+    }
+}
+
+#[derive(Deserialize)]
+struct NewCode {
+    code: String,
 }
 
 /// A route's answer: its value, the server's own words for a refusal, or that the answer is of no known shape.

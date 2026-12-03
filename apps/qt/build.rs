@@ -15,12 +15,19 @@ fn main() {
         QmlFile::from("qml/PanelButton.qml"),
         QmlFile::from("qml/RoundSend.qml"),
         QmlFile::from("qml/LinkLabel.qml"),
+        QmlFile::from("qml/PairingPrompt.qml"),
+        QmlFile::from("qml/AccessPanel.qml"),
         QmlFile::from("qml/asks.mjs"),
         QmlFile::from("qml/threads.mjs"),
         QmlFile::from("qml/meaning.mjs"),
+        QmlFile::from("qml/pairing.mjs"),
+        QmlFile::from("qml/access.mjs"),
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
+        QmlFile::from("qml/Windows.qml").singleton(true),
     ]))
+    // Agent access's tray icon, beside the QML that names it (`qml/Windows.qml`).
+    .qrc_resources(["qml/icons/access-on.png"])
     .files(["src/session.rs"])
     .build();
 }

@@ -1,12 +1,32 @@
 //! omp app's desktop client on Qt Quick, with no web engine: the window is QML (`qml/`), drawn in the web app's theme
 //! colours (`qml/Theme.qml`); the link to the server and everything else is Rust (`omp_core`, `session.rs`).
+//!
+//! One app at a time (`omp_core::instance`): a second launch hands its `omp-app://` link (or nothing) to the app already
+//! running, which brings its window forward, and ends. Quitting the app leaves this computer's server running.
 
+mod access_hub;
 mod runtime;
 mod session;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
+use omp_core::{chat_link, instance};
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let link = args.iter().find(|arg| chat_link::parse(arg).is_some()).cloned();
+    let line = match (&link, args.iter().any(|arg| arg == instance::NEW_WINDOW)) {
+        (Some(link), _) => link.as_str(),
+        (None, true) => instance::NEW_WINDOW,
+        (None, false) => instance::FOCUS,
+    };
+    if let Some(path) = instance::socket_path() {
+        match instance::claim(&path, line) {
+            Ok(instance::Launch::Handed) => return,
+            Ok(instance::Launch::First(listener)) => session::keep_launch(Some(listener), link),
+            // No socket: this app runs alone, as it would anyway.
+            Err(_) => session::keep_launch(None, link),
+        }
+    }
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {

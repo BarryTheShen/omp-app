@@ -5,19 +5,20 @@
 # Screenshots go to <out>.
 #
 #   docker run --rm --network host -v <deb dir>:/deb -v <this dir>:/t -v <out>:/out ubuntu:26.04 \
-#     bash /t/pair-and-list.sh <deb file name> <server address> <one-time code>
+#     bash /t/pair-and-list.sh <deb file name> <server address> <one-time code> [<a chat id for the link step>]
 set -euo pipefail
-deb=$1 origin=$2 code=$3
+deb=$1 origin=$2 code=$3 chat=${4:-}
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "/deb/$deb" xvfb xdotool imagemagick dbus dbus-x11 gnome-keyring \
-  fonts-dejavu-core >/dev/null 2>&1
+  fonts-dejavu-core dunst x11-utils curl >/dev/null 2>&1
 mkdir -p /out
 export DISPLAY=:99 QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=Basic
 Xvfb :99 -screen 0 1280x860x24 >/dev/null 2>&1 &
 sleep 1
 
-shot() { import -window root "/out/$1.png"; echo "shot $1"; }
+# Each screenshot is also marked in the app's log, so what the app logged lines up with the steps.
+shot() { import -window root "/out/$1.png"; echo "shot $1"; echo "== shot $1" >> /out/app.log; }
 run_app() {
   omp-desktop >>/out/app.log 2>&1 &
   app=$!
@@ -28,8 +29,11 @@ run_app() {
 dbus-run-session -- bash -c '
   set -euo pipefail
   printf "test\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+  # The desktop notifications: dunst shows them on the screen, and each Notify call is logged.
+  dunst >/dev/null 2>&1 &
+  dbus-monitor --session "interface=org.freedesktop.Notifications,member=Notify" >/out/notify.log 2>&1 &
   '"$(declare -f shot run_app)"'
-  origin='"'$origin'"' code='"'$code'"'
+  origin='"'$origin'"' code='"'$code'"' chat='"'$chat'"'
 
   run_app 2
   shot 1-pairing
@@ -209,6 +213,61 @@ dbus-run-session -- bash -c '
   xdotool type --delay 20 "hello desktop"
   sleep 4
   shot 18-by-meaning
+  # A link another app opens (omp-app://chat/<id>?server=<address>): the second launch hands it to the window already
+  # running and ends at once; the window comes forward and opens that chat.
+  if [ -n "$chat" ]; then
+    timeout 10 omp-desktop "omp-app://chat/$chat?server=$origin" >>/out/app.log 2>&1 && echo "second launch ended"
+    sleep 6
+    shot 19-link-opened
+  fi
+  # omp notifications while the window is in the background: another window takes the keys, and the window raises
+  # a notification when a turn ends (Complete), when the chat starts waiting (Waiting for you), and when a device asks
+  # to pair (the prompt shows too).
+  xmessage -geometry 300x60+60+760 elsewhere &
+  sleep 1
+  xdotool search --name "omp app" windowfocus --sync
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "slow_tool 4"
+  xdotool key Return
+  sleep 1
+  # The pointer goes there too: with no window manager, X gives the keys back to the window under the pointer.
+  xdotool mousemove 200 790
+  xdotool search --name "^xmessage$" windowfocus --sync
+  sleep 10
+  shot 20-complete-notified
+  # The chat starts waiting while the window is in the background: the fake model runs a slow step, then asks (a
+  # steered message would not do: omp moves the running step to the background and answers at once).
+  xdotool search --name "omp app" windowfocus --sync
+  xdotool key ctrl+n
+  sleep 1
+  xdotool type --delay 20 "slow_then_ask 5"
+  xdotool key Return
+  sleep 1
+  xdotool mousemove 200 790
+  xdotool search --name "^xmessage$" windowfocus --sync
+  sleep 10
+  shot 21-waiting-notified
+  curl -s -X POST -H "content-type: application/json" -H "Origin: $origin" \
+    -d "{\"name\":\"Test tablet\",\"kind\":\"browser\"}" "$origin/pair/ask" >/out/ask.json || true
+  sleep 3
+  shot 22-pair-asked
+  # Esc puts the prompt away (the request waits in the list, and ends by itself).
+  xdotool search --name "omp app" windowfocus --sync
+  xdotool key Escape
+  sleep 1
+  shot 23-pair-put-away
+  # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
+  # (this computer has no agent access parts here, so its own section stays away).
+  xdotool mousemove 1180 60 click 1
+  sleep 3
+  shot 23b-access-panel
+  # A launch with --new-window: the app running makes a window of its own (with its own link to the server), and the
+  # launch ends at once.
+  timeout 10 omp-desktop --new-window >>/out/app.log 2>&1 && echo "new-window launch ended"
+  sleep 6
+  echo "windows named omp app: $(xdotool search --onlyvisible --name "^omp app$" | wc -l)"
+  shot 24-new-window
   kill $app; wait $app 2>/dev/null || true
 
   run_app 5
@@ -216,3 +275,5 @@ dbus-run-session -- bash -c '
   kill $app; wait $app 2>/dev/null || true
 '
 echo "app log:"; tail -20 /out/app.log
+echo "asked: $(head -c 200 /out/ask.json 2>/dev/null)"
+echo "notifications (summary, body):"; grep -E '^ *string "' /out/notify.log | grep -v -E 'string "(omp app|omp-desktop|desktop-entry)"' || true

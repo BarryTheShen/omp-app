@@ -4,18 +4,25 @@
 //! transcript: its state from the file and the server's events (`chat`) and its rows (`rows`), both held to the web
 //! app's own code by fixtures it writes.
 
+pub mod access;
 pub mod asks;
+pub mod attention;
 pub mod backoff;
 pub mod chat;
+pub mod chat_link;
 pub mod client;
 pub mod follow;
+pub mod instance;
 pub mod keystore;
+pub mod local;
 pub mod models;
 pub mod notices;
+pub mod notify;
 pub mod origin;
 pub mod open_failure;
 pub mod pairing;
 pub mod protocol;
 pub mod rows;
 pub mod threads;
+pub mod update;
 pub mod view;

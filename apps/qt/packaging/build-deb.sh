@@ -11,14 +11,19 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   ca-certificates build-essential pkg-config cargo rustc dpkg-dev \
   qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-  qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript >/dev/null
+  qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qt-labs-platform \
+  >/dev/null
 export QMAKE=/usr/lib/qt6/bin/qmake
 cd /src
 # The app's own build-script output is made again each build: cxx-qt-build compiles each QML file ahead of time only
 # when that file changed, so a file calling a type that changed kept calling its methods by their old numbers (a crash
-# at start). The dependencies' builds stay cached.
-rm -rf "$CARGO_TARGET_DIR"/release/build/omp-desktop-*
-cargo build --release
+# at start). The app and the core are compiled again too: rsync keeps each file's time, and a file written while an
+# earlier build ran is older than that build's record, so Cargo took the core as current without it. The dependencies'
+# builds stay cached.
+rm -rf "$CARGO_TARGET_DIR"/release/build/omp-desktop-* "$CARGO_TARGET_DIR"/release/.fingerprint/omp-core-* \
+  "$CARGO_TARGET_DIR"/release/.fingerprint/omp-desktop-*
+# The package's version is the app's own (it compares it with a newer release's to update itself).
+OMP_DESKTOP_VERSION=$version cargo build --release
 
 root=$(mktemp -d)
 install -Dm755 "$CARGO_TARGET_DIR/release/omp-desktop" "$root/usr/bin/omp-desktop"
@@ -32,8 +37,8 @@ Package: omp-desktop
 Version: $version
 Architecture: amd64
 Maintainer: omp-app
-Depends: $libs, ca-certificates, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland
-Recommends: fcitx5-frontend-qt6, gnome-keyring | kwalletmanager
+Depends: $libs, ca-certificates, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qml6-module-qt-labs-platform, qt6-wayland
+Recommends: fcitx5-frontend-qt6, gnome-keyring | kwalletmanager, omp-app
 Description: omp app on Qt Quick
  omp app's desktop client drawn by Qt Quick, with no web engine.
 EOF

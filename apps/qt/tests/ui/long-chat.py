@@ -2,7 +2,8 @@
 """Writes a long chat as omp's session file, for the UI test of reading older messages: TURNS turns, each a question,
 a lead-in with a `read` call and its result, and an answer numbered as its turn ("Answer 150" is the newest).
 
-    python3 long-chat.py <folder the chat belongs to> [<first words of each question>] > <sessions dir>/<file>.jsonl
+    python3 long-chat.py <folder the chat belongs to> [<first words of each question>] [<session id>] \
+        > <sessions dir>/<time>_<session id>.jsonl
 
 The list names the chat by its first question ("<first words> 1: what is in file 1?"). No title line is written: omp's
 has a fixed, padded form it checks before it resumes a chat.
@@ -17,7 +18,8 @@ TURNS = 800
 folder = sys.argv[1]
 words = sys.argv[2] if len(sys.argv) > 2 else "Question"
 start = datetime.now(timezone.utc) - timedelta(hours=3)
-session_id = str(uuid.uuid4())
+# The session's id, which omp's file name repeats: given, so a test can name the chat (an omp-app:// link), else new.
+session_id = sys.argv[3] if len(sys.argv) > 3 else str(uuid.uuid4())
 parent = None
 serial = 0
 clock = start

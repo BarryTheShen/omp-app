@@ -72,6 +72,21 @@ pub mod qobject {
         /// The search by meaning for the chat list's words (JSON `{query, kind, matches | message}`, `kind` one of
         /// `searching`, `off`, `found`, `failed`), empty while nothing is searched.
         #[qproperty(QString, meaning)]
+        /// Whether this computer can serve the app itself (its server runs, or the omp-app command is here).
+        #[qproperty(bool, local_available, cxx_name = "localAvailable")]
+        /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
+        #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
+        #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
+        /// This computer's agent access as the tray says it ("Agent access on · 1 h 42 min left"), empty while off.
+        #[qproperty(QString, access_tray, cxx_name = "accessTray")]
+        /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
+        /// not be read.
+        #[qproperty(QString, machines)]
+        #[qproperty(QString, machines_problem, cxx_name = "machinesProblem")]
+        /// This desktop app's version; the newer release it can update to (empty for none), and why an update failed.
+        #[qproperty(QString, app_version, cxx_name = "appVersion")]
+        #[qproperty(QString, app_update, cxx_name = "appUpdate")]
+        #[qproperty(QString, update_problem, cxx_name = "updateProblem")]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -198,6 +213,81 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "searchByMeaning"]
         fn search_by_meaning(self: Pin<&mut Session>, query: &QString);
+
+        /// Pairs with this computer's own server (started first when none runs), with no code to type.
+        #[qinvokable]
+        #[cxx_name = "useThisComputer"]
+        fn use_this_computer(self: Pin<&mut Session>);
+
+        /// A later launch of the app (or the first one's link): bring the window forward, and open the chat the link
+        /// names (JSON `{server, chat}`; empty when the launch brought no link).
+        #[qsignal]
+        #[cxx_name = "activateRequested"]
+        fn activate_requested(self: Pin<&mut Session>, link: QString);
+
+        /// The open chat's turn ended with what omp notifies (`Complete`, or `Stopped with error`), its setting on.
+        #[qsignal]
+        #[cxx_name = "turnSettled"]
+        fn turn_settled(self: Pin<&mut Session>, body: QString);
+
+        /// Allows or denies a device that asked to pair.
+        #[qinvokable]
+        #[cxx_name = "answerPairing"]
+        fn answer_pairing(self: Pin<&mut Session>, request_id: &QString, allow: bool);
+
+        /// Raises a desktop notification.
+        #[qinvokable]
+        fn notify(self: Pin<&mut Session>, summary: &QString, body: &QString);
+
+        /// One event of this computer's agent (JSON, as its `watch` stream tells it; a session's output as `text`).
+        #[qsignal]
+        #[cxx_name = "accessEvent"]
+        fn access_event(self: Pin<&mut Session>, event: QString);
+
+        /// Something that ran on a computer of this server (JSON, `A0.deviceAccess`' `activity`).
+        #[qsignal]
+        #[cxx_name = "accessActivity"]
+        fn access_activity(self: Pin<&mut Session>, activity: QString);
+
+        /// An agent access call's answer (JSON) or refusal (words), with the call's tag.
+        #[qsignal]
+        #[cxx_name = "accessAnswered"]
+        fn access_answered(self: Pin<&mut Session>, tag: QString, result: QString);
+        #[qsignal]
+        #[cxx_name = "accessFailed"]
+        fn access_failed(self: Pin<&mut Session>, tag: QString, words: QString);
+
+        /// Show a side panel (`access`: a click on an agent access request's notification).
+        #[qsignal]
+        #[cxx_name = "showPanel"]
+        fn show_panel(self: Pin<&mut Session>, name: QString);
+
+        /// One action on this computer's agent access (`here`, `setUp` {moving}, `remove`, or one the agent takes:
+        /// `status`, `on`, `off`, `extend`, `sudo`, `acknowledge`, `allow-chat`, …), answered by `accessAnswered` or
+        /// `accessFailed` with `tag`.
+        #[qinvokable]
+        #[cxx_name = "accessCall"]
+        fn access_call(self: Pin<&mut Session>, tag: &QString, op: &QString, args: &QString);
+
+        /// The tray menu's actions (`extend` 1 h, `sudo` 30 min, `off`), straight to the agent, as the Tauri tray.
+        #[qinvokable]
+        #[cxx_name = "accessTrayAct"]
+        fn access_tray_act(self: Pin<&mut Session>, op: &QString);
+
+        /// A call to this server's `A0.deviceAccess` (`history`, `off`, `remove`), answered as `accessCall` is.
+        #[qinvokable]
+        #[cxx_name = "machinesCall"]
+        fn machines_call(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
+
+        /// Installs the newer release offered (`appUpdate`): Ubuntu asks the password, then the app starts again.
+        #[qinvokable]
+        #[cxx_name = "updateApp"]
+        fn update_app(self: Pin<&mut Session>);
+
+        /// The update is installed and the new app starts in a moment: this one quits.
+        #[qsignal]
+        #[cxx_name = "quitRequested"]
+        fn quit_requested(self: Pin<&mut Session>);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -207,13 +297,19 @@ use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use omp_core::chat_link;
+use omp_core::instance;
+use omp_core::access;
 use omp_core::asks::{restored_text, Asks};
+use omp_core::attention::{Attention, AttentionTracker};
+use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
-use omp_core::client::{Connection, Ended};
+use omp_core::client::{CallError, Connection, Ended};
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
 use omp_core::keystore::{self, SavedServer};
+use omp_core::local::{self, LocalServer};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
@@ -221,11 +317,52 @@ use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, view_row};
 use omp_core::threads;
+use omp_core::update;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// What `main` hands the window: the socket later launches reach this app on, and the first launch's link.
+static LAUNCH: Mutex<Option<(Option<std::os::unix::net::UnixListener>, Option<String>)>> = Mutex::new(None);
+
+pub fn keep_launch(listener: Option<std::os::unix::net::UnixListener>, link: Option<String>) {
+    *LAUNCH.lock().unwrap() = Some((listener, link));
+}
+
+/// A launch's line as the window takes it: `new-window`, the link's JSON, or empty for none.
+fn launch_text(line: &str) -> String {
+    if line == instance::NEW_WINDOW {
+        return "new-window".to_owned();
+    }
+    chat_link::parse(line).map(|link| json!(link).to_string()).unwrap_or_default()
+}
+
+/// Each window's session, newest last: a later launch goes to the newest window still open.
+static WINDOWS: Mutex<Vec<Qt>> = Mutex::new(Vec::new());
+
+/// Hands a later launch to the newest window still open.
+fn hand_to_window(line: &str) {
+    let text = launch_text(line);
+    newest_window(move |session| session.activate_requested(QString::from(text.as_str())));
+}
+
+/// Runs `act` in the newest window still open; a window that closed is dropped from the list.
+pub(crate) fn newest_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + Send + 'static) {
+    let mut windows = WINDOWS.lock().unwrap();
+    while let Some(qt) = windows.last() {
+        if qt.queue(act.clone()).is_ok() {
+            return;
+        }
+        windows.pop();
+    }
+}
+
+/// Runs `act` in every window still open; a window that closed is dropped from the list.
+pub(crate) fn each_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + Send + 'static) {
+    WINDOWS.lock().unwrap().retain(|qt| qt.queue(act.clone()).is_ok());
+}
 
 /// How often a streaming reply's rows go to the window at most.
 const PUBLISH_EVERY: Duration = Duration::from_millis(50);
@@ -331,6 +468,15 @@ pub struct SessionRust {
     thread: QString,
     threads_problem: QString,
     meaning: QString,
+    local_available: bool,
+    pairing_requests: QString,
+    pairing_problem: QString,
+    access_tray: QString,
+    machines: QString,
+    machines_problem: QString,
+    app_version: QString,
+    app_update: QString,
+    update_problem: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -355,6 +501,18 @@ enum Change {
     ThreadsFailed(String, String),
     /// The search by meaning (JSON), empty for none.
     Meaning(String),
+    LocalAvailable(bool),
+    PairingRequests(String),
+    PairingProblem(String),
+    Machines(String),
+    MachinesProblem(String),
+    Activity(String),
+    /// An agent access call's answer or refusal, with its tag.
+    AccessAnswered(String, String),
+    AccessFailed(String, String),
+    /// The newer release this app can update to, empty for none; why an update failed.
+    AppUpdate(String),
+    UpdateProblem(String),
 }
 
 /// One change to the open chat's properties.
@@ -401,6 +559,20 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().threads_failed(QString::from(tag.as_str()), QString::from(words.as_str()))
                 }
                 Change::Meaning(found) => session.as_mut().set_meaning(QString::from(found.as_str())),
+                Change::LocalAvailable(available) => session.as_mut().set_local_available(available),
+                Change::PairingRequests(list) => session.as_mut().set_pairing_requests(QString::from(list.as_str())),
+                Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
+                Change::Machines(list) => session.as_mut().set_machines(QString::from(list.as_str())),
+                Change::MachinesProblem(words) => session.as_mut().set_machines_problem(QString::from(words.as_str())),
+                Change::Activity(activity) => session.as_mut().access_activity(QString::from(activity.as_str())),
+                Change::AccessAnswered(tag, result) => {
+                    session.as_mut().access_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
+                }
+                Change::AccessFailed(tag, words) => {
+                    session.as_mut().access_failed(QString::from(tag.as_str()), QString::from(words.as_str()))
+                }
+                Change::AppUpdate(version) => session.as_mut().set_app_update(QString::from(version.as_str())),
+                Change::UpdateProblem(words) => session.as_mut().set_update_problem(QString::from(words.as_str())),
             }
         }
     });
@@ -529,6 +701,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         apply(&qt, &generation, mine, vec![Change::State("connected"), Change::Problem(String::new())]);
         runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -562,6 +737,49 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
     }
+}
+
+/// This computer's server: the one running, else the omp-app command started (it records itself when it listens).
+fn this_computers_server() -> Result<LocalServer, String> {
+    if let Some(server) = local::running() {
+        return Ok(server);
+    }
+    let command = local::installed_command()
+        .ok_or("omp-app is not installed on this computer: install its package, or pair with a server.")?;
+    local::start(&command, Duration::from_secs(30))
+}
+
+/// Enters a one-time code: the device key when it was right, else what to tell the person.
+async fn key_for_code(origin: &str, code: &str) -> Result<String, String> {
+    match Pairing::new(origin).enter_code(code, &device_name()).await {
+        Ok(CodeEntered::Paired { key: Some(key), .. }) => Ok(key),
+        Ok(CodeEntered::Paired { key: None, .. }) | Err(PairingError::Unknown) => Err(PairingError::Unknown.to_string()),
+        Ok(CodeEntered::Wrong { tries_left }) => Err(format!("That code is not right ({tries_left} tries left).")),
+        Ok(CodeEntered::Expired) => {
+            Err("That code no longer works: make a new one with omp-app pair, or in Settings → Devices.".into())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Keeps the server and key in the keyring, then connects to it.
+async fn keep_and_connect(
+    qt: Qt,
+    shared: Arc<Shared>,
+    chats: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    saved: SavedServer,
+) {
+    let back = |words: String| vec![Change::State("unpaired"), Change::Problem(words)];
+    let keep = saved.clone();
+    match tokio::task::spawn_blocking(move || keystore::save(&keep)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => return apply(&qt, &generation, mine, back(error.to_string())),
+        Err(_) => return apply(&qt, &generation, mine, back("The keyring could not be used.".into())),
+    }
+    apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
+    stay_connected(qt, shared, chats, generation, mine, saved).await;
 }
 
 async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
@@ -697,6 +915,8 @@ fn follow_chat(
         let mut dirty = false;
         let mut commands_open = true;
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
+        // What each run settles with, for omp's notifications while the window is in the background.
+        let mut attention = AttentionTracker::default();
         loop {
             tokio::select! {
                 event = events.recv() => {
@@ -704,6 +924,9 @@ fn follow_chat(
                     state.apply(&event.payload);
                     asks.apply(&event.payload, true);
                     dirty = true;
+                    if let Some(attention) = attention.take(&event.payload) {
+                        runtime().spawn(settled_notice(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), attention));
+                    }
                     if models::changes_model(&event.payload) {
                         let (now, roles) = tokio::join!(
                             models::chat_state(&connection, &thread_id),
@@ -871,13 +1094,42 @@ impl qobject::Session {
 
     pub fn start(mut self: Pin<&mut Self>) {
         self.as_mut().set_state(QString::from("starting"));
+        self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
         self.as_mut().set_transcript(QString::from("[]"));
+        // Later launches reach the app through the socket (the first window listens, for all of them); the first
+        // launch's link waits in its window until the server it names is connected.
+        WINDOWS.lock().unwrap().push(self.qt_thread());
+        // This computer's agent access, followed once for the app; a later window gets what was last told.
+        crate::access_hub::start();
+        if let Some((listener, link)) = LAUNCH.lock().unwrap().take() {
+            if let Some(listener) = listener {
+                instance::listen(listener, |line| hand_to_window(&line));
+            }
+            if let Some(link) = link {
+                // After the window's own items are made, so its handler hears it.
+                let text = launch_text(&link);
+                let _ = self.qt_thread().queue(move |session: Pin<&mut qobject::Session>| {
+                    session.activate_requested(QString::from(text.as_str()));
+                });
+            }
+        }
         let (shared, chats) = self.handles();
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
+            // Whether this computer can serve the app itself: the pairing screen offers it then.
+            let here = tokio::task::spawn_blocking(|| local::running().is_some() || local::installed_command().is_some());
+            let available = here.await.unwrap_or(false);
+            apply(&qt, &generation, mine, vec![Change::LocalAvailable(available)]);
             match tokio::task::spawn_blocking(keystore::load).await {
-                Ok(Ok(Some(saved))) => {
+                Ok(Ok(Some(mut saved))) => {
+                    // This computer's server may listen on another port since: its record says where; one that
+                    // does not run is started.
+                    if local::is_local_origin(&saved.origin) {
+                        if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
+                            saved.origin = server.origin;
+                        }
+                    }
                     apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
                     stay_connected(qt, shared, chats, generation, mine, saved).await;
                 }
@@ -890,6 +1142,32 @@ impl qobject::Session {
                 ),
                 Err(_) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
             }
+        });
+    }
+
+    /// Pairs with this computer's own server, started first when none runs: the launch token makes a one-time code
+    /// on this computer, as `omp-app pair` does, and the app enters it itself.
+    pub fn use_this_computer(mut self: Pin<&mut Self>) {
+        self.as_mut().set_state(QString::from("pairing"));
+        self.as_mut().set_problem(QString::default());
+        let (shared, chats) = self.handles();
+        let (qt, generation, mine) = self.take_over();
+        runtime().spawn(async move {
+            let back = |words: String| vec![Change::State("unpaired"), Change::Problem(words)];
+            let server = match tokio::task::spawn_blocking(this_computers_server).await {
+                Ok(Ok(server)) => server,
+                Ok(Err(words)) => return apply(&qt, &generation, mine, back(words)),
+                Err(_) => return apply(&qt, &generation, mine, back("This computer's server could not be found.".into())),
+            };
+            let code = match Pairing::new(&server.origin).new_code(&server.token).await {
+                Ok(code) => code,
+                Err(error) => return apply(&qt, &generation, mine, back(error.to_string())),
+            };
+            let key = match key_for_code(&server.origin, &code).await {
+                Ok(key) => key,
+                Err(words) => return apply(&qt, &generation, mine, back(words)),
+            };
+            keep_and_connect(qt, shared, chats, generation, mine, SavedServer { origin: server.origin, key }).await;
         });
     }
 
@@ -909,31 +1187,11 @@ impl qobject::Session {
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             let back = |words: String| vec![Change::State("unpaired"), Change::Problem(words)];
-            let entered = Pairing::new(&origin).enter_code(&code, &device_name()).await;
-            let key = match entered {
-                Ok(CodeEntered::Paired { key: Some(key), .. }) => key,
-                Ok(CodeEntered::Paired { key: None, .. }) | Err(PairingError::Unknown) => {
-                    return apply(&qt, &generation, mine, back(PairingError::Unknown.to_string()));
-                }
-                Ok(CodeEntered::Wrong { tries_left }) => {
-                    let words = format!("That code is not right ({tries_left} tries left).");
-                    return apply(&qt, &generation, mine, back(words));
-                }
-                Ok(CodeEntered::Expired) => {
-                    let words = "That code no longer works: make a new one with omp-app pair, or in Settings → Devices.";
-                    return apply(&qt, &generation, mine, back(words.into()));
-                }
-                Err(error) => return apply(&qt, &generation, mine, back(error.to_string())),
+            let key = match key_for_code(&origin, &code).await {
+                Ok(key) => key,
+                Err(words) => return apply(&qt, &generation, mine, back(words)),
             };
-            let saved = SavedServer { origin, key };
-            let keep = saved.clone();
-            match tokio::task::spawn_blocking(move || keystore::save(&keep)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => return apply(&qt, &generation, mine, back(error.to_string())),
-                Err(_) => return apply(&qt, &generation, mine, back("The keyring could not be used.".into())),
-            }
-            apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
-            stay_connected(qt, shared, chats, generation, mine, saved).await;
+            keep_and_connect(qt, shared, chats, generation, mine, SavedServer { origin, key }).await;
         });
     }
 
@@ -1307,6 +1565,123 @@ impl qobject::Session {
         }
     }
 
+    pub fn answer_pairing(self: Pin<&mut Self>, request_id: &QString, allow: bool) {
+        let id = request_id.to_string();
+        let shared = Arc::clone(&self.rust().shared);
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let Some(connection) = shared.connection() else {
+            return apply(&qt, &generation, mine, vec![Change::PairingProblem("Not connected to the server.".into())]);
+        };
+        apply(&qt, &generation, mine, vec![Change::PairingProblem(String::new())]);
+        runtime().spawn(async move {
+            let method = if allow { "allow" } else { "deny" };
+            // The overview comes back with the requests left; the `changed` every device hears says the same.
+            match connection.call(DEVICES_PORT, method, json!({ "requestId": id })).await {
+                Ok(overview) => apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&overview))]),
+                Err(error) => apply(&qt, &generation, mine, vec![Change::PairingProblem(error.to_string())]),
+            }
+        });
+    }
+
+    pub fn notify(self: Pin<&mut Self>, summary: &QString, body: &QString) {
+        let (summary, body) = (summary.to_string(), body.to_string());
+        runtime().spawn(async move {
+            if let Err(error) = notify::notify(&summary, &body).await {
+                eprintln!("omp-desktop: no notification ({error})");
+            }
+        });
+    }
+
+    pub fn access_call(self: Pin<&mut Self>, tag: &QString, op: &QString, args: &QString) {
+        let (tag, op) = (tag.to_string(), op.to_string());
+        let args: Value = serde_json::from_str(&args.to_string()).unwrap_or(Value::Null);
+        let origin = Some(self.server().to_string()).filter(|origin| !origin.is_empty());
+        let connection = self.rust().shared.connection();
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            let change = match access_action(&op, args, origin, connection).await {
+                Ok(answer) => Change::AccessAnswered(tag, answer.to_string()),
+                Err(words) => Change::AccessFailed(tag, words),
+            };
+            apply(&qt, &generation, mine, vec![change]);
+        });
+    }
+
+    pub fn access_tray_act(self: Pin<&mut Self>, op: &QString) {
+        let op = op.to_string();
+        std::thread::spawn(move || {
+            let pid = std::process::id();
+            let (request, failed) = match op.as_str() {
+                "extend" => (json!({ "op": "extend", "pid": pid, "minutes": 60 }), "agent access was not extended"),
+                "sudo" => (json!({ "op": "sudo", "pid": pid, "minutes": 30 }), "sudo was not allowed"),
+                "off" => (json!({ "op": "off" }), "agent access could not be turned off"),
+                _ => return,
+            };
+            if let Err(error) = access::ask(&request) {
+                eprintln!("omp-desktop: {failed}: {error}");
+            }
+        });
+    }
+
+    pub fn update_app(self: Pin<&mut Self>) {
+        let version = self.app_update().to_string();
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        if version.is_empty() {
+            return;
+        }
+        apply(&qt, &generation, mine, vec![Change::UpdateProblem(String::new())]);
+        runtime().spawn(async move {
+            let folder = updates_folder(&version);
+            let wanted = version.clone();
+            let done = tokio::task::spawn_blocking(move || update::install(&wanted, VERSION, &folder))
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|done| done);
+            match done {
+                Ok(()) => {
+                    // The new app starts a moment after this one ends (a new process group, so it outlives this; the
+                    // pause lets this one give up the socket a second launch would hand its line to).
+                    use std::os::unix::process::CommandExt;
+                    let _ = std::process::Command::new("sh")
+                        .args(["-c", "sleep 2; exec omp-desktop"])
+                        .process_group(0)
+                        .spawn();
+                    let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.quit_requested());
+                }
+                Err(why) => apply(
+                    &qt,
+                    &generation,
+                    mine,
+                    vec![Change::UpdateProblem(format!(
+                        "The desktop app was not updated: {why}. By hand: {}",
+                        update::by_hand(&version)
+                    ))],
+                ),
+            }
+        });
+    }
+
+    pub fn machines_call(self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let args: Value = serde_json::from_str(&args.to_string()).unwrap_or(json!({}));
+        let connection = self.rust().shared.connection();
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let Some(connection) = connection else {
+            return apply(&qt, &generation, mine, vec![Change::AccessFailed(tag, "Not connected to the server.".into())]);
+        };
+        runtime().spawn(async move {
+            let change = match connection.call(ACCESS_PORT, &method, args).await {
+                Ok(answer) => Change::AccessAnswered(tag, answer.to_string()),
+                Err(error) => Change::AccessFailed(tag, error.to_string()),
+            };
+            apply(&qt, &generation, mine, vec![change]);
+        });
+    }
+
     pub fn threads_call(self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
         let (tag, method) = (tag.to_string(), method.to_string());
         let shared = Arc::clone(&self.rust().shared);
@@ -1358,6 +1733,163 @@ impl qobject::Session {
             .unwrap_or_else(|error| json!({ "query": query, "kind": "failed", "message": error.to_string() }));
             apply(&qt, &generation, mine, vec![Change::Meaning(found.to_string())]);
         });
+    }
+}
+
+/// The devices port: the paired devices and the requests to pair (`packages/contracts/src/ports/A0/devices.ts`).
+const DEVICES_PORT: &str = "A0.devices";
+
+/// The requests of a devices overview or list, as JSON for the window.
+fn requests_json(list: &Value) -> String {
+    match &list["requests"] {
+        Value::Array(requests) => Value::Array(requests.clone()).to_string(),
+        _ => "[]".to_owned(),
+    }
+}
+
+/// The port listing the computers agents may reach through this server, and what ran on them.
+const ACCESS_PORT: &str = "A0.deviceAccess";
+
+/// This desktop app's version: the package's (`packaging/build-deb.sh` gives it), else the crate's.
+const VERSION: &str = match option_env!("OMP_DESKTOP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+/// Where an update's package is downloaded: the person's cache.
+fn updates_folder(version: &str) -> std::path::PathBuf {
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    cache.join("omp-desktop").join("updates").join(format!("v{version}"))
+}
+
+/// Whether the server knows a newer release that carries this app's package (`A0.app.appUpdates`' latest, as the web
+/// app's Settings reads it), each time the app gets in.
+async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let Ok(updates) = connection.call("A0.app", "appUpdates", json!({})).await else { return };
+    let Some(latest) = updates["latest"]["version"].as_str().map(str::to_owned) else { return };
+    let wanted = latest.clone();
+    let offered = tokio::task::spawn_blocking(move || update::offered(&wanted, VERSION)).await.unwrap_or(false);
+    apply(&qt, &generation, mine, vec![Change::AppUpdate(if offered { latest } else { String::new() })]);
+}
+
+/// Work that blocks (the agent's socket, pkexec), off the runtime's threads.
+async fn blocking(work: impl FnOnce() -> Result<Value, String> + Send + 'static) -> Result<Value, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|error| error.to_string())?
+}
+
+/// One action of the Agent access panel on this computer (`accessCall`). Setting up asks the window's server for a
+/// one-time code, which links the computer to it; every other action, but `here`, first checks that the window shows a
+/// server and that the agent answers and is linked (`access::refused`).
+async fn access_action(
+    op: &str,
+    args: Value,
+    origin: Option<String>,
+    connection: Option<Arc<Connection>>,
+) -> Result<Value, String> {
+    match op {
+        "here" => blocking(move || Ok(access::here(origin.as_deref()))).await,
+        "setUp" => {
+            let origin = origin.ok_or("This window shows no server yet.")?;
+            let connection = connection.ok_or("Not connected to the server.")?;
+            let made = connection.call("A0.devices", "newCode", json!({})).await.map_err(|error| error.to_string())?;
+            let code = made["code"].as_str().ok_or("The server gave no one-time code.")?.to_owned();
+            let moving = args["moving"].as_bool().unwrap_or(false);
+            blocking(move || access::set_up_here(&origin, &code, moving)).await
+        }
+        "remove" => {
+            blocking(move || {
+                if let Some(refusal) = access::refused(origin.as_deref(), access::linked().ok().as_ref(), true) {
+                    return Err(refusal);
+                }
+                access::remove()
+            })
+            .await
+        }
+        _ => {
+            let op = op.to_owned();
+            blocking(move || {
+                if let Some(refusal) = access::refused(origin.as_deref(), access::linked().ok().as_ref(), false) {
+                    return Err(refusal);
+                }
+                let (request, password) = access::request_for(&op, &args, std::process::id())
+                    .ok_or_else(|| format!("Agent access has no action {op}."))?;
+                if password {
+                    access::one_dialog(&request)
+                } else {
+                    access::ask(&request)
+                }
+            })
+            .await
+        }
+    }
+}
+
+/// The computers this server lists for agent access over one connection: listed, then kept current by `changed`, and
+/// what runs on them told as it comes (`activity`); an older server, or one without agent access, says so.
+async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let (changed, activity) = (format!("{ACCESS_PORT}/changed"), format!("{ACCESS_PORT}/activity"));
+    let Ok(mut changes) = connection.subscribe(&changed, None) else { return };
+    let Ok(mut ran) = connection.subscribe(&activity, None) else { return };
+    let listed = match connection.call(ACCESS_PORT, "list", json!({})).await {
+        Ok(list) => vec![Change::Machines(list["machines"].to_string()), Change::MachinesProblem(String::new())],
+        Err(CallError::App(error)) if error.code == "not_found" || error.code == "invalid_args" => {
+            vec![Change::MachinesProblem("Agent access is not enabled on this server.".into())]
+        }
+        Err(error) => vec![Change::MachinesProblem(format!("The computers could not be listed: {error}"))],
+    };
+    apply(&qt, &generation, mine, listed);
+    loop {
+        let change = tokio::select! {
+            Some(event) = changes.recv() => Change::Machines(event.payload["machines"].to_string()),
+            Some(event) = ran.recv() => Change::Activity(event.payload.to_string()),
+            else => break,
+        };
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        apply(&qt, &generation, mine, vec![change]);
+    }
+    connection.unsubscribe(&changed);
+    connection.unsubscribe(&activity);
+}
+
+/// The requests to pair over one connection: listed, then kept current by `changed`; none on an older server.
+async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let Ok(mut events) = connection.subscribe(&format!("{DEVICES_PORT}/changed"), None) else { return };
+    if let Ok(overview) = connection.call(DEVICES_PORT, "list", json!({})).await {
+        apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&overview))]);
+    }
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&event.payload))]);
+    }
+    connection.unsubscribe(&format!("{DEVICES_PORT}/changed"));
+}
+
+/// A run of the open chat settled: omp's notification for it when its setting is on (`completion.notify`, on unless
+/// "off"; `error.notify`, off unless "on"), as the setting in force for the chat's folder reads. The window raises it
+/// only while it is in the background. An omp that quit or could not start raises nothing, as in omp's terminal.
+async fn settled_notice(qt: Qt, shared: Arc<Shared>, connection: Arc<Connection>, attention: Attention) {
+    let (key, body) = match attention {
+        Attention::Done => ("completion.notify", "Complete"),
+        Attention::Error(_) => ("error.notify", "Stopped with error"),
+        Attention::Crashed(_) | Attention::Unstarted(_) => return,
+    };
+    let folder = shared.folder.lock().unwrap().clone();
+    let read = connection.call("A1.configStore", "read", json!({ "key": key, "folder": folder })).await;
+    let value = read.ok().filter(|entry| entry["secret"] == false).map(|entry| entry["value"].clone());
+    let on = match key {
+        "completion.notify" => value.as_ref().and_then(Value::as_str) != Some("off"),
+        _ => value.as_ref().and_then(Value::as_str) == Some("on"),
+    };
+    if on {
+        let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.turn_settled(QString::from(body)));
     }
 }
 

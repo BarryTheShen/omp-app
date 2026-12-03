@@ -25,6 +25,35 @@ ApplicationWindow {
     Session {
         id: session
         Component.onCompleted: start()
+        // Another launch of the app, or an `omp-app://` link: the window comes forward, and the chat the link names
+        // opens once the server it names is the one connected (a link never brings a new server). A launch with
+        // --new-window gets a window of its own.
+        onActivateRequested: (link) => {
+            if (link === "new-window") return Windows.make()
+            root.show()
+            root.raise()
+            root.requestActivate()
+            if (link === "") return
+            try {
+                root.pendingLink = JSON.parse(link)
+            } catch (error) {
+                root.pendingLink = null
+            }
+            root.openPendingLink()
+        }
+        onStateChanged: root.openPendingLink()
+        onChatsChanged: root.openPendingLink()
+    }
+    property var pendingLink: null
+    // A linked chat opens once the server it names is connected and its chats are read: the list gives the chat's file,
+    // which the server opens it from (by its id alone, a chat the server does not hold open is not found).
+    function openPendingLink() {
+        const link = pendingLink
+        if (link === null || session.state !== "connected" || session.chats === "") return
+        pendingLink = null
+        if (link.server !== session.server || !link.chat) return
+        const row = root.chats.find((chat) => chat.id === link.chat)
+        session.openChat(link.chat, row && row.sessionFile ? row.sessionFile : "")
     }
 
     readonly property bool paired: session.state !== "unpaired" && session.state !== "pairing"
@@ -52,6 +81,35 @@ ApplicationWindow {
     }
     // The session as the chat view takes it (inside that view, `session` names its own property).
     readonly property var appSession: session
+
+    // omp's notifications while the window is in the background, as the web app's desktop window raises them
+    // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
+    // omp notifies (`Complete` while completion.notify is on, `Stopped with error` while error.notify is).
+    readonly property string openTitle: {
+        const open = root.chats.find((chat) => chat.id === session.chatId)
+        return open ? open.title : ""
+    }
+    property bool waitedBefore: false
+    Connections {
+        target: session
+        function onAsksChanged() {
+            let waiting = false
+            try {
+                waiting = JSON.parse(session.asks || "[]").length > 0
+            } catch (error) {
+                waiting = false
+            }
+            if (waiting && !root.waitedBefore && !root.active)
+                session.notify(root.openTitle === "" ? "A chat" : root.openTitle, "Waiting for you")
+            root.waitedBefore = waiting
+        }
+        function onTurnSettled(body) {
+            if (!root.active) session.notify(root.openTitle === "" ? "omp" : root.openTitle, body)
+        }
+    }
+    PairingPrompt {
+        session: root.appSession
+    }
     // The keys go where the window shows: the message box once paired, the address field when pairing. A hidden
     // field keeps active focus in Qt Quick, so without this what was typed after pairing went into the hidden code field
     // and its Enter paired again (found by tests/ui/pair-and-list.sh).
@@ -66,12 +124,39 @@ ApplicationWindow {
         enabled: root.paired
         onActivated: session.newChat()
     }
-    // The side panel, as the web app's Ctrl+Alt+B.
-    property bool sidePanel: false
+    // A window of its own beside this one, as the web app's Ctrl+Shift+N.
+    Shortcut {
+        sequences: ["Ctrl+Shift+N"]
+        onActivated: Windows.make()
+    }
+    // The side panel shown ("workbench", "access"), or none; Workbench on Ctrl+Alt+B, as the web app's.
+    property string panel: ""
+    function togglePanel(name) {
+        panel = panel === name ? "" : name
+    }
     Shortcut {
         sequences: ["Ctrl+Alt+B"]
         enabled: root.paired
-        onActivated: root.sidePanel = !root.sidePanel
+        onActivated: root.togglePanel("workbench")
+    }
+    // A click on an agent access request's notification brings this window forward on its panel; the tray's line and
+    // menu go through the window that last said what it is.
+    Connections {
+        target: session
+        function onShowPanel(name) {
+            root.show()
+            root.raise()
+            root.requestActivate()
+            root.panel = name
+        }
+        function onAccessTrayChanged() {
+            Windows.trayText = session.accessTray
+            Windows.actor = root
+        }
+        // The update is installed and the new app starts in a moment.
+        function onQuitRequested() {
+            Qt.quit()
+        }
     }
 
     // —— Pairing ——
@@ -155,6 +240,29 @@ ApplicationWindow {
                         radius: 8
                         color: pairButton.enabled ? (pairButton.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
                                                   : Theme.chip
+                    }
+                }
+                // This computer's own server, with no code: started when none runs, then paired by itself.
+                Button {
+                    id: localButton
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting" && session.localAvailable
+                    enabled: session.state !== "pairing"
+                    text: "Use this computer's server"
+                    Accessible.name: "Use this computer's server"
+                    onClicked: session.useThisComputer()
+                    contentItem: Label {
+                        text: localButton.text
+                        color: localButton.enabled ? Theme.t1 : Theme.t3
+                        font.pixelSize: Theme.body
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        implicitHeight: 36
+                        radius: 8
+                        color: localButton.hovered ? Theme.l1 : "transparent"
+                        border.color: Theme.l3
                     }
                 }
             }
@@ -430,12 +538,36 @@ ApplicationWindow {
                         }
                         Menu {
                             id: serverMenu
-                            MenuItem {
+                            background: Rectangle { implicitWidth: 240; radius: 8; color: Theme.card; border.color: Theme.l3 }
+                            AppMenuItem {
+                                text: "This desktop app is " + session.appVersion
+                                enabled: false
+                            }
+                            // A newer release with this app's package: Ubuntu asks the password, then the app starts
+                            // again (as the web app's Settings → App → Update this app).
+                            AppMenuItem {
+                                visible: session.appUpdate !== ""
+                                height: visible ? implicitHeight : 0
+                                text: "Update this app to " + session.appUpdate
+                                onTriggered: session.updateApp()
+                            }
+                            AppMenuItem {
                                 text: "Forget this server"
                                 onTriggered: session.forget()
                             }
                         }
                     }
+                }
+                // Why the app was not updated, and the command to update it by hand (selectable, to copy).
+                TextEdit {
+                    Layout.fillWidth: true
+                    visible: session.updateProblem !== ""
+                    text: session.updateProblem
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: Theme.bad
+                    font.pixelSize: 11
                 }
             }
         }
@@ -450,21 +582,33 @@ ApplicationWindow {
             session: root.appSession
         }
 
-        // The side panel (Workbench), beside the chat.
+        // The side panel (Workbench, or Agent access), beside the chat.
         Rectangle {
             Layout.fillHeight: true
             Layout.preferredWidth: 360
             Layout.topMargin: 8
             Layout.bottomMargin: 8
-            visible: root.sidePanel
+            visible: root.panel !== ""
             radius: 10
             color: Theme.panel
             border.color: Theme.l2
-            Workbench {
-                id: workbench
+            StackLayout {
                 anchors.fill: parent
                 anchors.margins: 1
-                session: root.appSession
+                currentIndex: root.panel === "access" ? 1 : 0
+                Workbench {
+                    id: workbench
+                    session: root.appSession
+                }
+                AccessPanel {
+                    session: root.appSession
+                    chats: root.chats
+                    current: root.appSession.chatId
+                    onOpenChat: (threadId) => {
+                        const row = root.chats.find((chat) => chat.id === threadId)
+                        root.appSession.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
+                    }
+                }
             }
         }
 
@@ -484,19 +628,19 @@ ApplicationWindow {
                 implicitHeight: 32
                 Accessible.name: lit === "waits" ? "Workbench, " + workbench.waitingCount + " waiting for you"
                                : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
-                Accessible.checked: root.sidePanel
+                Accessible.checked: root.panel === "workbench"
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name + "  Ctrl+Alt+B"
-                onClicked: root.sidePanel = !root.sidePanel
+                onClicked: root.togglePanel("workbench")
                 contentItem: Label {
                     text: "☷"
                     color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
-                         : root.sidePanel || workbenchButton.hovered ? Theme.t1 : Theme.t3
+                         : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
                     font.pixelSize: 17
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
-                background: Rectangle { radius: 8; color: root.sidePanel ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
+                background: Rectangle { radius: 8; color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
                     visible: workbench.waitingCount > 0
                     anchors.right: parent.right
@@ -514,6 +658,35 @@ ApplicationWindow {
                         font.pixelSize: 9
                         font.weight: Font.Bold
                     }
+                }
+            }
+            // Agent access: a red dot while it is on at this computer.
+            ToolButton {
+                id: accessButton
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 32
+                implicitHeight: 32
+                Accessible.name: session.accessTray !== "" ? "Agent access, on" : "Agent access"
+                Accessible.checked: root.panel === "access"
+                ToolTip.visible: hovered
+                ToolTip.text: session.accessTray !== "" ? session.accessTray : "Agent access"
+                onClicked: root.togglePanel("access")
+                contentItem: Label {
+                    text: "⚙"
+                    color: root.panel === "access" || accessButton.hovered ? Theme.t1 : Theme.t3
+                    font.pixelSize: 17
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle { radius: 8; color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
+                Rectangle {
+                    visible: session.accessTray !== ""
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: Theme.badBase
                 }
             }
             Item { Layout.fillHeight: true }
@@ -534,6 +707,24 @@ ApplicationWindow {
             radius: 8
             color: Theme.panel
             border.color: parent.activeFocus ? Theme.accent : Theme.l3
+        }
+    }
+
+    // A menu's row in the theme's colours (Qt's own style draws light menus).
+    component AppMenuItem: MenuItem {
+        id: menuRow
+        contentItem: Label {
+            leftPadding: 4
+            text: menuRow.text
+            color: menuRow.enabled ? Theme.t1 : Theme.t3
+            font.pixelSize: 13
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            implicitWidth: 240
+            implicitHeight: 30
+            radius: 6
+            color: menuRow.highlighted ? Theme.l2 : "transparent"
         }
     }
 }

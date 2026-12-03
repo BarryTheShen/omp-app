@@ -576,6 +576,27 @@ function reply(request: Request): Reply {
     if (done === 0) return readReference;
     return { text: "reference read" };
   }
+  // `slow_then_ask N`: a bash step of N seconds, then a question (an ask) in the same turn: the chat starts waiting N
+  // seconds after the message, as a desktop window's "Waiting for you" check needs while it is in the background.
+  if (text(messages[lastUser]?.content).includes("slow_then_ask")) {
+    const done = messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
+    const seconds = /\bslow_then_ask\s+(\d+)\b/.exec(text(messages[lastUser]?.content))?.[1] ?? "5";
+    if (done === 0)
+      return {
+        tool: "bash",
+        args: { command: `sleep ${seconds}; echo slow-step-done` },
+        thinking: "First the slow step.",
+      };
+    if (done === 1)
+      return {
+        tool: "ask",
+        args: askForm([
+          { name: "db", question: "Which database?", options: ["Postgres", "SQLite"] },
+        ]),
+        thinking: "Now I need to ask.",
+      };
+    return { text: "Asked and answered." };
+  }
   if (last?.role === "tool") return { text: `tool said: ${text(last.content)}` };
   const prompt = last?.role === "user" ? text(last.content) : "";
   // `thread_ask_probe` written in a Workbench thread: the chat asks there, one question with choices (its pick
