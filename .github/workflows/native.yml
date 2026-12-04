@@ -230,6 +230,20 @@ jobs:
         with:
           name: omp-native-sim
 
+      # What loads the runner while the checks run: every 30 s its load, memory and the busiest and largest processes,
+      # kept in the part's artifact (`sim-check/load.log`). It runs on until the job ends.
+      - name: Sample the runner's load
+        run: |
+          mkdir -p apps/native/sim-check
+          sysctl -n hw.ncpu hw.memsize >apps/native/sim-check/load.log
+          nohup bash -c 'while :; do
+            echo "== $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg)"
+            vm_stat | sed -n "2,6p;/Swapouts/p"
+            echo "-- by cpu"; ps -Ao pid,pcpu,rss,comm -r | head -13
+            echo "-- by memory"; ps -Ao pid,pcpu,rss,comm -m | head -9
+            sleep 30
+          done' >>apps/native/sim-check/load.log 2>&1 &
+
       - name: Launch the app in the iPhone simulator
         run: |
           set -euo pipefail
