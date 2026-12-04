@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "threads.mjs" as T
+import "keys.mjs" as KeyTable
+import "wbkeys.mjs" as WbKeys
 
 // A chat's Workbench, as the web app's side panel shows it (`WorkbenchPanel.tsx`): the threads of the chat you are in,
 // one per piece of work like a repository's issues, in two tabs (Open, what waits on you first; Closed) with New thread
@@ -108,6 +110,28 @@ FocusScope {
     }
     function openThread(id) { setView({ kind: "thread", id: id }) }
     function back() { setView({ kind: "list" }); listFocus.forceActiveFocus() }
+    // Workbench's keys (`wbkeys.mjs`, the web's): whether the keys are in a text field, which takes the letters.
+    function typing() {
+        const focused = wb.Window.activeFocusItem
+        return focused !== null && focused.cursorPosition !== undefined
+    }
+    // The keys on the list's first thread, else its search (Alt+W, as the web's).
+    function focusList() {
+        if (here === "" || view.kind !== "list") return
+        if (shownThreads.length > 0) {
+            threadList.currentIndex = 0
+            threadList.forceActiveFocus()
+        } else searchField.forceActiveFocus()
+    }
+    // Up and Down (J and K): the keys to the next or previous thread, the first or last when none had them.
+    function moveThrough(step) {
+        const count = threadList.count
+        if (count === 0) return
+        const at = threadList.activeFocus ? threadList.currentIndex : -1
+        threadList.currentIndex = at === -1 ? (step === 1 ? 0 : count - 1) : Math.min(count - 1, Math.max(0, at + step))
+        threadList.forceActiveFocus()
+        threadList.positionViewAtIndex(threadList.currentIndex, ListView.Contain)
+    }
     function opened(id) {
         setView({ kind: "thread", id: id })
         justOpened = id
@@ -287,6 +311,23 @@ FocusScope {
         // —— The list ——
         FocusScope {
             id: listFocus
+            // / searches, Alt+N opens a new thread, Up and Down (J, K) move through the threads; Enter opens one.
+            Keys.onPressed: (event) => {
+                const action = WbKeys.listAction(WbKeys.pressOf(event.key, event.text, event.modifiers, wb.typing(),
+                                                                searchField.activeFocus))
+                if (action === null) return
+                event.accepted = true
+                if (action === "new") wb.setView({ kind: "new" })
+                else if (action === "search") searchField.forceActiveFocus()
+                else wb.moveThrough(action === "next" ? 1 : -1)
+            }
+            // Alt+N as a shortcut of the window while the keys are in the list: in its search or its box, a key handler
+            // would come too late, as a text field types Alt+letter.
+            Shortcut {
+                sequences: KeyTable.qtSequences(KeyTable.binding("workbenchNew").hotkey)
+                enabled: listFocus.activeFocus
+                onActivated: wb.setView({ kind: "new" })
+            }
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
@@ -308,7 +349,7 @@ FocusScope {
                     PanelButton {
                         outlined: true
                         text: "+  New thread"
-                        tip: "New thread"
+                        tip: "New thread  Alt+N"
                         onClicked: wb.setView({ kind: "new" })
                     }
                 }
@@ -397,6 +438,17 @@ FocusScope {
                     spacing: 4
                     boundsBehavior: Flickable.StopAtBounds
                     model: wb.shownThreads
+                    // The keys move through the threads by `moveThrough` (the web's keys), and Enter opens the one they
+                    // are on.
+                    keyNavigationEnabled: false
+                    currentIndex: -1
+                    function openKeyed() {
+                        if (currentIndex < 0 || currentIndex >= wb.shownThreads.length) return
+                        wb.openThread(wb.shownThreads[currentIndex].thread.id)
+                        threadView.forceActiveFocus()
+                    }
+                    Keys.onReturnPressed: openKeyed()
+                    Keys.onEnterPressed: openKeyed()
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
                     header: ColumnLayout {
                         width: threadList.width
@@ -435,6 +487,7 @@ FocusScope {
                         x: modelData.under ? 24 : 8
                         width: threadList.width - (modelData.under ? 32 : 16)
                         bench: wb
+                        keyed: ListView.isCurrentItem && threadList.activeFocus
                         thread: modelData.thread
                         under: modelData.under
                         subs: T.subsOf(wb.all, modelData.thread.id)

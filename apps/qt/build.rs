@@ -42,6 +42,7 @@ fn main() {
         QmlFile::from("qml/threads.mjs"),
         QmlFile::from("qml/meaning.mjs"),
         QmlFile::from("qml/keys.mjs"),
+        QmlFile::from("qml/wbkeys.mjs"),
         QmlFile::from("qml/pairing.mjs"),
         QmlFile::from("qml/access.mjs"),
         QmlFile::from("qml/attach.mjs"),

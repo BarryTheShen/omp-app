@@ -312,6 +312,36 @@ dbus-run-session -- bash -c '
   xdotool mousemove 960 125
   sleep 0.6
   shot 17b-row-hover
+  # Workbench keys (the web ones): Alt+W puts the keys on the first thread, Enter opens it, Alt+C closes it and opens
+  # it again, R goes to the reply box (the R itself not typed), Esc goes back to the list; / goes to the search; Alt+N
+  # opens the new thread form and Esc leaves it.
+  xdotool key alt+w
+  sleep 1
+  shot 17c-wb-keyed
+  xdotool key Return
+  sleep 2
+  xdotool key alt+c
+  sleep 3
+  shot 17d-wb-closed
+  xdotool key alt+c
+  sleep 3
+  xdotool key r
+  xdotool type --delay 20 "typed after R"
+  sleep 0.5
+  shot 17e-wb-reply
+  xdotool key ctrl+a BackSpace
+  xdotool key Escape
+  sleep 1
+  xdotool key slash
+  xdotool type --delay 20 "nothing like this"
+  sleep 2
+  shot 17f-wb-search
+  xdotool key Escape
+  xdotool key alt+n
+  sleep 1
+  shot 17g-wb-new
+  xdotool key Escape
+  sleep 1
   # Search by meaning (the throwaway server indexes with a stand-in embedder, fake-embed.ts): under the title matches,
   # "By meaning" lists the chats whose talk has the words, each with its passage and folder (the web app lists two
   # chats for these words).

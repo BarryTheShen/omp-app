@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "threads.mjs" as T
+import "keys.mjs" as KeyTable
+import "wbkeys.mjs" as WbKeys
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
@@ -69,6 +71,25 @@ FocusScope {
         event.accepted = true
         view.bench.back()
     }
+    // R: the reply box; Alt+C closes or reopens the thread (the web's thread keys, `wbkeys.mjs`).
+    function toggleState() {
+        if (summary === null || busy) return
+        bench.threadEdit("setState", { id: threadId, state: summary.state === "open" ? "closed" : "open" })
+    }
+    Keys.onPressed: (event) => {
+        const action = WbKeys.threadAction(WbKeys.pressOf(event.key, event.text, event.modifiers, bench.typing(), false))
+        if (action === null) return
+        event.accepted = true
+        if (action === "reply") focusReply()
+        else toggleState()
+    }
+    // Alt+C as a shortcut of the window while the keys are in the thread: in its reply box a key handler would come too
+    // late, as a text field types Alt+letter.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("workbenchClose").hotkey)
+        enabled: view.activeFocus
+        onActivated: view.toggleState()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -97,7 +118,8 @@ FocusScope {
                     outlined: true
                     enabled: !view.busy
                     text: view.summary && view.summary.state === "open" ? "✓  Close thread" : "◉  Reopen"
-                    onClicked: view.bench.threadEdit("setState", { id: view.threadId, state: view.summary.state === "open" ? "closed" : "open" })
+                    tip: (view.summary && view.summary.state === "open" ? "Close thread" : "Reopen") + "  Alt+C"
+                    onClicked: view.toggleState()
                 }
             }
             Label {

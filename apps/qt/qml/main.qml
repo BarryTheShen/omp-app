@@ -230,10 +230,14 @@ ApplicationWindow {
         enabled: root.paired
         onActivated: root.panel = root.panel === "" ? root.panelLast : ""
     }
+    // Alt+W: Workbench, with the keys on its first thread (else its search), where its own keys work.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("workbench").hotkey)
         enabled: root.paired
-        onActivated: root.panel = "workbench"
+        onActivated: {
+            root.panel = "workbench"
+            Qt.callLater(workbench.focusList)
+        }
     }
     // Alt+A: the web's Agent Hub; here the Agents panel, shown or put away.
     Shortcut {

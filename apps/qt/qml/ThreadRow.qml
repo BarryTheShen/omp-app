@@ -26,10 +26,14 @@ Rectangle {
     readonly property bool canEdit: editable && thread.kind !== "briefing"
     readonly property bool showActions: editable && (hover.hovered || actions.activeFocus) && !renaming
     property bool renaming: false
+    // The keys are on this row (Workbench's Up and Down): an outline, as the web's focus ring.
+    property bool keyed: false
 
     implicitHeight: column.implicitHeight + 16
     radius: Theme.radius(6)
     color: hover.hovered && !renaming ? Theme.l1 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
+    border.width: keyed ? 1 : 0
+    border.color: Theme.accent
     Accessible.role: Accessible.Button
     Accessible.name: thread.title + ", " + T.STATE_LABELS[thread.state] + (pinned ? ", pinned" : "")
                      + (waiting ? ", waiting on you: " + questions : "") + (fresh ? ", new since you read it" : "")
