@@ -68,7 +68,6 @@ import { useKeyboardRoom } from "./keyboard";
 import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
-import { WorkingLine } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
@@ -658,9 +657,8 @@ export function Composer({
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
-      {pausedAt === null ? (
-        <WorkingLine />
-      ) : (
+      {/* While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded). */}
+      {pausedAt === null ? null : (
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       {pills}

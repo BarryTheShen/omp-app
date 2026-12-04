@@ -8,7 +8,7 @@ import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contra
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -21,7 +21,6 @@ import {
   View,
 } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
-import { workingClock } from "../../ui/src/chat/pauseClock";
 import {
   countsByTool,
   type GroupItem,
@@ -29,7 +28,7 @@ import {
   type ShellRunView,
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
-import type { ChatActivity, ChatNotice } from "../../ui/src/chat/store";
+import type { ChatNotice } from "../../ui/src/chat/store";
 import {
   contentText,
   deliveredText,
@@ -47,7 +46,7 @@ import { useLookPrefs } from "./lookPrefs";
 import { openMessageMenu } from "./messageMenu";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
-import { colors, translucent, webLook } from "./theme";
+import { colors, webLook } from "./theme";
 import { KnownThreadsContext, linkThreadIds } from "./threadIds";
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
@@ -61,9 +60,6 @@ export const EditContext = createContext<((entryId: string) => void) | null>(nul
 
 /** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
 export const ShellStopContext = createContext<(() => void) | null>(null);
-
-/** What omp is doing now and since when (the store's `activity`): the working row shows it. */
-export const ActivityContext = createContext<ChatActivity | null>(null);
 
 /** What a notice row does: dismiss it (`store.dismissNotice`), and note a shared service's one-time link was followed. */
 export const NoticeActionsContext = createContext<{
@@ -850,7 +846,7 @@ export const RowView = memo(function RowView({
       body = <Group items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
-      // What omp is doing is said above the box (`WorkingLine`, as the web's working row); here only that it works.
+      // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
       body = (
         <View style={styles.callLine} accessibilityLabel="Working">
           <ActivityIndicator size="small" color={colors.muted} />
@@ -931,41 +927,6 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
           <Icon name="xmark" size={12} color={colors.muted} />
         </Pressable>
       )}
-    </View>
-  );
-}
-
-/**
- * What omp is doing, above the box while it works, as the web's working row says it: its step and how long it has
- * been at it. Nothing while omp is idle. It sits on a small island of the chat's own colour, see-through, sized to its
- * words: over a reply's text it was often unreadable (owner's phone, 2026-12-04).
- */
-export function WorkingLine() {
-  const activity = useContext(ActivityContext);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (activity === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [activity]);
-  if (activity === null) return null;
-  return (
-    <View style={styles.aboveBox}>
-      <View
-        style={[
-          styles.callLine,
-          styles.island,
-          { backgroundColor: translucent(colors.background, 0.82) },
-        ]}
-        accessibilityRole="summary"
-      >
-        <ActivityIndicator size="small" color={colors.muted} />
-        <Text style={styles.working} numberOfLines={1}>
-          {activity.label}
-        </Text>
-        <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
-      </View>
     </View>
   );
 }
@@ -1067,15 +1028,6 @@ const styles = StyleSheet.create({
   noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
   noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
-  // Above the box, lined up with the box's own text; the words on a small island of their own (`WorkingLine`), not a
-  // bar across (that read as an empty bar).
-  aboveBox: {
-    minHeight: 30,
-    paddingHorizontal: 8,
-    alignItems: "flex-start",
-    justifyContent: "center",
-  },
-  island: { maxWidth: "100%", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 13 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
@@ -1130,8 +1082,6 @@ const styles = StyleSheet.create({
   },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
   muted: { color: colors.muted, fontSize: 14 },
-  working: { flexShrink: 1, color: colors.text, fontSize: 14 },
-  elapsed: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
   thinkHead: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 },
   thinkWord: { color: colors.muted, fontSize: 14, fontStyle: "italic" },
