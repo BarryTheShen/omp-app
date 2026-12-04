@@ -499,6 +499,40 @@ describe("usage rules (#2836)", () => {
     expect(sent).toEqual(["pause A", "resume A"]);
   });
 
+  test("with two accounts a rule counts the fullest one, or with accounts together their shares added up", async () => {
+    // One account full, the other nearly fresh: 1.02 of 2 used, 51 % together.
+    const twoAccounts = (fullest: number, used: number): UsageLimitsResult => ({
+      state: "ready",
+      fetchedAt: new Date(0).toISOString(),
+      providers: [
+        {
+          providerId: "openai-codex",
+          windows: [
+            {
+              label: "5 hours",
+              usedPercent: fullest,
+              resetsAt: new Date(timer.now + HOUR).toISOString(),
+              accounts: 2,
+              usedAccounts: used,
+              durationMs: USAGE_PAUSE_WINDOW_MS,
+            },
+          ],
+        },
+      ],
+    });
+    const { timer, running, sent, rule: pause } = setup();
+    running.set(A, "openai-codex");
+    running.set(B, "openai-codex");
+    await pause.setRule({ ...rule([A], { fiveHourAt: 90 }), id: "fullest" });
+    await pause.setRule({ ...rule([B], { fiveHourAt: 90, accounts: "together" }), id: "together" });
+
+    await pause.onUsage(twoAccounts(100, 1.02));
+    expect(sent).toEqual(["pause A"]);
+    // Both accounts nearly full: together past 90 % too.
+    await pause.onUsage(twoAccounts(100, 1.84));
+    expect(sent).toEqual(["pause A", "pause B"]);
+  });
+
   test("a rule's pace pauses a chat heading past its percent, and continues it only 5 points under", async () => {
     let atReset: number | null = 92;
     const {

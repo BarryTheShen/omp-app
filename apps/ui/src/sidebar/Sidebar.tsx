@@ -648,8 +648,8 @@ export function Sidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>Stop this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{stopping?.title ?? ""}” is in the middle of a turn: it ends now, as Esc ends it. The
-              chat stays in its folder's list, and opening it starts it again.
+              “{stopping?.title ?? ""}” is in the middle of a turn: it ends now, as the Stop button
+              ends it. The chat stays in its folder's list, and opening it starts it again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

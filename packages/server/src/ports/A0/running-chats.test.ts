@@ -113,7 +113,7 @@ describe("stopping a running chat (D1)", () => {
     expect(stops.did).toEqual([]);
   });
 
-  test("a turn that runs is asked to end first, as Esc ends it, and the stop waits for it to end", async () => {
+  test("a turn that runs is asked to end first, as the Stop button ends it, and the stop waits for it to end", async () => {
     const stops = world({}, true, 3);
     await runtimeOver([], new Set(), new Map(), stops).stop("chat", "tab-a");
     expect(stops.did).toEqual(["abort", "stop, 0 own"]);

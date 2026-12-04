@@ -55,7 +55,7 @@ resources=$(
   cd "$crate/resources"
   {
     jq -n '{"resources/chat-host": null, "resources/omp-app-desktop-server": null,
-      "resources/pi_natives.linux-x64-modern.node": null, "resources/pi_natives.linux-x64-baseline.node": null}'
+      "resources/pi_natives.linux-x64.node": null}'
     for name in *; do
       jq -n --arg name "$name" '{("resources/" + $name): $name}'
     done

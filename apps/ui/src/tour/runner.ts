@@ -138,7 +138,7 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
     stagePadding: 6,
     stageRadius: 10,
     smoothScroll: true,
-    // Esc and the arrows belong to the app: Esc stops omp.
+    // Esc and the arrows belong to the app (Esc closes its menus and answers its approvals), not to the tour.
     allowKeyboardControl: false,
     overlayClickBehavior: "none",
     disableActiveInteraction: false,

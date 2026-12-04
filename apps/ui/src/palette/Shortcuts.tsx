@@ -16,6 +16,7 @@ const GROUPS: readonly KeyBinding["group"][] = [
   "Workspaces",
   "Message box",
   "Transcript",
+  "Workbench",
   "App",
 ];
 

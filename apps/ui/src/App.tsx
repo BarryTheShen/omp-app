@@ -590,6 +590,24 @@ function Shell({
   // The window's engine maps no key to undo or redo in text fields (#2792); a browser maps them itself.
   useEffect(() => (desktopBridge() === null ? undefined : runUndoKeys()), []);
   useHotkeys(KEYS.sidePanel.hotkey, togglePanel, anywhere);
+  // Workbench from anywhere: the side panel opens on it, and the keys go to its first thread (else its search), where its
+  // own keys work (`panels/workbench/keys.ts`).
+  useHotkeys(
+    KEYS.workbench.hotkey,
+    () => {
+      showPanel("workbench");
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const list = document.querySelector("[data-wb-list]");
+          (
+            list?.querySelector<HTMLElement>("[data-wb-open]") ??
+            list?.querySelector<HTMLElement>("[data-wb-search]")
+          )?.focus();
+        }),
+      );
+    },
+    anywhere,
+  );
   /** The chat list's width and whether it is hidden, on a desktop (#2805); a phone keeps its own list screen. */
   const chatList = useChatListSize();
   const sidePanel = usePanelState();

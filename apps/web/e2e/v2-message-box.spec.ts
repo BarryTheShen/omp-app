@@ -84,7 +84,7 @@ realTest.describe("new UI message box", () => {
 
       await box(page).fill("stream_steady");
       await box(page).press("Enter");
-      const working = page.getByRole("status").filter({ hasText: "to stop" });
+      const working = page.getByRole("status").filter({ hasText: /\d+s/ });
       await expect(working).toBeVisible({ timeout: 60_000 });
 
       // A computer adds a picture by dropping or pasting it on the box.
@@ -113,7 +113,7 @@ realTest.describe("new UI message box", () => {
       await box(page).press("Control+Enter");
       await expect(queued.getByText(followUp)).toBeVisible({ timeout: 30_000 });
       await expect(attached).toHaveCount(0);
-      await box(page).press("Escape");
+      await page.getByRole("button", { name: "Stop" }).click();
       await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
       await expect(box(page)).toHaveValue(followUp);
       await expect(attached).toHaveCount(1);

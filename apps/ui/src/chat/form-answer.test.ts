@@ -104,4 +104,18 @@ describe("omp's form on the card", () => {
       fields: [{ checked: [1] }],
     });
   });
+
+  test("a form's cards send their verdicts, skipped ones as null; a form without cards sends none", () => {
+    const deck: FormDialog = {
+      sections: [],
+      fields: [],
+      cards: [
+        { name: "logs", question: "Keep the logs?", blocks: [], yes: "Keep", no: "Drop" },
+        { name: "cache", question: "The cache", blocks: [], yes: "Keep", no: "Drop" },
+        { name: "tmp", question: "Temporary files", blocks: [], yes: "Keep", no: "Drop" },
+      ],
+    };
+    expect(formAnswer(deck, [], [true, false])).toEqual({ fields: [], cards: [true, false, null] });
+    expect(formAnswer({ sections: [], fields: [] }, [], [true])).toEqual({ fields: [] });
+  });
 });

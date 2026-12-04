@@ -79,6 +79,7 @@ import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptText, useKeptValue } from "./kept";
+import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -259,6 +260,16 @@ export function WorkbenchPanel({
     setView({ kind: "thread", id });
     setJustOpened(id);
   };
+  // Back from a thread (Esc, ← Threads), the keys go to its row, so the list's keys work on from there.
+  const backFrom = useRef<WorkThreadId | null>(null);
+  useEffect(() => {
+    const id = backFrom.current;
+    if (view.kind !== "list" || id === null) return;
+    backFrom.current = null;
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-wb-open="${CSS.escape(id)}"]`)?.focus(),
+    );
+  }, [view]);
   const [filter, setFilter] = useState<Filter>("Open");
   // Workbench's search (#146): words found on the server in every entry, and typed filters, as a repository's issues.
   const [searchText, setSearchText] = useState("");
@@ -301,7 +312,10 @@ export function WorkbenchPanel({
         id={view.id}
         chat={chat}
         openChat={openChat}
-        onBack={() => setView({ kind: "list" })}
+        onBack={() => {
+          backFrom.current = view.id;
+          setView({ kind: "list" });
+        }}
         onOpenThread={(next) => setView({ kind: "thread", id: next })}
         focusReply={justOpened === view.id}
       />
@@ -321,7 +335,22 @@ export function WorkbenchPanel({
   const shown = filtered(threads, filter);
   const stopsShown = filter === "Open" && chat !== null && !searching;
   return (
-    <div data-tour="workbench-panel" className="flex h-full min-h-0 flex-col">
+    <section
+      aria-label="Workbench threads"
+      data-tour="workbench-panel"
+      data-wb-list=""
+      className="flex h-full min-h-0 flex-col"
+      // Workbench's keys (`keys.ts`): / searches, Alt+N opens a new thread, Up and Down (J and K) move through the list.
+      onKeyDown={(event) => {
+        const action = listAction(pressOf(event));
+        if (action === null) return;
+        event.preventDefault();
+        const root = event.currentTarget;
+        if (action === "search") root.querySelector<HTMLInputElement>("[data-wb-search]")?.focus();
+        else if (action === "new") setView({ kind: "new" });
+        else moveThroughThreads(root, action === "next" ? 1 : -1);
+      }}
+    >
       {/* Open and Closed, and New thread at the row's end: one row, as a repository's issues head their list. In a narrow
         panel (a 1024 px window gives it 210 px) the button is its + alone, so the tabs keep their names whole. */}
       <div className="@container flex shrink-0 items-center gap-1 px-2 py-1.5">
@@ -378,7 +407,7 @@ export function WorkbenchPanel({
         )}
       </div>
       <WorkbenchMessage client={client} here={here} chat={chat} onOpened={opened} />
-    </div>
+    </section>
   );
 }
 
@@ -592,6 +621,7 @@ export function ThreadRow({
           type="button"
           aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${fresh ? ", new since you read it" : ""}${parentSaid}`}
           title={thread.title}
+          data-wb-open={thread.id}
           onClick={onOpen}
           className="flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5"
         >
@@ -924,6 +954,15 @@ export function ThreadView({
       .catch((failure: unknown) => setProblem(failureText(failure)))
       .finally(() => setBusy(false));
   };
+  // Opened from the list with the keys (Enter on a row), the keys would fall to the page as the row goes: the thread
+  // takes them, so R and Esc work at once. Keys held elsewhere (the chat's box, a reply box opened for you) stay there.
+  const section = useRef<HTMLElement>(null);
+  const shown = read !== null;
+  useEffect(() => {
+    const active = document.activeElement;
+    if (shown && !focusReply && (active === null || active === document.body))
+      section.current?.focus({ preventScroll: true });
+  }, [shown, focusReply]);
   // Opened, the thread shows what waits on you (its first unanswered ask), else its newest entry, as a chat opens at its
   // end; a new entry while you read at the end keeps the end in view, and one while you read above moves nothing.
   const timeline = useRef<HTMLDivElement>(null);
@@ -964,6 +1003,8 @@ export function ThreadView({
   // On a phone the thread's head folds to one line once you scroll into the thread, and unfolds at its top (#147).
   const phone = usePhone();
   const [folded, setFolded] = useState(false);
+  // Unfolded with Details while scrolled into the thread: it stays open as you scroll, until Less or the thread's top.
+  const [held, setHeld] = useState(false);
   const back = (
     <Button
       size="sm"
@@ -1000,11 +1041,30 @@ export function ThreadView({
   };
   return (
     <section
+      ref={section}
+      tabIndex={-1}
       data-tour="workbench-panel"
       data-wb-thread=""
       aria-label={`Thread: ${summary.title}`}
-      className="flex h-full min-h-0 flex-col"
-      onKeyDown={onEscBack(onBack)}
+      className="flex h-full min-h-0 flex-col outline-none"
+      // R goes to the reply box, Alt+C closes or reopens the thread (`keys.ts`); Esc goes back to the list.
+      onKeyDown={(event) => {
+        const action = threadAction(pressOf(event));
+        if (action === "reply") {
+          event.preventDefault();
+          event.currentTarget
+            .querySelector<HTMLTextAreaElement>('textarea[aria-label="Write in the thread"]')
+            ?.focus();
+        } else if (action === "toggle") {
+          event.preventDefault();
+          if (!busy)
+            run(() =>
+              client
+                .port(WorkThreadsPort)
+                .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
+            );
+        } else onEscBack(onBack)(event);
+      }}
     >
       <header
         className={`flex shrink-0 flex-col gap-2 border-b border-l2 px-2 pt-1.5 pb-2.5 max-sm:gap-1.5 max-sm:pt-0.5 ${folded ? "max-sm:pb-0.5" : "max-sm:pb-2"}`}
@@ -1104,8 +1164,10 @@ export function ThreadView({
             onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
           />
         </h2>
+        {/* Folded on a phone it stays one line, kind, steps and tags packed beside the state, and Details unfolds the
+          whole head where you are, without scrolling to the top. */}
         <div
-          className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "max-sm:hidden" : ""}`}
+          className={`flex items-center gap-x-2 gap-y-1 px-1 text-xs text-t3 ${folded ? "flex-nowrap overflow-hidden whitespace-nowrap" : "flex-wrap"}`}
         >
           <StateBadge state={summary.state} />
           {waitsOnYou(summary) && (
@@ -1172,6 +1234,25 @@ export function ThreadView({
               run={run}
             />
           )}
+          {folded && summary.progress !== null && (
+            <span className="shrink-0 tabular-nums sm:hidden">
+              {summary.progress.done}/{summary.progress.total}
+              <span className="sr-only"> steps done</span>
+            </span>
+          )}
+          {phone && (folded || held) && (
+            <button
+              type="button"
+              aria-expanded={!folded}
+              className="ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-t2 hover:bg-l2 hover:text-t1"
+              onClick={() => {
+                setHeld(folded);
+                setFolded(!folded);
+              }}
+            >
+              {folded ? "Details" : "Less"}
+            </button>
+          )}
         </div>
         {summary.progress !== null && (
           <div className={folded ? "max-sm:hidden" : ""}>
@@ -1209,10 +1290,19 @@ export function ThreadView({
           atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
           // Folded once well into the thread, unfolded at its top; only a thread with room to spare folds, so the head
           // giving its height back cannot pull the timeline to its top and unfold it again.
+          // Details holds it open while you read on, until Less or the thread's top.
           if (!phone) return;
-          if (!folded && list.scrollTop > 48 && list.scrollHeight - list.clientHeight > 200)
+          if (
+            !folded &&
+            !held &&
+            list.scrollTop > 48 &&
+            list.scrollHeight - list.clientHeight > 200
+          )
             setFolded(true);
-          else if (folded && list.scrollTop < 8) setFolded(false);
+          else if (list.scrollTop < 8) {
+            setFolded(false);
+            setHeld(false);
+          }
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >

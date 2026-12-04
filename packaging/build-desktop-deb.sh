@@ -75,7 +75,7 @@ rm -rf "$repack"
 paths=$(dpkg-deb -c "$out/$package" | awk '{ print $NF }' | sed 's#^\./##')
 for path in usr/bin/omp-app-desktop usr/lib/omp-app-desktop/omp-app-desktop-server \
   usr/lib/omp-app-desktop/ui/index.html usr/lib/omp-app-desktop/chat-host \
-  usr/lib/omp-app-desktop/pi_natives.linux-x64-modern.node usr/lib/omp-app-desktop/pi_natives.linux-x64-baseline.node \
+  usr/lib/omp-app-desktop/pi_natives.linux-x64.node \
   usr/share/applications/omp-app-desktop.desktop \
   usr/bin/omp-app-device usr/lib/omp-app-device/omp-app-device \
   usr/lib/omp-app-device/openssh/usr/sbin/sshd usr/lib/omp-app-device/openssh/usr/lib/openssh/sftp-server \

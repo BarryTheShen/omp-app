@@ -1,41 +1,60 @@
-# omp app
+# omp app: your omp chats on your own server, on every device
 
-A chat app for [omp](https://github.com/can1357/oh-my-pi), the coding agent: a server and desktop window for Linux, the window for macOS and Windows too, a web app for your other devices, and panels for Firefox, Chrome, Edge and VS Code. omp stays the engine; this app is its interface.
+omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on your own computer, the server, so they keep working when every window is closed, for as long as the server runs. Every device you pair reaches the same chats: the Linux, macOS and Windows windows, a browser, the iPhone app and its Apple Watch app, and panels in VS Code, Firefox, Zen, Chrome, Edge, and a SiYuan page you allow. Work and questions are asynchronous: a chat keeps its work in Workbench threads, its questions wait until you answer them, and notifications tell you when a chat needs you. omp is the coding agent inside; this app is its interface.
 
 **Setting it up with an AI agent?** Point it at [AGENTS.md](AGENTS.md): installing for someone and working on the code, step by step.
 
-![A chat in omp app: omp runs a project's tests, finds why three fail, changes one line and runs them again](docs/images/chat.png)
+![A chat in the desktop window: omp runs a project's tests, three fail, it changes one line and runs them again, and all four pass](docs/images/chat.png)
 
 ## What it does
 
-- **Workspaces of chats.** Chats open in tabs, and each tab splits into windows that you arrange by dragging. Closing a window leaves its chat running. Runs of tool calls fold into one card, so a long turn stays readable.
+### Chats run on your server
+
+- **Chats keep running.** Each open chat runs in its own process on the server, so it keeps working when every window closes, for as long as the server runs. A restart stops the chats unless the server is set to keep them ([docs/architecture.md](docs/architecture.md#chats-that-outlive-the-server)).
+- **Workspaces of chats.** Chats open in tabs, and each tab splits into windows that you arrange by dragging. Runs of tool calls fold into one card, so a long turn stays readable.
 - **A message box that speaks omp.** `/` lists omp's commands, `@` mentions a file, `!` runs a shell command and `$` runs Python. Attach pictures and files, and while omp works, steer it, queue a follow-up, pause it or stop it.
 - **Models and roles.** A model menu with Favorites, Recent and each provider's models, a thinking-level menu, and omp's roles, each with its own model.
 - **Plan mode.** omp plans first and changes nothing until you approve the plan.
-- **A Questions panel.** When omp asks something it does not need answered at once, the question waits there while omp keeps working. Your answers wait too, and go to omp together as one message, when you send them or once every question has one.
-- **A side panel** beside your chats: Usage, Agents (open the Agent Hub for a subagent's live log), Progress (goal, to-do list, plan mode), Jobs, Files, Ports and Browser.
-- **A browser for chats.** Choose the browser they use: omp's hidden one, a Chrome on the app's computer shown live in the panel, or your own browser through omp's relay.
 - **Usage limits.** See your accounts' usage and pace on the dashboard. Rules pause the chats you pick while a condition holds and continue them in turn afterwards, and a chat that a limit stopped continues by itself once the limit resets.
-- **Phone and iPad.** A layout for phones and touch screens, which you can add to the Home Screen of an iPhone or iPad, with notifications when a chat waits for you or a reply ends.
-- **Your other devices,** at an HTTPS address that you serve the app at (Tailscale Serve, a reverse proxy, a tunnel). The server listens on this computer only; each device pairs once with a code or by being allowed from a paired device.
-- **Agent access to your other computers.** Chats can run commands on another computer of yours while you allow it there: only the chats you allow, as a separate account, with every command shown and kept ([docs/agent-access.md](docs/agent-access.md)).
-- **Panels in other apps.** The chat in Firefox's and Zen's sidebar, Chrome's and Edge's side panel, or VS Code's side bar, acting on the page or folder you have open.
 - **omp in the terminal on the same chats.** `omp-app tui` opens omp's own terminal app on the app's chats, so you can go on in either.
-- **Looks and updates.** Themes and styles in Settings → App → Look; Settings → App → omp-app updates the app from inside it.
+
+### Work and questions wait for you
+
+- **Workbench threads.** Each chat keeps its work in threads, one per bug, feature, task or question, with its updates, steps, links and questions, kept on the server. A thread is open while there is work on it, and closed once it is done.
+- **Questions.** omp's questions come in one card above the message box, sent with **Submit** or left with **Skip**. A question that a thread asks waits there while the chat keeps working. The answers you pick wait too, until you send them; they then reach the chat as one notice, also while it works.
+- **Side questions.** The Questions panel holds your `/btw` side questions, which are answered beside the chat without joining it.
+- **Notifications.** A device that turns them on gets one when a chat starts waiting for you or a reply ends ([docs/devices.md](docs/devices.md#how-do-i-get-notifications-on-a-device)).
+- **A side panel** beside your chats: Usage, Agents (open the Agent Hub for a subagent's live log), Progress (goal, to-do list, plan mode), Jobs, Workbench, Questions, Files, Ports, Browser and Agent access.
+
+### The same chats on every device
+
+- **Your other devices,** at an HTTPS address that you serve the app at (Tailscale Serve, a reverse proxy, a tunnel). The server listens on this computer only; each device pairs once with a code or by being allowed from a paired device ([docs/devices.md](docs/devices.md)).
+- **Phone and iPad.** A layout for phones and touch screens, which you can add to the Home Screen of an iPhone or iPad. The native iPhone app runs the app's pages in its own shell, and the Apple Watch app shows the questions waiting on you and answers them through the iPhone app ([docs/ios.md](docs/ios.md)).
+- **Panels in other apps.** The chat in Firefox's and Zen's sidebar, Chrome's and Edge's side panel, VS Code's side bar, or a SiYuan page you allow, acting on the page or folder you have open ([docs/integrations.md](docs/integrations.md)).
+- **Unsent text is kept on the server,** per chat, so what you typed is not lost when a page closes.
+
+### Other computers and browsers
+
+- **Agent access to your other computers.** Chats can run commands on another computer of yours while you allow it there: only the chats you allow, as a separate account, with every command shown and kept ([docs/agent-access.md](docs/agent-access.md)).
+- **A browser for chats.** Choose the browser they use: omp's hidden one, a Chrome on the app's computer shown live in the panel, or your own browser through omp's relay.
+
+### Looks, updates and tours
+
+- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → omp-app shows the newer releases: **Update server** installs one, checked against the release's `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-it)).
 - **Guided tours and What's new.** Click-through tours of the basics, and a list of every update with the tours it brought.
 
 <table>
   <tr>
-    <td><img src="docs/images/questions.png" alt="The Questions panel beside a chat: one answer is ready to send while the other question waits, with omp's context and its recommended choice"></td>
-    <td width="27%"><img src="docs/images/phone.png" alt="The same chat on a phone"></td>
+    <td><img src="docs/images/questions.png" alt="The Workbench panel beside a chat: one answer is picked and waiting to be sent, while the thread's other question is still open"></td>
+    <td width="27%"><img src="docs/images/phone.png" alt="The same chat in the phone layout"></td>
   </tr>
   <tr>
-    <td>omp's questions wait in the Questions panel while it keeps working; your answers go to it together.</td>
-    <td>The phone layout, as a Home Screen app.</td>
+    <td>omp's questions wait in a Workbench thread, and the answers you pick wait there until you send them.</td>
+    <td>The phone layout, at iPhone width.</td>
   </tr>
 </table>
 
-The screenshots show a made-up project, with omp on Claude Haiku 5.5.
+The screenshots show a made-up project and chat.
 
 ## Install
 
@@ -54,7 +73,7 @@ On macOS (Apple silicon) and Windows (x64), the same release has the window: `om
 
 Each release also carries the extensions that show the app's chat in other apps ([docs/integrations.md](docs/integrations.md)): `omp-app-zen_*` for Firefox and Zen ([apps/zen](apps/zen/README.md)), `omp-app-chrome_*.zip` for Chrome and Edge, and `omp-app-vscode_*.vsix` for VS Code ([apps/vscode](apps/vscode/README.md)).
 
-Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it is signed when you install it with a free Apple ID from Linux or Windows ([docs/ios.md](docs/ios.md)).
+Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it is signed when you install it with a free Apple ID from Linux or Windows ([docs/ios.md](docs/ios.md)). `omp-app-watch_*.ipa` is the same app with the Apple Watch app in it.
 
 ## Documentation
 
@@ -62,7 +81,7 @@ Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it i
 |---|---|
 | [docs/install.md](docs/install.md) | Requirements, installing (Linux, and the window on macOS and Windows), the user service, updating, uninstalling, and where the app keeps its files. |
 | [docs/devices.md](docs/devices.md) | Opening the app from a phone or another computer, pairing, the iPhone and iPad Home Screen app, notifications, and shared ports. |
-| [docs/ios.md](docs/ios.md) | The native iPhone app: installing, pairing, updating, and renewing its signature. |
+| [docs/ios.md](docs/ios.md) | The native iPhone app and its Apple Watch app: installing, pairing, updating, and renewing the signature. |
 | [docs/agent-access.md](docs/agent-access.md) | Letting chats run commands on another computer of yours, safely. |
 | [docs/using.md](docs/using.md) | Every part of the app, and its keys. |
 | [docs/configuration.md](docs/configuration.md) | Commands and flags, environment variables, folders and files, and the omp settings the app uses. |

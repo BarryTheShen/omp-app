@@ -7,6 +7,7 @@
 import type {
   ApproveDialog,
   AskDialog,
+  FormBlock,
   FormChoiceField,
   FormDialog,
   FormSpan,
@@ -181,6 +182,11 @@ function FormCard({
   const [texts, setTexts] = useState<readonly string[]>(() =>
     form.fields.map((field) => (field.kind === "text" ? field.value : "")),
   );
+  /** Each card's verdict: its yes side, its no side, or none yet (skipped, sends nothing). */
+  const [verdicts, setVerdicts] = useState<readonly (boolean | null)[]>(() =>
+    (form.cards ?? []).map(() => null),
+  );
+  const cards = form.cards ?? [];
   const setText = (index: number, value: string) =>
     setTexts((current) => current.map((each, at) => (at === index ? value : each)));
 
@@ -208,6 +214,7 @@ function FormCard({
             }
           : { text: texts[index] ?? "" },
       ),
+      ...(cards.length === 0 ? {} : { cards: cards.map((_, index) => verdicts[index] ?? null) }),
     });
 
   const fieldView = (index: number) => {
@@ -262,6 +269,55 @@ function FormCard({
     );
   };
 
+  const blockView = (block: FormBlock, key: string) => {
+    switch (block.kind) {
+      case "text":
+        return (
+          <Text key={key} style={block.heading ? styles.title : styles.text}>
+            {spansText(block.spans)}
+          </Text>
+        );
+      case "list":
+        return (
+          <Text key={key} style={styles.text}>
+            {block.items
+              .map((item, at) => `${block.ordered ? `${at + 1}.` : "•"} ${spansText(item)}`)
+              .join("\n")}
+          </Text>
+        );
+      case "pre":
+        return (
+          <Text key={key} style={styles.mono}>
+            {block.text}
+          </Text>
+        );
+      case "mermaid":
+        // The app draws no Mermaid: its source, as omp shows a diagram where it cannot draw one.
+        return (
+          <View key={key}>
+            <Text style={styles.text}>Diagram (Mermaid)</Text>
+            <Text style={styles.mono}>{block.source}</Text>
+          </View>
+        );
+      case "table":
+        return (
+          <Text key={key} style={styles.mono}>
+            {block.rows.map((row) => row.map(spansText).join(" | ")).join("\n")}
+          </Text>
+        );
+      case "image":
+        return (
+          <Text key={key} style={styles.text}>
+            Picture: {block.alt}
+          </Text>
+        );
+      case "field":
+        return fieldView(block.index);
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
       {form.sections.map((section, sectionIndex) => (
@@ -270,47 +326,34 @@ function FormCard({
           {section.title.length > 0 ? (
             <Text style={styles.title}>{spansText(section.title)}</Text>
           ) : null}
-          {section.blocks.map((block, blockIndex) => {
-            const key = `${sectionIndex}:${blockIndex}`;
-            switch (block.kind) {
-              case "text":
-                return (
-                  <Text key={key} style={block.heading ? styles.title : styles.text}>
-                    {spansText(block.spans)}
-                  </Text>
-                );
-              case "list":
-                return (
-                  <Text key={key} style={styles.text}>
-                    {block.items
-                      .map((item, at) => `${block.ordered ? `${at + 1}.` : "•"} ${spansText(item)}`)
-                      .join("\n")}
-                  </Text>
-                );
-              case "pre":
-                return (
-                  <Text key={key} style={styles.mono}>
-                    {block.text}
-                  </Text>
-                );
-              case "table":
-                return (
-                  <Text key={key} style={styles.mono}>
-                    {block.rows.map((row) => row.map(spansText).join(" | ")).join("\n")}
-                  </Text>
-                );
-              case "image":
-                return (
-                  <Text key={key} style={styles.text}>
-                    Picture: {block.alt}
-                  </Text>
-                );
-              case "field":
-                return fieldView(block.index);
-              default:
-                return null;
-            }
-          })}
+          {section.blocks.map((block, blockIndex) =>
+            blockView(block, `${sectionIndex}:${blockIndex}`),
+          )}
+        </View>
+      ))}
+      {/* omp's yes/no cards: its deck swipes a card left (no) or right (yes); here a row for each side. Tapping the
+          chosen side again takes it back: the card is then skipped and sends nothing. */}
+      {cards.map((card, cardIndex) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a form's cards never move
+        <View key={`card-${cardIndex}`} style={styles.section} accessibilityLabel={card.question}>
+          <Text style={styles.title}>{card.question}</Text>
+          {card.blocks.map((block, blockIndex) =>
+            blockView(block, `card-${cardIndex}:${blockIndex}`),
+          )}
+          {([false, true] as const).map((side) => (
+            <Choice
+              key={String(side)}
+              label={side ? card.yes : card.no}
+              multi={false}
+              picked={verdicts[cardIndex] === side}
+              disabled={false}
+              onPress={() =>
+                setVerdicts((now) =>
+                  now.map((old, at) => (at === cardIndex ? (old === side ? null : side) : old)),
+                )
+              }
+            />
+          ))}
         </View>
       ))}
       <Buttons sending={sending} onSubmit={submit} onSkip={onSkip} />

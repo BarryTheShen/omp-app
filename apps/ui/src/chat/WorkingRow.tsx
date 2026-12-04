@@ -3,20 +3,18 @@ import { workingClock } from "./pauseClock";
 import type { ChatActivity } from "./store";
 
 /**
- * What omp is doing, how long it has been at it, and how to stop it: Esc, where there is a key for it (`stopKey`; a
- * phone has none, and its Stop button is beside the box). Pause (`onPause`) holds every agent at its next step, as omp's
- * `/pause`; a phone has it in its ＋ sheet.
+ * What omp is doing and how long it has been at it. The Stop button beside the box stops it (Esc does not: a stray Esc
+ * stopped chats). Pause (`onPause`) holds every agent at its next step, as omp's `/pause`; a phone has it in its ＋
+ * sheet.
  *
  * The line is a grid so that the dot and the time keep their room: the step's name gives way first (its column can
  * shrink to nothing).
  */
 export function WorkingRow({
   activity,
-  stopKey = true,
   onPause,
 }: {
   readonly activity: ChatActivity;
-  readonly stopKey?: boolean;
   readonly onPause?: () => void;
 }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
@@ -33,12 +31,6 @@ export function WorkingRow({
         <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
         <span className="truncate text-t2">{activity.label}</span>
         <span className="whitespace-nowrap tabular-nums">{workingClock(now - activity.since)}</span>
-        {stopKey && (
-          <span className="justify-self-end whitespace-nowrap">
-            <kbd className="rounded-sm border border-l2 px-1 font-mono text-[11px]">esc</kbd> to
-            stop
-          </span>
-        )}
       </span>
       {onPause !== undefined && (
         <button

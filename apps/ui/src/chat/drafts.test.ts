@@ -2,12 +2,17 @@ import type { AppClient } from "@omp-app/client";
 import type { Draft, DraftChanged, ThreadId } from "@omp-app/contracts";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// This browser's copy (IndexedDB) is not what these tests are about: none is kept.
+// This device's copy (IndexedDB in a browser): a map, emptied before each test.
+const kept = vi.hoisted(() => new Map<string, string>());
 vi.mock("idb-keyval", () => ({
   createStore: () => ({}),
-  get: async () => undefined,
-  set: async () => undefined,
-  del: async () => undefined,
+  get: async (key: string) => kept.get(key),
+  set: async (key: string, text: string) => {
+    kept.set(key, text);
+  },
+  del: async (key: string) => {
+    kept.delete(key);
+  },
 }));
 
 const { ChatDraft } = await import("./drafts");
@@ -19,6 +24,11 @@ const scope = { kind: "thread", threadId } as const;
 function appCopy(text: string) {
   const listeners: ((changed: DraftChanged) => void)[] = [];
   let count = 1;
+  /** The app's copy cannot be reached (this device is offline). */
+  let offline = false;
+  const reach = () => {
+    if (offline) throw new Error("offline");
+  };
   let current: Draft | null = draft(text, "r1");
   function draft(value: string, revision: string): Draft {
     return {
@@ -34,14 +44,19 @@ function appCopy(text: string) {
     for (const listener of listeners) listener({ scope, draft: current } as DraftChanged);
   };
   const store = {
-    get: async () => ({ draft: current }),
+    get: async () => {
+      reach();
+      return { draft: current };
+    },
     save: async (args: { draft: { text: string } }) => {
+      reach();
       count += 1;
       current = draft(args.draft.text, `r${count}`);
       emit();
       return current;
     },
     clear: async () => {
+      reach();
       current = null;
       emit();
       return { cleared: true, revision: null };
@@ -68,11 +83,15 @@ function appCopy(text: string) {
     async theyCleared() {
       await store.clear();
     },
+    offline(value: boolean) {
+      offline = value;
+    },
   };
 }
 
 describe("a chat's draft follows what other windows write", () => {
   beforeEach(() => {
+    kept.clear();
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
   });
@@ -123,5 +142,50 @@ describe("a chat's draft follows what other windows write", () => {
     stop();
     await copy.theirs("later");
     expect(heard).toEqual([]);
+  });
+});
+
+describe("this device's copy of a draft", () => {
+  beforeEach(() => {
+    kept.clear();
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("a text typed here and sent from another device does not come back in this device's box", async () => {
+    const copy = appCopy("");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    here.change("in threads on both mobile and on desktop");
+    await vi.runAllTimersAsync();
+    here.dispose();
+    // The other device finished the text and sent it: its box cleared the app's copy.
+    await copy.theirs("in threads on both mobile and on desktop, and more");
+    await copy.theyCleared();
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
+  test("a text typed here that the app's copy does not have yet wins over it", async () => {
+    const copy = appCopy("older words");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    copy.offline(true);
+    here.change("typed while offline");
+    await vi.runAllTimersAsync();
+    copy.offline(false);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed while offline");
+  });
+
+  test("a copy kept as bare text by an older version gives way to the app's copy, and stands in while it is out of reach", async () => {
+    kept.set(threadId, "stale words");
+    const copy = appCopy("fresh words");
+    copy.offline(true);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("stale words");
+    copy.offline(false);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("fresh words");
   });
 });
