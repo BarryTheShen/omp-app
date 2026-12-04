@@ -27,7 +27,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Welcome to omp"
     timeout: 8000
-  optional: true
+    optional: true
 - runFlow:
     when:
       visible: "Welcome to omp"
