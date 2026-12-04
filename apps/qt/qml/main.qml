@@ -131,6 +131,14 @@ ApplicationWindow {
             return []
         }
     }
+    // What the side panels show of the open chat (todos, goal, subagents), or null.
+    readonly property var chatDetails: {
+        try {
+            return session.chatDetails === "" ? null : JSON.parse(session.chatDetails)
+        } catch (error) {
+            return null
+        }
+    }
     // The search by meaning for the words in the chat list's search, while it answers those words.
     readonly property var meaning: {
         try {
@@ -195,7 +203,8 @@ ApplicationWindow {
         sequences: ["Ctrl+Shift+N"]
         onActivated: Windows.make()
     }
-    // The side panel shown ("workbench", "access"), or none; Workbench on Ctrl+Alt+B, as the web app's.
+    // The side panel shown ("agents", "progress", "jobs", "workbench", "access", "file"), or none; Workbench on
+    // Ctrl+Alt+B, as the web app's.
     property string panel: ""
     // The panel a file's viewer took the place of (`session.viewedFile`).
     property string panelBeforeFile: ""
@@ -663,7 +672,7 @@ ApplicationWindow {
             }
         }
 
-        // The side panel (Workbench, Agent access, or a file a link opened), beside the chat.
+        // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
         Rectangle {
             Layout.fillHeight: true
             Layout.preferredWidth: root.panel === "file" ? 560 : 360
@@ -676,7 +685,8 @@ ApplicationWindow {
             StackLayout {
                 anchors.fill: parent
                 anchors.margins: 1
-                currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : 0
+                currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
+                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
@@ -701,6 +711,25 @@ ApplicationWindow {
                     }
                     onSaid: (text) => chatView.say(text)
                 }
+                AgentsPanel {
+                    session: root.appSession
+                    details: root.chatDetails
+                }
+                ProgressPanel {
+                    session: root.appSession
+                    details: root.chatDetails
+                    plan: {
+                        try {
+                            return root.appSession.plan === "" ? null : JSON.parse(root.appSession.plan)
+                        } catch (error) {
+                            return null
+                        }
+                    }
+                }
+                JobsPanel {
+                    session: root.appSession
+                    shown: root.panel === "jobs"
+                }
             }
         }
 
@@ -712,6 +741,21 @@ ApplicationWindow {
             Layout.preferredWidth: 40
             Layout.topMargin: 8
             spacing: 4
+            Repeater {
+                model: [
+                    { name: "agents", title: "Agents", glyph: "◎" },
+                    { name: "progress", title: "Progress", glyph: "☑" },
+                    { name: "jobs", title: "Jobs", glyph: "▤" },
+                ]
+                delegate: RailButton {
+                    required property var modelData
+                    panelName: modelData.name
+                    title: modelData.title
+                    glyph: modelData.glyph
+                    shown: root.panel
+                    onToggle: (name) => root.togglePanel(name)
+                }
+            }
             ToolButton {
                 id: workbenchButton
                 readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"

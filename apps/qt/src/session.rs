@@ -42,6 +42,19 @@ pub mod qobject {
         /// `{activity: {label, since} | null, pausedAt, continuing, toast: {id, text, tone} | null, continuesAt,
         /// usagePause: {percent, hold} | null}`.
         #[qproperty(QString, chat_status, cxx_name = "chatStatus")]
+        /// What the side panels show of the open chat (`omp_core::details::Details::view`), as JSON: `{todos: [{name,
+        /// tasks: [{content, status}]}], goal: {objective, status, tokensUsed, tokenBudget?, timeUsedSeconds} | null,
+        /// agents: [SubagentSnapshot]}`.
+        #[qproperty(QString, chat_details, cxx_name = "chatDetails")]
+        /// Why the goal's last operation failed; empty when it did not.
+        #[qproperty(QString, goal_problem, cxx_name = "goalProblem")]
+        /// The open chat's background jobs as `get_jobs` read them last, as JSON: `{jobs: {running, recent} | null,
+        /// problem: string | null, older: bool}` (`older`: the server predates the job methods); empty before a read.
+        #[qproperty(QString, chat_jobs, cxx_name = "chatJobs")]
+        /// One job as `inspect_job` read it, as JSON: `{id, job: JobDetail | null}` or `{id, problem}`; empty for none.
+        #[qproperty(QString, job_detail, cxx_name = "jobDetail")]
+        /// What Pause all chats or Resume all came to, as JSON `{text, failed}`; empty before either.
+        #[qproperty(QString, pause_all_said, cxx_name = "pauseAllSaid")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -327,6 +340,37 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "dismissToast"]
         fn dismiss_toast(self: Pin<&mut Session>, id: i64);
+
+        /// The goal's Pause, Resume or Drop (`op`: "pause", "resume", "drop").
+        #[qinvokable]
+        #[cxx_name = "goalOp"]
+        fn goal_op(self: Pin<&mut Session>, op: &QString);
+
+        /// Sets the chat's goal: its objective, and a token budget when `budget` is above 0.
+        #[qinvokable]
+        #[cxx_name = "createGoal"]
+        fn create_goal(self: Pin<&mut Session>, objective: &QString, budget: i64);
+
+        /// Reads the open chat's background jobs into `chatJobs` (omp emits no event for a job: the panel asks again
+        /// every second while it shows).
+        #[qinvokable]
+        #[cxx_name = "readJobs"]
+        fn read_jobs(self: Pin<&mut Session>);
+
+        /// Reads one job's command, output and exit code into `jobDetail`; an empty id clears it.
+        #[qinvokable]
+        #[cxx_name = "inspectJob"]
+        fn inspect_job(self: Pin<&mut Session>, id: &QString);
+
+        /// Cancels one of the chat's running jobs, then reads the jobs again.
+        #[qinvokable]
+        #[cxx_name = "cancelJob"]
+        fn cancel_job(self: Pin<&mut Session>, id: &QString);
+
+        /// Pause all chats (`paused`) or Resume all: every chat the server runs.
+        #[qinvokable]
+        #[cxx_name = "pauseAll"]
+        fn pause_all(self: Pin<&mut Session>, paused: bool);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -636,6 +680,8 @@ enum Command {
     DismissToast(i64),
     /// The chat's continue time or usage pause changed: its status is drawn again.
     Restatus,
+    /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
+    Goal { op: String, objective: Option<String>, budget: Option<i64> },
 }
 
 #[derive(Default)]
@@ -752,6 +798,11 @@ pub struct SessionRust {
     queue: QString,
     viewed_file: QString,
     chat_status: QString,
+    chat_details: QString,
+    goal_problem: QString,
+    chat_jobs: QString,
+    job_detail: QString,
+    pause_all_said: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -820,6 +871,10 @@ enum ChatChange {
     Queue(String),
     /// The working line and the toast (JSON, `chatStatus`).
     Status(String),
+    /// What the side panels show (JSON, `chatDetails`).
+    Details(String),
+    /// Why the goal's last operation failed, or empty.
+    GoalProblem(String),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -904,6 +959,8 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
                 ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
                 ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
+                ChatChange::Details(details) => session.as_mut().set_chat_details(QString::from(details.as_str())),
+                ChatChange::GoalProblem(words) => session.as_mut().set_goal_problem(QString::from(words.as_str())),
             }
         }
     });
@@ -956,6 +1013,29 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
     shown["continuesAt"] = json!(list.continues_at(thread_id));
     shown["usagePause"] = list.usage_pause(thread_id).cloned().unwrap_or(Value::Null);
     shown.to_string()
+}
+
+/// omp's roster of the chat's subagents with their progress followed, and the ones that ended before (their transcripts
+/// beside the chat's file record it; omp's roster forgets them when the chat's omp starts again), as the web's
+/// `#followAgents`.
+async fn read_agents(
+    connection: &Connection,
+    thread_id: &str,
+    session_file: Option<&str>,
+) -> Result<(Vec<Value>, Vec<Value>), CallError> {
+    let _ = connection
+        .call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" }))
+        .await;
+    let live = models::request(connection, thread_id, "get_subagents", json!({})).await?;
+    let ended = match session_file {
+        Some(file) => match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
+            Ok(listed) => omp_core::details::ended_agents(&listed["transcripts"]),
+            Err(CallError::App(error)) if error.code == "not_found" => Vec::new(),
+            Err(error) => return Err(error),
+        },
+        None => Vec::new(),
+    };
+    Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
 }
 
 /// The open chat's rows as the list draws them.
@@ -1152,6 +1232,7 @@ fn follow_chat(
             vec![ChatChange::State("opening"), ChatChange::Problem(String::new()), ChatChange::Action("")],
         );
         let mut state = ChatState::new(now);
+        let mut details = omp_core::details::Details::new(now);
         let opened = match &existing {
             Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
             None => {
@@ -1188,6 +1269,7 @@ fn follow_chat(
         while let Ok(event) = events.try_recv() {
             state.apply(&event.payload);
             asks.apply(&event.payload, false);
+            details.apply(&event.payload);
         }
         if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
             asks.restore(&listed);
@@ -1198,6 +1280,18 @@ fn follow_chat(
         let mut leaf = follow::leaf_of_state(&omp_state);
         // A chat opened while paused or compacting: its line says so before any event does.
         state.set_state_flags(omp_state.get("pausedAt").cloned(), omp_state["isCompacting"].as_bool());
+        // What the side panels show: the todo list from omp's state, the goal, the subagents.
+        details.read_state(&omp_state);
+        let (goal, agents) = tokio::join!(
+            models::request(&connection, &thread_id, "goal", json!({ "op": "get" })),
+            read_agents(&connection, &thread_id, session_file.as_deref())
+        );
+        if let Ok(goal) = goal {
+            details.set_goal(&goal["goal"]);
+        }
+        if let Ok((live, ended)) = agents {
+            details.set_agents(&live, &ended);
+        }
         let (roles, plan) =
             tokio::join!(models::role_models(&connection, &thread_id), models::plan_mode(&connection, &thread_id));
         apply_chat(
@@ -1223,6 +1317,7 @@ fn follow_chat(
                 ChatChange::HasOlder(state.has_older()),
                 ChatChange::Asks(asks.view().to_string()),
                 ChatChange::Status(status_json(&state, &shared, &thread_id)),
+                ChatChange::Details(details.view().to_string()),
             ],
         );
         if let Some((text, images)) = first {
@@ -1232,6 +1327,7 @@ fn follow_chat(
         }
         let mut file = session_file;
         let mut dirty = false;
+        let mut details_dirty = false;
         let mut commands_open = true;
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
         // What each run settles with, for omp's notifications while the window is in the background.
@@ -1242,6 +1338,7 @@ fn follow_chat(
                     let Some(event) = event else { break };
                     state.apply(&event.payload);
                     asks.apply(&event.payload, true);
+                    details_dirty |= details.apply(&event.payload);
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
                         runtime().spawn(settled_notice(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), attention));
@@ -1333,6 +1430,24 @@ fn follow_chat(
                             dirty = true;
                             continue;
                         }
+                        Command::Goal { op, objective, budget } => {
+                            let mut params = json!({ "op": op });
+                            if let Some(objective) = objective {
+                                params["objective"] = json!(objective);
+                            }
+                            if let Some(budget) = budget {
+                                params["token_budget"] = json!(budget);
+                            }
+                            let change = match models::request(&connection, &thread_id, "goal", params).await {
+                                Ok(answer) => {
+                                    details.set_goal(&answer["goal"]);
+                                    vec![ChatChange::Details(details.view().to_string()), ChatChange::GoalProblem(String::new())]
+                                }
+                                Err(error) => vec![ChatChange::GoalProblem(error.to_string())],
+                            };
+                            apply_chat(&qt, &chats, mine, change);
+                            continue;
+                        }
                         Command::Edit { entry_id, current } => {
                             match follow::rewind(&connection, &thread_id, &entry_id).await {
                                 Ok(Some((message, next))) => {
@@ -1392,6 +1507,10 @@ fn follow_chat(
                     }
                 }
                 _ = tick.tick() => {
+                    if details_dirty {
+                        details_dirty = false;
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::Details(details.view().to_string())]);
+                    }
                     if dirty {
                         dirty = false;
                         let busy = state.snapshot().working;
@@ -1576,6 +1695,7 @@ impl qobject::Session {
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().set_chat_status(QString::default());
+        self.as_mut().clear_details();
         self.as_mut().clear_controls();
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
@@ -1603,6 +1723,7 @@ impl qobject::Session {
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().set_chat_status(QString::default());
+        self.as_mut().clear_details();
         self.as_mut().clear_controls();
         // What the box holds belongs to the chat it was for; with none open, it goes with the new chat's first message.
         if self.rust().shared.chat.lock().unwrap().is_some() {
@@ -2077,6 +2198,141 @@ impl qobject::Session {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::DismissToast(id));
         }
+    }
+
+    /// The side panels' details, the goal's problem and the jobs of the chat that was open go with it.
+    fn clear_details(mut self: Pin<&mut Self>) {
+        self.as_mut().set_chat_details(QString::default());
+        self.as_mut().set_goal_problem(QString::default());
+        self.as_mut().set_chat_jobs(QString::default());
+        self.as_mut().set_job_detail(QString::default());
+    }
+
+    pub fn goal_op(self: Pin<&mut Self>, op: &QString) {
+        let op = op.to_string();
+        if matches!(op.as_str(), "pause" | "resume" | "drop") {
+            self.send_goal(Command::Goal { op, objective: None, budget: None });
+        }
+    }
+
+    pub fn create_goal(self: Pin<&mut Self>, objective: &QString, budget: i64) {
+        let objective = objective.to_string().trim().to_owned();
+        if objective.is_empty() {
+            return;
+        }
+        let budget = (budget > 0).then_some(budget);
+        self.send_goal(Command::Goal { op: "create".into(), objective: Some(objective), budget });
+    }
+
+    fn send_goal(self: Pin<&mut Self>, command: Command) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(command);
+        }
+    }
+
+    pub fn read_jobs(self: Pin<&mut Self>) {
+        // A chat not sent yet has no omp, so no jobs; the next read after its first message finds them.
+        let Some((thread_id, connection)) = self.chat_link() else {
+            self.set_chat_jobs(QString::from(r#"{"jobs":{"running":[],"recent":[]},"problem":null,"older":false}"#));
+            return;
+        };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let shown = match models::request(&connection, &thread_id, "get_jobs", json!({})).await {
+                Ok(answer) => json!({ "jobs": answer["jobs"], "problem": null, "older": false }),
+                // An app server that predates the job methods refuses them as unknown.
+                Err(CallError::App(error)) if error.code == "invalid_args" => {
+                    json!({ "jobs": null, "problem": null, "older": true })
+                }
+                Err(error) => {
+                    json!({ "jobs": null, "problem": format!("Could not read the background jobs: {error}"), "older": false })
+                }
+            };
+            let still = Arc::clone(&chats);
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                if still.load(Ordering::SeqCst) == mine {
+                    session.set_chat_jobs(QString::from(shown.to_string().as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn inspect_job(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        if id.is_empty() {
+            self.set_job_detail(QString::default());
+            return;
+        }
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let shown = match models::request(&connection, &thread_id, "inspect_job", json!({ "jobId": id })).await {
+                Ok(answer) => json!({ "id": id, "job": answer["job"] }),
+                Err(error) => json!({ "id": id, "problem": format!("Could not read the job: {error}") }),
+            };
+            let still = Arc::clone(&chats);
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                if still.load(Ordering::SeqCst) == mine {
+                    session.set_job_detail(QString::from(shown.to_string().as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn cancel_job(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let problem = match models::request(&connection, &thread_id, "cancel_job", json!({ "jobId": id })).await {
+                Ok(answer) if answer["cancelled"] == false => Some("This job no longer runs.".to_owned()),
+                Ok(_) => None,
+                Err(error) => Some(format!("Could not cancel the job: {error}")),
+            };
+            let still = Arc::clone(&chats);
+            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                if still.load(Ordering::SeqCst) != mine {
+                    return;
+                }
+                if let Some(problem) = problem {
+                    session.as_mut().set_job_detail(QString::from(json!({ "id": id, "problem": problem }).to_string().as_str()));
+                }
+                session.read_jobs();
+            });
+        });
+    }
+
+    /// Pause all chats or Resume all (omp's `/pause` in every chat the server runs), and what came of it in
+    /// `pauseAllSaid`, as the web's `pauseAllChats` says it.
+    pub fn pause_all(self: Pin<&mut Self>, paused: bool) {
+        let Some(connection) = self.rust().shared.connection.lock().unwrap().clone() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let said = match connection.call("A0.chatSession", "pauseAll", json!({ "paused": paused })).await {
+                Ok(answer) => {
+                    let chats = answer["chats"].as_i64().unwrap_or(0);
+                    let text = match chats {
+                        0 => "No chat is running.".to_owned(),
+                        _ => format!(
+                            "{} {chats} {}.",
+                            if paused { "Paused" } else { "Resumed" },
+                            if chats == 1 { "chat" } else { "chats" }
+                        ),
+                    };
+                    json!({ "text": text, "failed": false })
+                }
+                Err(CallError::App(error)) if error.code == "invalid_args" || error.code == "not_found" => {
+                    json!({ "text": "This app server cannot pause every chat yet; it needs an update.", "failed": true })
+                }
+                Err(error) => json!({ "text": error.to_string(), "failed": true }),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_pause_all_said(QString::from(said.to_string().as_str()));
+            });
+        });
     }
 
     pub fn set_link_colour(&self, colour: &QString) {

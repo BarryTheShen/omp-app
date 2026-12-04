@@ -1,0 +1,789 @@
+[
+ {
+  "name": "the todo list from the state read and the todo tool",
+  "steps": [
+   {
+    "snap": "none yet"
+   },
+   {
+    "state": [
+     {
+      "name": "Read",
+      "tasks": [
+       {
+        "content": "Read the tests",
+        "status": "completed"
+       },
+       {
+        "content": "Find the cause",
+        "status": "in_progress"
+       }
+      ]
+     },
+     {
+      "name": "Fix",
+      "tasks": [
+       {
+        "content": "Change progress",
+        "status": "pending"
+       },
+       {
+        "content": "Run the tests",
+        "status": "pending"
+       },
+       {
+        "content": "Try SQLite",
+        "status": "abandoned"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "snap": "read with the state"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_end",
+      "toolCallId": "todo-false",
+      "toolName": "todo",
+      "result": {
+       "content": [
+        {
+         "type": "text",
+         "text": "ok"
+        }
+       ],
+       "details": {
+        "phases": [
+         {
+          "name": "Read",
+          "tasks": [
+           {
+            "content": "Read the tests",
+            "status": "completed"
+           },
+           {
+            "content": "Find the cause",
+            "status": "completed"
+           }
+          ]
+         },
+         {
+          "name": "Fix",
+          "tasks": [
+           {
+            "content": "Change progress",
+            "status": "in_progress"
+           },
+           {
+            "content": "Run the tests",
+            "status": "pending"
+           },
+           {
+            "content": "Try SQLite",
+            "status": "abandoned"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "isError": false
+     }
+    }
+   },
+   {
+    "snap": "the tool changed it"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_end",
+      "toolCallId": "todo-true",
+      "toolName": "todo",
+      "result": {
+       "content": [
+        {
+         "type": "text",
+         "text": "ok"
+        }
+       ],
+       "details": {
+        "phases": [
+         {
+          "name": "Wrong",
+          "tasks": []
+         }
+        ]
+       }
+      },
+      "isError": true
+     }
+    }
+   },
+   {
+    "snap": "a failed call changes nothing"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_end",
+      "toolCallId": "r1",
+      "toolName": "read",
+      "result": {
+       "details": {
+        "phases": []
+       }
+      },
+      "isError": false
+     }
+    }
+   },
+   {
+    "snap": "another tool changes nothing"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "none yet",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": []
+    }
+   },
+   {
+    "name": "read with the state",
+    "details": {
+     "todos": [
+      {
+       "name": "Read",
+       "tasks": [
+        {
+         "content": "Read the tests",
+         "status": "completed"
+        },
+        {
+         "content": "Find the cause",
+         "status": "in_progress"
+        }
+       ]
+      },
+      {
+       "name": "Fix",
+       "tasks": [
+        {
+         "content": "Change progress",
+         "status": "pending"
+        },
+        {
+         "content": "Run the tests",
+         "status": "pending"
+        },
+        {
+         "content": "Try SQLite",
+         "status": "abandoned"
+        }
+       ]
+      }
+     ],
+     "goal": null,
+     "agents": []
+    }
+   },
+   {
+    "name": "the tool changed it",
+    "details": {
+     "todos": [
+      {
+       "name": "Read",
+       "tasks": [
+        {
+         "content": "Read the tests",
+         "status": "completed"
+        },
+        {
+         "content": "Find the cause",
+         "status": "completed"
+        }
+       ]
+      },
+      {
+       "name": "Fix",
+       "tasks": [
+        {
+         "content": "Change progress",
+         "status": "in_progress"
+        },
+        {
+         "content": "Run the tests",
+         "status": "pending"
+        },
+        {
+         "content": "Try SQLite",
+         "status": "abandoned"
+        }
+       ]
+      }
+     ],
+     "goal": null,
+     "agents": []
+    }
+   },
+   {
+    "name": "a failed call changes nothing",
+    "details": {
+     "todos": [
+      {
+       "name": "Read",
+       "tasks": [
+        {
+         "content": "Read the tests",
+         "status": "completed"
+        },
+        {
+         "content": "Find the cause",
+         "status": "completed"
+        }
+       ]
+      },
+      {
+       "name": "Fix",
+       "tasks": [
+        {
+         "content": "Change progress",
+         "status": "in_progress"
+        },
+        {
+         "content": "Run the tests",
+         "status": "pending"
+        },
+        {
+         "content": "Try SQLite",
+         "status": "abandoned"
+        }
+       ]
+      }
+     ],
+     "goal": null,
+     "agents": []
+    }
+   },
+   {
+    "name": "another tool changes nothing",
+    "details": {
+     "todos": [
+      {
+       "name": "Read",
+       "tasks": [
+        {
+         "content": "Read the tests",
+         "status": "completed"
+        },
+        {
+         "content": "Find the cause",
+         "status": "completed"
+        }
+       ]
+      },
+      {
+       "name": "Fix",
+       "tasks": [
+        {
+         "content": "Change progress",
+         "status": "in_progress"
+        },
+        {
+         "content": "Run the tests",
+         "status": "pending"
+        },
+        {
+         "content": "Try SQLite",
+         "status": "abandoned"
+        }
+       ]
+      }
+     ],
+     "goal": null,
+     "agents": []
+    }
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
+  "name": "the goal read, then updated, then dropped",
+  "steps": [
+   {
+    "goal": null
+   },
+   {
+    "snap": "no goal"
+   },
+   {
+    "goal": {
+     "objective": "Make the shelf tests pass",
+     "status": "active",
+     "tokensUsed": 12345,
+     "tokenBudget": 200000,
+     "timeUsedSeconds": 303
+    }
+   },
+   {
+    "snap": "read"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "goal_updated",
+      "goal": {
+       "objective": "Make the shelf tests pass",
+       "status": "paused",
+       "tokensUsed": 12345,
+       "tokenBudget": 200000,
+       "timeUsedSeconds": 303
+      }
+     }
+    }
+   },
+   {
+    "snap": "paused"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "goal_updated",
+      "goal": null
+     }
+    }
+   },
+   {
+    "snap": "gone"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "no goal",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": []
+    }
+   },
+   {
+    "name": "read",
+    "details": {
+     "todos": [],
+     "goal": {
+      "objective": "Make the shelf tests pass",
+      "status": "active",
+      "tokensUsed": 12345,
+      "tokenBudget": 200000,
+      "timeUsedSeconds": 303
+     },
+     "agents": []
+    }
+   },
+   {
+    "name": "paused",
+    "details": {
+     "todos": [],
+     "goal": {
+      "objective": "Make the shelf tests pass",
+      "status": "paused",
+      "tokensUsed": 12345,
+      "tokenBudget": 200000,
+      "timeUsedSeconds": 303
+     },
+     "agents": []
+    }
+   },
+   {
+    "name": "gone",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": []
+    }
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
+  "name": "subagents: the roster, lifecycle and progress",
+  "steps": [
+   {
+    "agents": [
+     {
+      "id": "old",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "completed",
+      "sessionFile": "/s/old.jsonl",
+      "lastUpdate": 1700
+     },
+     {
+      "id": "b",
+      "index": 2,
+      "agent": "scout",
+      "agentSource": "bundled",
+      "description": "Look around",
+      "status": "running",
+      "lastUpdate": 1800
+     },
+     {
+      "id": "a",
+      "index": 1,
+      "agent": "task",
+      "agentSource": "bundled",
+      "description": "Fix the parser",
+      "status": "pending",
+      "lastUpdate": 1801
+     }
+    ]
+   },
+   {
+    "snap": "the roster, by index"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "subagent_lifecycle",
+      "payload": {
+       "id": "c",
+       "index": 3,
+       "agent": "reviewer",
+       "agentSource": "user",
+       "description": "Review",
+       "status": "started"
+      }
+     }
+    }
+   },
+   {
+    "snap": "one started"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "subagent_progress",
+      "payload": {
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "task": "Fix the parser in src/parse.ts",
+       "assignment": "parser",
+       "progress": {
+        "id": "a",
+        "status": "running",
+        "currentToolIntent": "Reading the parser",
+        "lastIntent": "Planning",
+        "toolCount": 2
+       }
+      }
+     }
+    }
+   },
+   {
+    "snap": "one reports progress"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "subagent_lifecycle",
+      "payload": {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/a.jsonl"
+      }
+     }
+    }
+   },
+   {
+    "snap": "it completed, keeping what it reported"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "subagent_lifecycle",
+      "payload": {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "status": "aborted",
+       "parentToolCallId": "t9"
+      }
+     }
+    }
+   },
+   {
+    "snap": "one aborted"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "the roster, by index",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "old",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/old.jsonl",
+       "lastUpdate": 1700
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "pending",
+       "lastUpdate": 1801
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "running",
+       "lastUpdate": 1800
+      }
+     ]
+    }
+   },
+   {
+    "name": "one started",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "old",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/old.jsonl",
+       "lastUpdate": 1700
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "pending",
+       "lastUpdate": 1801
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "running",
+       "lastUpdate": 1800
+      },
+      {
+       "id": "c",
+       "index": 3,
+       "agent": "reviewer",
+       "agentSource": "user",
+       "description": "Review",
+       "status": "running",
+       "lastUpdate": 1795000000000
+      }
+     ]
+    }
+   },
+   {
+    "name": "one reports progress",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "old",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/old.jsonl",
+       "lastUpdate": 1700
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "running",
+       "lastUpdate": 1795000000000,
+       "task": "Fix the parser in src/parse.ts",
+       "assignment": "parser",
+       "progress": {
+        "id": "a",
+        "status": "running",
+        "currentToolIntent": "Reading the parser",
+        "lastIntent": "Planning",
+        "toolCount": 2
+       }
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "running",
+       "lastUpdate": 1800
+      },
+      {
+       "id": "c",
+       "index": 3,
+       "agent": "reviewer",
+       "agentSource": "user",
+       "description": "Review",
+       "status": "running",
+       "lastUpdate": 1795000000000
+      }
+     ]
+    }
+   },
+   {
+    "name": "it completed, keeping what it reported",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "old",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/old.jsonl",
+       "lastUpdate": 1700
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "completed",
+       "lastUpdate": 1795000000000,
+       "task": "Fix the parser in src/parse.ts",
+       "assignment": "parser",
+       "progress": {
+        "id": "a",
+        "status": "running",
+        "currentToolIntent": "Reading the parser",
+        "lastIntent": "Planning",
+        "toolCount": 2
+       },
+       "sessionFile": "/s/a.jsonl"
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "running",
+       "lastUpdate": 1800
+      },
+      {
+       "id": "c",
+       "index": 3,
+       "agent": "reviewer",
+       "agentSource": "user",
+       "description": "Review",
+       "status": "running",
+       "lastUpdate": 1795000000000
+      }
+     ]
+    }
+   },
+   {
+    "name": "one aborted",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "old",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "sessionFile": "/s/old.jsonl",
+       "lastUpdate": 1700
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "completed",
+       "lastUpdate": 1795000000000,
+       "task": "Fix the parser in src/parse.ts",
+       "assignment": "parser",
+       "progress": {
+        "id": "a",
+        "status": "running",
+        "currentToolIntent": "Reading the parser",
+        "lastIntent": "Planning",
+        "toolCount": 2
+       },
+       "sessionFile": "/s/a.jsonl"
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "aborted",
+       "lastUpdate": 1795000000000,
+       "parentToolCallId": "t9"
+      },
+      {
+       "id": "c",
+       "index": 3,
+       "agent": "reviewer",
+       "agentSource": "user",
+       "description": "Review",
+       "status": "running",
+       "lastUpdate": 1795000000000
+      }
+     ]
+    }
+   }
+  ],
+  "now": 1795000000000
+ }
+]

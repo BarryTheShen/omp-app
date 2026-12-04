@@ -523,9 +523,46 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 3
   shot 31f-enter-resumed
+  # The side panels (#10): Progress with the todo list omp keeps and a goal set from its dialog, Agents with a subagent,
+  # Jobs with a background job and, opened, its command and output. The rail: Agents, Progress, Jobs, Workbench, access.
+  xdotool key ctrl+n
+  sleep 2
+  xdotool type --delay 10 "make_todos"
+  xdotool key Return
+  sleep 6
+  xdotool mousemove 1180 60 click 1
+  sleep 2
+  shot 32a-progress-todos
+  xdotool mousemove 856 91 click 1
+  sleep 1
+  xdotool type --delay 10 "Make the shelf tests pass"
+  xdotool key Tab
+  xdotool type --delay 10 "50000"
+  xdotool key Return
+  sleep 3
+  shot 32b-goal-set
+  xdotool mousemove 500 717 click 1
+  xdotool type --delay 10 "spawn_subagent"
+  xdotool key Return
+  sleep 10
+  xdotool mousemove 1180 24 click 1
+  sleep 2
+  shot 32c-agents
+  xdotool mousemove 500 717 click 1
+  xdotool type --delay 10 "run_background_job"
+  xdotool key Return
+  sleep 6
+  xdotool mousemove 1180 96 click 1
+  sleep 3
+  shot 32d-jobs
+  xdotool mousemove 900 106 click 1
+  sleep 3
+  shot 32e-job-open
+  xdotool mousemove 1180 96 click 1
+  sleep 1
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
-  xdotool mousemove 1180 60 click 1
+  xdotool mousemove 1180 168 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it

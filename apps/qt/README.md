@@ -64,6 +64,13 @@ The version given is the package's; the app compares it with a newer release's t
   shows its error with **Retry**, **Copy error**, **Switch model**, and while it waits for its limit, when it continues,
   with **Continue now** and **Don't continue**. Away from the end of a chat, **Jump to latest** goes back
   (`core/src/chat.rs` status, `qml/working.mjs`, `WorkingLine.qml`, `Toast.qml`, `FailureRow.qml`).
+- **Side panels:** the rail along the window's right edge opens, as the web's: **Agents** (each subagent's name, kind,
+  state and what it does now; a click shows its task), **Progress** (the goal with its state, tokens and time, Pause,
+  Resume and Drop, or **Set a goal…** with an objective and an optional token budget; omp's todo list phase by phase
+  with the task it works on; plan mode on or off), **Jobs** (**Pause all chats** and **Resume all**, then the chat's
+  running and recent background jobs, read every second while the panel shows; a job opens with its directory,
+  command, output and **Cancel job**), **Workbench** and **Agent access** (`core/src/details.rs`, `qml/details.mjs`,
+  `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`).
 
 ## Checks
 

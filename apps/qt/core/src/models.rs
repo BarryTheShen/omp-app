@@ -138,7 +138,8 @@ pub fn apply_preference_change(
     (place(&preferences.favorites, favorite_now, starred), place(&preferences.hidden, hidden_now, was_hidden))
 }
 
-async fn request(connection: &Connection, thread_id: &str, method: &str, params: Value) -> Result<Value, CallError> {
+/// One of omp's requests about a chat (`A0.chatSession.request`): its answer.
+pub async fn request(connection: &Connection, thread_id: &str, method: &str, params: Value) -> Result<Value, CallError> {
     connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": method, "params": params })).await
 }
 
