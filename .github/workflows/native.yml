@@ -196,10 +196,11 @@ jobs:
           retention-days: 3
 
   # One block of the checks (SIM_PART, in sim-check.ts) on its own simulator and throwaway server of this checkout with
-  # omp's fake model. A block that fails leaves the others running.
+  # omp's fake model. A block that fails leaves the others running. It runs on macos-15, whose image has the iOS 18
+  # runtimes: macos-26 has only iOS 26.2, 26.4 and 26.5 (run 47361648294), each too heavy for the runner (below).
   sim-check:
     needs: sim-build
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -276,10 +277,10 @@ jobs:
       - name: Build the web app the server serves
         run: cd apps/ui && bun x vite build
 
-      # The iOS 26.5 runtime starts dozens of its own apps and daemons (Calendar, Health, News widgets, SpringBoard at
+      # The iOS 26 runtimes start dozens of their own apps and daemons (Calendar, Health, News widgets, SpringBoard at
       # 270-420 MB each): with them the 7.5 GB runner ran out of memory and sat at a load of 400-560 for the whole run
-      # (`load.log`, run 47341925836). The checks take the oldest runtime from iOS 18 on that the image has, as lighter;
-      # with none, the newest. The runtimes the image has go to the log.
+      # (`load.log`, run 47341925836; 26.2 the same, run 47361648294). The checks take the oldest runtime from iOS 18 on
+      # that the image has, as lighter; with none, the newest. The runtimes the image has go to the log.
       - name: Launch the app in the iPhone simulator
         run: |
           set -euo pipefail
