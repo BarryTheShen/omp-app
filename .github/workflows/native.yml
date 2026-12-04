@@ -92,7 +92,7 @@ jobs:
       # Two .ipa files of one build: omp-native.ipa with the widget, for iloader and SideStore (SideStore cannot install
       # a watch app), and omp-native-watch.ipa with the watch app as well, for WatchBridge. No `-sdk`: the watch target
       # builds for watchOS.
-      - name: Build the unsigned device app and package the .ipa files
+      - name: Build the device app, sign it ad hoc and package the .ipa files
         working-directory: apps/native/ios
         run: |
           set -euo pipefail
@@ -108,8 +108,27 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print WKCompanionAppBundleIdentifier' "Payload/$XC_NAME.app/Watch/OmpWatch.app/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/Info.plist"
           lipo -info "Payload/$XC_NAME.app/$XC_NAME" "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
+          # SideStore and iloader register the capabilities a binary declares, and an unsigned binary declares none: the
+          # App Group the widget reads the app's glance from was never granted, and the widget only said "Open omp app
+          # once" (test iPhone, 2026-12-04). Each piece is signed ad hoc, the inner ones first, the widget and the app
+          # with their entitlements; the installer signs it again with its certificate and keeps them.
+          APP="Payload/$XC_NAME.app"
+          WIDGET_ENTITLEMENTS=../glance/OmpWidget/OmpWidget.entitlements
+          APP_ENTITLEMENTS="$XC_NAME/$XC_NAME.entitlements"
+          test -f "$WIDGET_ENTITLEMENTS" && test -f "$APP_ENTITLEMENTS"
+          sign() { codesign --force --sign - --timestamp=none "$@"; }
+          find "$APP" \( -name '*.framework' -o -name '*.dylib' \) | awk '{ print length, $0 }' | sort -rn \
+            | cut -d' ' -f2- | while IFS= read -r code; do sign "$code"; done
+          sign "$APP/Watch/OmpWatch.app"
+          sign --entitlements "$WIDGET_ENTITLEMENTS" "$APP/PlugIns/OmpWidget.appex"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
+          codesign -d --entitlements - "$APP/PlugIns/OmpWidget.appex" 2>&1 | grep group.app.ompapp.native
+          codesign -d --entitlements - "$APP" 2>&1 | grep group.app.ompapp.native
           zip -qr omp-native-watch.ipa Payload
-          rm -rf "Payload/$XC_NAME.app/Watch"
+          # Without the watch app the app's seal no longer matches its files: it is signed again.
+          rm -rf "$APP/Watch"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
+          codesign --verify --deep --strict "$APP"
           zip -qr omp-native.ipa Payload
           ls -l omp-native.ipa omp-native-watch.ipa
 
