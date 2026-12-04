@@ -74,12 +74,17 @@ The version given is the package's; the app compares it with a newer release's t
   recent background jobs, read every second while the panel shows; a job opens with its directory, command, output and
   **Cancel job**), **Workbench**, **Questions** (the side questions asked with `/btw <question>` in the message box,
   which opens it, or `/btw` alone: the topics newest first, each question with its answer as it comes and its
-  follow-ups; **Stop answer** (X), **Copy answer** (C), **Follow up** (F)), **Ports** (the services listening on the
-  server's machine and the pages shared from it: the chats' services and the shared ones first, the others folded under
-  **Other services on this machine**; **Share**, and for a shared one **Open** in the browser through a one-time link,
-  **Copy link** and **Stop sharing**, with who opened it) and **Agent access** (`core/src/details.rs`,
-  `core/src/btw.rs`, `qml/details.mjs`, `qml/usage.mjs`, `qml/btw.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
-  `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `PortsPanel.qml`).
+  follow-ups; **Stop answer** (X), **Copy answer** (C), **Follow up** (F)), **Files** (the chat folder's files as a
+  tree, listed directory by directory as they open, the ones open last time opening again; **Show ignored**, git's
+  M/A/U/D badges, a note with **Find in … by name** under a folder cut short at 5,000 entries; arrows, Right/Left,
+  Enter and typing a name; the server watches the folder, the open directories and the open file, and a change lists
+  its directory again; a file opens in a preview under the tree, its height dragged and kept), **Ports** (the services
+  listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
+  others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
+  through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**
+  (`core/src/details.rs`, `core/src/btw.rs`, `core/src/kept.rs`, `qml/details.mjs`, `qml/usage.mjs`, `qml/btw.mjs`,
+  `qml/filetree.mjs`, `qml/ports.mjs`, `UsagePanel.qml`, `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`,
+  `QuestionsPanel.qml`, `FilesPanel.qml`, `PortsPanel.qml`).
 
 ## Checks
 

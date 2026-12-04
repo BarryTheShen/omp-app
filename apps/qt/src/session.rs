@@ -224,6 +224,30 @@ pub mod qobject {
         #[cxx_name = "shareLinkMade"]
         fn share_link_made(self: Pin<&mut Session>, id: QString, url: QString, ended: bool);
 
+        /// A directory of `folder` listed (`A1.workspaceFiles.list`): `result` its listing as JSON, or empty with the
+        /// failure's `code` and `message`; `path` empty for the folder itself, `matching` the name found by, if any.
+        #[qsignal]
+        #[cxx_name = "filesListed"]
+        fn files_listed(
+            self: Pin<&mut Session>,
+            folder: QString,
+            path: QString,
+            matching: QString,
+            result: QString,
+            code: QString,
+            message: QString,
+        );
+
+        /// `folder`'s git state (`A1.gitState.read`) as JSON; empty when it could not be read.
+        #[qsignal]
+        #[cxx_name = "gitRead"]
+        fn git_read(self: Pin<&mut Session>, folder: QString, state: QString);
+
+        /// A file of the followed folder was created, modified or deleted (`change`).
+        #[qsignal]
+        #[cxx_name = "fileChanged"]
+        fn file_changed(self: Pin<&mut Session>, folder: QString, path: QString, change: QString);
+
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
         #[qsignal]
@@ -485,6 +509,47 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "makeShareLink"]
         fn make_share_link(self: Pin<&mut Session>, id: &QString);
+
+        /// Lists a directory of `folder` (`path` empty for the folder itself), with ignored entries or not, and only the
+        /// names holding `matching` when it is not empty; the listing comes as `filesListed`.
+        #[qinvokable]
+        #[cxx_name = "listFiles"]
+        fn list_files(self: Pin<&mut Session>, folder: &QString, path: &QString, show_ignored: bool, matching: &QString);
+
+        /// Reads `folder`'s git state; it comes as `gitRead`.
+        #[qinvokable]
+        #[cxx_name = "readGit"]
+        fn read_git(self: Pin<&mut Session>, folder: &QString);
+
+        /// Has the server watch these paths of `folder` (a JSON list; `""` is the folder itself), in place of any before.
+        #[qinvokable]
+        #[cxx_name = "watchFiles"]
+        fn watch_files(self: Pin<&mut Session>, folder: &QString, paths: &QString);
+
+        /// Follows `folder`'s file changes (`fileChanged`), in place of the folder followed before; empty stops.
+        #[qinvokable]
+        #[cxx_name = "followFiles"]
+        fn follow_files(self: Pin<&mut Session>, folder: &QString);
+
+        /// The directories of `folder` expanded last time (a JSON list), kept on this computer.
+        #[qinvokable]
+        #[cxx_name = "keptExpanded"]
+        fn kept_expanded(self: &Session, folder: &QString) -> QString;
+
+        /// Keeps `folder`'s expanded directories (a JSON list) on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepExpanded"]
+        fn keep_expanded(self: &Session, folder: &QString, directories: &QString);
+
+        /// The Files preview's height kept on this computer; 0 before the first drag.
+        #[qinvokable]
+        #[cxx_name = "keptPreviewHeight"]
+        fn kept_preview_height(self: &Session) -> i32;
+
+        /// Keeps the Files preview's height on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepPreviewHeight"]
+        fn keep_preview_height(self: &Session, height: i32);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -819,6 +884,8 @@ struct Shared {
     workbench: Mutex<WorkbenchData>,
     /// The Ports panel shows: the shares are read again as they change.
     shares_shown: AtomicBool,
+    /// The folder whose file changes are followed: its stream, the task, and the connection it is on.
+    files_follow: Mutex<Option<FilesFollow>>,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
@@ -2522,6 +2589,104 @@ impl qobject::Session {
         });
     }
 
+    pub fn list_files(self: Pin<&mut Self>, folder: &QString, path: &QString, show_ignored: bool, matching: &QString) {
+        let (folder, path, matching) = (folder.to_string(), path.to_string(), matching.to_string());
+        self.with_connection(move |connection, qt| async move {
+            let mut asked = json!({ "folder": folder, "showIgnored": show_ignored });
+            if !path.is_empty() {
+                asked["path"] = json!(path);
+            }
+            if !matching.is_empty() {
+                asked["match"] = json!(matching);
+            }
+            let (result, code, message) = match connection.call(files::WORKSPACE_FILES, "list", asked).await {
+                Ok(result) => (result.to_string(), String::new(), String::new()),
+                Err(CallError::App(error)) => (String::new(), error.code, error.message),
+                Err(other) => (String::new(), String::new(), other.to_string()),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                let text = |value: &str| QString::from(value);
+                session.files_listed(text(&folder), text(&path), text(&matching), text(&result), text(&code), text(&message));
+            });
+        });
+    }
+
+    pub fn read_git(self: Pin<&mut Self>, folder: &QString) {
+        let folder = folder.to_string();
+        self.with_connection(move |connection, qt| async move {
+            let state = connection.call("A1.gitState", "read", json!({ "folder": folder })).await;
+            let state = state.map(|state| state.to_string()).unwrap_or_default();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.git_read(QString::from(folder.as_str()), QString::from(state.as_str()));
+            });
+        });
+    }
+
+    pub fn watch_files(self: Pin<&mut Self>, folder: &QString, paths: &QString) {
+        let folder = folder.to_string();
+        let paths: Value = serde_json::from_str(&paths.to_string()).unwrap_or(json!([]));
+        self.with_connection(move |connection, _| async move {
+            // A failed watch is asked again with the panel's next change; nothing to show for it.
+            let _ = connection.call(files::WORKSPACE_FILES, "watch", json!({ "folder": folder, "paths": paths })).await;
+        });
+    }
+
+    pub fn follow_files(self: Pin<&mut Self>, folder: &QString) {
+        let folder = folder.to_string();
+        let shared = Arc::clone(&self.rust().shared);
+        let connection = shared.connection();
+        let mut following = shared.files_follow.lock().unwrap();
+        let same = |kept: &FilesFollow| {
+            kept.folder == folder && connection.as_ref().is_some_and(|now| Arc::ptr_eq(now, &kept.connection))
+        };
+        if following.as_ref().is_some_and(same) {
+            return;
+        }
+        if let Some(kept) = following.take() {
+            kept.task.abort();
+            kept.connection.unsubscribe(&kept.stream);
+        }
+        let (Some(connection), false) = (connection, folder.is_empty()) else { return };
+        let stream = format!("{}/changed/{folder}", files::WORKSPACE_FILES);
+        let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+        let qt = self.qt_thread();
+        let task = runtime().spawn(async move {
+            while let Some(event) = events.recv().await {
+                let field = |name: &str| QString::from(event.payload[name].as_str().unwrap_or_default());
+                let (folder, path, change) = (field("folder"), field("path"), field("change"));
+                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.file_changed(folder, path, change));
+            }
+        });
+        *following = Some(FilesFollow { folder, stream, task: task.abort_handle(), connection });
+    }
+
+    pub fn kept_expanded(&self, folder: &QString) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::FILES)
+            .map(|path| omp_core::kept::expanded(&path, &folder.to_string()))
+            .unwrap_or_default();
+        QString::from(json!(kept).to_string().as_str())
+    }
+
+    pub fn keep_expanded(&self, folder: &QString, directories: &QString) {
+        let directories: Vec<String> = serde_json::from_str(&directories.to_string()).unwrap_or_default();
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::FILES) {
+            omp_core::kept::keep_expanded(&path, &folder.to_string(), &directories);
+        }
+    }
+
+    pub fn kept_preview_height(&self) -> i32 {
+        omp_core::kept::state_file(omp_core::kept::FILES)
+            .and_then(|path| omp_core::kept::preview_height(&path))
+            .and_then(|height| i32::try_from(height).ok())
+            .unwrap_or(0)
+    }
+
+    pub fn keep_preview_height(&self, height: i32) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::FILES) {
+            omp_core::kept::keep_preview_height(&path, i64::from(height));
+        }
+    }
+
     pub fn read_jobs(self: Pin<&mut Self>) {
         // A chat not sent yet has no omp, so no jobs; the next read after its first message finds them.
         let Some((thread_id, connection)) = self.chat_link() else {
@@ -3188,6 +3353,14 @@ async fn share_act(connection: Arc<Connection>, qt: Qt, method: &'static str, as
             session.as_mut().set_shares(QString::from(list.as_str()));
         }
     });
+}
+
+/// The folder whose file changes the Files panel follows.
+struct FilesFollow {
+    folder: String,
+    stream: String,
+    task: tokio::task::AbortHandle,
+    connection: Arc<Connection>,
 }
 
 /// The shares' changes (`changed`): while the Ports panel shows, each reads them again.

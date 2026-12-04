@@ -71,8 +71,10 @@ ApplicationWindow {
         }
         // A window that shows the deleted chat moves on to a new chat.
         onChatDeleted: (id) => { if (session.chatId === id) session.newChat() }
-        // A file a link opened shows in the side panel; closed, the panel shown before it comes back.
+        // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows,
+        // the file opens in its preview instead, under the tree.
         onViewedFileChanged: {
+            if (root.panel === "files") return
             if (session.viewedFile !== "") {
                 if (root.panel !== "file") root.panelBeforeFile = root.panel
                 root.panel = "file"
@@ -203,8 +205,8 @@ ApplicationWindow {
         sequences: ["Ctrl+Shift+N"]
         onActivated: Windows.make()
     }
-    // The side panel shown ("agents", "progress", "jobs", "workbench", "access", "file"), or none; Workbench on
-    // Ctrl+Alt+B, as the web app's.
+    // The side panel shown ("usage", "agents", "progress", "jobs", "workbench", "questions", "files", "ports", "access",
+    // "file"), or none; Workbench on Ctrl+Alt+B, as the web app's.
     property string panel: ""
     // The panel a file's viewer took the place of (`session.viewedFile`).
     property string panelBeforeFile: ""
@@ -688,7 +690,7 @@ ApplicationWindow {
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
                             : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
-                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : 0
+                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
@@ -743,6 +745,17 @@ ApplicationWindow {
                 PortsPanel {
                     session: root.appSession
                     shown: root.panel === "ports"
+                }
+                FilesPanel {
+                    session: root.appSession
+                    folder: root.chatFolder
+                    shown: root.panel === "files"
+                    knownIds: workbench.knownIds
+                    onOpenThread: (id) => {
+                        root.panel = "workbench"
+                        workbench.openThread(id)
+                    }
+                    onSaid: (text) => chatView.say(text)
                 }
             }
         }
@@ -815,6 +828,13 @@ ApplicationWindow {
                 panelName: "questions"
                 title: "Questions"
                 glyph: "?"
+                shown: root.panel
+                onToggle: (name) => root.togglePanel(name)
+            }
+            RailButton {
+                panelName: "files"
+                title: "Files"
+                glyph: "▦"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }

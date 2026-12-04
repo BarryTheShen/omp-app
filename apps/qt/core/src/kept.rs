@@ -1,0 +1,99 @@
+//! What the app keeps on this computer between launches (the chat list's folded sections, the Files panel's expanded
+//! directories and its preview's height): small JSON files in the user's state folder, each written whole and moved
+//! into place, so a crash leaves the old file or the new one.
+
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+/// `name` in the app's state folder (`$XDG_STATE_HOME/omp-desktop`, else `~/.local/state/omp-desktop`).
+pub fn state_file(name: &str) -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))?;
+    Some(base.join("omp-desktop").join(name))
+}
+
+/// The JSON kept in `path`; null when it is missing or not JSON.
+pub fn read(path: &Path) -> Value {
+    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+}
+
+/// Keeps `value` in `path`; a failure leaves the old file (what is shown stays until the app quits).
+pub fn write(path: &Path, value: &Value) {
+    let partial = path.with_extension("partial");
+    let _ = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&partial, value.to_string()))
+        .and_then(|()| std::fs::rename(&partial, path));
+}
+
+/// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n}`.
+pub const FILES: &str = "files-panel.json";
+
+/// The directories expanded last time in `folder`.
+pub fn expanded(path: &Path, folder: &str) -> Vec<String> {
+    let kept = read(path);
+    kept["expanded"][folder].as_array().into_iter().flatten().filter_map(|each| each.as_str().map(str::to_owned)).collect()
+}
+
+/// Keeps `folder`'s expanded directories (none forgets the folder).
+pub fn keep_expanded(path: &Path, folder: &str, directories: &[String]) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    if !kept["expanded"].is_object() {
+        kept["expanded"] = Value::Object(Map::new());
+    }
+    let all = kept["expanded"].as_object_mut().expect("an object");
+    if directories.is_empty() {
+        all.remove(folder);
+    } else {
+        all.insert(folder.to_owned(), json!(directories));
+    }
+    write(path, &kept);
+}
+
+/// The preview's height kept last time; none before the first drag.
+pub fn preview_height(path: &Path) -> Option<i64> {
+    read(path)["previewHeight"].as_i64()
+}
+
+/// Keeps the preview's height.
+pub fn keep_preview_height(path: &Path, height: i64) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    kept["previewHeight"] = json!(height);
+    write(path, &kept);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expanded_directories_are_kept_per_folder_and_the_height_beside_them() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-{}", std::process::id()));
+        let path = dir.join(FILES);
+        assert!(expanded(&path, "/a").is_empty());
+        assert_eq!(preview_height(&path), None);
+        keep_expanded(&path, "/a", &["src".into(), "src/lib".into()]);
+        keep_expanded(&path, "/b", &["docs".into()]);
+        keep_preview_height(&path, 410);
+        assert_eq!(expanded(&path, "/a"), vec!["src", "src/lib"]);
+        assert_eq!(expanded(&path, "/b"), vec!["docs"]);
+        assert_eq!(preview_height(&path), Some(410));
+        keep_expanded(&path, "/a", &[]);
+        assert!(expanded(&path, "/a").is_empty());
+        assert_eq!(expanded(&path, "/b"), vec!["docs"]);
+        std::fs::write(&path, "not json").unwrap();
+        assert!(expanded(&path, "/b").is_empty());
+        keep_expanded(&path, "/b", &["x".into()]);
+        assert_eq!(expanded(&path, "/b"), vec!["x"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

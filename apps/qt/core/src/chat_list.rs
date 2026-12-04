@@ -353,19 +353,15 @@ impl ChatList {
     }
 }
 
-/// Where the list's folded sections are kept on this computer: `$XDG_STATE_HOME/omp-desktop/list-folded.json`, else
-/// under `~/.local/state` (as the web keeps them in its browser, `sidebar/folding.ts`).
+/// Where the list's folded sections are kept on this computer: `list-folded.json` in the app's state folder (as the web
+/// keeps them in its browser, `sidebar/folding.ts`).
 pub fn folded_file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))?;
-    Some(base.join("omp-desktop").join("list-folded.json"))
+    crate::kept::state_file("list-folded.json")
 }
 
 /// The folded sections' names kept in `path`; none when it is missing or not a list of names.
 pub fn read_folded(path: &Path) -> Vec<String> {
-    let kept: Value = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
+    let kept = crate::kept::read(path);
     kept.as_array().into_iter().flatten().filter_map(|label| label.as_str().map(str::to_owned)).collect()
 }
 
@@ -378,11 +374,6 @@ pub fn toggle_folded(path: &Path, label: &str) -> Vec<String> {
         }
         None => folded.push(label.to_owned()),
     }
-    let partial = path.with_extension("partial");
-    let _ = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&partial, Value::from(folded.clone()).to_string()))
-        .and_then(|()| std::fs::rename(&partial, path));
+    crate::kept::write(path, &Value::from(folded.clone()));
     folded
 }

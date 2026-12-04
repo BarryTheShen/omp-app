@@ -20,6 +20,7 @@ pub mod follow;
 pub mod highlight;
 pub mod instance;
 pub mod keystore;
+pub mod kept;
 pub mod local;
 pub mod models;
 pub mod notices;

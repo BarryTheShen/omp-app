@@ -588,21 +588,42 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 8
   shot 34b-follow-up
-  # The Ports panel (#10e, the rail button under Questions): the services listening on the server, the others folded.
-  xdotool mousemove 1180 240 click 1
+  # The Ports panel (#10e, the rail button under Files): the services listening on the server, the others folded.
+  xdotool mousemove 1180 276 click 1
   sleep 4
   shot 35a-ports
+  # A share left from an earlier run stops here (Stop sharing of the first shared row; with nothing shared, the click
+  # lands on empty space), then the other services unfold. Share itself was checked once: it changes the server for the
+  # next run, so it stays out of this scenario.
+  xdotool mousemove 1007 121 click 1
+  sleep 3
   xdotool mousemove 930 139 click 1
   sleep 2
   shot 35b-ports-others
-  # Share on the first service that can be shared (bun, the app server): it moves up among the shared ones, with Open,
-  # Copy link and Stop sharing.
-  xdotool mousemove 842 297 click 1
+  # The Files panel (#10d1, the rail button under Questions): the tree of the folder; a click on a file row (long.txt)
+  # opens it in the preview under the tree, typing jumps to a name and Enter opens that file instead.
+  xdotool mousemove 1180 240 click 1
   sleep 4
-  shot 35c-ports-shared
+  shot 36a-files
+  xdotool mousemove 900 72 click 1
+  sleep 2
+  shot 36b-files-opened
+  xdotool type --delay 30 "qt"
+  xdotool key Return
+  sleep 4
+  shot 36c-files-preview
+  # The fake model writes a file into the folder (outside-the-plan.txt, deleted before each run): the watched tree lists
+  # it by itself.
+  xdotool key ctrl+n
+  sleep 1
+  xdotool mousemove 500 717 click 1
+  xdotool type --delay 20 "plan_write_outside"
+  xdotool key Return
+  sleep 8
+  shot 36d-files-watched
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
-  xdotool mousemove 1180 276 click 1
+  xdotool mousemove 1180 312 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it
