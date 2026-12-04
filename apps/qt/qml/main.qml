@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import app.omp.desktop
 import "meaning.mjs" as Meaning
 import "look.mjs" as Look
+import "chatlist.mjs" as ChatList
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -60,6 +61,30 @@ ApplicationWindow {
         }
         onStateChanged: root.openPendingLink()
         onChatsChanged: root.openPendingLink()
+        onListSaid: (text, problem) => {
+            root.listSaid = { text: text, problem: problem }
+            if (!problem) listSaidFor.restart()
+        }
+        // A window that shows the deleted chat moves on to a new chat.
+        onChatDeleted: (id) => { if (session.chatId === id) session.newChat() }
+    }
+    /** What a list action did: a problem stays until the next action; a notice for a moment (the web's 4 s). */
+    property var listSaid: null
+    Timer { id: listSaidFor; interval: 4000; onTriggered: root.listSaid = null }
+    // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
+    readonly property var chatSections: {
+        try {
+            return JSON.parse(session.chatList || "[]")
+        } catch (error) {
+            return []
+        }
+    }
+    readonly property var foldedSections: {
+        try {
+            return JSON.parse(session.foldedSections || "[]")
+        } catch (error) {
+            return []
+        }
     }
     property var pendingLink: null
     // A linked chat opens once the server it names is connected and its chats are read: the list gives the chat's file,
@@ -374,6 +399,17 @@ ApplicationWindow {
                     }
                 }
 
+                // What the last list action did: "Could not delete it: …" in the bad colour, or a notice.
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    visible: root.listSaid !== null
+                    text: root.listSaid !== null ? root.listSaid.text : ""
+                    color: root.listSaid !== null && root.listSaid.problem ? Theme.bad : Theme.t2
+                    font.pixelSize: Theme.px(12)
+                    wrapMode: Text.Wrap
+                }
+
                 ListView {
                     id: chatList
                     Layout.fillWidth: true
@@ -381,50 +417,51 @@ ApplicationWindow {
                     clip: true
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
-                    model: {
-                        const query = search.text.trim().toLowerCase()
-                        return query === "" ? root.chats
-                                            : root.chats.filter(chat => chat.title.toLowerCase().includes(query))
-                    }
+                    // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
+                    model: ChatList.listItems(root.chatSections, search.text, root.foldedSections)
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
-                    delegate: Rectangle {
-                        id: row
+                    delegate: Loader {
+                        id: entry
                         required property var modelData
-                        readonly property bool selected: modelData.id === session.chatId
                         width: ListView.view.width
-                        height: 32
-                        radius: Theme.radius(6)
-                        color: selected ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.title
-
-                        HoverHandler { id: rowHover }
-                        TapHandler { onTapped: session.openChat(row.modelData.id, row.modelData.sessionFile || "") }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            spacing: 8
-                            Rectangle {
-                                visible: row.modelData.running
-                                width: 6
-                                height: 6
-                                radius: 3
-                                color: Theme.live
+                        sourceComponent: modelData.kind === "header" ? sectionHeader : chatRow
+                        Component {
+                            id: sectionHeader
+                            // The section's name; one that folds is a button, its chevron pointing down while open.
+                            Item {
+                                height: 30
+                                Accessible.role: entry.modelData.foldable ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: entry.modelData.label
+                                HoverHandler { id: headHover; enabled: entry.modelData.foldable }
+                                TapHandler {
+                                    enabled: entry.modelData.foldable
+                                    onTapped: session.foldSection(entry.modelData.label)
+                                }
+                                Label {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 4
+                                    text: entry.modelData.label + (entry.modelData.foldable ? (entry.modelData.folded ? "  ›" : "  ⌄") : "")
+                                    color: headHover.hovered ? Theme.t2 : Theme.t3
+                                    font.pixelSize: Theme.px(12)
+                                    font.weight: Font.Medium
+                                }
                             }
-                            Label {
-                                Layout.fillWidth: true
-                                text: row.modelData.title
-                                color: row.selected || rowHover.hovered ? Theme.t1 : Theme.t2
-                                font.pixelSize: Theme.px(13)
-                                elide: Text.ElideRight
+                        }
+                        Component {
+                            id: chatRow
+                            ChatListRow {
+                                item: entry.modelData
+                                session: root.appSession
+                                onAskDelete: (item) => confirm.ask("delete", item)
+                                onAskStop: (item) => confirm.ask("stop", item)
                             }
                         }
                     }
                     Label {
                         anchors.centerIn: parent
-                        visible: chatList.count === 0 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
+                        visible: !ChatList.hasRows(chatList.model) && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
                         text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
                                                         : session.state === "connected" ? "No chats here yet." : ""
                         // Wraps within the list (a long search, or a style with larger text, would run off its sides).
@@ -439,7 +476,7 @@ ApplicationWindow {
                     // (`ByMeaning` of the web app's `Sidebar.tsx`).
                     footer: ColumnLayout {
                         readonly property var found: root.meaning
-                        readonly property var shownByTitle: new Set(chatList.model.map((chat) => chat.id))
+                        readonly property var shownByTitle: new Set(ChatList.shownIds(chatList.model))
                         readonly property var matches: found !== null && found.kind === "found" ? found.matches.filter((match) => !shownByTitle.has(match.threadId)) : []
                         width: chatList.width
                         spacing: 2
@@ -722,6 +759,86 @@ ApplicationWindow {
         anchors.leftMargin: 8
         anchors.bottomMargin: 44
         z: 50
+    }
+
+    // Delete and Stop running ask first, in the web's words (`Sidebar.tsx`'s two alert dialogs).
+    Popup {
+        id: confirm
+        property string kind: ""
+        property var item: null
+        function ask(what, row) {
+            kind = what
+            item = row
+            open()
+        }
+        modal: true
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: 400
+        padding: 20
+        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+        Overlay.modal: Rectangle { color: "#80000000" }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                text: confirm.kind === "delete" ? "Delete this chat?" : "Stop this chat?"
+                color: Theme.t1
+                font.pixelSize: Theme.px(15)
+                font.weight: Font.DemiBold
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+                text: confirm.item === null ? ""
+                    : confirm.kind === "delete"
+                      ? "\u201c" + confirm.item.title + "\u201d and its files are deleted. This can't be undone."
+                      : "\u201c" + confirm.item.title + "\u201d is in the middle of a turn: it ends now, as the Stop button ends it. The chat stays in its folder's list, and opening it starts it again."
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                DialogButton {
+                    text: "Cancel"
+                    onClicked: confirm.close()
+                }
+                DialogButton {
+                    danger: true
+                    text: confirm.kind === "delete" ? "Delete" : "Stop running"
+                    onClicked: {
+                        if (confirm.kind === "delete") session.deleteChat(confirm.item.id)
+                        else session.stopRunning(confirm.item.id)
+                        confirm.close()
+                    }
+                }
+            }
+        }
+    }
+
+    // A dialog's button in the theme (Qt's own style draws light buttons): the web's outline button, or its destructive
+    // one (the bad colour on its 10 % tint).
+    component DialogButton: Button {
+        id: dialogButton
+        property bool danger: false
+        implicitHeight: 30
+        leftPadding: 14
+        rightPadding: 14
+        Accessible.name: text
+        contentItem: Label {
+            text: dialogButton.text
+            color: dialogButton.danger ? Theme.bad : Theme.t1
+            font.pixelSize: Theme.px(13)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: Theme.radius(6)
+            color: dialogButton.danger
+                   ? Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, dialogButton.hovered ? 0.2 : 0.1)
+                   : dialogButton.hovered ? Theme.l1 : "transparent"
+            border.color: dialogButton.danger ? "transparent" : Theme.l3
+        }
     }
 
     // A text field in the theme's colours (Qt's own style draws light fields).

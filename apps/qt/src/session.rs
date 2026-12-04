@@ -29,6 +29,11 @@ pub mod qobject {
         #[qproperty(QString, problem)]
         /// The launch folder's chats as JSON (`[{id, title, updatedAt, running, sessionFile}]`), newest first.
         #[qproperty(QString, chats)]
+        /// The chat list's sections as JSON (`omp_core::chat_list`): `[{label, rows: [{id, title, mark, pinned, stop,
+        /// menu, sessionFile, place?, folder?}]}]`.
+        #[qproperty(QString, chat_list, cxx_name = "chatList")]
+        /// The chat list's folded sections, by name (JSON list), kept on this computer.
+        #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -216,6 +221,46 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "hideModel"]
         fn hide_model(self: Pin<&mut Session>, key: &QString);
+
+        /// Folds or unfolds a section of the chat list (kept on this computer).
+        #[qinvokable]
+        #[cxx_name = "foldSection"]
+        fn fold_section(self: Pin<&mut Session>, label: &QString);
+
+        /// Pins or unpins a chat (omp's pins, shared with every device and omp's terminal).
+        #[qinvokable]
+        #[cxx_name = "setPinned"]
+        fn set_pinned(self: Pin<&mut Session>, id: &QString, pinned: bool);
+
+        /// Renames a chat, open or not; the list then shows the title omp saved.
+        #[qinvokable]
+        #[cxx_name = "renameChat"]
+        fn rename_chat(self: Pin<&mut Session>, id: &QString, name: &QString);
+
+        /// Ends a running chat's process on the server (the window asks first unless it is idle).
+        #[qinvokable]
+        #[cxx_name = "stopRunning"]
+        fn stop_running(self: Pin<&mut Session>, id: &QString);
+
+        /// Deletes a chat and its files (the window asks first).
+        #[qinvokable]
+        #[cxx_name = "deleteChat"]
+        fn delete_chat(self: Pin<&mut Session>, id: &QString);
+
+        /// Adds an item named after a chat to the dashboard's to-do list, linked to that chat.
+        #[qinvokable]
+        #[cxx_name = "addTodo"]
+        fn add_todo(self: Pin<&mut Session>, id: &QString, title: &QString);
+
+        /// What a list action did, in the web's words: a problem ("Could not delete it: …") or a notice.
+        #[qsignal]
+        #[cxx_name = "listSaid"]
+        fn list_said(self: Pin<&mut Session>, text: QString, problem: bool);
+
+        /// A chat was deleted: a window that shows it moves on to a new chat.
+        #[qsignal]
+        #[cxx_name = "chatDeleted"]
+        fn chat_deleted(self: Pin<&mut Session>, id: QString);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -426,6 +471,7 @@ use omp_core::attention::{Attention, AttentionTracker};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
+use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
@@ -523,6 +569,8 @@ struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
     chat: Mutex<Option<OpenChat>>,
     folder: Mutex<String>,
+    /// The chat list as the sidebar draws it, kept current by `follow_chat_list`.
+    list: Mutex<ChatList>,
     menu: Mutex<MenuData>,
     workbench: Mutex<WorkbenchData>,
     /// The message box's attachments.
@@ -588,6 +636,8 @@ pub struct SessionRust {
     server: QString,
     problem: QString,
     chats: QString,
+    chat_list: QString,
+    folded_sections: QString,
     folder: QString,
     chat_id: QString,
     transcript: QString,
@@ -641,6 +691,8 @@ enum Change {
     Server(String),
     Problem(String),
     Chats { folder: String, chats: String },
+    /// The chat list's sections (JSON).
+    ChatList(String),
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(String),
     Thread(String),
@@ -705,6 +757,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().set_folder(QString::from(folder.as_str()));
                     session.as_mut().set_chats(QString::from(chats.as_str()));
                 }
+                Change::ChatList(list) => session.as_mut().set_chat_list(QString::from(list.as_str())),
                 Change::Threads(list) => session.as_mut().set_threads(QString::from(list.as_str())),
                 Change::Thread(shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -790,15 +843,6 @@ fn device_name() -> String {
     if host.is_empty() { "omp desktop".into() } else { format!("omp desktop on {host}") }
 }
 
-/// A chat's title as the chat list shows it: its own words, else the first message, else "New chat".
-fn chat_title(session: &Value) -> String {
-    ["displayTitle", "title", "firstPrompt"]
-        .iter()
-        .find_map(|key| session[*key].as_str().filter(|text| !text.trim().is_empty()))
-        .unwrap_or("New chat")
-        .to_owned()
-}
-
 /// The list QML draws, from `listSessions`' answer: newest first, running chats marked.
 fn chat_rows(listed: &Value) -> String {
     let mut rows: Vec<Value> = listed["sessions"]
@@ -808,7 +852,7 @@ fn chat_rows(listed: &Value) -> String {
         .map(|session| {
             json!({
                 "id": session["id"],
-                "title": chat_title(session),
+                "title": title_of(session),
                 "updatedAt": session["updatedAt"],
                 "running": session["turn"].as_str() == Some("running"),
                 "sessionFile": session["sessionFile"],
@@ -876,6 +920,14 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
+                runtime().spawn(follow_chat_list(
+                    qt.clone(),
+                    Arc::clone(&shared),
+                    Arc::clone(&generation),
+                    mine,
+                    Arc::clone(&connection),
+                    folder.clone(),
+                ));
                 apply(&qt, &generation, mine, vec![Change::Chats { folder, chats: list }]);
             }
             Err(words) => apply(&qt, &generation, mine, vec![Change::Problem(words)]),
@@ -1274,6 +1326,8 @@ impl qobject::Session {
         self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
         self.as_mut().set_transcript(QString::from("[]"));
+        let folded = chat_list::folded_file().map(|path| chat_list::read_folded(&path)).unwrap_or_default();
+        self.as_mut().set_folded_sections(QString::from(Value::from(folded).to_string().as_str()));
         // Later launches reach the app through the socket (the first window listens, for all of them); the first
         // launch's link waits in its window until the server it names is connected.
         WINDOWS.lock().unwrap().push(self.qt_thread());
@@ -1679,6 +1733,116 @@ impl qobject::Session {
 
     pub fn hide_model(self: Pin<&mut Self>, key: &QString) {
         self.mark_model(key.to_string(), false);
+    }
+
+    /// Runs a list action on the server; a failure is said as `could` ("Could not delete it: why"), a success as
+    /// `done` when there is one. The list follows by itself through its events.
+    fn list_action<F, Fut>(&self, could: &'static str, done: Option<String>, action: F)
+    where
+        F: FnOnce(Arc<Connection>, Arc<Shared>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let shared = Arc::clone(&self.rust().shared);
+        let Some(connection) = shared.connection() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let said = match action(connection, shared).await {
+                Ok(()) => done.map(|text| (text, false)),
+                Err(why) => Some((format!("{could}: {why}"), true)),
+            };
+            if let Some((text, problem)) = said {
+                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                    session.list_said(QString::from(text.as_str()), problem);
+                });
+            }
+        });
+    }
+
+    pub fn fold_section(self: Pin<&mut Self>, label: &QString) {
+        let Some(path) = chat_list::folded_file() else { return };
+        let folded = chat_list::toggle_folded(&path, &label.to_string());
+        self.set_folded_sections(QString::from(Value::from(folded).to_string().as_str()));
+    }
+
+    pub fn set_pinned(self: Pin<&mut Self>, id: &QString, pinned: bool) {
+        let id = id.to_string();
+        let qt = self.qt_thread();
+        let generation = Arc::clone(&self.rust().generation);
+        let mine = generation.load(Ordering::SeqCst);
+        self.list_action("Could not change the pin", None, move |connection, shared| async move {
+            let set = |revision: Option<String>| {
+                json!({ "sessionId": id, "pinned": pinned, "expectedRevision": revision })
+            };
+            let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
+            let result = match connection.call(PINS, "set", set(revision)).await {
+                // Pinned elsewhere meanwhile (omp's terminal, another window): read the pins again and try once more.
+                Err(CallError::App(error)) if error.code == "conflict" => {
+                    let listed = connection.call(PINS, "list", json!({})).await.map_err(|e| e.to_string())?;
+                    shared.list.lock().unwrap().read_pins(&listed);
+                    let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
+                    connection.call(PINS, "set", set(revision)).await
+                }
+                other => other,
+            }
+            .map_err(|e| e.to_string())?;
+            shared.list.lock().unwrap().pinned(&id, &result);
+            publish_chat_list(&qt, &shared, &generation, mine);
+            Ok(())
+        });
+    }
+
+    pub fn rename_chat(self: Pin<&mut Self>, id: &QString, name: &QString) {
+        let (id, name) = (id.to_string(), name.to_string().trim().to_owned());
+        if name.is_empty() {
+            return;
+        }
+        self.list_action("Could not rename it", None, move |connection, _| async move {
+            connection
+                .call("A0.chatSession", "rename", json!({ "threadId": id, "name": name }))
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
+    }
+
+    pub fn stop_running(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.list_action("Could not stop it", None, move |connection, _| async move {
+            connection.call(RUNNING, "stop", json!({ "threadId": id })).await.map(|_| ()).map_err(|e| e.to_string())
+        });
+    }
+
+    pub fn delete_chat(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let qt = self.qt_thread();
+        self.list_action("Could not delete it", None, move |connection, shared| async move {
+            let Some((file, folder)) =
+                shared.list.lock().unwrap().saved_file(&id).map(|(file, folder)| (file.to_owned(), folder.to_owned()))
+            else {
+                return Err("the list no longer has it.".to_owned());
+            };
+            // The chat's own folder is the one whose listing returns its file, so the server checks it there.
+            connection
+                .call(SESSION_FILES, "deleteSession", json!({ "folder": folder, "sessionFile": file }))
+                .await
+                .map_err(|e| e.to_string())?;
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(id.as_str())));
+            Ok(())
+        });
+    }
+
+    pub fn add_todo(self: Pin<&mut Self>, id: &QString, title: &QString) {
+        let (id, title) = (id.to_string(), title.to_string());
+        let folder = self.rust().shared.folder.lock().unwrap().clone();
+        let done = format!("Added \u{201c}{title}\u{201d} to the to-do list.");
+        self.list_action("Could not add it to the to-do list", Some(done), move |connection, _| async move {
+            let chat = json!({ "threadId": id, "folder": folder, "title": title });
+            connection
+                .call("A0.todos", "add", json!({ "title": title, "chat": chat }))
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
     }
 
     /// Stars (or hides) a model, or takes it back: shown at once, saved on the server, undone when the server refuses.
@@ -2256,6 +2420,145 @@ async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 }
 
 /// The requests to pair over one connection: listed, then kept current by `changed`; none on an older server.
+const SESSION_FILES: &str = "A1.sessionFileStore";
+const PINS: &str = "A1.sessionPinStore";
+const RUNNING: &str = "A0.runningChats";
+
+/// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
+/// (each a failure of its own: an older server without one of them still gives the rest).
+async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) {
+    let sessions = connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })).await;
+    let paused = connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })).await;
+    let continuing = connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })).await;
+    let pins = connection.call(PINS, "list", json!({})).await;
+    let running = connection.call(RUNNING, "list", json!({})).await;
+    let mut list = shared.list.lock().unwrap();
+    if list.folder() != folder {
+        *list = ChatList::new(folder);
+    }
+    if let Ok(sessions) = sessions {
+        list.read_sessions(&sessions);
+    }
+    if let Ok(paused) = paused {
+        list.read_paused(&paused);
+    }
+    if let Ok(continuing) = continuing {
+        list.read_continuing(&continuing);
+    }
+    if let Ok(pins) = pins {
+        list.read_pins(&pins);
+    }
+    if let Ok(running) = running {
+        list.read_running(&running);
+    }
+}
+
+fn publish_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
+    let sections = shared.list.lock().unwrap().sections().to_string();
+    apply(qt, generation, mine, vec![Change::ChatList(sections)]);
+}
+
+/// The chat list over one connection: read, then kept current by the server's events. A change to the folder's files,
+/// or a turn that starts or ends (it can come with a file omp just wrote), reads the folder's chats again a moment
+/// later; pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection.
+async fn follow_chat_list(
+    qt: Qt,
+    shared: Arc<Shared>,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    connection: Arc<Connection>,
+    folder: String,
+) {
+    let streams = [
+        format!("{SESSION_FILES}/changed"),
+        format!("{SESSION_FILES}/runningChanged"),
+        format!("{SESSION_FILES}/pauseChanged"),
+        format!("{SESSION_FILES}/continueChanged"),
+        format!("{PINS}/changed"),
+        format!("{RUNNING}/changed"),
+    ];
+    let mut receivers = Vec::new();
+    for stream in &streams {
+        let Ok(events) = connection.subscribe(stream, None) else { return };
+        receivers.push(events);
+    }
+    let [mut files, mut turns, mut pauses, mut continues, mut pins, mut running]: [_; 6] =
+        receivers.try_into().unwrap_or_else(|_| unreachable!());
+    read_chat_list(&shared, &connection, &folder).await;
+    publish_chat_list(&qt, &shared, &generation, mine);
+    // The folder's chats are read again this long after the last change that asks for it.
+    const SETTLE: Duration = Duration::from_millis(300);
+    let mut reread: Option<tokio::time::Instant> = None;
+    let ours = |payload: &Value| payload["folder"].as_str() == Some(folder.as_str());
+    loop {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        let settle = async {
+            match reread {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            Some(event) = files.recv() => {
+                if ours(&event.payload) {
+                    reread = Some(tokio::time::Instant::now() + SETTLE);
+                }
+            }
+            Some(event) = turns.recv() => {
+                if ours(&event.payload) {
+                    if let (Some(id), Some(busy)) = (event.payload["id"].as_str(), event.payload["busy"].as_bool()) {
+                        shared.list.lock().unwrap().running_changed(id, busy);
+                        publish_chat_list(&qt, &shared, &generation, mine);
+                    }
+                    reread = Some(tokio::time::Instant::now() + SETTLE);
+                }
+            }
+            Some(event) = pauses.recv() => {
+                if let (true, Some(id)) = (ours(&event.payload), event.payload["id"].as_str()) {
+                    shared.list.lock().unwrap().pause_changed(id, !event.payload["pausedAt"].is_null());
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                }
+            }
+            Some(event) = continues.recv() => {
+                if let (true, Some(id)) = (ours(&event.payload), event.payload["id"].as_str()) {
+                    shared.list.lock().unwrap().continue_changed(id, !event.payload["continuesAt"].is_null());
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                }
+            }
+            Some(_) = pins.recv() => {
+                if let Ok(listed) = connection.call(PINS, "list", json!({})).await {
+                    shared.list.lock().unwrap().read_pins(&listed);
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                }
+            }
+            Some(_) = running.recv() => {
+                if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
+                    shared.list.lock().unwrap().read_running(&listed);
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                }
+            }
+            () = settle => {
+                reread = None;
+                if let Ok(listed) = connection
+                    .call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 }))
+                    .await
+                {
+                    shared.list.lock().unwrap().read_sessions(&listed);
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                    let chats = chat_rows(&listed);
+                    apply(&qt, &generation, mine, vec![Change::Chats { folder: folder.clone(), chats }]);
+                }
+            }
+            else => break,
+        }
+    }
+    for stream in &streams {
+        connection.unsubscribe(stream);
+    }
+}
+
 async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let Ok(mut events) = connection.subscribe(&format!("{DEVICES_PORT}/changed"), None) else { return };
     if let Ok(overview) = connection.call(DEVICES_PORT, "list", json!({})).await {
@@ -2386,13 +2689,6 @@ fn plan_change(plan: Option<Value>) -> ChatChange {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn titles_fall_back_to_the_first_message_then_new_chat() {
-        assert_eq!(chat_title(&json!({"displayTitle": "Fix it", "title": "🔧 Fix it"})), "Fix it");
-        assert_eq!(chat_title(&json!({"displayTitle": null, "title": null, "firstPrompt": "why"})), "why");
-        assert_eq!(chat_title(&json!({"displayTitle": "  ", "title": null, "firstPrompt": null})), "New chat");
-    }
 
     #[test]
     fn rows_are_newest_first_with_running_marked() {

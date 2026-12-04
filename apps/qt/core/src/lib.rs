@@ -9,6 +9,7 @@ pub mod asks;
 pub mod attention;
 pub mod backoff;
 pub mod chat;
+pub mod chat_list;
 pub mod chat_link;
 pub mod client;
 pub mod drafts;

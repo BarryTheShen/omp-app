@@ -1,0 +1,154 @@
+//! The chat list's sections and marks, case by case from the web app's sidebar (`Sidebar.tsx` 217-256, 461-477).
+
+use omp_core::chat_list::{ChatList, read_folded, title_of, toggle_folded};
+use serde_json::{Value, json};
+
+const FOLDER: &str = "/home/u/proj";
+
+fn session(id: &str, title: &str, running: bool) -> Value {
+    json!({
+        "id": id,
+        "displayTitle": title,
+        "sessionFile": format!("{FOLDER}/.omp/{id}.jsonl"),
+        "cwd": FOLDER,
+        "turn": if running { "running" } else { "idle" },
+    })
+}
+
+fn list(sessions: Vec<Value>) -> ChatList {
+    let mut chats = ChatList::new(FOLDER);
+    chats.read_sessions(&json!({ "sessions": sessions }));
+    chats
+}
+
+/// Each section's label with its rows' ids.
+fn shape(chats: &ChatList) -> Vec<(String, Vec<String>)> {
+    chats
+        .sections()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| {
+            let ids = section["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect();
+            (section["label"].as_str().unwrap().to_owned(), ids)
+        })
+        .collect()
+}
+
+fn row(chats: &ChatList, id: &str) -> Value {
+    chats
+        .sections()
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|section| section["rows"].as_array().unwrap().clone())
+        .find(|row| row["id"] == id)
+        .unwrap()
+}
+
+fn running(id: &str, folder: &str, state: &str) -> Value {
+    json!({ "threadId": id, "folder": folder, "title": format!("{id} title"), "sessionFile": format!("{folder}/{id}.jsonl"), "state": state })
+}
+
+fn strs(ids: &[&str]) -> Vec<String> {
+    ids.iter().map(|id| (*id).to_owned()).collect()
+}
+
+#[test]
+fn running_chats_come_first_each_part_in_the_servers_order() {
+    let chats = list(vec![session("a", "A", false), session("b", "B", true), session("c", "C", false), session("d", "D", true)]);
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["b", "d", "a", "c"]))]);
+}
+
+#[test]
+fn pinned_and_waiting_chats_get_their_sections_and_waiting_beats_pinned() {
+    let mut chats = list(vec![session("a", "A", false), session("b", "B", false), session("c", "C", false)]);
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }, { "sessionId": "c" }], "revision": "r1" }));
+    chats.read_running(&json!({ "chats": [running("c", FOLDER, "waiting")] }));
+    assert_eq!(
+        shape(&chats),
+        vec![
+            ("Needs you".to_owned(), strs(&["c"])),
+            ("Pinned".to_owned(), strs(&["b"])),
+            ("Chats".to_owned(), strs(&["a"])),
+        ]
+    );
+    assert_eq!(row(&chats, "c")["pinned"], true);
+    assert_eq!(chats.pin_revision(), Some("r1"));
+}
+
+#[test]
+fn the_mark_is_waiting_then_paused_then_running_then_continuing() {
+    let mut chats = list(vec![session("w", "W", true), session("p", "P", true), session("r", "R", true), session("c", "C", false), session("n", "N", false)]);
+    chats.read_running(&json!({ "chats": [running("w", FOLDER, "waiting"), running("r", FOLDER, "working")] }));
+    chats.read_paused(&json!({ "chats": [{ "id": "w" }, { "id": "p" }] }));
+    chats.read_continuing(&json!({ "chats": [{ "id": "r" }, { "id": "c" }] }));
+    assert_eq!(row(&chats, "w")["mark"], "waiting");
+    assert_eq!(row(&chats, "p")["mark"], "paused");
+    assert_eq!(row(&chats, "r")["mark"], "running");
+    assert_eq!(row(&chats, "c")["mark"], "continuing");
+    assert_eq!(row(&chats, "n")["mark"], Value::Null);
+}
+
+#[test]
+fn a_chat_starting_without_a_file_heads_chats_until_its_file_is_listed() {
+    let mut chats = list(vec![session("a", "A", false)]);
+    chats.running_changed("new1", true);
+    // A chat kept ready has no id of its own yet: no row.
+    chats.running_changed("provisional-1", true);
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["new1", "a"]))]);
+    assert_eq!(row(&chats, "new1")["mark"], "running");
+    assert_eq!(row(&chats, "new1")["menu"], false);
+    // The next read lists its file: one row, the saved one.
+    chats.read_sessions(&json!({ "sessions": [session("new1", "First words", true), session("a", "A", false)] }));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["new1", "a"]))]);
+    assert_eq!(row(&chats, "new1")["title"], "First words");
+}
+
+#[test]
+fn chats_running_in_other_folders_show_with_their_folders_name() {
+    let mut chats = list(vec![session("a", "A", false)]);
+    chats.read_running(&json!({ "chats": [running("x", "/home/u/other/", "working"), running("a", FOLDER, "idle")] }));
+    let sections = shape(&chats);
+    assert_eq!(sections[0], ("Running in other folders".to_owned(), strs(&["x"])));
+    assert_eq!(row(&chats, "x")["place"], "other");
+    assert_eq!(row(&chats, "x")["mark"], "running");
+    // An idle chat of this folder stops at once; one that works asks first.
+    assert_eq!(row(&chats, "a")["stop"], "now");
+    assert_eq!(row(&chats, "x")["stop"], "ask");
+}
+
+#[test]
+fn events_move_the_marks_and_pins_without_a_read() {
+    let mut chats = list(vec![session("a", "A", false)]);
+    chats.pause_changed("a", true);
+    assert_eq!(row(&chats, "a")["mark"], "paused");
+    chats.pause_changed("a", false);
+    chats.continue_changed("a", true);
+    assert_eq!(row(&chats, "a")["mark"], "continuing");
+    chats.pinned("a", &json!({ "pinned": true, "revision": "r2" }));
+    assert_eq!(shape(&chats)[0], ("Pinned".to_owned(), strs(&["a"])));
+    assert_eq!(chats.pin_revision(), Some("r2"));
+    assert_eq!(chats.saved_file("a"), Some((format!("{FOLDER}/.omp/a.jsonl").as_str(), FOLDER)));
+}
+
+#[test]
+fn titles_fall_back_to_the_first_message_then_new_chat() {
+    assert_eq!(title_of(&json!({"displayTitle": "Fix it", "title": "🔧 Fix it"})), "Fix it");
+    assert_eq!(title_of(&json!({"displayTitle": null, "title": null, "firstPrompt": "why"})), "why");
+    assert_eq!(title_of(&json!({"displayTitle": "  ", "title": null, "firstPrompt": null})), "New chat");
+}
+
+#[test]
+fn folded_sections_are_kept_in_a_file() {
+    let dir = std::env::temp_dir().join(format!("omp-list-folded-{}", std::process::id()));
+    let path = dir.join("state").join("list-folded.json");
+    assert!(read_folded(&path).is_empty());
+    assert_eq!(toggle_folded(&path, "Pinned"), vec!["Pinned".to_owned()]);
+    assert_eq!(toggle_folded(&path, "Chats"), vec!["Pinned".to_owned(), "Chats".to_owned()]);
+    assert_eq!(toggle_folded(&path, "Pinned"), vec!["Chats".to_owned()]);
+    assert_eq!(read_folded(&path), vec!["Chats".to_owned()]);
+    std::fs::write(&path, "{not a list").unwrap();
+    assert!(read_folded(&path).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

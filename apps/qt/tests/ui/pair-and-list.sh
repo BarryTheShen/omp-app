@@ -143,7 +143,7 @@ dbus-run-session -- bash -c '
   # The first row of the chat list, the chat just made: opened again from its file.
   xdotool key ctrl+n
   sleep 1
-  xdotool mousemove 120 121 click 1
+  xdotool mousemove 120 151 click 1
   sleep 4
   shot 5-opened-from-list
   # The long chat (long-chat.py <folder> "Older test", put on the server before the run; listed by its first
@@ -151,7 +151,7 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+k
   xdotool type --delay 20 "Older test 1:"
   sleep 1
-  xdotool mousemove 120 121 click 1
+  xdotool mousemove 120 151 click 1
   sleep 6
   shot 6-long-chat-end
   # The look every device shares, changed on the server as Settings on another device would (set-look.js, with the
@@ -204,8 +204,10 @@ dbus-run-session -- bash -c '
   # its messages, then why it could not open, with what to do.
   xdotool key ctrl+k ctrl+a
   xdotool type --delay 20 "Question 1:"
-  sleep 1
-  xdotool mousemove 120 121 click 1
+  # Its title is past the newest chats the list reads (the test server keeps the chats of every run): it is the first chat found
+  # by meaning, under the empty Chats section.
+  sleep 4
+  xdotool mousemove 120 176 click 1
   sleep 6
   shot 8-could-not-open
   # omp asks (the fake model asks on cue): its card above the message box. One question, then two (a tab each).
@@ -397,17 +399,17 @@ dbus-run-session -- bash -c '
   shot 27b-steered-with-picture
   # The box is a chat s own: text typed in one chat stays with it while another opens, and comes back with it (the
   # two chats are the first two found by meaning in the list, as step 18 left it).
-  xdotool mousemove 120 146 click 1
+  xdotool mousemove 120 176 click 1
   sleep 3
   # The server keeps the draft between runs: the box starts empty.
   xdotool key ctrl+a BackSpace
   sleep 0.5
   xdotool type --delay 20 "kept draft words"
   sleep 1.5
-  xdotool mousemove 120 199 click 1
+  xdotool mousemove 120 229 click 1
   sleep 3
   shot 28a-other-chat-box
-  xdotool mousemove 120 146 click 1
+  xdotool mousemove 120 176 click 1
   sleep 3
   shot 28b-draft-back
   # A thread the fake model opens: its reply names the new thread by id, which the transcript links (Workbench lists it).
@@ -422,6 +424,44 @@ dbus-run-session -- bash -c '
   xdotool mousemove 520 180 click 1
   sleep 3
   shot 28d-thread-opened-from-link
+  # The chat list as the web app has it: sections (Needs you, Pinned, Chats), each chat with its mark, and a menu per
+  # row (a right click, or its button while hovered). A chat made here (the newest, so the first under Chats once
+  # Needs you is folded) is pinned, renamed, then deleted after the dialog asks.
+  xdotool key ctrl+n
+  xdotool type --delay 20 "A chat for the list menu"
+  xdotool key Return
+  sleep 6
+  xdotool key ctrl+k ctrl+a BackSpace
+  sleep 1
+  xdotool mousemove 60 121 click 1
+  sleep 1
+  shot 29a-needs-you-folded
+  xdotool mousemove 120 183 click 3
+  sleep 1
+  shot 29b-row-menu
+  xdotool mousemove 140 201 click 1
+  sleep 2
+  shot 29c-pinned
+  xdotool mousemove 120 183 click 3
+  sleep 1
+  xdotool mousemove 140 231 click 1
+  sleep 1
+  xdotool key ctrl+a
+  xdotool type --delay 20 "Renamed by the list"
+  xdotool key Return
+  sleep 3
+  shot 29d-renamed
+  xdotool mousemove 120 183 click 3
+  sleep 1
+  shot 29e-menu-of-pinned
+  xdotool mousemove 140 321 click 1
+  sleep 1
+  shot 29f-delete-asks
+  xdotool mousemove 748 434 click 1
+  sleep 3
+  shot 29g-deleted
+  xdotool mousemove 60 121 click 1
+  sleep 1
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1

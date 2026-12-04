@@ -1,0 +1,346 @@
+//! The chat list as the web app's sidebar draws it (`apps/ui/src/sidebar/Sidebar.tsx`, `useChatList.ts`): the launch
+//! folder's chats in sections (Running in other folders, Needs you, Pinned, Chats), each row with its mark (waiting,
+//! paused, running, continuing) and what its menu offers, kept current from the server's lists and events.
+//!
+//! One difference, on purpose: the web's Needs you holds the chats a page has open with a question pending, as that page
+//! knows them. Here it is every chat the server says waits for you (`A0.runningChats`, state `waiting`), open or not.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+/// A chat with its file in the folder, as `A1.sessionFileStore.listSessions` gives it.
+#[derive(Debug, Clone, PartialEq)]
+struct Saved {
+    id: String,
+    title: String,
+    session_file: String,
+    cwd: String,
+}
+
+/// A chat whose process runs on the server now, from any folder (`A0.runningChats.list`).
+#[derive(Debug, Clone, PartialEq)]
+struct Running {
+    id: String,
+    folder: String,
+    title: Option<String>,
+    session_file: Option<String>,
+    state: String,
+}
+
+#[derive(Debug, Default)]
+pub struct ChatList {
+    folder: String,
+    /// In the server's order (latest write first).
+    saved: Vec<Saved>,
+    /// Chats whose first reply runs and that have no file yet: their ids, in the order they came.
+    starting: Vec<String>,
+    running: HashSet<String>,
+    paused: HashSet<String>,
+    continuing: HashSet<String>,
+    pins: HashSet<String>,
+    pin_revision: Option<String>,
+    on_server: Vec<Running>,
+}
+
+/// A chat's title as the list shows it: the name omp saved, else its first message, else "New chat".
+pub fn title_of(session: &Value) -> String {
+    ["displayTitle", "title", "firstPrompt"]
+        .iter()
+        .find_map(|key| session[*key].as_str().filter(|text| !text.trim().is_empty()))
+        .unwrap_or("New chat")
+        .to_owned()
+}
+
+fn ids_of(listed: &Value, key: &str) -> HashSet<String> {
+    listed[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chat| chat["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The last part of a folder's path, as the web names a chat's place.
+fn folder_name(folder: &str) -> String {
+    folder.trim_end_matches('/').rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(folder).to_owned()
+}
+
+impl ChatList {
+    pub fn new(folder: &str) -> Self {
+        ChatList { folder: folder.to_owned(), ..ChatList::default() }
+    }
+
+    pub fn folder(&self) -> &str {
+        &self.folder
+    }
+
+    /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
+    pub fn read_sessions(&mut self, listed: &Value) {
+        self.saved = listed["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|session| {
+                Some(Saved {
+                    id: session["id"].as_str()?.to_owned(),
+                    title: title_of(session),
+                    session_file: session["sessionFile"].as_str()?.to_owned(),
+                    cwd: session["cwd"].as_str().unwrap_or(&self.folder).to_owned(),
+                })
+            })
+            .collect();
+        let starting = ids_of(listed, "running");
+        self.starting = listed["running"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|chat| chat["id"].as_str().map(str::to_owned))
+            .collect();
+        self.running = listed["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|session| session["turn"] == "running")
+            .filter_map(|session| session["id"].as_str().map(str::to_owned))
+            .chain(starting)
+            .collect();
+    }
+
+    /// `listPaused`' answer.
+    pub fn read_paused(&mut self, listed: &Value) {
+        self.paused = ids_of(listed, "chats");
+    }
+
+    /// `listContinuing`' answer.
+    pub fn read_continuing(&mut self, listed: &Value) {
+        self.continuing = ids_of(listed, "chats");
+    }
+
+    /// `A1.sessionPinStore.list`'s answer.
+    pub fn read_pins(&mut self, listed: &Value) {
+        self.pins = listed["pins"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|pin| pin["sessionId"].as_str().map(str::to_owned))
+            .collect();
+        self.pin_revision = listed["revision"].as_str().map(str::to_owned);
+    }
+
+    /// The revision a pin change names (`expectedRevision`), so one made elsewhere meanwhile is refused.
+    pub fn pin_revision(&self) -> Option<&str> {
+        self.pin_revision.as_deref()
+    }
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.pins.contains(id)
+    }
+
+    /// `sessionPinStore.set`'s answer for `id`.
+    pub fn pinned(&mut self, id: &str, result: &Value) {
+        if result["pinned"] == true {
+            self.pins.insert(id.to_owned());
+        } else {
+            self.pins.remove(id);
+        }
+        self.pin_revision = result["revision"].as_str().map(str::to_owned);
+    }
+
+    /// `A0.runningChats.list`'s answer.
+    pub fn read_running(&mut self, listed: &Value) {
+        self.on_server = listed["chats"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|chat| {
+                Some(Running {
+                    id: chat["threadId"].as_str()?.to_owned(),
+                    folder: chat["folder"].as_str()?.to_owned(),
+                    title: chat["title"].as_str().map(str::to_owned),
+                    session_file: chat["sessionFile"].as_str().map(str::to_owned),
+                    state: chat["state"].as_str().unwrap_or("idle").to_owned(),
+                })
+            })
+            .collect();
+    }
+
+    /// `sessionFileStore`'s `runningChanged` for this folder. A chat whose first reply starts gets its row at once
+    /// (a chat kept ready, `provisional-…`, has no id of its own yet). The caller reads the list again soon after.
+    pub fn running_changed(&mut self, id: &str, busy: bool) {
+        if busy {
+            self.running.insert(id.to_owned());
+            let listed = self.saved.iter().any(|saved| saved.id == id);
+            if !listed && !id.starts_with("provisional-") && !self.starting.iter().any(|each| each == id) {
+                self.starting.push(id.to_owned());
+            }
+        } else {
+            self.running.remove(id);
+        }
+    }
+
+    /// `pauseChanged` (`pausedAt` null when it resumed).
+    pub fn pause_changed(&mut self, id: &str, paused: bool) {
+        if paused {
+            self.paused.insert(id.to_owned());
+        } else {
+            self.paused.remove(id);
+        }
+    }
+
+    /// `continueChanged` (`continuesAt` null when it no longer waits for a reset).
+    pub fn continue_changed(&mut self, id: &str, continuing: bool) {
+        if continuing {
+            self.continuing.insert(id.to_owned());
+        } else {
+            self.continuing.remove(id);
+        }
+    }
+
+    /// The saved chat with this id: its file and folder, for Delete.
+    pub fn saved_file(&self, id: &str) -> Option<(&str, &str)> {
+        self.saved.iter().find(|saved| saved.id == id).map(|saved| (saved.session_file.as_str(), saved.cwd.as_str()))
+    }
+
+    fn waiting(&self, id: &str) -> bool {
+        self.on_server.iter().any(|chat| chat.id == id && chat.state == "waiting")
+    }
+
+    /// The row's mark: waiting beats paused beats running beats continuing (`Sidebar.tsx` `stateOf`).
+    fn mark(&self, id: &str) -> Value {
+        if self.waiting(id) {
+            json!("waiting")
+        } else if self.paused.contains(id) {
+            json!("paused")
+        } else if self.running.contains(id) {
+            json!("running")
+        } else if self.continuing.contains(id) {
+            json!("continuing")
+        } else {
+            Value::Null
+        }
+    }
+
+    /// Stop running is offered for a chat whose process runs; it asks first unless that chat is idle.
+    fn stop_of(&self, id: &str) -> Value {
+        match self.on_server.iter().find(|chat| chat.id == id) {
+            Some(chat) => json!(if chat.state == "idle" { "now" } else { "ask" }),
+            None => Value::Null,
+        }
+    }
+
+    fn saved_row(&self, saved: &Saved) -> Value {
+        json!({
+            "id": saved.id,
+            "title": saved.title,
+            "sessionFile": saved.session_file,
+            "mark": self.mark(&saved.id),
+            "pinned": self.pins.contains(&saved.id),
+            "stop": self.stop_of(&saved.id),
+            "menu": true,
+        })
+    }
+
+    /// The sections, as `{label, rows}`: a section with no rows is left out, except Chats.
+    pub fn sections(&self) -> Value {
+        // A running chat writes nothing while a reply streams, so a chat that is not running could pass it in the
+        // server's order: running chats first, each part in that order.
+        let shown: Vec<&Saved> = self
+            .saved
+            .iter()
+            .filter(|saved| self.running.contains(&saved.id))
+            .chain(self.saved.iter().filter(|saved| !self.running.contains(&saved.id)))
+            .collect();
+        let needs: Vec<Value> = shown.iter().filter(|saved| self.waiting(&saved.id)).map(|saved| self.saved_row(saved)).collect();
+        let pinned: Vec<Value> = shown
+            .iter()
+            .filter(|saved| self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .map(|saved| self.saved_row(saved))
+            .collect();
+        let listed: HashSet<&str> = self.saved.iter().map(|saved| saved.id.as_str()).collect();
+        let starting = self.starting.iter().filter(|id| !listed.contains(id.as_str())).map(|id| {
+            json!({
+                "id": id,
+                "title": "New chat",
+                "sessionFile": Value::Null,
+                "mark": self.mark(id),
+                "pinned": false,
+                "stop": Value::Null,
+                "menu": false,
+            })
+        });
+        let rest = shown
+            .iter()
+            .filter(|saved| !self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .map(|saved| self.saved_row(saved));
+        let chats: Vec<Value> = starting.chain(rest).collect();
+        let elsewhere: Vec<Value> = self
+            .on_server
+            .iter()
+            .filter(|chat| chat.folder != self.folder)
+            .map(|chat| {
+                let title = chat.title.clone().unwrap_or_else(|| "New chat".to_owned());
+                json!({
+                    "id": chat.id,
+                    "title": title,
+                    "place": folder_name(&chat.folder),
+                    "folder": chat.folder,
+                    "sessionFile": chat.session_file,
+                    "mark": match chat.state.as_str() {
+                        "working" => json!("running"),
+                        "waiting" => json!("waiting"),
+                        "paused" => json!("paused"),
+                        _ => Value::Null,
+                    },
+                    "pinned": false,
+                    // A chat stopped before omp wrote its file would leave no chat behind: Stop waits for the file.
+                    "stop": if chat.session_file.is_some() { self.stop_of(&chat.id) } else { Value::Null },
+                    "menu": false,
+                })
+            })
+            .collect();
+        let mut sections = Vec::new();
+        for (label, rows) in [("Running in other folders", elsewhere), ("Needs you", needs), ("Pinned", pinned)] {
+            if !rows.is_empty() {
+                sections.push(json!({ "label": label, "rows": rows }));
+            }
+        }
+        sections.push(json!({ "label": "Chats", "rows": chats }));
+        Value::Array(sections)
+    }
+}
+
+/// Where the list's folded sections are kept on this computer: `$XDG_STATE_HOME/omp-desktop/list-folded.json`, else
+/// under `~/.local/state` (as the web keeps them in its browser, `sidebar/folding.ts`).
+pub fn folded_file() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("state")))?;
+    Some(base.join("omp-desktop").join("list-folded.json"))
+}
+
+/// The folded sections' names kept in `path`; none when it is missing or not a list of names.
+pub fn read_folded(path: &Path) -> Vec<String> {
+    let kept: Value = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
+    kept.as_array().into_iter().flatten().filter_map(|label| label.as_str().map(str::to_owned)).collect()
+}
+
+/// `label` folded or unfolded, the result kept in `path` (a failure to keep it leaves it folded until the app quits).
+pub fn toggle_folded(path: &Path, label: &str) -> Vec<String> {
+    let mut folded = read_folded(path);
+    match folded.iter().position(|each| each == label) {
+        Some(at) => {
+            folded.remove(at);
+        }
+        None => folded.push(label.to_owned()),
+    }
+    let partial = path.with_extension("partial");
+    let _ = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&partial, Value::from(folded.clone()).to_string()))
+        .and_then(|()| std::fs::rename(&partial, path));
+    folded
+}

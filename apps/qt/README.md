@@ -28,6 +28,12 @@ The version given is the package's; the app compares it with a newer release's t
 
 ## Using it
 
+- **The chat list:** as the web app's, in sections: chats running in other folders, **Needs you** (every chat that
+  waits for an answer, open or not), **Pinned** and **Chats**, each chat marked waiting, paused, running or continuing
+  after its usage limit. A section folds with a click on its name (kept on this computer). A right click on a chat, or
+  its ⋯ while hovered, gives Pin, Rename (in place), Stop running, Add to the to-do list and Delete; Delete asks
+  first, and so does Stop running while the chat works. The list follows the server as it changes
+  (`core/src/chat_list.rs`, `qml/chatlist.mjs`).
 - **Updates:** a card at the foot of the chat list offers a newer omp-app for the server (or says why the server cannot
   install it itself) and for this app. **Update this app** downloads the package with a bar that fills as it comes,
   then installs it with the system's password prompt; a failure says why, with the command to run by hand. The app
