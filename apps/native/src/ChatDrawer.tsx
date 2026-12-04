@@ -24,9 +24,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
@@ -37,6 +34,7 @@ import { drawerItems } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
 import { useFolded } from "./foldedSections";
 import { InboxSheet } from "./InboxSheet";
+import { SwipeRow } from "./SwipeRow";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 
@@ -301,7 +299,7 @@ export function ChatDrawer({
               const row = item.row;
               const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
               return (
-                <SwipeRow
+                <ChatSwipe
                   key={row.id}
                   pinned={row.pinned}
                   deletable={row.file !== null}
@@ -311,7 +309,7 @@ export function ChatDrawer({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${row.title}, ${state}`}
-                    accessibilityHint="Swipe left for Pin and Delete; touch and hold for the chat's menu"
+                    accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
                     onPress={() => onOpen(row)}
                     onLongPress={() => openMenu(row)}
                     delayLongPress={350}
@@ -336,7 +334,7 @@ export function ChatDrawer({
                       <Text style={styles.when}>{ago(row.updatedAt)}</Text>
                     ) : null}
                   </Pressable>
-                </SwipeRow>
+                </ChatSwipe>
               );
             }}
           />
@@ -468,10 +466,11 @@ function ByMeaning({
 }
 
 /**
- * A row that swipes left to show Pin (or Unpin) and Delete, as iOS's Mail rows do; a tap on one closes the row and
- * does it (Delete asks first). The chats list's own swipe to close waits a little longer, so a row's swipe comes first.
+ * A chat's row, which a swipe to the right opens on Pin (or Unpin) and Delete at its left; a tap on one shuts the row
+ * and does it (Delete asks first). To the right, as the chats list shuts with a swipe to the left (owner's phone,
+ * 2026-12-04: the two clashed).
  */
-function SwipeRow({
+function ChatSwipe({
   pinned,
   deletable,
   onPin,
@@ -484,25 +483,19 @@ function SwipeRow({
   onDelete: () => void;
   children: ReactNode;
 }) {
-  const swipe = useRef<SwipeableMethods>(null);
-  const act = (then: () => void) => () => {
-    swipe.current?.close();
-    then();
-  };
   return (
-    <ReanimatedSwipeable
-      ref={swipe}
-      friction={1.5}
-      rightThreshold={40}
-      overshootRight={false}
+    <SwipeRow
+      side="left"
       // The row's own layer is opaque: the actions sit behind it and showed through every shut row (2026-12-02).
-      childrenContainerStyle={styles.swipeFace}
-      onSwipeableWillOpen={() => void Haptics.selectionAsync()}
-      renderRightActions={() => (
+      faceStyle={styles.swipeFace}
+      actions={(shut) => (
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            onPress={act(onPin)}
+            onPress={() => {
+              shut();
+              onPin();
+            }}
             style={[styles.action, styles.actionPin]}
           >
             <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
@@ -511,7 +504,10 @@ function SwipeRow({
           {deletable ? (
             <Pressable
               accessibilityRole="button"
-              onPress={act(onDelete)}
+              onPress={() => {
+                shut();
+                onDelete();
+              }}
               style={[styles.action, styles.actionDelete]}
             >
               <Icon name="trash" size={16} color={colors.onAccent} />
@@ -522,7 +518,7 @@ function SwipeRow({
       )}
     >
       {children}
-    </ReanimatedSwipeable>
+    </SwipeRow>
   );
 }
 
@@ -541,14 +537,14 @@ function Mark({ mark }: { mark: ChatMark }) {
 
 const styles = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 10 },
-  actions: { flexDirection: "row", alignItems: "stretch", marginLeft: 8 },
+  actions: { flexDirection: "row", alignItems: "stretch", marginRight: 8 },
   action: {
     width: 72,
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
     borderRadius: 10,
-    marginLeft: 4,
+    marginRight: 4,
   },
   actionPin: { backgroundColor: colors.accent },
   actionDelete: { backgroundColor: colors.danger },

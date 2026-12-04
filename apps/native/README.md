@@ -69,6 +69,8 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   the list's scroll, so a thumb that curls a little up or down at its start still swipes. Once the list scrolls, a
   sideways run of about 60 pt that stays level still opens the side it goes to, and the list stops under the finger
   (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`).
+- **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
+  shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
 - **The background check:** now and then (iOS decides when; at the earliest every 15 minutes) iOS wakes the app. It
   asks the server which chats run and shows a notification for each chat that started waiting for you or ended its
   turn since the last check; a tap opens the chat. A server that sends notifications through Bark already reaches the

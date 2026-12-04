@@ -667,7 +667,7 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.warning,
   },
   pressed: { backgroundColor: colors.surface },
-  // A row's swipe actions, as the chat list's (`ChatDrawer`'s SwipeRow).
+  // A row's swipe actions, styled as the chat list's (`ChatDrawer`'s ChatSwipe).
   swipeFace: { backgroundColor: colors.background },
   actions: { flexDirection: "row", alignItems: "stretch", marginLeft: 8 },
   action: {
