@@ -126,7 +126,8 @@ const asAttachment = (image: ChatHostImage, index: number): Attachment => ({
 
 /**
  * The message box: Enter sends; while omp works, Enter steers and Ctrl+Enter queues a follow-up; Shift+Enter or
- * Alt+Enter adds a line; Esc stops omp and brings queued messages back into the box. `/` at the start lists omp's
+ * Alt+Enter adds a line; Esc closes a menu, denies a waiting approval or resumes a paused chat (it never stops omp), and
+ * Alt+Up takes a queued message back into the box. `/` at the start lists omp's
  * commands and `@` lists the folder's files; `!` and `$` run bash and Python (doubled, out of the model's context).
  * Files pasted, dropped or picked with the paperclip go with the next message: pictures to the model, any other file
  * uploaded to the chat's own folder and named in the message (#2830). The text is kept as it is typed (`drafts.ts`), and

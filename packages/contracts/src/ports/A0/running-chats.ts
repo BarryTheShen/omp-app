@@ -38,9 +38,9 @@ export const RunningChatsPort = definePort({
     /** Those waiting for you first, then those working, then the paused, then the idle; each group by name. */
     list: { args: z.object({}).strict(), result: RunningChatsList },
     /**
-     * Ends a chat's process. A turn that runs is asked to end first, as Esc ends it, and ends with the process at most ten
-     * seconds later; a paused one ends with it at once. The chat stays in its folder's list, and opening it starts it
-     * again. Refused while another tab or window has it open; the asking tab's own views go with it.
+     * Ends a chat's process. A turn that runs is asked to end first, as the Stop button ends it, and ends with the
+     * process at most ten seconds later; a paused one ends with it at once. The chat stays in its folder's list, and
+     * opening it starts it again. Refused while another tab or window has it open; the asking tab's own views go with it.
      */
     stop: { args: z.object({ threadId: ThreadId }).strict(), result: z.null() },
   },
