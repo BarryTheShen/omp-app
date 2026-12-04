@@ -52,6 +52,7 @@ export function ChatPills({
       {agents.length === 0 ? null : (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Agents: ${agentsSaid(running, agents.length)}`}
           onPress={onAgents}
           style={({ pressed }) => pressed && styles.pressed}
         >
