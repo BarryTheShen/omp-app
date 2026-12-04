@@ -1,6 +1,6 @@
 //! What the app keeps on this computer between launches (the chat list's folded sections, the Files panel's expanded
-//! directories and its preview's height): small JSON files in the user's state folder, each written whole and moved
-//! into place, so a crash leaves the old file or the new one.
+//! directories and its preview's height, the window's zoom): small JSON files in the user's state folder, each written
+//! whole and moved into place, so a crash leaves the old file or the new one.
 
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -71,6 +71,24 @@ pub fn keep_preview_height(path: &Path, height: i64) {
     write(path, &kept);
 }
 
+/// The window's kept state: `{zoom: n}`.
+pub const WINDOW: &str = "window.json";
+
+/// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
+pub fn zoom(path: &Path) -> Option<f64> {
+    read(path)["zoom"].as_f64()
+}
+
+/// Keeps the window's zoom.
+pub fn keep_zoom(path: &Path, level: f64) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    kept["zoom"] = json!(level);
+    write(path, &kept);
+}
+
 /// Where a file's unsaved edits are kept (the web keeps them in IndexedDB, `FileViewer.tsx`): one small file each under
 /// `unsaved/`, named for the file's place (FNV-1a, the same across builds).
 pub fn unsaved_file(folder: &str, path: &str) -> Option<PathBuf> {
@@ -124,6 +142,22 @@ mod tests {
         assert!(expanded(&path, "/b").is_empty());
         keep_expanded(&path, "/b", &["x".into()]);
         assert_eq!(expanded(&path, "/b"), vec!["x"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_zoom_is_kept_beside_nothing_else_and_survives_a_broken_file() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-zoom-{}", std::process::id()));
+        let path = dir.join(WINDOW);
+        assert_eq!(zoom(&path), None);
+        keep_zoom(&path, 1.25);
+        assert_eq!(zoom(&path), Some(1.25));
+        keep_zoom(&path, 1.0);
+        assert_eq!(zoom(&path), Some(1.0));
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(zoom(&path), None);
+        keep_zoom(&path, 0.9);
+        assert_eq!(zoom(&path), Some(0.9));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

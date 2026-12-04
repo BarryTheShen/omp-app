@@ -577,6 +577,16 @@ pub mod qobject {
         #[cxx_name = "keepPreviewHeight"]
         fn keep_preview_height(self: &Session, height: i32);
 
+        /// The window's zoom kept on this computer; 0 before the first change.
+        #[qinvokable]
+        #[cxx_name = "keptZoom"]
+        fn kept_zoom(self: &Session) -> f64;
+
+        /// Keeps the window's zoom on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepZoom"]
+        fn keep_zoom(self: &Session, level: f64);
+
         /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
         #[qinvokable]
         #[cxx_name = "makeDirectory"]
@@ -2853,6 +2863,16 @@ impl qobject::Session {
     pub fn keep_preview_height(&self, height: i32) {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::FILES) {
             omp_core::kept::keep_preview_height(&path, i64::from(height));
+        }
+    }
+
+    pub fn kept_zoom(&self) -> f64 {
+        omp_core::kept::state_file(omp_core::kept::WINDOW).and_then(|path| omp_core::kept::zoom(&path)).unwrap_or(0.0)
+    }
+
+    pub fn keep_zoom(&self, level: f64) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
+            omp_core::kept::keep_zoom(&path, level);
         }
     }
 

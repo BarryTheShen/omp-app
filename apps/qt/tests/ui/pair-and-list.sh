@@ -826,6 +826,18 @@ dbus-run-session -- bash -c '
   shot 42e-keys-sheet
   xdotool key Escape
   sleep 1
+  # Zoom (Ctrl+= twice: 125%): the whole window larger, the palette over it too; Ctrl+0 back to 100%.
+  xdotool key ctrl+equal
+  sleep 0.5
+  xdotool key ctrl+equal
+  sleep 1
+  xdotool key ctrl+k
+  sleep 1
+  shot 42f-zoomed
+  xdotool key Escape
+  xdotool key ctrl+0
+  sleep 1
+  shot 42g-zoom-reset
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

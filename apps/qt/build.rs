@@ -46,6 +46,7 @@ fn main() {
         QmlFile::from("qml/keys.mjs"),
         QmlFile::from("qml/wbkeys.mjs"),
         QmlFile::from("qml/palette.mjs"),
+        QmlFile::from("qml/zoom.mjs"),
         QmlFile::from("qml/pairing.mjs"),
         QmlFile::from("qml/access.mjs"),
         QmlFile::from("qml/attach.mjs"),

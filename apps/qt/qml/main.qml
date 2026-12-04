@@ -7,6 +7,7 @@ import "look.mjs" as Look
 import "chatlist.mjs" as ChatList
 import "keys.mjs" as KeyTable
 import "triggers.mjs" as Triggers
+import "zoom.mjs" as Zoom
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -192,6 +193,45 @@ ApplicationWindow {
     // field keeps active focus in Qt Quick, so without this what was typed after pairing went into the hidden code field
     // and its Enter paired again (found by tests/ui/pair-and-list.sh).
     onPairedChanged: if (paired) chatView.focusBox()
+    // The window's zoom (Ctrl+= / Ctrl+- / Ctrl+0, the web desktop window's levels), kept for the next start: the whole
+    // window, its popups too, is drawn larger or smaller. The window's root item (the parent of the content and of the
+    // popups' overlay) is scaled from its top left; the content and the overlay are laid out at the window's size divided
+    // by the zoom. The window sizes both itself on every resize, so the sizes are set again after it (`applyZoom`).
+    property real zoom: Zoom.keptZoom(session.keptZoom())
+    function zoomTo(level) {
+        zoom = level
+        session.keepZoom(level)
+    }
+    function applyZoom() {
+        const overlay = Overlay.overlay
+        if (!overlay || !overlay.parent) return
+        const width = root.width / root.zoom
+        const height = root.height / root.zoom
+        overlay.parent.transformOrigin = Item.TopLeft
+        overlay.parent.scale = root.zoom
+        root.contentItem.width = width
+        root.contentItem.height = height
+        overlay.x = 0
+        overlay.y = 0
+        overlay.width = width
+        overlay.height = height
+    }
+    onZoomChanged: applyZoom()
+    onWidthChanged: Qt.callLater(applyZoom)
+    onHeightChanged: Qt.callLater(applyZoom)
+    Component.onCompleted: Qt.callLater(applyZoom)
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("zoomIn").hotkey)
+        onActivated: root.zoomTo(Zoom.stepZoom(root.zoom, 1))
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("zoomOut").hotkey)
+        onActivated: root.zoomTo(Zoom.stepZoom(root.zoom, -1))
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("zoomReset").hotkey)
+        onActivated: root.zoomTo(1)
+    }
     // Ctrl+K: the palette (`Palette.qml`), as the web app's.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("palette").hotkey)
