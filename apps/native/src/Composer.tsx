@@ -723,6 +723,16 @@ export function Composer({
         )}
         {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
         <Animated.View style={inputHeightStyle}>
+          {/* The text's own height, laid out unseen in the field's font and width: a field whose height is set from
+              outside no longer reports its content's size, so the box stayed one line (2026-12-04). A last empty line
+              counts as a line. */}
+          <Text
+            pointerEvents="none"
+            style={[styles.input, styles.measure]}
+            onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
+          >
+            {text === "" || text.endsWith("\n") ? `${text} ` : text}
+          </Text>
           <BoxMarks text={text} known={taken.keys()} textStyle={styles.input} offset={boxScroll} />
           <TextInput
             ref={box}
@@ -743,7 +753,6 @@ export function Composer({
               setCaret(kept.caret);
               setPlaceCaret({ start: kept.caret, end: kept.caret });
             }}
-            onContentSizeChange={({ nativeEvent }) => fitInput(nativeEvent.contentSize.height)}
             selection={placeCaret ?? undefined}
             onSelectionChange={({ nativeEvent }) => {
               const { start, end } = nativeEvent.selection;
@@ -926,6 +935,7 @@ const styles = StyleSheet.create({
   },
   input: { color: colors.text, fontSize: 17, paddingTop: 0 },
   inputFill: { flex: 1 },
+  measure: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0 },
   bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
   grow: { flex: 1 },
   plus: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
