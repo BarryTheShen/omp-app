@@ -28,6 +28,7 @@ import { useKeptText } from "../../ui/src/panels/workbench/kept";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { useBoxJumps } from "./boxJumps";
+import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -76,6 +77,8 @@ export function ThreadBox({
 }) {
   const [text, setText] = useKeptText(client, kept);
   const field = useRef<TextInputInstance>(null);
+  // How far the field's text has scrolled, for the chips behind it (`BoxMarks`).
+  const [fieldScroll, setFieldScroll] = useState(0);
   // Where the caret is, for a picture's marker; where an added marker puts it, held for one change.
   const [caret, setCaret] = useState(0);
   const [placeCaret, setPlaceCaret] = useState<{ start: number; end: number } | null>(null);
@@ -224,45 +227,54 @@ export function ThreadBox({
         </ScrollView>
       )}
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.box}>
-        <TextInput
-          ref={field}
-          // Empty, one line high: left to iOS, a multi-line field can keep a grown height after its text is gone (an
-          // empty reply box four lines tall, 2026-12-03); with text, it grows with it as before.
-          style={[styles.input, text === "" && styles.inputEmpty]}
-          value={text}
-          onChangeText={(next) => {
-            const kept = keptEdit(latestText.current, next, taken.keys());
-            if (kept === null) {
-              latestText.current = next;
-              setText(next);
-              return;
-            }
-            latestText.current = kept.text;
-            setText(kept.text);
-            setCaret(kept.caret);
-            setPlaceCaret({ start: kept.caret, end: kept.caret });
-          }}
-          selection={placeCaret ?? undefined}
-          onSelectionChange={({ nativeEvent }) => {
-            const { start, end } = nativeEvent.selection;
-            const snapped = snappedSelection(
-              start,
-              end,
-              latestText.current,
-              taken.keys(),
-              lastCaret.current,
-            );
-            lastCaret.current = snapped.end;
-            setCaret(snapped.end);
-            if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
-            else if (placeCaret !== null) setPlaceCaret(null);
-          }}
-          placeholder={placeholder}
-          placeholderTextColor={colors.muted}
-          multiline
-          accessibilityLabel={label}
-          testID={testID}
-        />
+        <View>
+          <BoxMarks
+            text={text}
+            known={taken.keys()}
+            textStyle={styles.input}
+            offset={fieldScroll}
+          />
+          <TextInput
+            ref={field}
+            // Empty, one line high: left to iOS, a multi-line field can keep a grown height after its text is gone (an
+            // empty reply box four lines tall, 2026-12-03); with text, it grows with it as before.
+            style={[styles.input, text === "" && styles.inputEmpty]}
+            value={text}
+            onScroll={({ nativeEvent }) => setFieldScroll(nativeEvent.contentOffset.y)}
+            onChangeText={(next) => {
+              const kept = keptEdit(latestText.current, next, taken.keys());
+              if (kept === null) {
+                latestText.current = next;
+                setText(next);
+                return;
+              }
+              latestText.current = kept.text;
+              setText(kept.text);
+              setCaret(kept.caret);
+              setPlaceCaret({ start: kept.caret, end: kept.caret });
+            }}
+            selection={placeCaret ?? undefined}
+            onSelectionChange={({ nativeEvent }) => {
+              const { start, end } = nativeEvent.selection;
+              const snapped = snappedSelection(
+                start,
+                end,
+                latestText.current,
+                taken.keys(),
+                lastCaret.current,
+              );
+              lastCaret.current = snapped.end;
+              setCaret(snapped.end);
+              if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+              else if (placeCaret !== null) setPlaceCaret(null);
+            }}
+            placeholder={placeholder}
+            placeholderTextColor={colors.muted}
+            multiline
+            accessibilityLabel={label}
+            testID={testID}
+          />
+        </View>
         <RecordingRow client={client} owner={box} />
         <View style={styles.bar}>
           <Pressable

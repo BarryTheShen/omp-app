@@ -47,7 +47,7 @@ import { useLookPrefs } from "./lookPrefs";
 import { openMessageMenu } from "./messageMenu";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
-import { colors, webLook } from "./theme";
+import { colors, translucent, webLook } from "./theme";
 import { KnownThreadsContext, linkThreadIds } from "./threadIds";
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
@@ -933,14 +933,6 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
       )}
     </View>
   );
-}
-
-/** `hex` (`#rrggbb`) at `alpha`; any other colour as it is. */
-function translucent(hex: string, alpha: number): string {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (match === null) return hex;
-  const [r, g, b] = match.slice(1).map((part) => Number.parseInt(part, 16));
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 /**

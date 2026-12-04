@@ -58,6 +58,7 @@ import {
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { useBoxJumps } from "./boxJumps";
+import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
@@ -231,6 +232,8 @@ export function Composer({
   const [quick, setQuick] = useState(false);
   const [closing, setClosing] = useState(false);
   const box = useRef<TextInputInstance>(null);
+  // How far the box's text has scrolled, for the chips behind it (`BoxMarks`).
+  const [boxScroll, setBoxScroll] = useState(0);
   // The input's height: its text's (24 to 160 pt), eased over 160 ms after the first measure. A box that dropped four
   // lines in one frame after a send was a box-jump report (57 pt, 2026-12-02).
   const inputHeight = useSharedValue(INPUT_MIN);
@@ -720,11 +723,13 @@ export function Composer({
         )}
         {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
         <Animated.View style={inputHeightStyle}>
+          <BoxMarks text={text} known={taken.keys()} textStyle={styles.input} offset={boxScroll} />
           <TextInput
             ref={box}
             onFocus={closeQuick}
             style={[styles.input, styles.inputFill]}
             value={text}
+            onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
             onChangeText={(next) => {
               setProblem(null);
               const kept = keptEdit(latestText.current, next, taken.keys());
