@@ -66,9 +66,9 @@ export const BINDINGS = [
 /** The bindings whose target this app has: bound by the window and listed by the keys sheet and the palette. */
 const AVAILABLE = [
     "newChat", "chatList", "sidePanel", "newWindow", "workbench",
-    "foldTools", "planMode",
+    "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "retry", "takeBack",
-    "starModel", "hideModel",
+    "starModel", "hideModel", "askHide",
 ];
 
 export function available(id) {

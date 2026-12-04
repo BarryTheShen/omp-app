@@ -19,8 +19,14 @@ Rectangle {
 
     readonly property string method: request.method
     readonly property var params: request.params || ({})
-    // omp's questions fold to one line until you are ready (their Hide).
-    property bool hidden: false
+    // omp's questions and its form fold to one line until you are ready (their Hide, Alt+H as the web's `askHide`):
+    // the request that was hidden, so the next one opens unfolded.
+    property string hiddenFor: ""
+    readonly property bool hidden: hiddenFor !== "" && hiddenFor === request.id
+    readonly property bool canHide: method === "ui.ask" || method === "ui.form"
+    function toggleHidden() {
+        if (canHide) hiddenFor = hidden ? "" : request.id
+    }
 
     radius: Theme.radius(12)
     color: Theme.card
@@ -51,7 +57,13 @@ Rectangle {
             font.pixelSize: Theme.px(13)
             elide: Text.ElideRight
         }
-        CardButton { text: "Show"; variant: "secondary"; onClicked: card.hidden = false }
+        CardButton {
+            text: "Show"
+            variant: "secondary"
+            onClicked: card.hiddenFor = ""
+            ToolTip.visible: hovered
+            ToolTip.text: "Show the questions  Alt+H"
+        }
     }
 
     Flickable {
@@ -523,7 +535,13 @@ Rectangle {
                         font.pixelSize: Theme.px(12)
                         font.family: Theme.mono
                     }
-                    CardButton { text: "Hide"; variant: "ghost"; onClicked: card.hidden = true }
+                    CardButton {
+                        text: "Hide"
+                        variant: "ghost"
+                        onClicked: card.toggleHidden()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Hide until you are ready to answer  Alt+H"
+                    }
                     Label {
                         visible: card.waiting > 0
                         text: card.waiting === 1 ? "1 more is waiting." : card.waiting + " more are waiting."
@@ -612,6 +630,13 @@ Rectangle {
                 spacing: 8
                 CardButton { text: "Submit"; variant: "primary"; enabled: !card.busy && form.ready; onClicked: card.answered(form.answer()) }
                 CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
+                CardButton {
+                    text: "Hide"
+                    variant: "ghost"
+                    onClicked: card.toggleHidden()
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Hide until you are ready to answer  Alt+H"
+                }
             }
 
             // Text and lists.

@@ -128,6 +128,13 @@ ToolButton {
                 Keys.onUpPressed: chip.cursorRow = Math.max(0, chip.cursorRow - 1)
                 Keys.onReturnPressed: chip.pick(chip.cursorItem)
                 Keys.onEscapePressed: popup.close()
+                // The menu keeps its Alt+H while a model is under the keys: the window's Alt+H (omp's questions) waits.
+                Keys.onShortcutOverride: (event) => {
+                    const row = chip.cursorItem
+                    if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_H && row !== undefined
+                            && row.kind === "model")
+                        event.accepted = true
+                }
                 // Alt+S stars and Alt+H hides the model the keys are on; Alt+P closes the menu, as it opened it.
                 Keys.onPressed: (event) => {
                     if (!(event.modifiers & Qt.AltModifier)) return

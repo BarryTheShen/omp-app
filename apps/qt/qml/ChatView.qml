@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
 import "btw.mjs" as Btw
+import "keys.mjs" as KeyTable
 import "sent.mjs" as Sent
 import "threads.mjs" as T
 import "triggers.mjs" as Triggers
@@ -81,6 +82,21 @@ Rectangle {
         openCalls = ({})
         foldTools = ({ open: !foldTools.open, epoch: foldTools.epoch + 1 })
     }
+    // A reply's thinking, the same way: what a click opened or folded, by row key, else the pane's last Alt+T.
+    property var openThinking: ({})
+    property var foldThinking: ({ open: false, epoch: 0 })
+    function thinkingOpen(key) {
+        return openThinking[key] !== undefined ? openThinking[key] : foldThinking.epoch > 0 && foldThinking.open
+    }
+    function toggleThinking(key) {
+        const next = Object.assign({}, openThinking)
+        next[key] = !thinkingOpen(key)
+        openThinking = next
+    }
+    function foldAllThinking() {
+        openThinking = ({})
+        foldThinking = ({ open: !foldThinking.open, epoch: foldThinking.epoch + 1 })
+    }
     // When each running call first printed something, by call id: its card shows that 300 ms later, and is drawn anew
     // whenever its row changes, so the time is kept here.
     property var partialSeen: ({})
@@ -89,9 +105,19 @@ Rectangle {
             partialSeen[id] = Date.now()
         return partialSeen[id]
     }
+    // The pane's keys from the web app's table (`keys.mjs`): every tool card, every thinking block, omp's questions.
     Shortcut {
-        sequence: "Alt+O"
+        sequences: KeyTable.qtSequences(KeyTable.binding("foldTools").hotkey)
         onActivated: view.foldAllTools()
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("foldThinking").hotkey)
+        onActivated: view.foldAllThinking()
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("askHide").hotkey)
+        enabled: askCard.visible && askCard.canHide
+        onActivated: askCard.toggleHidden()
     }
     // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
     readonly property var asks: {
@@ -352,12 +378,12 @@ Rectangle {
 
     // The web app's keys for the box's controls: Alt+P opens the model menu, Alt+Shift+P turns plan mode on or off.
     Shortcut {
-        sequences: ["Alt+P"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("model").hotkey)
         enabled: view.session.chatId !== ""
         onActivated: modelChip.clicked()
     }
     Shortcut {
-        sequences: ["Alt+Shift+P"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("planMode").hotkey)
         enabled: planChip.status !== null && planChip.status.available === true
         onActivated: view.session.setPlanMode(!planChip.status.enabled)
     }
@@ -1013,6 +1039,12 @@ Rectangle {
                                     event.accepted = false
                                     return
                                 }
+                                // Alt+Enter is a new line too, as the web box's (`newline`).
+                                if (event.modifiers & Qt.AltModifier) {
+                                    box.remove(box.selectionStart, box.selectionEnd)
+                                    box.insert(box.cursorPosition, "\n")
+                                    return
+                                }
                                 sendButton.clicked()
                             }
                             // Esc puts the menu away, else it denies the tool omp asks about. It never stops omp's
@@ -1381,7 +1413,8 @@ Rectangle {
             readonly property var row: parent ? parent.row : ({})
             width: parent ? parent.width : 0
             spacing: 8
-            property bool thinkingOpen: false
+            // Kept by the view (a streaming row is drawn anew), and Alt+T opens or folds them all.
+            readonly property bool thinkingOpen: view.thinkingOpen(row.key)
 
             RowLayout {
                 visible: r.row.thinking !== ""
@@ -1390,7 +1423,7 @@ Rectangle {
                     text: (r.thinkingOpen ? "▾ " : "▸ ") + "Thinking"
                     color: Theme.t3
                     font.pixelSize: Theme.px(13)
-                    TapHandler { onTapped: r.thinkingOpen = !r.thinkingOpen }
+                    TapHandler { onTapped: view.toggleThinking(r.row.key) }
                 }
             }
             Label {

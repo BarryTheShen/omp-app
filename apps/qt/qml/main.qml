@@ -235,6 +235,12 @@ ApplicationWindow {
         enabled: root.paired
         onActivated: root.panel = "workbench"
     }
+    // Alt+A: the web's Agent Hub; here the Agents panel, shown or put away.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("agentHub").hotkey)
+        enabled: root.paired
+        onActivated: root.togglePanel("agents")
+    }
     // A click on an agent access request's notification brings this window forward on its panel; the tray's line and
     // menu go through the window that last said what it is.
     Connections {

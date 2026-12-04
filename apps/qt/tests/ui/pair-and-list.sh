@@ -220,6 +220,12 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 8
   shot 9-ask-one
+  # Alt+H folds the questions to one line until you are ready, and shows them again.
+  xdotool key alt+h
+  sleep 1
+  shot 9a-ask-hidden
+  xdotool key alt+h
+  sleep 1
   # Answered on the card (omp sends its form): SQLite, then Submit; omp goes on with the answer.
   xdotool mousemove 380 634 click 1
   sleep 0.5
@@ -743,6 +749,26 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+alt+b
   sleep 1
   shot 40c-panel-back
+  # Alt+T opens the thinking of every reply (the fake model thinks before its pong) and folds it again; Alt+A shows
+  # the Agents panel and puts it away. Alt+Enter is a new line in the box, as Shift+Enter.
+  xdotool mousemove 500 717 click 1
+  xdotool key ctrl+a
+  xdotool type --delay 10 "hello"
+  xdotool key alt+Return
+  xdotool type --delay 10 "again"
+  sleep 0.5
+  shot 40d-two-lines
+  xdotool key Return
+  sleep 5
+  xdotool key alt+t
+  sleep 1
+  shot 40e-thinking-open
+  xdotool key alt+t
+  xdotool key alt+a
+  sleep 2
+  shot 40f-agents-panel
+  xdotool key alt+a
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1
