@@ -92,11 +92,16 @@ export function formErrors(dialog: FormDialog, values: readonly FieldValue[]): M
   return errors;
 }
 
-/** The answer the host turns into omp's form data: one entry per field, in the form's order. */
+/**
+ * The answer the host turns into omp's form data: one entry per field, in the form's order, and each card's verdict
+ * (`true` its yes side, `false` its no side, null skipped) when the form has cards.
+ */
 export function formAnswer(
   dialog: FormDialog,
   values: readonly FieldValue[],
+  verdicts: readonly (boolean | null)[] = [],
 ): Extract<FormAnswer, { readonly fields: unknown }> {
+  const cards = dialog.cards ?? [];
   return {
     fields: dialog.fields.map((field, index) => {
       const value = values[index];
@@ -109,5 +114,6 @@ export function formAnswer(
         ...(field.other && choice.other !== undefined ? { other: choice.other } : {}),
       };
     }),
+    ...(cards.length === 0 ? {} : { cards: cards.map((_, index) => verdicts[index] ?? null) }),
   };
 }

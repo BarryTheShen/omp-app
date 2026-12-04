@@ -8,7 +8,7 @@
  *   bun packages/server/scripts/build-server.ts <version> <outfile>
  */
 import { dirname, join, resolve } from "node:path";
-import { COMPILE_TARGET, installNativeAddons } from "./native-addon";
+import { COMPILE_TARGET, installNativeAddon } from "./native-addon";
 
 const [version, outfile] = process.argv.slice(2);
 if (version === undefined || outfile === undefined) {
@@ -35,4 +35,4 @@ if (!output.success) {
   for (const log of output.logs) console.error(log);
   process.exit(1);
 }
-await installNativeAddons(packageDir, dirname(resolve(outfile)));
+await installNativeAddon(packageDir, dirname(resolve(outfile)));

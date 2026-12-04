@@ -4752,11 +4752,34 @@ const OMP_19_3_0_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.4.1 (2026-12-04). */
+const OMP_19_4_1_TOUR: Tour = {
+  id: "omp-19-4-1",
+  title: "omp 19.4.1",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.4.1",
+      text: "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-04-omp-19-4-1",
+    when: "2026-12-04T11:14:50Z",
+    summary:
+      "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_4_1_TOUR],
+  },
   {
     id: "2026-12-01-thread-box-in-place",
     when: "2026-12-01T18:30:00Z",

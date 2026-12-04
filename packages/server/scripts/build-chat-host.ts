@@ -20,7 +20,7 @@
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { CHAT_HOST_BUN_VERSION } from "./chat-host-bun";
-import { COMPILE_TARGET, installNativeAddons } from "./native-addon";
+import { COMPILE_TARGET, installNativeAddon } from "./native-addon";
 
 if (Bun.version !== CHAT_HOST_BUN_VERSION) {
   console.error(
@@ -275,4 +275,4 @@ if (!output.success) {
   process.exit(1);
 }
 console.log(`chat host compiled: ${outfile}`);
-await installNativeAddons(packageDir, dirname(outfile));
+await installNativeAddon(packageDir, dirname(outfile));

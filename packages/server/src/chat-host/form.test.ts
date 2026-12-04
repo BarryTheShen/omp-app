@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { formAnswers } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { formData, readForm, untouchedFormData } from "./form";
 
 const scratch = join(globalThis.process.cwd(), ".data", `form-${crypto.randomUUID()}`);
@@ -79,6 +80,18 @@ describe("omp's question form in the app", () => {
     expect(dialog.sections[0]?.blocks[0]).toEqual({ kind: "image", src: null, alt: "Missing" });
   });
 
+  test("a Mermaid diagram reaches the page as its source, apart from preformatted text", async () => {
+    const { dialog } = await readForm(
+      `<form><pre class="mermaid">graph TD; A-->B</pre><pre><code class="language-mermaid">flowchart LR; C-->D</code></pre><pre>plain</pre><input name="a"></form>`,
+      scratch,
+    );
+    expect(dialog.sections[0]?.blocks.slice(0, 3)).toEqual([
+      { kind: "mermaid", source: "graph TD; A-->B" },
+      { kind: "mermaid", source: "flowchart LR; C-->D" },
+      { kind: "pre", text: "plain" },
+    ]);
+  });
+
   test("the answer becomes omp's form data, by omp's rules", async () => {
     const { form } = await readForm(FORM, scratch);
     const data = formData(form, [
@@ -115,5 +128,39 @@ describe("omp's question form in the app", () => {
     expect(() =>
       formData(form, [{ checked: [5] }, { checked: [] }, { text: "4" }, { text: "" }]),
     ).toThrow("db takes some of its 2 options");
+  });
+
+  test("swipe cards reach the page with their question, content and sides, and their verdicts become omp's data", async () => {
+    const { form, dialog } = await readForm(
+      `<form><p>Which go in?</p><booldeck yes="Keep" no="Drop">
+        <card name="logs"><p>Keep the logs?</p><pre>a.log, b.log</pre></card>
+        <card name="cache" yes="Clear" no="Leave"><p>The cache</p></card>
+        <card name="tmp"><p>Temporary files</p></card>
+      </booldeck></form>`,
+      scratch,
+    );
+    expect(dialog.cards).toEqual([
+      {
+        name: "logs",
+        question: "Keep the logs?",
+        blocks: [{ kind: "pre", text: "a.log, b.log" }],
+        yes: "Keep",
+        no: "Drop",
+      },
+      { name: "cache", question: "The cache", blocks: [], yes: "Clear", no: "Leave" },
+      { name: "tmp", question: "Temporary files", blocks: [], yes: "Keep", no: "Drop" },
+    ]);
+    // Right, left, skipped: a skipped card sends nothing, as omp's own deck.
+    const data = formData(form, [], [true, false, null]);
+    expect(data).toEqual({ logs: true, cache: false });
+    // omp reads them back as its sides' labels.
+    expect(formAnswers(form, data).map((answer) => [answer.name, answer.answer])).toEqual([
+      ["logs", "Keep"],
+      ["cache", "Leave"],
+      ["tmp", ""],
+    ]);
+    // A page older than the cards sends none: every card skipped. More verdicts than cards is refused.
+    expect(formData(form, [])).toEqual({});
+    expect(() => formData(form, [], [true, true, true, true])).toThrow("carries 4 cards");
   });
 });
