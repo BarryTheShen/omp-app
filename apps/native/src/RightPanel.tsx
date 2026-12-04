@@ -16,6 +16,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SCROLL_FIRST, SIDE_START } from "./sideSwipe";
+import { sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
 /** How far (points) or how fast (points a second) a swipe goes before it opens or shuts the panel. */
@@ -57,7 +58,7 @@ function useLatest(callback: () => void): () => void {
 /**
  * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
  * `onClose` when a swipe ends short of opening it. The swipe is made once per width, so a re-render never hands a
- * running gesture new worklets.
+ * running gesture new worklets. Under the chat's transcript it decides as `sideRule` does, alongside the list's scroll.
  */
 export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
   const { width: screen } = useWindowDimensions();
@@ -67,27 +68,34 @@ export function useRightPanel(onOpen: () => void, onClose: () => void): RightPan
   const dragging = useSharedValue(false);
   const opened = useLatest(onOpen);
   const closed = useLatest(onClose);
-  const openSwipe = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetX(-SIDE_START)
-        .failOffsetY(SCROLL_FIRST)
-        .onStart(() => {
-          dragging.value = true;
-          runOnJS(opened)();
-        })
-        .onChange((event) => {
-          x.value = Math.min(width, Math.max(0, width + event.translationX));
-        })
-        .onEnd((event) => {
-          const open =
-            -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
-          x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
-          dragging.value = false;
-          if (!open) runOnJS(closed)();
-        }),
-    [width, x, dragging, opened, closed],
-  );
+  // The side swipes' flag that stops the transcript's scroll; null outside the app's navigator (no transcript there).
+  const side = useSideSwipeScroll();
+  const taken = side?.taken ?? null;
+  // The chats list's swipe, made by the drawer as it rendered above this screen: the two swipes watch the same touch
+  // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
+  const drawerPan = side?.drawerPan.current ?? null;
+  const track = useSwipeTrack();
+  const openSwipe = useMemo(() => {
+    const swipe = (
+      taken === null
+        ? Gesture.Pan().activeOffsetX(-SIDE_START).failOffsetY(SCROLL_FIRST)
+        : sideRule(Gesture.Pan(), -1, taken, track)
+    )
+      .onStart(() => {
+        dragging.value = true;
+        runOnJS(opened)();
+      })
+      .onChange((event) => {
+        x.value = Math.min(width, Math.max(0, width + event.translationX));
+      })
+      .onEnd((event) => {
+        const open = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
+        x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+        dragging.value = false;
+        if (!open) runOnJS(closed)();
+      });
+    return drawerPan === null ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
+  }, [width, x, dragging, opened, closed, taken, track, drawerPan]);
   return { x, width, dragging, openSwipe };
 }
 

@@ -70,6 +70,7 @@ import {
   ShellStopContext,
   WholeResultContext,
 } from "./Rows";
+import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
@@ -535,135 +536,139 @@ export function ChatScreen({
                             {/* The list and the box move up with the keyboard; the box stays right above it. */}
                             <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
                               <View style={styles.listArea}>
-                                <GestureDetector gesture={panel.openSwipe}>
-                                  <View style={styles.swipeArea}>
-                                    {problem !== null && rows.length === 0 ? (
-                                      <View style={[styles.center, { paddingTop: topHeight }]}>
-                                        <Text style={styles.problem}>{problem}</Text>
-                                        <Pressable
-                                          accessibilityRole="button"
-                                          onPress={retry}
-                                          hitSlop={10}
-                                        >
-                                          <Text style={styles.retry}>Retry</Text>
-                                        </Pressable>
-                                      </View>
-                                    ) : snapshot.phase === "connecting" &&
-                                      rows.length === 0 &&
-                                      target.kind === "existing" ? (
-                                      <View style={[styles.center, { paddingTop: topHeight }]}>
-                                        <ActivityIndicator color={colors.muted} />
-                                      </View>
-                                    ) : rows.length === 0 && target.kind === "new" ? (
-                                      <View style={[styles.center, { paddingTop: topHeight }]}>
-                                        <Text style={styles.hello}>What should omp do?</Text>
-                                      </View>
-                                    ) : (
-                                      <FlashList<TranscriptRow>
-                                        // Every scroll view of the app sets this: with it on, iOS adds the safe area to
-                                        // the scroll bar's place, and a list laid out while the screen is slid over by the
-                                        // chats drawer (84%) took the off-screen part as a right inset, so its bar stayed
-                                        // 58 pt from the left edge (stray-bar traces, 2026-12-03; react-navigation#8452).
-                                        automaticallyAdjustsScrollIndicatorInsets={false}
-                                        ref={list}
-                                        data={rows}
-                                        keyExtractor={(row) => row.key}
-                                        getItemType={(row) => row.kind}
-                                        renderItem={({ item }) => (
-                                          <RowView row={item} results={results} />
-                                        )}
-                                        initialScrollIndex={
-                                          rows.length > 0 ? rows.length - 1 : undefined
-                                        }
-                                        maintainVisibleContentPosition={{
-                                          startRenderingFromBottom: true,
-                                        }}
-                                        onStartReached={() => void chat.loadOlder()}
-                                        // Older messages load while the reader is still two screens below the top, so they are in
-                                        // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
-                                        // spinner for every window (2026-12-02).
-                                        onStartReachedThreshold={2}
-                                        // Earlier windows load while the first row is on screen (`fillList`); a list laid out
-                                        // at another width than the window's is logged (`checkWidths`).
-                                        viewabilityConfig={FIRST_ROW_SEEN}
-                                        onViewableItemsChanged={() => fillList("rows")}
-                                        onLayout={({ nativeEvent }) => {
-                                          widths.current.list = nativeEvent.layout.width;
-                                          checkWidths("layout");
-                                        }}
-                                        // The rows' height changed (a row measured, a window read): the first row may be on
-                                        // screen now with nothing above it.
-                                        onContentSizeChange={(width) => {
-                                          widths.current.content = width;
-                                          checkWidths("content");
-                                          fillList("rows");
-                                        }}
-                                        onScroll={({ nativeEvent }) => {
-                                          metrics.current = {
-                                            offset: nativeEvent.contentOffset.y,
-                                            content: nativeEvent.contentSize.height,
-                                            view: nativeEvent.layoutMeasurement.height,
-                                          };
-                                          const below =
-                                            nativeEvent.contentSize.height -
-                                            (nativeEvent.contentOffset.y +
-                                              nativeEvent.layoutMeasurement.height);
-                                          setAway(below > nativeEvent.layoutMeasurement.height);
-                                        }}
-                                        // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
-                                        scrollEventThrottle={16}
-                                        onScrollBeginDrag={() => {
-                                          dragging.current = true;
-                                        }}
-                                        // A drag let go without a flick rests here; a flick rests at its momentum's end.
-                                        onScrollEndDrag={({ nativeEvent }) => {
-                                          if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01)
-                                            settledAt(nativeEvent);
-                                        }}
-                                        onMomentumScrollEnd={({ nativeEvent }) => {
-                                          if (dragging.current) settledAt(nativeEvent);
-                                        }}
-                                        // After every layout FlashList commits (a row measured, the window read again): the end.
-                                        onCommitLayoutEffect={pinEnd}
-                                        onLoad={() => {
-                                          stepDone("rows");
-                                          pinEnd();
-                                        }}
-                                        ListHeaderComponent={
-                                          <View style={{ paddingTop: topHeight }}>
-                                            {snapshot.olderLoad === "loading" ? (
-                                              <ActivityIndicator
-                                                style={styles.older}
-                                                color={colors.muted}
-                                              />
-                                            ) : snapshot.olderLoad === "failed" ? (
-                                              <Pressable
-                                                accessibilityRole="button"
-                                                onPress={() => void chat.loadOlder()}
-                                                style={styles.older}
-                                              >
-                                                <Text style={styles.problem}>
-                                                  Older messages did not load. Tap to try again.
+                                <PanelSwipeContext.Provider value={panel.openSwipe}>
+                                  <GestureDetector gesture={panel.openSwipe}>
+                                    <View style={styles.swipeArea}>
+                                      {problem !== null && rows.length === 0 ? (
+                                        <View style={[styles.center, { paddingTop: topHeight }]}>
+                                          <Text style={styles.problem}>{problem}</Text>
+                                          <Pressable
+                                            accessibilityRole="button"
+                                            onPress={retry}
+                                            hitSlop={10}
+                                          >
+                                            <Text style={styles.retry}>Retry</Text>
+                                          </Pressable>
+                                        </View>
+                                      ) : snapshot.phase === "connecting" &&
+                                        rows.length === 0 &&
+                                        target.kind === "existing" ? (
+                                        <View style={[styles.center, { paddingTop: topHeight }]}>
+                                          <ActivityIndicator color={colors.muted} />
+                                        </View>
+                                      ) : rows.length === 0 && target.kind === "new" ? (
+                                        <View style={[styles.center, { paddingTop: topHeight }]}>
+                                          <Text style={styles.hello}>What should omp do?</Text>
+                                        </View>
+                                      ) : (
+                                        <FlashList<TranscriptRow>
+                                          // Every scroll view of the app sets this: with it on, iOS adds the safe area to
+                                          // the scroll bar's place, and a list laid out while the screen is slid over by the
+                                          // chats drawer (84%) took the off-screen part as a right inset, so its bar stayed
+                                          // 58 pt from the left edge (stray-bar traces, 2026-12-03; react-navigation#8452).
+                                          automaticallyAdjustsScrollIndicatorInsets={false}
+                                          ref={list}
+                                          // The side swipes run alongside its scroll and stop it when they take over.
+                                          renderScrollComponent={TranscriptScroll}
+                                          data={rows}
+                                          keyExtractor={(row) => row.key}
+                                          getItemType={(row) => row.kind}
+                                          renderItem={({ item }) => (
+                                            <RowView row={item} results={results} />
+                                          )}
+                                          initialScrollIndex={
+                                            rows.length > 0 ? rows.length - 1 : undefined
+                                          }
+                                          maintainVisibleContentPosition={{
+                                            startRenderingFromBottom: true,
+                                          }}
+                                          onStartReached={() => void chat.loadOlder()}
+                                          // Older messages load while the reader is still two screens below the top, so they are in
+                                          // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
+                                          // spinner for every window (2026-12-02).
+                                          onStartReachedThreshold={2}
+                                          // Earlier windows load while the first row is on screen (`fillList`); a list laid out
+                                          // at another width than the window's is logged (`checkWidths`).
+                                          viewabilityConfig={FIRST_ROW_SEEN}
+                                          onViewableItemsChanged={() => fillList("rows")}
+                                          onLayout={({ nativeEvent }) => {
+                                            widths.current.list = nativeEvent.layout.width;
+                                            checkWidths("layout");
+                                          }}
+                                          // The rows' height changed (a row measured, a window read): the first row may be on
+                                          // screen now with nothing above it.
+                                          onContentSizeChange={(width) => {
+                                            widths.current.content = width;
+                                            checkWidths("content");
+                                            fillList("rows");
+                                          }}
+                                          onScroll={({ nativeEvent }) => {
+                                            metrics.current = {
+                                              offset: nativeEvent.contentOffset.y,
+                                              content: nativeEvent.contentSize.height,
+                                              view: nativeEvent.layoutMeasurement.height,
+                                            };
+                                            const below =
+                                              nativeEvent.contentSize.height -
+                                              (nativeEvent.contentOffset.y +
+                                                nativeEvent.layoutMeasurement.height);
+                                            setAway(below > nativeEvent.layoutMeasurement.height);
+                                          }}
+                                          // Every frame: the bounce at the end is seen while it runs (`pinEnd`).
+                                          scrollEventThrottle={16}
+                                          onScrollBeginDrag={() => {
+                                            dragging.current = true;
+                                          }}
+                                          // A drag let go without a flick rests here; a flick rests at its momentum's end.
+                                          onScrollEndDrag={({ nativeEvent }) => {
+                                            if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01)
+                                              settledAt(nativeEvent);
+                                          }}
+                                          onMomentumScrollEnd={({ nativeEvent }) => {
+                                            if (dragging.current) settledAt(nativeEvent);
+                                          }}
+                                          // After every layout FlashList commits (a row measured, the window read again): the end.
+                                          onCommitLayoutEffect={pinEnd}
+                                          onLoad={() => {
+                                            stepDone("rows");
+                                            pinEnd();
+                                          }}
+                                          ListHeaderComponent={
+                                            <View style={{ paddingTop: topHeight }}>
+                                              {snapshot.olderLoad === "loading" ? (
+                                                <ActivityIndicator
+                                                  style={styles.older}
+                                                  color={colors.muted}
+                                                />
+                                              ) : snapshot.olderLoad === "failed" ? (
+                                                <Pressable
+                                                  accessibilityRole="button"
+                                                  onPress={() => void chat.loadOlder()}
+                                                  style={styles.older}
+                                                >
+                                                  <Text style={styles.problem}>
+                                                    Older messages did not load. Tap to try again.
+                                                  </Text>
+                                                </Pressable>
+                                              ) : !snapshot.hasOlder &&
+                                                snapshot.entries.length > 0 ? (
+                                                // The chat's first entry is shown: its beginning and the day, as the web's.
+                                                <Text style={styles.beginning}>
+                                                  {beginningWords(snapshot.entries[0]?.timestamp)}
                                                 </Text>
-                                              </Pressable>
-                                            ) : !snapshot.hasOlder &&
-                                              snapshot.entries.length > 0 ? (
-                                              // The chat's first entry is shown: its beginning and the day, as the web's.
-                                              <Text style={styles.beginning}>
-                                                {beginningWords(snapshot.entries[0]?.timestamp)}
-                                              </Text>
-                                            ) : null}
-                                          </View>
-                                        }
-                                        ListFooterComponent={
-                                          <View style={{ height: boxHeight + 12 }} />
-                                        }
-                                        keyboardDismissMode="interactive"
-                                        keyboardShouldPersistTaps="handled"
-                                      />
-                                    )}
-                                  </View>
-                                </GestureDetector>
+                                              ) : null}
+                                            </View>
+                                          }
+                                          ListFooterComponent={
+                                            <View style={{ height: boxHeight + 12 }} />
+                                          }
+                                          keyboardDismissMode="interactive"
+                                          keyboardShouldPersistTaps="handled"
+                                        />
+                                      )}
+                                    </View>
+                                  </GestureDetector>
+                                </PanelSwipeContext.Provider>
                                 {away ? (
                                   <Pressable
                                     accessibilityRole="button"
