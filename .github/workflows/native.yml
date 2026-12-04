@@ -27,6 +27,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces its run: superseded runs held the five macOS slots for hours (2026-12-04).
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # The device app as an unsigned .ipa, uploaded as soon as it is built: the real-phone test of the same build can start
   # while the simulator checks run.
