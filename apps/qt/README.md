@@ -97,6 +97,18 @@ The version given is the package's; the app compares it with a newer release's t
   `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
   `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
   `PortsPanel.qml`).
+- **Keys, palette and zoom:** the web app's key table (`qml/keys.mjs`, held to `apps/ui`'s by `tools/keys.test.ts`),
+  bound wherever this app has the target; **Ctrl+K** opens the palette over its commands, the folder's files, the
+  chats and the models (`Palette.qml`, `qml/palette.mjs`); **Ctrl+/** the keys sheet (`KeysSheet.qml`);
+  **Ctrl+=**, **Ctrl+-** and **Ctrl+0** zoom the whole window through the web desktop's levels, kept for the next start
+  (`qml/zoom.mjs`).
+- **Settings** (**Ctrl+,**, the ⚙ by the server's row, or the palette): omp's settings by its tabs, each with how many
+  this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
+  folder** for where changes go. Each row's control follows its type (switch, choice, menu, number, text, secret, list,
+  JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,
+  `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The settings list is
+  `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
+  `tools/settings.test.ts` fails until it is copied again after omp's list changes.
 
 ## Checks
 

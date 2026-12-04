@@ -838,6 +838,40 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+0
   sleep 1
   shot 42g-zoom-reset
+  # Settings (Ctrl+,): omp settings by tab, the first tab open; a search over every tab; Esc clears it. Color-Blind
+  # Mode switched on writes every folder file: its dot and Reset show. The Model tab, then This folder and back to
+  # Every folder; Esc closes.
+  xdotool key ctrl+comma
+  sleep 3
+  shot 43a-settings
+  xdotool type --delay 20 "retry"
+  sleep 1
+  shot 43b-settings-search
+  xdotool key Escape
+  sleep 1
+  xdotool mousemove 913 416 click 1
+  sleep 2
+  shot 43c-settings-changed
+  xdotool mousemove 990 410 click 1
+  sleep 2
+  shot 43c2-settings-reset
+  xdotool mousemove 153 153 click 1
+  sleep 1
+  shot 43d-settings-model
+  xdotool mousemove 170 183 click 1
+  sleep 1
+  xdotool mousemove 955 649 click 1
+  sleep 1
+  shot 43f-settings-picker
+  xdotool key Escape
+  sleep 0.5
+  xdotool mousemove 985 67 click 1
+  sleep 2
+  shot 43e-settings-this-folder
+  xdotool mousemove 899 67 click 1
+  sleep 1
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

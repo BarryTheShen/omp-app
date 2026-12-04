@@ -78,6 +78,11 @@ pub mod qobject {
         #[qproperty(QString, shares)]
         /// What the last Share or Stop sharing came to, as JSON `{text, failed}`.
         #[qproperty(QString, shares_said, cxx_name = "sharesSaid")]
+        /// omp's settings in force for the Settings page's scope (`followConfig`), as JSON: `{folder, loaded, problem,
+        /// entries}`, the entries by key as the config store gives them; empty while the page is closed.
+        #[qproperty(QString, config)]
+        /// What the last write from the Settings page came to, as JSON `{key, text, failed}`.
+        #[qproperty(QString, config_said, cxx_name = "configSaid")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -587,6 +592,30 @@ pub mod qobject {
         #[cxx_name = "keepZoom"]
         fn keep_zoom(self: &Session, level: f64);
 
+        /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
+        /// `tools/settings.test.ts` holds it to): `{omp, tabs, settings}`.
+        #[qinvokable]
+        #[cxx_name = "ompSettings"]
+        fn omp_settings(self: &Session) -> QString;
+
+        /// Reads omp's settings for every folder (`folder` empty) or for one folder's own file into `config`, and keeps
+        /// them current as they change, until `stopConfig` or another scope.
+        #[qinvokable]
+        #[cxx_name = "followConfig"]
+        fn follow_config(self: Pin<&mut Session>, folder: &QString);
+
+        /// The Settings page closed: its settings are no longer followed.
+        #[qinvokable]
+        #[cxx_name = "stopConfig"]
+        fn stop_config(self: Pin<&mut Session>);
+
+        /// Writes a setting to the followed scope's file: `write` is the value's JSON (`{secret: false, value}` or a
+        /// secret's `{secret: true, action, value?}`), or "unset" to take it out of the file. A file changed first is
+        /// read again and written once more; a failure comes to `configSaid`.
+        #[qinvokable]
+        #[cxx_name = "writeConfig"]
+        fn write_config(self: Pin<&mut Session>, key: &QString, write: &QString);
+
         /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
         #[qinvokable]
         #[cxx_name = "makeDirectory"]
@@ -907,6 +936,7 @@ use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
+use omp_core::config::{self, ConfigView, ConfigWrite};
 use omp_core::files;
 use omp_core::save::{self, Saved};
 use omp_core::upload;
@@ -1034,6 +1064,8 @@ struct Shared {
     shares_shown: AtomicBool,
     /// The folder whose file changes are followed: its stream, the task, and the connection it is on.
     files_follow: Mutex<Option<FilesFollow>>,
+    /// The Settings page's scope: its settings in force, kept current by the store's changes.
+    config_follow: Mutex<Option<ConfigFollow>>,
     /// The Files panel's uploads: whether each was cancelled, by id.
     uploads: Mutex<HashMap<i32, Arc<AtomicBool>>>,
     next_upload: std::sync::atomic::AtomicI32,
@@ -1155,6 +1187,8 @@ pub struct SessionRust {
     side_questions: QString,
     shares: QString,
     shares_said: QString,
+    config: QString,
+    config_said: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -2839,6 +2873,78 @@ impl qobject::Session {
         *following = Some(FilesFollow { folder, stream, task: task.abort_handle(), connection });
     }
 
+    pub fn omp_settings(&self) -> QString {
+        QString::from(include_str!("../data/omp-settings.json"))
+    }
+
+    pub fn follow_config(mut self: Pin<&mut Self>, folder: &QString) {
+        let folder = (!folder.is_empty()).then(|| folder.to_string());
+        let shared = Arc::clone(&self.rust().shared);
+        let connection = shared.connection();
+        let mut following = shared.config_follow.lock().unwrap();
+        if let Some(kept) = following.take() {
+            kept.task.abort();
+            kept.connection.unsubscribe(&kept.stream);
+        }
+        let view = Arc::new(Mutex::new(ConfigView::new(folder.clone())));
+        let Some(connection) = connection else {
+            view.lock().unwrap().failed("Not connected to the server.");
+            let shown = view.lock().unwrap().json().to_string();
+            drop(following);
+            self.as_mut().set_config(QString::from(shown.as_str()));
+            return;
+        };
+        let stream = config::changes_stream(folder.as_deref());
+        let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+        let qt = self.qt_thread();
+        let (task_view, task_connection) = (Arc::clone(&view), Arc::clone(&connection));
+        let task = runtime().spawn(async move {
+            read_config(&qt, &task_view, &task_connection).await;
+            while let Some(event) = events.recv().await {
+                task_view.lock().unwrap().changed(&event.payload);
+                show_config(&qt, &task_view);
+            }
+        });
+        *following = Some(ConfigFollow { view, stream, task: task.abort_handle(), connection });
+    }
+
+    pub fn stop_config(mut self: Pin<&mut Self>) {
+        let kept = self.rust().shared.config_follow.lock().unwrap().take();
+        if let Some(kept) = kept {
+            kept.task.abort();
+            kept.connection.unsubscribe(&kept.stream);
+        }
+        self.as_mut().set_config(QString::default());
+    }
+
+    pub fn write_config(self: Pin<&mut Self>, key: &QString, write: &QString) {
+        let key = key.to_string();
+        let Some(write) = ConfigWrite::from_page(&write.to_string()) else { return };
+        let followed = self.rust().shared.config_follow.lock().unwrap().as_ref().map(|kept| (Arc::clone(&kept.view), Arc::clone(&kept.connection)));
+        let Some((view, connection)) = followed else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let args = write.args(&key, &view.lock().unwrap());
+            let mut result = connection.call(config::CONFIG_STORE, write.method(), args).await;
+            if matches!(&result, Err(CallError::App(error)) if config::is_conflict(&error.code)) {
+                // Another write or a hand edit changed the file first: this one applies to the file as it is now.
+                read_config(&qt, &view, &connection).await;
+                let args = write.args(&key, &view.lock().unwrap());
+                result = connection.call(config::CONFIG_STORE, write.method(), args).await;
+            }
+            let said = match result {
+                Ok(written) => {
+                    view.lock().unwrap().changed(&written);
+                    show_config(&qt, &view);
+                    json!({ "key": key, "text": "", "failed": false })
+                }
+                Err(error) => json!({ "key": key, "text": format!("Could not save it: {error}"), "failed": true }),
+            }
+            .to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_config_said(QString::from(said.as_str())));
+        });
+    }
+
     pub fn kept_expanded(&self, folder: &QString) -> QString {
         let kept = omp_core::kept::state_file(omp_core::kept::FILES)
             .map(|path| omp_core::kept::expanded(&path, &folder.to_string()))
@@ -3787,6 +3893,31 @@ struct FilesFollow {
     stream: String,
     task: tokio::task::AbortHandle,
     connection: Arc<Connection>,
+}
+
+/// The Settings page's scope: its settings in force, the stream of their changes, the task following it, and the
+/// connection it is on.
+struct ConfigFollow {
+    view: Arc<Mutex<ConfigView>>,
+    stream: String,
+    task: tokio::task::AbortHandle,
+    connection: Arc<Connection>,
+}
+
+/// Reads the scope's settings into the page; a read that fails says why there.
+async fn read_config(qt: &Qt, view: &Mutex<ConfigView>, connection: &Connection) {
+    let folder = view.lock().unwrap().folder.clone();
+    let listed = connection.call(config::CONFIG_STORE, "list", json!({ "folder": folder })).await;
+    match listed {
+        Ok(listed) => view.lock().unwrap().listed(&listed),
+        Err(error) => view.lock().unwrap().failed(&format!("The settings could not be read: {error}")),
+    }
+    show_config(qt, view);
+}
+
+fn show_config(qt: &Qt, view: &Mutex<ConfigView>) {
+    let shown = view.lock().unwrap().json().to_string();
+    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_config(QString::from(shown.as_str())));
 }
 
 /// The shares' changes (`changed`): while the Ports panel shows, each reads them again.

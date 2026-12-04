@@ -13,6 +13,7 @@ pub mod chat;
 pub mod chat_list;
 pub mod chat_link;
 pub mod client;
+pub mod config;
 pub mod details;
 pub mod drafts;
 pub mod files;

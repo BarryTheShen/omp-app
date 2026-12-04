@@ -1,0 +1,205 @@
+// omp's settings on the Settings page, as the web page reads them (`apps/ui/src/settings/model.ts`): the value in
+// force, what is changed in the scope's own file, which settings omp shows now, their sections, their choices, and
+// what a search finds. `tools/settings.test.ts` holds each to the web's. Entries are the config store's, by key.
+
+/** A setting's value in force: what a settings file, a variable or omp's default gives it. A secret's is never sent. */
+export function inForce(def, entries) {
+    const entry = entries[def.key];
+    if (entry === undefined) return def.default;
+    if (entry.secret) return undefined;
+    return entry.value === undefined || entry.value === null ? def.default : entry.value;
+}
+
+/** Set in the scope's own settings file (every folder's, or this folder's): the row's changed dot and its Reset. */
+export function changedHere(entry, layer) {
+    if (entry === undefined || entry.source !== layer) return false;
+    return entry.secret ? entry.isSet : entry.value !== null;
+}
+
+const notProject = (key) => (read, entries) => entries[key] === undefined || entries[key].source !== "project";
+
+/** omp's named conditions for showing a setting (omp's `config/settings-ui.ts`), over the values in force. */
+const CONDITIONS = {
+    advisorEnabled: (read) => read("advisor.enabled") === true,
+    vimModeEnabled: (read) => read("tui.vimMode") === true,
+    hindsightActive: (read) => read("memory.backend") === "hindsight",
+    mnemopiActive: (read) => read("memory.backend") === "mnemopi",
+    autolearnActive: (read) => read("autolearn.enabled") === true,
+    autoThinkingActive: (read) => read("defaultThinkingLevel") === "auto",
+    usageAwareFallbackEnabled: (read) => read("retry.usageAwareFallback") === true,
+    planModeEnabled: (read) => read("plan.enabled") === true,
+    planAutosaveEnabled: (read) => read("plan.enabled") === true && read("plan.autosave") === true,
+    composerPredictionsEnabled: (read) => read("composer.predictions") === true,
+    // omp edits these lists in the global file only: a folder's own list is not offered there.
+    contextFilesExtraNotProject: notProject("contextFiles.extra"),
+    restrictedFoldersNotProject: notProject("tools.restrictedFolders"),
+    perCallModelAllowNotProject: notProject("task.perCallModelAllow"),
+    unpausedProvidersNotProject: notProject("auth.unpausedProviders"),
+};
+
+/** Whether omp would show the setting now; a condition this copy does not know shows it. */
+export function shown(def, read, entries) {
+    if (def.condition === undefined) return true;
+    const test = CONDITIONS[def.condition];
+    return test === undefined || test(read, entries);
+}
+
+/** The settings omp shows now, over the entries in force. */
+export function visible(settings, entries) {
+    const byKey = {};
+    for (const def of settings) byKey[def.key] = def;
+    const read = (key) => {
+        if (byKey[key] !== undefined) return inForce(byKey[key], entries);
+        const entry = entries[key];
+        return entry === undefined || entry.secret ? undefined : entry.value;
+    };
+    return settings.filter((def) => shown(def, read, entries));
+}
+
+/** How many of a tab's settings are changed in the scope's own file: the count by its name in the tab list. */
+export function changedIn(defs, tabId, entries, layer) {
+    return defs.filter((def) => def.tab === tabId && changedHere(entries[def.key], layer)).length;
+}
+
+/** A value in words, as "Changed from default: …" says it. */
+export function valueText(def, value) {
+    if (value === undefined || value === null || value === "") return "not set";
+    if (typeof value === "boolean") return value ? "on" : "off";
+    if (Array.isArray(value)) return value.length === 0 ? "none" : value.map(String).join(", ");
+    if (typeof value === "object") return JSON.stringify(value);
+    const choice = (def.choices || []).find((one) => one.value === String(value));
+    return choice === undefined ? String(value) : choice.label;
+}
+
+/** Whether a setting answers a search (already trimmed and lower-cased): its label, its description or its key. */
+export function matches(def, query) {
+    return (def.label + "\n" + def.description + "\n" + def.key).toLowerCase().includes(query);
+}
+
+/** A tab's settings in its sections: the unsectioned first, then omp's order, then any section omp does not list. */
+export function sections(tab, defs) {
+    const order = [null].concat(tab.groups);
+    for (const def of defs) if (!order.includes(def.group)) order.push(def.group);
+    return order
+        .map((group) => ({ group: group, defs: defs.filter((def) => def.group === group) }))
+        .filter((section) => section.defs.length > 0);
+}
+
+/** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
+export function choicesOf(def) {
+    if (def.choices !== undefined) return def.choices;
+    return (def.values || def.items || []).map((value) => ({ value: value, label: value }));
+}
+
+/** A choice shown as a segmented switch (a few short choices) rather than a menu. */
+export function segmented(choices) {
+    return choices.length <= 3 && choices.every((choice) => choice.label.length <= 14);
+}
+
+/**
+ * The control a setting gets, as the web page's `SettingControl`: "secret", "switch", "choice", "number", "text",
+ * "members" (a list of known entries), "lines" (a list, one per line) or "json".
+ */
+export function controlOf(def) {
+    if (def.secret) return "secret";
+    switch (def.type) {
+        case "boolean":
+            return "switch";
+        case "enum":
+            return "choice";
+        case "number":
+        case "string":
+            return choicesOf(def).length > 0 ? "choice" : def.type === "number" ? "number" : "text";
+        case "array":
+            if (def.json === true) return "json";
+            return choicesOf(def).length > 0 ? "members" : "lines";
+        default:
+            return "json";
+    }
+}
+
+/** A list's members as its control shows them: where the order matters, the chosen ones first, then the others. */
+export function memberRows(def, value) {
+    const choices = choicesOf(def);
+    const members = Array.isArray(value) ? value.map(String) : [];
+    if (def.ordered !== true) return choices.map((choice) => ({ value: choice.value, label: choice.label, on: members.includes(choice.value) }));
+    const chosen = members.map((member) => {
+        const choice = choices.find((one) => one.value === member);
+        return { value: member, label: choice === undefined ? member : choice.label, on: true };
+    });
+    const rest = choices.filter((choice) => !members.includes(choice.value)).map((choice) => ({ value: choice.value, label: choice.label, on: false }));
+    return chosen.concat(rest);
+}
+
+/** A list with `member` turned on (added at its end) or off. */
+export function toggled(value, member, on) {
+    const members = Array.isArray(value) ? value.map(String) : [];
+    if (on) return members.includes(member) ? members : members.concat([member]);
+    return members.filter((one) => one !== member);
+}
+
+/** A list with the member at `index` moved one place up (-1) or down (1). */
+export function moved(value, index, by) {
+    const next = Array.isArray(value) ? value.map(String) : [];
+    const item = next.splice(index, 1);
+    if (item.length > 0) next.splice(index + by, 0, item[0]);
+    return next;
+}
+
+/** A list typed one per line: its lines trimmed, blank ones left out. */
+export function linesOf(draft) {
+    return draft.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
+
+/** A list in force as its one-per-line text. */
+export function linesText(value) {
+    return Array.isArray(value) ? value.map(String).join("\n") : "";
+}
+
+/** A value edited as JSON, as its text. */
+export function jsonText(value) {
+    return value === undefined || value === null ? "" : JSON.stringify(value, null, 2);
+}
+
+/**
+ * What a JSON field's text saves: `{unset: true}` when emptied, `{value}` when it is the right kind of JSON, `{wrong}`
+ * with the words to show when it is not, `{same: true}` when nothing changed.
+ */
+export function jsonWrite(def, draft, current) {
+    if (draft.trim() === current.trim()) return { same: true };
+    if (draft.trim() === "") return { unset: true };
+    let parsed;
+    try {
+        parsed = JSON.parse(draft);
+    } catch (error) {
+        return { wrong: "This is not valid JSON." };
+    }
+    const list = def.type === "array";
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed) !== list)
+        return { wrong: list ? 'Type a JSON list, like ["a", "b"].' : 'Type a JSON object, like {"name": 1}.' };
+    return { value: parsed };
+}
+
+/** A value in force as its text field shows it. */
+export function fieldText(value) {
+    return value === undefined || value === null ? "" : String(value);
+}
+
+/**
+ * What a text or number field saves on Enter or on leaving it: `{same}`, `{unset}` when emptied (omp's default
+ * again), `{value}`, or `{wrong: "Type a number."}`.
+ */
+export function textWrite(draft, current, numeric) {
+    if (draft === current) return { same: true };
+    if (draft.trim() === "") return { unset: true };
+    if (!numeric) return { value: draft };
+    const number = Number(draft.trim());
+    return isFinite(number) ? { value: number } : { wrong: "Type a number." };
+}
+
+/** The value a choice picks (a number's choices carry the number as text), or `{same}` when it is the one in force. */
+export function choiceWrite(def, next, value) {
+    const current = fieldText(value);
+    if (next === current) return { same: true };
+    return { value: def.type === "number" ? Number(next) : next };
+}

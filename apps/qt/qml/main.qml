@@ -248,6 +248,17 @@ ApplicationWindow {
         id: keysSheet
         parent: Overlay.overlay
     }
+    // Ctrl+,: Settings (`SettingsSheet.qml`), as the web app's.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("settings").hotkey)
+        enabled: root.paired
+        onActivated: settingsSheet.opened ? settingsSheet.close() : settingsSheet.open()
+    }
+    SettingsSheet {
+        id: settingsSheet
+        parent: Overlay.overlay
+        folder: root.chatFolder
+    }
     Palette {
         id: commandPalette
         parent: Overlay.overlay
@@ -308,6 +319,8 @@ ApplicationWindow {
         rows.push({ key: "chats:pauseAll", group: "Commands", label: "Pause all chats", detail: "Every running chat holds at its next step",
                     run: () => session.pauseAll(true) })
         rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
+        rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
+                    run: () => settingsSheet.open() })
         rows.push({ key: "app:sidePanel", group: "Commands", label: root.panel === "" ? "Show the side panel" : "Hide the side panel",
                     keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
         rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
@@ -796,6 +809,27 @@ ApplicationWindow {
                         ToolTip.visible: statusHover.hovered
                         ToolTip.text: session.problem !== "" ? session.problem : session.server
                         HoverHandler { id: statusHover }
+                    }
+                    ToolButton {
+                        id: settingsButton
+                        text: "⚙"
+                        enabled: root.paired
+                        Accessible.name: "Settings"
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Settings  " + KeyTable.keycap(KeyTable.binding("settings").hotkey)
+                        onClicked: settingsSheet.open()
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        contentItem: Label {
+                            text: settingsButton.text
+                            color: settingsButton.hovered ? Theme.t1 : Theme.t3
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: Theme.radius(4)
+                            color: settingsButton.hovered ? Theme.l1 : "transparent"
+                        }
                     }
                     ToolButton {
                         id: serverButton
