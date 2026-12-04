@@ -1,9 +1,10 @@
 //! A chat as the transcript shows it, kept as the web app's `ChatStore` keeps it (`apps/ui/src/chat/store.ts`), for
 //! the part that makes its rows: the file's window of entries (older windows added in front), and the server's events
 //! (a reply being written, its messages as they end, the tools running, whether omp works, a `!`/`$` run, the notices
-//! that stay as rows). `tests/chat.rs` holds it to what the web app's own store shows for the same events
-//! (`tests/fixtures/events.ts`). The chat's model, queue, subagents, toasts and plan are not here: other parts follow
-//! them.
+//! that stay as rows); and its status, for the line above the message box and the toast (`status`: the step omp is
+//! on and since when, the pause, whether the turn goes on by itself, omp's last status line). `tests/chat.rs` holds it
+//! to what the web app's own store shows for the same events (`tests/fixtures/events.ts`). The chat's model, queue,
+//! subagents and plan are not here: other parts follow them.
 
 use crate::rows::{partial_text, ActiveTool, Snapshot};
 use serde_json::{json, Value};
@@ -11,6 +12,44 @@ use std::collections::{HashMap, HashSet};
 
 /// The start of the id of a message shown from its events, before the file's window holds it.
 const LIVE_ID: &str = "live-";
+
+/// A status line longer than this, or on several lines, is a row in the chat instead of a toast (`TOAST_MAX_CHARACTERS`).
+const TOAST_MAX_CHARACTERS: usize = 160;
+
+/// omp's last status line, shown above the message box for a moment (`ChatToast`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    /// A newer toast has a larger id: the window's timer ends only its own.
+    pub id: i64,
+    pub text: String,
+    /// `success`, `info`, `warning` or `error`.
+    pub tone: String,
+}
+
+/// What the line above the message box shows, and the toast.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Status {
+    /// The step omp is on and when the turn (or the compaction) started (epoch ms); None while nothing runs.
+    pub activity: Option<(String, i64)>,
+    /// When the chat was paused (omp's `/pause`, epoch ms); None while it runs.
+    pub paused_at: Option<Value>,
+    /// The turn ended but goes on by itself (omp's `isTerminal: false`).
+    pub continuing: bool,
+    pub toast: Option<Toast>,
+}
+
+impl Status {
+    /// As the web app's snapshot has it: `{activity: {label, since} | null, pausedAt, continuing, toast: {text, tone} |
+    /// null}`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "activity": self.activity.as_ref().map(|(label, since)| json!({ "label": label, "since": since })),
+            "pausedAt": self.paused_at.clone().unwrap_or(Value::Null),
+            "continuing": self.continuing,
+            "toast": self.toast.as_ref().map(|toast| json!({ "text": toast.text, "tone": toast.tone })),
+        })
+    }
+}
 
 /// A `!` or `$` run omp runs now.
 #[derive(Debug, Clone)]
@@ -37,6 +76,15 @@ pub struct ChatState {
     /// Commands and code sent with `!!` or `$$` from here, until omp starts them.
     excluded: HashSet<String>,
     notices: Vec<(i64, String, String)>,
+    /// When the turn (or a compaction while idle) started.
+    working_since: i64,
+    compacting: bool,
+    /// omp retries a failed request: its attempt and how many it makes.
+    retry: Option<(Value, Value)>,
+    continuing: bool,
+    paused_at: Option<Value>,
+    toast: Option<Toast>,
+    toast_seq: i64,
     now: Box<dyn Fn() -> i64 + Send>,
 }
 
@@ -91,6 +139,13 @@ impl ChatState {
             shell: None,
             excluded: HashSet::new(),
             notices: Vec::new(),
+            working_since: 0,
+            compacting: false,
+            retry: None,
+            continuing: false,
+            paused_at: None,
+            toast: None,
+            toast_seq: 0,
             now: Box::new(now),
         }
     }
@@ -181,11 +236,82 @@ impl ChatState {
     fn stop_working(&mut self) {
         self.working = false;
         self.active_tools.clear();
+        self.retry = None;
+        self.continuing = false;
     }
 
     fn notify(&mut self, text: String, level: &str) {
         let id = self.notices.last().map_or(0, |(id, _, _)| *id) + 1;
         self.notices.push((id, text, level.to_owned()));
+    }
+
+    /// One of omp's status lines: the toast, unless it is too long for one or on several lines; then a status line
+    /// stays a dim row in the chat, as omp's terminal shows it, and a warning or an error a notice to read.
+    fn show_toast(&mut self, text: String, tone: &str) {
+        if text.encode_utf16().count() > TOAST_MAX_CHARACTERS || text.contains('\n') {
+            let level = if matches!(tone, "info" | "success") { "status" } else { tone };
+            self.notify(text, level);
+            return;
+        }
+        self.toast_seq += 1;
+        self.toast = Some(Toast { id: self.toast_seq, text, tone: tone.to_owned() });
+    }
+
+    fn set_compacting(&mut self, compacting: bool) {
+        if compacting && !self.compacting && !self.working {
+            self.working_since = (self.now)();
+        }
+        self.compacting = compacting;
+    }
+
+    /// The working line's step, most specific first (`#activityLabel`).
+    fn activity_label(&self) -> String {
+        if self.compacting {
+            return "Compacting the chat".into();
+        }
+        if let Some((attempt, max)) = &self.retry {
+            let number = |value: &Value| js_number(value).unwrap_or_else(|| "undefined".into());
+            return format!("Retrying, attempt {} of {}", number(attempt), number(max));
+        }
+        if let Some(tool) = self.active_tools.last() {
+            return tool.intent.clone().unwrap_or_else(|| format!("Running {}", tool.name));
+        }
+        let last = self.stream.as_ref().and_then(|stream| stream.get("content"));
+        match last.and_then(Value::as_array).and_then(|content| content.last()).and_then(|part| str_of(part, "type")) {
+            Some("thinking") => "Thinking".into(),
+            Some("text") => "Writing".into(),
+            _ => "Working".into(),
+        }
+    }
+
+    /// What the line above the message box shows now, and the toast.
+    pub fn status(&self) -> Status {
+        Status {
+            activity: (self.working || self.compacting).then(|| (self.activity_label(), self.working_since)),
+            paused_at: self.paused_at.clone(),
+            continuing: self.continuing,
+            toast: self.toast.clone(),
+        }
+    }
+
+    /// The chat's pause and compaction as omp's `get_state` read them, for a chat opened while paused or compacting.
+    pub fn set_state_flags(&mut self, paused_at: Option<Value>, compacting: Option<bool>) {
+        self.paused_at = paused_at.filter(|at| !at.is_null());
+        if let Some(compacting) = compacting {
+            self.set_compacting(compacting);
+        }
+    }
+
+    /// The notice's row goes (its ×).
+    pub fn dismiss_notice(&mut self, id: i64) {
+        self.notices.retain(|(notice, _, _)| *notice != id);
+    }
+
+    /// The toast's time is up; a newer one stays.
+    pub fn dismiss_toast(&mut self, id: i64) {
+        if self.toast.as_ref().is_some_and(|toast| toast.id == id) {
+            self.toast = None;
+        }
     }
 
     fn set_tool(&mut self, tool: ActiveTool) {
@@ -323,6 +449,8 @@ impl ChatState {
             }
             "agent_start" => {
                 self.working = true;
+                self.continuing = false;
+                self.working_since = (self.now)();
                 let resumed: HashSet<String> = event
                     .get("resumedToolCallIds")
                     .and_then(Value::as_array)
@@ -334,16 +462,45 @@ impl ChatState {
                     self.drop_replayed(&resumed);
                 }
             }
-            "agent_end" => self.stop_working(),
+            "agent_end" => {
+                self.stop_working();
+                // A turn that goes on by itself (omp's queue or a retry), unless it waits for work in the background.
+                self.continuing = event.get("isTerminal") == Some(&Value::Bool(false))
+                    && event.get("awaitingAsyncWork") != Some(&Value::Bool(true));
+            }
+            "auto_compaction_start" => self.set_compacting(true),
+            "auto_compaction_end" => self.set_compacting(false),
+            "auto_retry_start" => {
+                let field = |key: &str| event.get(key).cloned().unwrap_or(Value::Null);
+                self.retry = Some((field("attempt"), field("maxAttempts")));
+            }
+            "auto_retry_end" => {
+                self.retry = None;
+                if event.get("success") != Some(&Value::Bool(true)) {
+                    self.continuing = false;
+                }
+            }
+            "pause_changed" => self.paused_at = event.get("pausedAt").filter(|at| !at.is_null()).cloned(),
+            // An extension's or omp's notification: a toast (a long one stays as a row).
+            "ui_notify" => {
+                let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();
+                self.show_toast(str_of(event, "message").unwrap_or_default().to_owned(), &tone);
+            }
             "command_output" => self.notify(str_of(event, "text").unwrap_or_default().to_owned(), "output"),
+            // omp's out-of-band notices: an error stays in the transcript until dismissed; anything else is a toast,
+            // unless it is too long for one.
             "notice" => {
-                if str_of(event, "level") == Some("error") {
-                    let message = str_of(event, "message").unwrap_or_default();
-                    let text = match str_of(event, "source").filter(|source| !source.is_empty()) {
-                        Some(source) => format!("{source}: {message}"),
-                        None => message.to_owned(),
-                    };
-                    self.notify(text, "error");
+                let message = str_of(event, "message").unwrap_or_default();
+                let text = match str_of(event, "source").filter(|source| !source.is_empty()) {
+                    Some(source) => format!("{source}: {message}"),
+                    None => message.to_owned(),
+                };
+                match str_of(event, "level").unwrap_or("info") {
+                    "error" => self.notify(text, "error"),
+                    level => {
+                        let level = level.to_owned();
+                        self.show_toast(text, &level);
+                    }
                 }
             }
             _ => {}

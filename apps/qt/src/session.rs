@@ -38,6 +38,10 @@ pub mod qobject {
         /// folder, path, name, viewer: "text"|"markdown"|"image"|"other", size, text?, runs?, from?, image?, cut?,
         /// error?}`; empty when none is open.
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
+        /// What the line above the message box shows, and the toast (`omp_core::chat::Status`), as JSON:
+        /// `{activity: {label, since} | null, pausedAt, continuing, toast: {id, text, tone} | null, continuesAt,
+        /// usagePause: {percent, hold} | null}`.
+        #[qproperty(QString, chat_status, cxx_name = "chatStatus")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -298,6 +302,31 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setLinkColour"]
         fn set_link_colour(self: &Session, colour: &QString);
+
+        /// Holds every agent of the chat at its next step, as omp's `/pause`.
+        #[qinvokable]
+        #[cxx_name = "pauseChat"]
+        fn pause_chat(self: Pin<&mut Session>);
+
+        /// Releases the pause: held agents go on, and queued messages send.
+        #[qinvokable]
+        #[cxx_name = "resumeChat"]
+        fn resume_chat(self: Pin<&mut Session>);
+
+        /// "Don't continue": the app leaves this chat stopped after its usage limit.
+        #[qinvokable]
+        #[cxx_name = "cancelContinue"]
+        fn cancel_continue(self: Pin<&mut Session>);
+
+        /// A notice's ×: its row goes.
+        #[qinvokable]
+        #[cxx_name = "dismissNotice"]
+        fn dismiss_notice(self: Pin<&mut Session>, id: i64);
+
+        /// The toast's time is up.
+        #[qinvokable]
+        #[cxx_name = "dismissToast"]
+        fn dismiss_toast(self: Pin<&mut Session>, id: i64);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -601,6 +630,12 @@ enum Command {
     Send(String, Vec<Value>),
     /// The look's "Group tool calls" changed: the rows are drawn again.
     Regroup,
+    /// A notice's × (its id).
+    DismissNotice(i64),
+    /// The toast's time is up (its id).
+    DismissToast(i64),
+    /// The chat's continue time or usage pause changed: its status is drawn again.
+    Restatus,
 }
 
 #[derive(Default)]
@@ -716,6 +751,7 @@ pub struct SessionRust {
     found_files: QString,
     queue: QString,
     viewed_file: QString,
+    chat_status: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -782,6 +818,8 @@ enum ChatChange {
     Plan(String),
     /// omp's queue (JSON `{steering, followUp}`).
     Queue(String),
+    /// The working line and the toast (JSON, `chatStatus`).
+    Status(String),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -865,6 +903,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
                 ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
+                ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
             }
         }
     });
@@ -903,6 +942,20 @@ fn chat_rows(listed: &Value) -> String {
         .collect();
     rows.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
     Value::Array(rows).to_string()
+}
+
+/// The line above the message box and the toast (`chatStatus`): the chat's status, with the toast's id (its timer ends
+/// only its own), when the app continues the chat after its usage limit, and its usage pause.
+fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
+    let status = state.status();
+    let mut shown = status.to_json();
+    if let Some(toast) = &status.toast {
+        shown["toast"]["id"] = json!(toast.id);
+    }
+    let list = shared.list.lock().unwrap();
+    shown["continuesAt"] = json!(list.continues_at(thread_id));
+    shown["usagePause"] = list.usage_pause(thread_id).cloned().unwrap_or(Value::Null);
+    shown.to_string()
 }
 
 /// The open chat's rows as the list draws them.
@@ -1143,6 +1196,8 @@ fn follow_chat(
         // chat's model and thinking level for the message box.
         let omp_state = models::chat_state(&connection, &thread_id).await.unwrap_or(Value::Null);
         let mut leaf = follow::leaf_of_state(&omp_state);
+        // A chat opened while paused or compacting: its line says so before any event does.
+        state.set_state_flags(omp_state.get("pausedAt").cloned(), omp_state["isCompacting"].as_bool());
         let (roles, plan) =
             tokio::join!(models::role_models(&connection, &thread_id), models::plan_mode(&connection, &thread_id));
         apply_chat(
@@ -1167,6 +1222,7 @@ fn follow_chat(
                 ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                 ChatChange::HasOlder(state.has_older()),
                 ChatChange::Asks(asks.view().to_string()),
+                ChatChange::Status(status_json(&state, &shared, &thread_id)),
             ],
         );
         if let Some((text, images)) = first {
@@ -1263,7 +1319,17 @@ fn follow_chat(
                             dirty |= asks.remove(&id);
                             continue;
                         }
-                        Command::Regroup => {
+                        Command::Regroup | Command::Restatus => {
+                            dirty = true;
+                            continue;
+                        }
+                        Command::DismissNotice(id) => {
+                            state.dismiss_notice(id);
+                            dirty = true;
+                            continue;
+                        }
+                        Command::DismissToast(id) => {
+                            state.dismiss_toast(id);
                             dirty = true;
                             continue;
                         }
@@ -1339,6 +1405,7 @@ fn follow_chat(
                                 ChatChange::Working(busy),
                                 ChatChange::HasOlder(state.has_older()),
                                 ChatChange::Asks(asks.view().to_string()),
+                                ChatChange::Status(status_json(&state, &shared, &thread_id)),
                             ],
                         );
                     }
@@ -1508,6 +1575,7 @@ impl qobject::Session {
         self.as_mut().set_has_older(false);
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
+        self.as_mut().set_chat_status(QString::default());
         self.as_mut().clear_controls();
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
@@ -1534,6 +1602,7 @@ impl qobject::Session {
         self.as_mut().set_has_older(false);
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
+        self.as_mut().set_chat_status(QString::default());
         self.as_mut().clear_controls();
         // What the box holds belongs to the chat it was for; with none open, it goes with the new chat's first message.
         if self.rust().shared.chat.lock().unwrap().is_some() {
@@ -1964,6 +2033,50 @@ impl qobject::Session {
                 }
             });
         });
+    }
+
+    pub fn pause_chat(self: Pin<&mut Self>) {
+        self.chat_request("pause", "Not paused");
+    }
+
+    pub fn resume_chat(self: Pin<&mut Self>) {
+        self.chat_request("resume", "Not resumed");
+    }
+
+    /// One of omp's requests about the chat itself (`pause`, `resume`); a failure is said as the web's box says it.
+    fn chat_request(self: Pin<&mut Self>, method: &'static str, could_not: &'static str) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let asked = json!({ "threadId": thread_id, "method": method, "params": {} });
+            if let Err(error) = connection.call("A0.chatSession", "request", asked).await {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("{could_not}: {error}"))]);
+            }
+        });
+    }
+
+    pub fn cancel_continue(self: Pin<&mut Self>) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            if let Err(error) = connection.call("A0.chatSession", "cancelContinue", json!({ "threadId": thread_id })).await {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("It will still continue: {error}"))]);
+            }
+        });
+    }
+
+    pub fn dismiss_notice(self: Pin<&mut Self>, id: i64) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::DismissNotice(id));
+        }
+    }
+
+    pub fn dismiss_toast(self: Pin<&mut Self>, id: i64) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::DismissToast(id));
+        }
     }
 
     pub fn set_link_colour(&self, colour: &QString) {
@@ -2564,6 +2677,11 @@ async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) 
     let continuing = connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })).await;
     let pins = connection.call(PINS, "list", json!({})).await;
     let running = connection.call(RUNNING, "list", json!({})).await;
+    // Each chat's usage pause, for its window's paused line: the marked chats, then those a rule holds without a mark.
+    let (marked, queued) = tokio::join!(
+        connection.call(SESSION_FILES, "listUsagePauses", json!({ "folder": folder })),
+        connection.call("A0.chatSession", "usageQueue", json!({}))
+    );
     let mut list = shared.list.lock().unwrap();
     if list.folder() != folder {
         *list = ChatList::new(folder);
@@ -2582,6 +2700,18 @@ async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) 
     }
     if let Ok(running) = running {
         list.read_running(&running);
+    }
+    if let Ok(marked) = marked {
+        list.read_usage(&marked, &queued.unwrap_or(Value::Null));
+    }
+    drop(list);
+    restatus(shared);
+}
+
+/// The open chat's continue time or usage pause changed (the list follows them): its window's status is drawn again.
+fn restatus(shared: &Shared) {
+    if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
+        let _ = chat.commands.send(Command::Restatus);
     }
 }
 
@@ -2606,6 +2736,7 @@ async fn follow_chat_list(
         format!("{SESSION_FILES}/runningChanged"),
         format!("{SESSION_FILES}/pauseChanged"),
         format!("{SESSION_FILES}/continueChanged"),
+        format!("{SESSION_FILES}/usagePauseChanged"),
         format!("{PINS}/changed"),
         format!("{RUNNING}/changed"),
     ];
@@ -2614,7 +2745,7 @@ async fn follow_chat_list(
         let Ok(events) = connection.subscribe(stream, None) else { return };
         receivers.push(events);
     }
-    let [mut files, mut turns, mut pauses, mut continues, mut pins, mut running]: [_; 6] =
+    let [mut files, mut turns, mut pauses, mut continues, mut usage, mut pins, mut running]: [_; 7] =
         receivers.try_into().unwrap_or_else(|_| unreachable!());
     read_chat_list(&shared, &connection, &folder).await;
     publish_chat_list(&qt, &shared, &generation, mine);
@@ -2655,8 +2786,15 @@ async fn follow_chat_list(
             }
             Some(event) = continues.recv() => {
                 if let (true, Some(id)) = (ours(&event.payload), event.payload["id"].as_str()) {
-                    shared.list.lock().unwrap().continue_changed(id, !event.payload["continuesAt"].is_null());
+                    shared.list.lock().unwrap().continue_changed(id, event.payload["continuesAt"].as_i64());
                     publish_chat_list(&qt, &shared, &generation, mine);
+                    restatus(&shared);
+                }
+            }
+            Some(event) = usage.recv() => {
+                if let Some(id) = event.payload["id"].as_str() {
+                    shared.list.lock().unwrap().usage_changed(id, &event.payload["percent"], &event.payload["hold"]);
+                    restatus(&shared);
                 }
             }
             Some(_) = pins.recv() => {

@@ -56,6 +56,14 @@ The version given is the package's; the app compares it with a newer release's t
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
   theme's accent. The viewer is read-only: editing a file is the Files panel's.
+- **What omp is doing:** a line above the box names omp's step (compacting, retrying, the tool's intent or "Running
+  <tool>", thinking, writing) and the time on it, with **Pause**, which holds every agent at its next step (as does a
+  typed `/pause`). Paused, the line says how long and how many messages wait, with **Resume**; Esc, Enter or Space in
+  the empty box resume too. A chat stopped by its usage limit says when it goes on. Short notes of omp's pass by as a
+  toast over the box; longer ones and command output stay in the transcript with × to dismiss them. A failed request
+  shows its error with **Retry**, **Copy error**, **Switch model**, and while it waits for its limit, when it continues,
+  with **Continue now** and **Don't continue**. Away from the end of a chat, **Jump to latest** goes back
+  (`core/src/chat.rs` status, `qml/working.mjs`, `WorkingLine.qml`, `Toast.qml`, `FailureRow.qml`).
 
 ## Checks
 

@@ -5,7 +5,7 @@
 //! One difference, on purpose: the web's Needs you holds the chats a page has open with a question pending, as that page
 //! knows them. Here it is every chat the server says waits for you (`A0.runningChats`, state `waiting`), open or not.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -38,7 +38,10 @@ pub struct ChatList {
     starting: Vec<String>,
     running: HashSet<String>,
     paused: HashSet<String>,
-    continuing: HashSet<String>,
+    /// The chats the app continues after their usage limit, each with when (epoch ms).
+    continuing: HashMap<String, i64>,
+    /// Each chat's usage pause, `{percent, hold}` (#2781 part 3): its own mark, or a rule's hold without one.
+    usage: HashMap<String, Value>,
     pins: HashSet<String>,
     pin_revision: Option<String>,
     on_server: Vec<Running>,
@@ -115,7 +118,47 @@ impl ChatList {
 
     /// `listContinuing`' answer.
     pub fn read_continuing(&mut self, listed: &Value) {
-        self.continuing = ids_of(listed, "chats");
+        self.continuing = listed["chats"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|chat| Some((chat["id"].as_str()?.to_owned(), chat["continuesAt"].as_i64()?)))
+            .collect();
+    }
+
+    /// `listUsagePauses`' answer (the chats marked to pause, each with its hold while held), then `usageQueue`'s
+    /// (`queued`: the held chats, among them those a usage rule holds without a mark: #2836).
+    pub fn read_usage(&mut self, marked: &Value, queued: &Value) {
+        self.usage.clear();
+        for chat in marked["chats"].as_array().into_iter().flatten() {
+            if let Some(id) = chat["id"].as_str() {
+                self.usage.insert(id.to_owned(), json!({ "percent": chat["percent"], "hold": chat["hold"] }));
+            }
+        }
+        for chat in queued["chats"].as_array().into_iter().flatten() {
+            if let Some(id) = chat["id"].as_str().filter(|id| !self.usage.contains_key(*id)) {
+                self.usage.insert(id.to_owned(), json!({ "percent": null, "hold": chat["hold"] }));
+            }
+        }
+    }
+
+    /// `usagePauseChanged`: marked, held or released; neither a mark nor a hold, and the chat has no usage pause.
+    pub fn usage_changed(&mut self, id: &str, percent: &Value, hold: &Value) {
+        if percent.is_null() && hold.is_null() {
+            self.usage.remove(id);
+        } else {
+            self.usage.insert(id.to_owned(), json!({ "percent": percent, "hold": hold }));
+        }
+    }
+
+    /// When the app continues this chat after its usage limit (epoch ms).
+    pub fn continues_at(&self, id: &str) -> Option<i64> {
+        self.continuing.get(id).copied()
+    }
+
+    /// This chat's usage pause, `{percent, hold}`.
+    pub fn usage_pause(&self, id: &str) -> Option<&Value> {
+        self.usage.get(id)
     }
 
     /// `A1.sessionPinStore.list`'s answer.
@@ -190,12 +233,11 @@ impl ChatList {
     }
 
     /// `continueChanged` (`continuesAt` null when it no longer waits for a reset).
-    pub fn continue_changed(&mut self, id: &str, continuing: bool) {
-        if continuing {
-            self.continuing.insert(id.to_owned());
-        } else {
-            self.continuing.remove(id);
-        }
+    pub fn continue_changed(&mut self, id: &str, continues_at: Option<i64>) {
+        match continues_at {
+            Some(at) => self.continuing.insert(id.to_owned(), at),
+            None => self.continuing.remove(id),
+        };
     }
 
     /// The saved chat with this id: its file and folder, for Delete.
@@ -215,7 +257,7 @@ impl ChatList {
             json!("paused")
         } else if self.running.contains(id) {
             json!("running")
-        } else if self.continuing.contains(id) {
+        } else if self.continuing.contains_key(id) {
             json!("continuing")
         } else {
             Value::Null

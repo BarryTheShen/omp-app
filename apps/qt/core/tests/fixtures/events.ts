@@ -203,6 +203,65 @@ const scenarios: { name: string; window: SessionEntry[]; hasOlder: boolean; step
       { snap: "retrying" },
     ],
   },
+  {
+    name: "what omp is doing: its steps, retries, compaction, a pause, status lines and a turn that goes on",
+    window: [entry("u1", user("Go", T + 1))],
+    hasOlder: false,
+    steps: [
+      { snap: "idle" },
+      { payload: event({ type: "agent_start" }) },
+      { snap: "working" },
+      { payload: event({ type: "message_start", message: reply([], T + 2) }) },
+      { payload: event({ type: "message_update", message: reply([{ type: "thinking", thinking: "Hm" }], T + 2) }) },
+      { snap: "thinking" },
+      {
+        payload: event({
+          type: "message_update",
+          message: reply([{ type: "thinking", thinking: "Hm" }, { type: "text", text: "So" }], T + 2),
+        }),
+      },
+      { snap: "writing" },
+      {
+        payload: event({
+          type: "tool_execution_start",
+          toolCallId: "c1",
+          toolName: "bash",
+          args: {},
+          intent: "Running the tests",
+        }),
+      },
+      { snap: "a tool with its intent" },
+      { payload: event({ type: "tool_execution_start", toolCallId: "c2", toolName: "read", args: {} }) },
+      { snap: "the newest tool, without an intent" },
+      { payload: event({ type: "tool_execution_end", toolCallId: "c1", toolName: "bash", result: {}, isError: false }) },
+      { payload: event({ type: "tool_execution_end", toolCallId: "c2", toolName: "read", result: {}, isError: false }) },
+      {
+        payload: event({ type: "auto_retry_start", attempt: 2, maxAttempts: 3, delayMs: 1000, errorMessage: "busy" }),
+      },
+      { snap: "retrying" },
+      { payload: event({ type: "auto_retry_end", success: true, attempt: 2 }) },
+      { payload: event({ type: "auto_compaction_start", reason: "threshold" }) },
+      { snap: "compacting" },
+      { payload: event({ type: "auto_compaction_end", aborted: false, willRetry: false }) },
+      { payload: event({ type: "ui_notify", message: "Model switched", notifyType: "success" }) },
+      { snap: "a toast" },
+      { payload: event({ type: "notice", level: "warning", message: "Too long for a toast. ".repeat(10) }) },
+      { payload: event({ type: "notice", level: "info", source: "mcp", message: "Mounted:\nread\nwrite" }) },
+      { snap: "long status lines become rows; the toast stays" },
+      { payload: event({ type: "notice", level: "warning", message: "Rate limited" }) },
+      { snap: "a newer toast takes its place" },
+      { payload: event({ type: "pause_changed", pausedAt: NOW - 7000 }) },
+      { snap: "paused" },
+      { payload: event({ type: "pause_changed", pausedAt: null }) },
+      { payload: event({ type: "agent_end", messages: [], isTerminal: false }) },
+      { snap: "the turn goes on by itself" },
+      { payload: event({ type: "agent_start" }) },
+      { payload: event({ type: "agent_end", messages: [] }) },
+      { snap: "ended" },
+      { payload: event({ type: "auto_compaction_start", reason: "threshold" }) },
+      { snap: "compacting while idle" },
+    ],
+  },
 ];
 
 const rowsOf = (store: ChatStore): TranscriptRow[] => [
@@ -212,16 +271,26 @@ const rowsOf = (store: ChatStore): TranscriptRow[] => [
 // A mark is what the screen shows: the store publishes some events (a reply's update, a tool's) at the next frame, so
 // each mark waits past it (the store's frame is a 16 ms timer outside a browser).
 const frame = () => new Promise((resolve) => setTimeout(resolve, 20));
+// What the line above the box and the toast show: the step and its start, the pause, whether the turn goes on, the toast.
+const statusOf = (store: ChatStore) => {
+  const snapshot = store.getSnapshot();
+  return {
+    activity: snapshot.activity === null ? null : { label: snapshot.activity.label, since: snapshot.activity.since },
+    pausedAt: snapshot.pausedAt,
+    continuing: snapshot.continuing,
+    toast: snapshot.toast === null ? null : { text: snapshot.toast.text, tone: snapshot.toast.tone },
+  };
+};
 const out: unknown[] = [];
 let marks = 0;
 for (const { name, window, hasOlder, steps } of scenarios) {
   const store = new ChatStore();
   store.setWindow(window, hasOlder);
-  const snaps: { name: string; rows: unknown[] }[] = [];
+  const snaps: { name: string; rows: unknown[]; status: unknown }[] = [];
   for (const step of steps) {
     if ("snap" in step) {
       await frame();
-      snaps.push({ name: step.snap, rows: rowsOf(store).map(shapeRow) });
+      snaps.push({ name: step.snap, rows: rowsOf(store).map(shapeRow), status: statusOf(store) });
     } else store.apply(step.payload as never);
   }
   marks += snaps.length;

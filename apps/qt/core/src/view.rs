@@ -311,7 +311,9 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
             "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
         }),
-        Row::Notice { text, level, .. } => json!({ "kind": "notice", "key": key, "text": text, "level": level }),
+        Row::Notice { id, text, level, .. } => {
+            json!({ "kind": "notice", "key": key, "id": id, "text": text, "level": level })
+        }
         // A run of calls as one card (the web's `ToolGroup`): its items in order (each call as its card, the thinking
         // and the lead-ins between them), and its title, the last lead-in in plain words.
         Row::ToolGroup { items, busy, .. } => {

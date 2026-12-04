@@ -20,6 +20,18 @@ Rectangle {
     readonly property var knownIds: T.knownIds(session.threads)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
     property string chatFolder: ""
+    /** The line above the box and the toast (`session.chatStatus`), or null. */
+    readonly property var status: {
+        try {
+            return session.chatStatus === "" ? null : JSON.parse(session.chatStatus)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property bool paused: status !== null && status.pausedAt !== null && status.pausedAt !== undefined
+    /** Messages sent while the chat is paused: they wait, and the paused line counts them. */
+    property var heldMessages: []
+    onPausedChanged: if (!paused) heldMessages = []
 
     // A `#section` link: the transcript lets go of the end and brings that heading to the top.
     function reveal(item, y) {
@@ -255,6 +267,13 @@ Rectangle {
     function sendMessage(followUp) {
         const behind = followUp === true
         view.boxProblem = ""
+        // omp's `/pause` (it takes no arguments and ignores any), caught here, so a chat that works does not get it as
+        // a steer.
+        if (/^\/pause(?:\s|$)/.test(box.text.trim()) && view.session.chatId !== "") {
+            box.text = ""
+            view.session.pauseChat()
+            return
+        }
         const run = Triggers.shellRun(box.text)
         if (run !== null && (run.input === "" || view.session.chatId === "")) return
         if (run !== null) {
@@ -272,6 +291,7 @@ Rectangle {
             view.session.sendWith(Attach.withAttached(compacted.text, files), JSON.stringify(compacted.keep), behind)
         }
         view.waitingToSend = false
+        if (view.paused && run === null) view.heldMessages = view.heldMessages.concat([box.text])
         box.text = ""
         transcript.follow = true
     }
@@ -565,8 +585,8 @@ Rectangle {
                         case "tools": return toolsRow
                         case "working": return workingRow
                         case "shell": return shellRow
-                        case "failure": return lineRow
-                        case "notice": return lineRow
+                        case "failure": return failureRow
+                        case "notice": return noticeRow
                         case "custom": return customRow
                         case "divider": return dividerRow
                         case "marker": return dividerRow
@@ -587,6 +607,39 @@ Rectangle {
                 text: view.session.chatState === "opening" && view.session.chatId !== "" ? "Opening the chat…"
                     : "A new chat: write what you want below."
             }
+
+            // Only for a reader who left the end: a pill at the transcript's foot that goes back to the end and follows it
+            // again (the web's Jump to latest).
+            Button {
+                id: jumpToLatest
+                parent: transcript
+                z: 11
+                visible: rowsModel.count > 0 && !transcript.atYEnd && !transcript.follow
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 12
+                anchors.horizontalCenter: parent.horizontalCenter
+                implicitHeight: 30
+                leftPadding: 12
+                rightPadding: 12
+                text: "↓ Jump to latest"
+                Accessible.name: "Jump to latest"
+                contentItem: Label {
+                    text: jumpToLatest.text
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(13)
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: height / 2
+                    color: jumpToLatest.hovered ? Theme.l2 : Theme.raise
+                    border.color: Theme.l2
+                }
+                onClicked: {
+                    transcript.follow = true
+                    transcript.positionViewAtEnd()
+                }
+            }
         }
 
         // The message box: Enter sends, Shift+Enter starts a new line. While omp works, a message steers its reply.
@@ -598,6 +651,21 @@ Rectangle {
             Layout.rightMargin: 24
             Layout.bottomMargin: 16
             spacing: 6
+
+            // omp's status line floats above what sits over the message box (omp's requests, the box itself) and never
+            // over them: an anchor of no height at their top, as wide as the box (the web's toast anchor).
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 0
+                z: 5
+                Toast {
+                    anchors.bottom: parent.top
+                    anchors.bottomMargin: 4
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    shown: view.status !== null ? view.status.toast : null
+                    onDone: (id) => view.session.dismissToast(id)
+                }
+            }
 
             // What omp waits on: the oldest dialog, one at a time (the web app's `HostRequests`).
             AskCard {
@@ -612,6 +680,17 @@ Rectangle {
                     view.answering = request.id
                     view.session.answer(request.id, JSON.stringify(answer))
                 }
+            }
+
+            // What omp is doing and for how long, or that the chat is paused (the web's working and paused lines); its
+            // room stays while nothing runs.
+            WorkingLine {
+                Layout.fillWidth: true
+                visible: view.session.chatId !== ""
+                status: view.status
+                held: view.heldMessages
+                onPause: view.session.pauseChat()
+                onResume: view.session.resumeChat()
             }
 
             // What omp has queued: each message as "Steer" or "Follow-up" with its text, and ✎ to take it back into the
@@ -836,6 +915,13 @@ Rectangle {
                                 const modified = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
                                 const alt = (event.modifiers & Qt.AltModifier) !== 0
                                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                                // A paused chat goes on with Esc or Space in the empty box, as in omp (Enter: below).
+                                if (view.paused && box.text === "" && !view.holding && !modified && !alt && !shift
+                                        && (event.key === Qt.Key_Escape || event.key === Qt.Key_Space)) {
+                                    view.session.resumeChat()
+                                    event.accepted = true
+                                    return
+                                }
                                 if (view.menuOpen && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                                     view.moveMenu(event.key === Qt.Key_Down ? 1 : -1)
                                     event.accepted = true
@@ -863,6 +949,11 @@ Rectangle {
                                 }
                             }
                             Keys.onReturnPressed: (event) => {
+                                // Enter in the empty box of a paused chat goes on, as in omp.
+                                if (view.paused && box.text.trim() === "" && !view.holding && !view.menuOpen) {
+                                    view.session.resumeChat()
+                                    return
+                                }
                                 // Enter takes the menu's row while it is open.
                                 if (view.menuOpen && view.menuRows.length > 0 && !(event.modifiers & Qt.ShiftModifier)) {
                                     view.takeMenuRow(view.menuActive)
@@ -1390,7 +1481,7 @@ Rectangle {
         }
     }
 
-    // A note, a notice or a failure: one line of its own.
+    // A note: one line of its own.
     Component {
         id: lineRow
         Label {
@@ -1399,9 +1490,94 @@ Rectangle {
             width: parent ? parent.width : 0
             wrapMode: Text.Wrap
             horizontalAlignment: r.row.kind === "note" ? Text.AlignHCenter : Text.AlignLeft
-            text: (r.row.kind === "failure" ? "⚠ " : "") + (r.row.text || "")
-            color: r.row.kind === "failure" || r.row.level === "error" ? Theme.bad : Theme.t3
+            text: r.row.text || ""
+            color: Theme.t3
             font.pixelSize: Theme.px(13)
+        }
+    }
+
+    // A request that failed, with what to do about it (`FailureRow.qml`).
+    Component {
+        id: failureRow
+        FailureRow {
+            readonly property var row: parent ? parent.row : ({})
+            width: parent ? parent.width : 0
+            error: row.text || ""
+            latest: row.latest === true
+            continuesAt: view.status !== null ? view.status.continuesAt : null
+            onRetry: view.session.send("/retry", false)
+            onDontContinue: view.session.cancelContinue()
+            onSwitchModel: modelChip.clicked()
+        }
+    }
+
+    // A notice, as the web's `NoticeRow`: one of omp's status lines too long for a toast is one dim line that shows all of
+    // it on a click; anything else (a command's output, an error) a box with its words and × to dismiss it.
+    Component {
+        id: noticeRow
+        Item {
+            id: r
+            readonly property var row: parent ? parent.row : ({})
+            width: parent ? parent.width : 0
+            implicitHeight: r.row.level === "status" ? statusLine.implicitHeight : box.implicitHeight
+            property bool whole: false
+            Label {
+                id: statusLine
+                visible: r.row.level === "status"
+                width: parent.width
+                text: r.row.text || ""
+                color: statusHover.hovered ? Theme.t2 : Theme.t3
+                font.pixelSize: Theme.px(13)
+                wrapMode: r.whole ? Text.Wrap : Text.NoWrap
+                elide: r.whole ? Text.ElideNone : Text.ElideRight
+                maximumLineCount: r.whole ? 1000 : 1
+                HoverHandler { id: statusHover }
+                TapHandler { onTapped: r.whole = !r.whole }
+            }
+            Rectangle {
+                id: box
+                visible: r.row.level !== "status"
+                width: parent.width
+                implicitHeight: Math.max(words.implicitHeight, 24) + 16
+                radius: Theme.radius(8)
+                color: Theme.raise
+                border.color: Theme.l2
+                Accessible.role: r.row.level === "error" ? Accessible.AlertMessage : Accessible.StaticText
+                TextEdit {
+                    id: words
+                    x: 12
+                    y: 8
+                    width: parent.width - 52
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    text: r.row.text || ""
+                    color: r.row.level === "output" ? Theme.t2 : r.row.level === "warning" ? Theme.warn
+                        : r.row.level === "error" ? Theme.bad : Theme.t1
+                    font.family: r.row.level === "output" ? Theme.mono : Qt.application.font.family
+                    font.pixelSize: r.row.level === "output" ? Theme.px(12) : Theme.px(13)
+                    selectionColor: Theme.accentFill
+                }
+                ToolButton {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 4
+                    width: 24
+                    height: 24
+                    text: "×"
+                    Accessible.name: "Dismiss"
+                    onClicked: view.session.dismissNotice(r.row.id)
+                    contentItem: Label {
+                        text: "×"
+                        color: parent.hovered ? Theme.t1 : Theme.t3
+                        font.pixelSize: Theme.px(15)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle { radius: Theme.radius(5); color: parent.hovered ? Theme.l1 : "transparent" }
+                }
+            }
         }
     }
 

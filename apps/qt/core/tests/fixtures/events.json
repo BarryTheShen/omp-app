@@ -388,7 +388,16 @@
       "kind": "working",
       "key": "live:working"
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "thinking",
@@ -422,7 +431,16 @@
        "thinking"
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Thinking",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "two calls running",
@@ -474,7 +492,16 @@
        }
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Reading",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "answer being written",
@@ -534,7 +561,16 @@
        "text"
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "turn ended",
@@ -595,7 +631,13 @@
        "text"
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -701,7 +743,13 @@
        "text"
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -761,7 +809,13 @@
       "id": "u5",
       "type": "message"
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -840,7 +894,16 @@
        "c9"
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Running bash",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "exited",
@@ -851,7 +914,13 @@
       "id": "u1",
       "type": "message"
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -949,7 +1018,13 @@
       "excludeFromContext": false,
       "running": true
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "ended",
@@ -978,7 +1053,13 @@
       "excludeFromContext": false,
       "running": false
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -1069,7 +1150,16 @@
       "key": "notice:2",
       "id": 2
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Hello",
+      "tone": "info"
+     }
+    }
    }
   ],
   "now": 1795000000000
@@ -1214,7 +1304,16 @@
        }
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Running grep",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    }
   ],
   "now": 1795000000000
@@ -1377,7 +1476,13 @@
       "type": "message",
       "blocks": []
      }
-    ]
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
    },
    {
     "name": "retrying",
@@ -1409,7 +1514,856 @@
        }
       ]
      }
-    ]
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
+  "name": "what omp is doing: its steps, retries, compaction, a pause, status lines and a turn that goes on",
+  "window": [
+   {
+    "type": "message",
+    "id": "u1",
+    "parentId": null,
+    "timestamp": "2026-09-21T14:13:20.000Z",
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Go"
+      }
+     ],
+     "timestamp": 1790000000001
+    }
+   }
+  ],
+  "hasOlder": false,
+  "steps": [
+   {
+    "snap": "idle"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "agent_start"
+     }
+    }
+   },
+   {
+    "snap": "working"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_start",
+      "message": {
+       "role": "assistant",
+       "content": [],
+       "stopReason": "stop",
+       "timestamp": 1790000000002
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "thinking",
+         "thinking": "Hm"
+        }
+       ],
+       "stopReason": "stop",
+       "timestamp": 1790000000002
+      }
+     }
+    }
+   },
+   {
+    "snap": "thinking"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "thinking",
+         "thinking": "Hm"
+        },
+        {
+         "type": "text",
+         "text": "So"
+        }
+       ],
+       "stopReason": "stop",
+       "timestamp": 1790000000002
+      }
+     }
+    }
+   },
+   {
+    "snap": "writing"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_start",
+      "toolCallId": "c1",
+      "toolName": "bash",
+      "args": {},
+      "intent": "Running the tests"
+     }
+    }
+   },
+   {
+    "snap": "a tool with its intent"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_start",
+      "toolCallId": "c2",
+      "toolName": "read",
+      "args": {}
+     }
+    }
+   },
+   {
+    "snap": "the newest tool, without an intent"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_end",
+      "toolCallId": "c1",
+      "toolName": "bash",
+      "result": {},
+      "isError": false
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "tool_execution_end",
+      "toolCallId": "c2",
+      "toolName": "read",
+      "result": {},
+      "isError": false
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "auto_retry_start",
+      "attempt": 2,
+      "maxAttempts": 3,
+      "delayMs": 1000,
+      "errorMessage": "busy"
+     }
+    }
+   },
+   {
+    "snap": "retrying"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "auto_retry_end",
+      "success": true,
+      "attempt": 2
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "auto_compaction_start",
+      "reason": "threshold"
+     }
+    }
+   },
+   {
+    "snap": "compacting"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "auto_compaction_end",
+      "aborted": false,
+      "willRetry": false
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "ui_notify",
+      "message": "Model switched",
+      "notifyType": "success"
+     }
+    }
+   },
+   {
+    "snap": "a toast"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "notice",
+      "level": "warning",
+      "message": "Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. Too long for a toast. "
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "notice",
+      "level": "info",
+      "source": "mcp",
+      "message": "Mounted:\nread\nwrite"
+     }
+    }
+   },
+   {
+    "snap": "long status lines become rows; the toast stays"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "notice",
+      "level": "warning",
+      "message": "Rate limited"
+     }
+    }
+   },
+   {
+    "snap": "a newer toast takes its place"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "pause_changed",
+      "pausedAt": 1794999993000
+     }
+    }
+   },
+   {
+    "snap": "paused"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "pause_changed",
+      "pausedAt": null
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "agent_end",
+      "messages": [],
+      "isTerminal": false
+     }
+    }
+   },
+   {
+    "snap": "the turn goes on by itself"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "agent_start"
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "agent_end",
+      "messages": []
+     }
+    }
+   },
+   {
+    "snap": "ended"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "auto_compaction_start",
+      "reason": "threshold"
+     }
+    }
+   },
+   {
+    "snap": "compacting while idle"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "idle",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     }
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "working",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "working",
+      "key": "live:working"
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "thinking",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Thinking",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "writing",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "a tool with its intent",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "tools",
+      "key": "live:tools:c1",
+      "first": false,
+      "tools": [
+       "c1"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Running the tests",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "the newest tool, without an intent",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "toolgroup",
+      "key": "group:c1",
+      "busy": false,
+      "items": [
+       {
+        "kind": "call",
+        "id": "c1",
+        "name": "bash",
+        "intent": "Running the tests",
+        "pending": true
+       },
+       {
+        "kind": "call",
+        "id": "c2",
+        "name": "read",
+        "intent": null,
+        "pending": true
+       }
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Running read",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "retrying",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Retrying, attempt 2 of 3",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "compacting",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Compacting the chat",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "a toast",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Model switched",
+      "tone": "success"
+     }
+    }
+   },
+   {
+    "name": "long status lines become rows; the toast stays",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Model switched",
+      "tone": "success"
+     }
+    }
+   },
+   {
+    "name": "a newer toast takes its place",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Rate limited",
+      "tone": "warning"
+     }
+    }
+   },
+   {
+    "name": "paused",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": 1794999993000,
+     "continuing": false,
+     "toast": {
+      "text": "Rate limited",
+      "tone": "warning"
+     }
+    }
+   },
+   {
+    "name": "the turn goes on by itself",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": true,
+     "toast": {
+      "text": "Rate limited",
+      "tone": "warning"
+     }
+    }
+   },
+   {
+    "name": "ended",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": null,
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Rate limited",
+      "tone": "warning"
+     }
+    }
+   },
+   {
+    "name": "compacting while idle",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000002",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     },
+     {
+      "kind": "notice",
+      "key": "notice:1",
+      "id": 1
+     },
+     {
+      "kind": "notice",
+      "key": "notice:2",
+      "id": 2
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Compacting the chat",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": {
+      "text": "Rate limited",
+      "tone": "warning"
+     }
+    }
    }
   ],
   "now": 1795000000000

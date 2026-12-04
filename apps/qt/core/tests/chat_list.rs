@@ -82,7 +82,7 @@ fn the_mark_is_waiting_then_paused_then_running_then_continuing() {
     let mut chats = list(vec![session("w", "W", true), session("p", "P", true), session("r", "R", true), session("c", "C", false), session("n", "N", false)]);
     chats.read_running(&json!({ "chats": [running("w", FOLDER, "waiting"), running("r", FOLDER, "working")] }));
     chats.read_paused(&json!({ "chats": [{ "id": "w" }, { "id": "p" }] }));
-    chats.read_continuing(&json!({ "chats": [{ "id": "r" }, { "id": "c" }] }));
+    chats.read_continuing(&json!({ "chats": [{ "id": "r", "continuesAt": 5 }, { "id": "c", "continuesAt": 6 }] }));
     assert_eq!(row(&chats, "w")["mark"], "waiting");
     assert_eq!(row(&chats, "p")["mark"], "paused");
     assert_eq!(row(&chats, "r")["mark"], "running");
@@ -124,7 +124,7 @@ fn events_move_the_marks_and_pins_without_a_read() {
     chats.pause_changed("a", true);
     assert_eq!(row(&chats, "a")["mark"], "paused");
     chats.pause_changed("a", false);
-    chats.continue_changed("a", true);
+    chats.continue_changed("a", Some(7));
     assert_eq!(row(&chats, "a")["mark"], "continuing");
     chats.pinned("a", &json!({ "pinned": true, "revision": "r2" }));
     assert_eq!(shape(&chats)[0], ("Pinned".to_owned(), strs(&["a"])));
@@ -151,4 +151,24 @@ fn folded_sections_are_kept_in_a_file() {
     std::fs::write(&path, "{not a list").unwrap();
     assert!(read_folded(&path).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_chats_continue_time_and_usage_pause_are_kept_for_its_window() {
+    let mut chats = list(vec![session("a", "A", false), session("b", "B", false)]);
+    chats.read_continuing(&json!({ "chats": [{ "id": "a", "continuesAt": 1_800 }] }));
+    assert_eq!(chats.continues_at("a"), Some(1_800));
+    chats.continue_changed("a", None);
+    assert_eq!(chats.continues_at("a"), None);
+    assert_eq!(row(&chats, "a")["mark"], Value::Null);
+    // Its own mark, and a usage rule's hold of a chat without one.
+    let hold = json!({ "providerId": "anthropic", "until": null });
+    chats.read_usage(
+        &json!({ "chats": [{ "id": "a", "percent": 95, "hold": null }] }),
+        &json!({ "chats": [{ "id": "a", "hold": hold, "continuesAt": null }, { "id": "b", "hold": hold, "continuesAt": null }] }),
+    );
+    assert_eq!(chats.usage_pause("a"), Some(&json!({ "percent": 95, "hold": null })));
+    assert_eq!(chats.usage_pause("b"), Some(&json!({ "percent": null, "hold": hold })));
+    chats.usage_changed("b", &Value::Null, &Value::Null);
+    assert_eq!(chats.usage_pause("b"), None);
 }

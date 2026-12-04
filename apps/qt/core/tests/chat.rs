@@ -1,6 +1,7 @@
 //! The desktop app's chat against the web app's store: for each chat in `fixtures/events.json` (a window of its file,
-//! then the server's events, with the rows the web app's own `ChatStore` showed at each mark), `ChatState` must give the
-//! same rows at the same marks.
+//! then the server's events, with the rows and the status the web app's own `ChatStore` showed at each mark),
+//! `ChatState` must give the same rows and the same status (the working line's step and start, the pause, whether the
+//! turn goes on, the toast) at the same marks.
 
 use omp_core::chat::ChatState;
 use omp_core::rows::{shape, transcript};
@@ -35,9 +36,19 @@ fn every_mark_shows_the_web_apps_rows() {
                     serde_json::to_string(&rows).unwrap()
                 ));
             }
+            let status = state.status().to_json();
+            if status != mark["status"] {
+                failures.push(format!(
+                    "{} / {} (status):\n  web:  {}\n  rust: {}",
+                    chat["name"],
+                    mark["name"],
+                    mark["status"],
+                    status
+                ));
+            }
         }
     }
-    assert!(failures.is_empty(), "rows differ from the web app's store:\n{}", failures.join("\n"));
+    assert!(failures.is_empty(), "rows or status differ from the web app's store:\n{}", failures.join("\n"));
 }
 
 #[test]

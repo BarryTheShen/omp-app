@@ -69,15 +69,25 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: 8
 
-        // The mark: a pause sign, a clock while the app waits for a usage limit to reset, else a dot.
+        // The mark: a pause sign (drawn: not every font has ⏸), a clock while the app waits for a usage limit to reset,
+        // else a dot.
         Item {
             Layout.preferredWidth: 12
             Layout.preferredHeight: 12
+            Row {
+                anchors.centerIn: parent
+                visible: row.item.mark === "paused"
+                spacing: 2
+                Repeater {
+                    model: 2
+                    Rectangle { width: 3; height: 9; radius: 1; color: Theme.warn }
+                }
+            }
             Label {
                 anchors.centerIn: parent
-                visible: row.item.mark === "paused" || row.item.mark === "continuing"
-                text: row.item.mark === "paused" ? "⏸" : "◷"
-                color: row.item.mark === "paused" ? Theme.warn : Theme.t2
+                visible: row.item.mark === "continuing"
+                text: "◷"
+                color: Theme.t2
                 font.pixelSize: Theme.px(10)
             }
             Rectangle {

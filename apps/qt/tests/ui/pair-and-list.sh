@@ -475,20 +475,54 @@ dbus-run-session -- bash -c '
   xdotool mousemove 500 400
   sleep 1
   shot 30b-code-hover
-  xdotool mousemove 290 635 click 1
+  xdotool mousemove 290 597 click 1
   sleep 3
   shot 30c-file-markdown
-  xdotool mousemove 290 653 click 1
+  xdotool mousemove 290 615 click 1
   sleep 3
   shot 30d-file-picture
   xdotool mousemove 1130 30 click 1
   sleep 1
-  xdotool mousemove 290 671 click 1
+  xdotool mousemove 290 633 click 1
   sleep 1
   shot 30e-outside-said
-  xdotool mousemove 290 689 click 1
+  xdotool mousemove 290 651 click 1
   sleep 2
   shot 30f-anchor-up
+  # Away from the end, Jump to latest (the pill at the foot of the transcript) takes the reader back and follows again.
+  xdotool mousemove 517 633 click 1
+  sleep 2
+  shot 30g-jumped
+  # What omp is doing (#9): a slow tool shows its step and the time on it above the box, with Pause; paused, the line
+  # says so with Resume, and Esc in the empty box goes on; a failed request is a strip with Retry, Copy error and
+  # Switch model.
+  xdotool key ctrl+n
+  sleep 2
+  xdotool type --delay 10 "slow_tool 20"
+  xdotool key Return
+  sleep 4
+  shot 31a-working-line
+  xdotool mousemove 740 681 click 1
+  sleep 2
+  shot 31b-paused
+  xdotool key Escape
+  sleep 2
+  shot 31c-resumed
+  sleep 22
+  xdotool type --delay 10 "auth_probe"
+  xdotool key Return
+  sleep 8
+  shot 31d-failure
+  # A typed /pause pauses the chat (not sent to omp as a message): the line and the list show it; Enter resumes.
+  xdotool type --delay 10 "/pause"
+  sleep 1
+  xdotool key Escape
+  xdotool key Return
+  sleep 3
+  shot 31e-typed-pause
+  xdotool key Return
+  sleep 3
+  shot 31f-enter-resumed
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1
