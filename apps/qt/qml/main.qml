@@ -688,7 +688,7 @@ ApplicationWindow {
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
                             : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
-                            : root.panel === "questions" ? 7 : 0
+                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
@@ -739,6 +739,10 @@ ApplicationWindow {
                 QuestionsPanel {
                     session: root.appSession
                     shown: root.panel === "questions"
+                }
+                PortsPanel {
+                    session: root.appSession
+                    shown: root.panel === "ports"
                 }
             }
         }
@@ -811,6 +815,13 @@ ApplicationWindow {
                 panelName: "questions"
                 title: "Questions"
                 glyph: "?"
+                shown: root.panel
+                onToggle: (name) => root.togglePanel(name)
+            }
+            RailButton {
+                panelName: "ports"
+                title: "Ports"
+                glyph: "⇄"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }

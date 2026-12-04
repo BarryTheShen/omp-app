@@ -73,6 +73,11 @@ pub mod qobject {
         /// What the last change from the Usage panel came to, as JSON: `{what, chats?, problem?}` (`what`: "pause",
         /// "budget" or "provider:<id>").
         #[qproperty(QString, usage_said, cxx_name = "usageSaid")]
+        /// The services listening on the server's machine and the shares (`A0.shares.list`), as JSON: `{list}` or
+        /// `{problem: {code, message}}`; empty before a read.
+        #[qproperty(QString, shares)]
+        /// What the last Share or Stop sharing came to, as JSON `{text, failed}`.
+        #[qproperty(QString, shares_said, cxx_name = "sharesSaid")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -213,6 +218,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "btwAsked"]
         fn btw_asked(self: Pin<&mut Session>, from_box: bool, problem: QString);
+
+        /// A share's one-time address (`A0.shares.open`): `url` empty while there is none, `ended` once the share has.
+        #[qsignal]
+        #[cxx_name = "shareLinkMade"]
+        fn share_link_made(self: Pin<&mut Session>, id: QString, url: QString, ended: bool);
 
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
@@ -450,6 +460,31 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setBtwShown"]
         fn set_btw_shown(self: Pin<&mut Session>, shown: bool);
+
+        /// Reads the services and shares into `shares`.
+        #[qinvokable]
+        #[cxx_name = "readShares"]
+        fn read_shares(self: Pin<&mut Session>);
+
+        /// The Ports panel shows, or no longer does: while it shows, each change of the shares reads them again.
+        #[qinvokable]
+        #[cxx_name = "setSharesShown"]
+        fn set_shares_shown(self: Pin<&mut Session>, shown: bool);
+
+        /// Shares a service of the server's machine, by its port.
+        #[qinvokable]
+        #[cxx_name = "shareService"]
+        fn share_service(self: Pin<&mut Session>, port: i32);
+
+        /// Stops a share.
+        #[qinvokable]
+        #[cxx_name = "stopShare"]
+        fn stop_share(self: Pin<&mut Session>, id: &QString);
+
+        /// Makes a share's one-time address for this device; it comes as `shareLinkMade`.
+        #[qinvokable]
+        #[cxx_name = "makeShareLink"]
+        fn make_share_link(self: Pin<&mut Session>, id: &QString);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -782,6 +817,8 @@ struct Shared {
     list: Mutex<ChatList>,
     menu: Mutex<MenuData>,
     workbench: Mutex<WorkbenchData>,
+    /// The Ports panel shows: the shares are read again as they change.
+    shares_shown: AtomicBool,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
@@ -898,6 +935,8 @@ pub struct SessionRust {
     usage_parts: QString,
     usage_said: QString,
     side_questions: QString,
+    shares: QString,
+    shares_said: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -1194,6 +1233,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -2435,6 +2475,53 @@ impl qobject::Session {
         self.tell_chat(Command::BtwShown(shown));
     }
 
+    /// Runs `work` with the server's connection on the runtime; nothing without one.
+    fn with_connection<F, Fut>(self: Pin<&mut Self>, work: F)
+    where
+        F: FnOnce(Arc<Connection>, Qt) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let Some(connection) = self.rust().shared.connection.lock().unwrap().clone() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(work(connection, qt));
+    }
+
+    pub fn read_shares(self: Pin<&mut Self>) {
+        self.with_connection(|connection, qt| async move {
+            let list = list_shares(&connection).await;
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+        });
+    }
+
+    pub fn set_shares_shown(self: Pin<&mut Self>, shown: bool) {
+        self.rust().shared.shares_shown.store(shown, Ordering::SeqCst);
+    }
+
+    pub fn share_service(self: Pin<&mut Self>, port: i32) {
+        let done = format!("Port {port} is shared.");
+        self.with_connection(move |connection, qt| share_act(connection, qt, "share", json!({ "port": port }), done));
+    }
+
+    pub fn stop_share(self: Pin<&mut Self>, id: &QString) {
+        let asked = json!({ "id": id.to_string() });
+        self.with_connection(move |connection, qt| share_act(connection, qt, "stop", asked, "Stopped sharing.".into()));
+    }
+
+    pub fn make_share_link(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.with_connection(move |connection, qt| async move {
+            let (url, ended) = match connection.call(SHARES, "open", json!({ "id": id })).await {
+                Ok(opened) => (opened["url"].as_str().unwrap_or_default().to_owned(), false),
+                // The share ended (stopped, or its service did): there is nothing to link to any more.
+                Err(CallError::App(error)) if error.code == "not_found" => (String::new(), true),
+                Err(_) => (String::new(), false),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.share_link_made(QString::from(id.as_str()), QString::from(url.as_str()), ended);
+            });
+        });
+    }
+
     pub fn read_jobs(self: Pin<&mut Self>) {
         // A chat not sent yet has no omp, so no jobs; the next read after its first message finds them.
         let Some((thread_id, connection)) = self.chat_link() else {
@@ -3075,6 +3162,49 @@ const ACCESS_PORT: &str = "A0.deviceAccess";
 /// The port keeping the look every device shares.
 const LOOK_PORT: &str = "A1.appLookStore";
 const USAGE_LIMITS: &str = "A1.usageLimitStore";
+/// The services listening on the server's machine and the pages shared from it.
+const SHARES: &str = "A0.shares";
+
+/// The services and shares as the Ports panel reads them: `{list}`, or `{problem: {code, message}}` for its words.
+async fn list_shares(connection: &Connection) -> String {
+    let read = match connection.call(SHARES, "list", json!({})).await {
+        Ok(list) => json!({ "list": list }),
+        Err(CallError::App(error)) => json!({ "problem": { "code": error.code, "message": error.message } }),
+        Err(other) => json!({ "problem": { "code": "", "message": other.to_string() } }),
+    };
+    read.to_string()
+}
+
+/// Share or Stop sharing: what it came to in `sharesSaid`, and the shares read again once it is done.
+async fn share_act(connection: Arc<Connection>, qt: Qt, method: &'static str, asked: Value, done: String) {
+    let (said, list) = match connection.call(SHARES, method, asked).await {
+        Ok(_) => (json!({ "text": done, "failed": false }), Some(list_shares(&connection).await)),
+        Err(error) => (json!({ "text": error.to_string(), "failed": true }), None),
+    };
+    let said = said.to_string();
+    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+        session.as_mut().set_shares_said(QString::from(said.as_str()));
+        if let Some(list) = list {
+            session.as_mut().set_shares(QString::from(list.as_str()));
+        }
+    });
+}
+
+/// The shares' changes (`changed`): while the Ports panel shows, each reads them again.
+async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let stream = format!("{SHARES}/changed");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    while events.recv().await.is_some() {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        if shared.shares_shown.load(Ordering::SeqCst) {
+            let list = list_shares(&connection).await;
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+        }
+    }
+    connection.unsubscribe(&stream);
+}
 
 /// A failure from a server older than the call, in words a person acts on (the web's `olderServer`); else its own words.
 fn older_server(error: &CallError, cannot: &str) -> String {

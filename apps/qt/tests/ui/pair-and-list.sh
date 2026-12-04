@@ -588,9 +588,21 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 8
   shot 34b-follow-up
-  # The Agent access panel (the rail button under Questions): the computers the server lists, and the recent activity
-  # (this computer has no agent access parts here, so its own section stays away).
+  # The Ports panel (#10e, the rail button under Questions): the services listening on the server, the others folded.
   xdotool mousemove 1180 240 click 1
+  sleep 4
+  shot 35a-ports
+  xdotool mousemove 930 139 click 1
+  sleep 2
+  shot 35b-ports-others
+  # Share on the first service that can be shared (bun, the app server): it moves up among the shared ones, with Open,
+  # Copy link and Stop sharing.
+  xdotool mousemove 842 297 click 1
+  sleep 4
+  shot 35c-ports-shared
+  # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
+  # (this computer has no agent access parts here, so its own section stays away).
+  xdotool mousemove 1180 276 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it

@@ -74,9 +74,12 @@ The version given is the package's; the app compares it with a newer release's t
   recent background jobs, read every second while the panel shows; a job opens with its directory, command, output and
   **Cancel job**), **Workbench**, **Questions** (the side questions asked with `/btw <question>` in the message box,
   which opens it, or `/btw` alone: the topics newest first, each question with its answer as it comes and its
-  follow-ups; **Stop answer** (X), **Copy answer** (C), **Follow up** (F)) and **Agent access** (`core/src/details.rs`,
-  `core/src/btw.rs`, `qml/details.mjs`, `qml/usage.mjs`, `qml/btw.mjs`, `UsagePanel.qml`, `AgentsPanel.qml`,
-  `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`).
+  follow-ups; **Stop answer** (X), **Copy answer** (C), **Follow up** (F)), **Ports** (the services listening on the
+  server's machine and the pages shared from it: the chats' services and the shared ones first, the others folded under
+  **Other services on this machine**; **Share**, and for a shared one **Open** in the browser through a one-time link,
+  **Copy link** and **Stop sharing**, with who opened it) and **Agent access** (`core/src/details.rs`,
+  `core/src/btw.rs`, `qml/details.mjs`, `qml/usage.mjs`, `qml/btw.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
+  `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `PortsPanel.qml`).
 
 ## Checks
 

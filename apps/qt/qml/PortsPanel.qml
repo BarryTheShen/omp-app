@@ -1,0 +1,286 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "ports.mjs" as P
+
+// Ports, as the web's (`panels/ports/PortsPanel.tsx`): the services listening on the server's machine and the pages
+// shared from it. A shared one opens on this device through a one-time link (made again every 45 s and after each use,
+// as `shares/link.ts` keeps it); any other is shared with a click, except those on the never-share list. The chats'
+// services and the shared ones come first; every other listening port folds away under "Other services on this machine".
+ScrollView {
+    id: panel
+    required property var session
+    /** Whether the panel shows: it reads the shares then, and again as they change. */
+    property bool shown: false
+    property bool showOthers: false
+    /** Each shown share's one-time link: `{url, ended}` by its id (`url` empty while there is none). */
+    property var links: ({})
+    /** The share whose link was just copied, for a few seconds. */
+    property string copiedId: ""
+    property real now: Date.now()
+
+    contentWidth: availableWidth
+    clip: true
+
+    function parsed(text) {
+        try {
+            return text === "" ? null : JSON.parse(text)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property var read: parsed(session.shares)
+    readonly property var list: read !== null && read.list ? read.list : null
+    readonly property string problem: read !== null && read.problem ? P.listProblem(read.problem.code, read.problem.message) : ""
+    readonly property var groups: list === null ? ({ ours: [], others: [], pages: [] }) : P.groupsOf(list)
+    readonly property var said: parsed(session.sharesSaid)
+
+    onShownChanged: {
+        session.setSharesShown(shown)
+        if (shown) session.readShares()
+    }
+    onListChanged: {
+        now = Date.now()
+        if (list === null) return
+        // A share shown for the first time gets its link now.
+        for (let at = 0; at < list.shares.length; at++) {
+            const id = list.shares[at].id
+            if (links[id] === undefined) makeLink(id)
+        }
+    }
+    function makeLink(id) {
+        setLink(id, "", false)
+        session.makeShareLink(id)
+    }
+    function setLink(id, url, ended) {
+        const next = Object.assign({}, links)
+        next[id] = { url: url, ended: ended }
+        links = next
+    }
+    // The ticket in a link was just taken: the next click needs a new one.
+    function used(id) {
+        makeLink(id)
+    }
+    Connections {
+        target: panel.session
+        function onShareLinkMade(id, url, ended) {
+            if (panel.links[id] === undefined || panel.links[id].ended) return
+            panel.setLink(id, url, ended)
+        }
+    }
+    // A ticket counts for a minute: each link is made again before that.
+    Timer {
+        interval: 45000
+        repeat: true
+        running: panel.shown && panel.list !== null
+        onTriggered: {
+            for (const id in panel.links) if (!panel.links[id].ended) panel.session.makeShareLink(id)
+        }
+    }
+    Timer {
+        id: copiedFor
+        interval: 4000
+        onTriggered: panel.copiedId = ""
+    }
+    TextEdit { id: clipboard; visible: false }
+
+    component Small: Label {
+        Layout.fillWidth: true
+        color: Theme.t3
+        font.pixelSize: Theme.px(12)
+        wrapMode: Text.Wrap
+    }
+    component Heading: Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 16
+        Layout.topMargin: 12
+        color: Theme.t2
+        font.pixelSize: Theme.px(12)
+        font.weight: Font.Medium
+    }
+    // A shared service or page: Open (a one-time link for this device), Copy link, Stop sharing, and who opened it; once
+    // the share ended, a line that says so instead.
+    component SharedRow: ColumnLayout {
+        id: sharedRow
+        property var share: ({})
+        readonly property var link: panel.links[share.id]
+        readonly property bool ended: link !== undefined && link.ended
+        readonly property string url: link === undefined ? "" : link.url
+        Layout.fillWidth: true
+        spacing: 4
+        Small { visible: sharedRow.ended; text: P.endedWords(sharedRow.share) }
+        Flow {
+            visible: !sharedRow.ended
+            Layout.fillWidth: true
+            spacing: 6
+            PanelButton {
+                text: "↗ Open"
+                outlined: true
+                enabled: sharedRow.url !== ""
+                onClicked: {
+                    Qt.openUrlExternally(sharedRow.url)
+                    panel.used(sharedRow.share.id)
+                }
+            }
+            PanelButton {
+                text: panel.copiedId === sharedRow.share.id ? "Copied: it works once, within a minute" : "Copy link"
+                enabled: sharedRow.url !== ""
+                onClicked: {
+                    clipboard.text = sharedRow.url
+                    clipboard.selectAll()
+                    clipboard.copy()
+                    clipboard.text = ""
+                    panel.copiedId = sharedRow.share.id
+                    copiedFor.restart()
+                    panel.used(sharedRow.share.id)
+                }
+            }
+            PanelButton {
+                text: "Stop sharing"
+                onClicked: panel.session.stopShare(sharedRow.share.id)
+            }
+        }
+        Small { visible: !sharedRow.ended; text: P.openedWords(sharedRow.share) }
+    }
+    // A listening service: its port, program and how long it has run; Share, or what its share offers.
+    component ServiceRow: ColumnLayout {
+        id: serviceRow
+        property var service: ({})
+        readonly property var share: panel.list === null ? undefined : P.shareOf(panel.list, service)
+        Layout.fillWidth: true
+        Layout.leftMargin: 16
+        Layout.rightMargin: 16
+        Layout.topMargin: 8
+        spacing: 4
+        Accessible.name: "Port " + service.port
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label { text: serviceRow.service.port; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
+            Label {
+                Layout.fillWidth: true
+                text: P.programWords(serviceRow.service)
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+                elide: Text.ElideRight
+            }
+            Label {
+                visible: text !== ""
+                text: P.runningWords(serviceRow.service, panel.now)
+                color: Theme.t3
+                font.pixelSize: Theme.px(12)
+            }
+        }
+        Small { visible: serviceRow.service.threadId !== null; text: "Started by a chat" }
+        Small { visible: serviceRow.service.neverShare; text: "Never shared: it is on the never-share list." }
+        PanelButton {
+            visible: !serviceRow.service.neverShare && serviceRow.share === undefined
+            text: "Share"
+            outlined: true
+            enabled: panel.list !== null && panel.list.address !== null
+            onClicked: panel.session.shareService(serviceRow.service.port)
+        }
+        SharedRow {
+            visible: !serviceRow.service.neverShare && serviceRow.share !== undefined
+            share: serviceRow.share === undefined ? ({ id: "", kind: "service", automatic: false, openedBy: [] }) : serviceRow.share
+        }
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; implicitHeight: 1; color: Theme.l1 }
+    }
+
+    ColumnLayout {
+        width: panel.availableWidth
+        spacing: 0
+
+        Label {
+            visible: panel.list === null
+            Layout.fillWidth: true
+            Layout.margins: 16
+            text: panel.problem !== "" ? panel.problem : "Looking at the ports…"
+            color: Theme.t3
+            font.pixelSize: Theme.px(13)
+            wrapMode: Text.Wrap
+        }
+        ColumnLayout {
+            visible: panel.list !== null
+            Layout.fillWidth: true
+            spacing: 0
+            Small {
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 8
+                Layout.bottomMargin: 8
+                text: panel.list === null ? "" : P.addressNote(panel.list)
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
+            Label {
+                visible: panel.said !== null
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 8
+                text: panel.said === null ? "" : panel.said.text
+                color: panel.said !== null && panel.said.failed ? Theme.bad : Theme.t3
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.Wrap
+            }
+            Heading { text: "Started by your chats, or shared" }
+            Label {
+                visible: panel.groups.ours.length === 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 4
+                text: "No chat has started a service, and nothing is shared."
+                color: Theme.t3
+                font.pixelSize: Theme.px(13)
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: panel.groups.ours
+                delegate: ServiceRow {
+                    required property var modelData
+                    service: modelData
+                }
+            }
+            PanelButton {
+                visible: panel.groups.others.length > 0
+                Layout.leftMargin: 10
+                Layout.topMargin: 10
+                text: (panel.showOthers ? "▾ " : "▸ ") + "Other services on this machine (" + panel.groups.others.length + ")"
+                Accessible.checked: panel.showOthers
+                onClicked: panel.showOthers = !panel.showOthers
+            }
+            Repeater {
+                model: panel.showOthers ? panel.groups.others : []
+                delegate: ServiceRow {
+                    required property var modelData
+                    service: modelData
+                }
+            }
+            Heading { visible: panel.groups.pages.length > 0; text: "Pages" }
+            Repeater {
+                model: panel.groups.pages
+                delegate: ColumnLayout {
+                    id: pageRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 8
+                    spacing: 4
+                    Accessible.name: modelData.path === null ? "Page" : modelData.path
+                    Label {
+                        Layout.fillWidth: true
+                        text: pageRow.modelData.path === null ? "" : pageRow.modelData.path
+                        color: Theme.t1
+                        font.pixelSize: Theme.px(13)
+                        elide: Text.ElideMiddle
+                    }
+                    SharedRow { share: pageRow.modelData }
+                    Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; implicitHeight: 1; color: Theme.l1 }
+                }
+            }
+            Item { implicitHeight: 12 }
+        }
+    }
+}
