@@ -18,6 +18,23 @@ Rectangle {
     signal openThread(string id)
     /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threads)
+    /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
+    property string chatFolder: ""
+
+    // A `#section` link: the transcript lets go of the end and brings that heading to the top.
+    function reveal(item, y) {
+        transcript.follow = false
+        const top = item.mapToItem(transcript.contentItem, 0, y).y - 8
+        transcript.contentY = Math.max(transcript.originY,
+            Math.min(top, transcript.originY + transcript.contentHeight - transcript.height))
+    }
+    // What a link that cannot open says, at the foot of the transcript for five seconds (the web's notice).
+    property string linkSaid: ""
+    function say(text) {
+        linkSaid = text
+        linkSaidFor.restart()
+    }
+    Timer { id: linkSaidFor; interval: 5000; onTriggered: view.linkSaid = "" }
 
     radius: Theme.radius(10)
     color: Theme.panel
@@ -439,6 +456,31 @@ Rectangle {
                 flickable: transcript
                 onMoved: (up) => { if (up) transcript.follow = false }
                 onSettled: transcript.follow = transcript.atYEnd
+            }
+            // Why a link did not open (`view.say`), over the foot of the transcript.
+            Rectangle {
+                parent: transcript
+                z: 11
+                visible: view.linkSaid !== ""
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 12
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(linkSaidText.implicitWidth + 24, parent.width - 32)
+                height: linkSaidText.implicitHeight + 16
+                radius: Theme.radius(8)
+                color: Theme.card
+                border.color: Theme.l2
+                Label {
+                    id: linkSaidText
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    text: view.linkSaid
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(13)
+                    wrapMode: Text.Wrap
+                }
             }
             header: Item {
                 width: ListView.view.width
@@ -1076,8 +1118,11 @@ Rectangle {
                         id: wordsWidth
                         visible: false
                         text: r.sent.text
-                        textFormat: Text.PlainText
-                        font: words.font
+                        textFormat: Text.MarkdownText
+                        font.family: words.fontFamily
+                        font.pixelSize: words.fontSize
+                        font.italic: words.italic
+                        font.weight: words.weight
                     }
                     ColumnLayout {
                         id: bubbleColumn
@@ -1087,22 +1132,24 @@ Rectangle {
                         anchors.leftMargin: r.padLeft
                         anchors.rightMargin: r.padRight
                         spacing: 6
-                        TextEdit {
+                        // Your words as Markdown, as the web's bubble shows them, their links as a reply's.
+                        MarkdownText {
                             id: words
                             Layout.fillWidth: true
                             visible: r.sent.text !== ""
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: Text.Wrap
-                            textFormat: TextEdit.PlainText
-                            text: r.sent.text
+                            markdown: r.sent.text
+                            knownIds: view.knownIds
+                            folder: view.chatFolder
+                            session: view.session
                             color: r.filled ? "#ffffff" : r.turn === "quote" ? Theme.t2 : Theme.t1
-                            font.family: r.turn === "quote" ? Theme.style.prose : r.turn === "prompt" ? Theme.mono
+                            fontFamily: r.turn === "quote" ? Theme.style.prose : r.turn === "prompt" ? Theme.mono
                                 : Qt.application.font.family
-                            font.italic: r.turn === "quote"
-                            font.weight: r.turn === "rule" ? 550 : Font.Normal
-                            font.pixelSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.body
-                            selectionColor: Theme.accentFill
+                            italic: r.turn === "quote"
+                            weight: r.turn === "rule" ? 550 : Font.Normal
+                            fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.body
+                            onOpenThread: (id) => view.openThread(id)
+                            onAnchorAt: (item, y) => view.reveal(item, y)
+                            onSaid: (text) => view.say(text)
                         }
                         Flow {
                             Layout.fillWidth: true
@@ -1223,25 +1270,21 @@ Rectangle {
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
-            TextEdit {
+            // The reply's words as Markdown, its code blocks with Copy and colours, its links as the web's.
+            MarkdownText {
                 Layout.fillWidth: true
                 visible: r.row.markdown !== ""
-                readOnly: true
-                selectByMouse: true
-                wrapMode: Text.Wrap
-                textFormat: TextEdit.MarkdownText
-                // A thread's id in the reply opens that thread in Workbench; any other link, in the browser.
-                text: T.linkThreadIds(r.row.markdown, view.knownIds)
-                onLinkActivated: (link) => {
-                    const thread = T.threadOfLink(link)
-                    if (thread !== "") view.openThread(thread)
-                    else Qt.openUrlExternally(link)
-                }
+                markdown: r.row.markdown
+                knownIds: view.knownIds
+                folder: view.chatFolder
+                session: view.session
                 color: Theme.t1
                 // The agent's prose in the style's face and size (Paper's serif reading column).
-                font.family: Theme.style.prose === "serif" ? "serif" : Qt.application.font.family
-                font.pixelSize: Theme.style.proseSize
-                selectionColor: Theme.accentFill
+                fontFamily: Theme.style.prose === "serif" ? "serif" : Qt.application.font.family
+                fontSize: Theme.style.proseSize
+                onOpenThread: (id) => view.openThread(id)
+                onAnchorAt: (item, y) => view.reveal(item, y)
+                onSaid: (text) => view.say(text)
             }
             // Each call by index (a Repeater's `modelData` would turn the call's nested arrays into Qt lists).
             Repeater {
@@ -1437,17 +1480,18 @@ Rectangle {
                     font.pixelSize: Theme.px(12)
                 }
             }
-            TextEdit {
+            MarkdownText {
                 Layout.fillWidth: true
                 visible: !r.job && r.row.body !== "" && (!r.row.folds || r.open)
-                readOnly: true
-                selectByMouse: true
-                wrapMode: Text.Wrap
-                textFormat: TextEdit.MarkdownText
-                text: r.job ? "" : r.row.body
+                markdown: r.job ? "" : r.row.body
+                knownIds: view.knownIds
+                folder: view.chatFolder
+                session: view.session
                 color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                selectionColor: Theme.accentFill
+                fontSize: Theme.px(13)
+                onOpenThread: (id) => view.openThread(id)
+                onAnchorAt: (item, y) => view.reveal(item, y)
+                onSaid: (text) => view.say(text)
             }
             Rectangle {
                 Layout.fillWidth: true

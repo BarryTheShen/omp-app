@@ -176,6 +176,9 @@ dbus-run-session -- bash -c '
   xdotool mousemove 700 400
   xdotool key alt+o
   sleep 2
+  # Up past the newest reply (step 30 reads it), to the tools turn.
+  for _ in $(seq 1 8); do xdotool click 4; done
+  sleep 2
   shot 6b-tool-cards-open
   for _ in $(seq 1 6); do xdotool click 4; done
   sleep 2
@@ -462,6 +465,30 @@ dbus-run-session -- bash -c '
   shot 29g-deleted
   xdotool mousemove 60 121 click 1
   sleep 1
+  # A reply as the web shows it (the long chat ends with it): your words as Markdown, its code in the code colours
+  # with Copy over a block under the pointer; a file link opens the file beside the chat (Markdown as Markdown, a
+  # picture as itself); a link out of the chat folder says why it does not open; the link at its foot goes back up to
+  # its heading.
+  timeout 10 omp-desktop "omp-app://chat/$chat?server=$origin" >>/out/app.log 2>&1
+  sleep 6
+  shot 30a-links-reply
+  xdotool mousemove 500 400
+  sleep 1
+  shot 30b-code-hover
+  xdotool mousemove 290 635 click 1
+  sleep 3
+  shot 30c-file-markdown
+  xdotool mousemove 290 653 click 1
+  sleep 3
+  shot 30d-file-picture
+  xdotool mousemove 1130 30 click 1
+  sleep 1
+  xdotool mousemove 290 671 click 1
+  sleep 1
+  shot 30e-outside-said
+  xdotool mousemove 290 689 click 1
+  sleep 2
+  shot 30f-anchor-up
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1

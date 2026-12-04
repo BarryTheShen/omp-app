@@ -23,6 +23,9 @@ fn main() {
         QmlFile::from("qml/SmoothScroll.qml"),
         QmlFile::from("qml/ComposerMenu.qml"),
         QmlFile::from("qml/ChatListRow.qml"),
+        QmlFile::from("qml/CodeBlock.qml"),
+        QmlFile::from("qml/FileViewer.qml"),
+        QmlFile::from("qml/MarkdownText.qml"),
         QmlFile::from("qml/asks.mjs"),
         QmlFile::from("qml/threads.mjs"),
         QmlFile::from("qml/meaning.mjs"),
@@ -36,16 +39,20 @@ fn main() {
         QmlFile::from("qml/scroll.mjs"),
         QmlFile::from("qml/triggers.mjs"),
         QmlFile::from("qml/chatlist.mjs"),
+        QmlFile::from("qml/links.mjs"),
+        QmlFile::from("qml/segments.mjs"),
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
         QmlFile::from("qml/Windows.qml").singleton(true),
     ]))
     // Agent access's tray icon, beside the QML that names it (`qml/Windows.qml`).
     .qrc_resources(["qml/icons/access-on.png"])
-    .files(["src/session.rs", "src/clipboard.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
+    // Links in Markdown text in the theme's accent (`src/palette.rs`).
+    .cpp_file("cpp/palette.cpp")
     .build();
 }

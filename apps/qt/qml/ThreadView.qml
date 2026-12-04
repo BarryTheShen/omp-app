@@ -481,23 +481,23 @@ FocusScope {
                                 color: Theme.t3
                                 font.pixelSize: Theme.px(11)
                             }
-                            TextEdit {
+                            // The text as Markdown, its links as a reply's (a thread's id opens that thread here).
+                            MarkdownText {
                                 Layout.fillWidth: true
                                 visible: (entryItem.entry.text ?? "") !== ""
-                                readOnly: true
-                                selectByMouse: true
-                                wrapMode: Text.Wrap
-                                textFormat: TextEdit.MarkdownText
-                                // A thread's id in the text opens that thread here.
-                                text: T.linkThreadIds(entryItem.entry.text ?? "", view.bench.knownIds)
+                                markdown: entryItem.entry.text ?? ""
+                                knownIds: view.bench.knownIds
+                                folder: view.bench.folder
+                                session: view.bench.session
                                 color: Theme.t1
-                                font.pixelSize: Theme.px(13)
-                                selectionColor: Theme.accentFill
-                                onLinkActivated: (link) => {
-                                    const thread = T.threadOfLink(link)
-                                    if (thread !== "") view.bench.openThread(thread)
-                                    else Qt.openUrlExternally(link)
+                                fontSize: Theme.px(13)
+                                onOpenThread: (id) => view.bench.openThread(id)
+                                onAnchorAt: (item, y) => {
+                                    const top = item.mapToItem(timeline.contentItem, 0, y).y - 8
+                                    timeline.contentY = Math.max(timeline.originY,
+                                        Math.min(top, timeline.originY + timeline.contentHeight - timeline.height))
                                 }
+                                onSaid: (text) => view.bench.said(text)
                             }
                             Repeater {
                                 model: entryItem.entry.images ?? []

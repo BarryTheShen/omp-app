@@ -34,6 +34,10 @@ pub mod qobject {
         #[qproperty(QString, chat_list, cxx_name = "chatList")]
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
+        /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
+        /// folder, path, name, viewer: "text"|"markdown"|"image"|"other", size, text?, runs?, from?, image?, cut?,
+        /// error?}`; empty when none is open.
+        #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -262,6 +266,39 @@ pub mod qobject {
         #[cxx_name = "chatDeleted"]
         fn chat_deleted(self: Pin<&mut Session>, id: QString);
 
+        /// Opens a file of a chat's folder in the viewer (`viewedFile`), read over the app's connection.
+        #[qinvokable]
+        #[cxx_name = "openFile"]
+        fn open_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// Closes the viewer.
+        #[qinvokable]
+        #[cxx_name = "closeFile"]
+        fn close_file(self: Pin<&mut Session>);
+
+        /// Saves the viewed file on this computer (whole, up to 100 MiB) and opens it with the system's app
+        /// (`openExternally`).
+        #[qinvokable]
+        #[cxx_name = "openFileWithSystem"]
+        fn open_file_with_system(self: Pin<&mut Session>);
+
+        /// A file saved on this computer, for the system's app to open (a `file://` address).
+        #[qsignal]
+        #[cxx_name = "openExternally"]
+        fn open_externally(self: Pin<&mut Session>, url: QString);
+
+        /// Code's colours (`omp_core::highlight`): `[[colour, text], …]` as JSON, the colour a `syn-*` name or "" for
+        /// the text's own; empty when the language is not known.
+        #[qinvokable]
+        #[cxx_name = "highlightCode"]
+        fn highlight_code(self: &Session, code: &QString, language: &QString) -> QString;
+
+        /// The colour links in Markdown text are drawn in (the theme's accent): Qt's Markdown importer takes it from
+        /// the application palette (`src/palette.rs`).
+        #[qinvokable]
+        #[cxx_name = "setLinkColour"]
+        fn set_link_colour(self: &Session, colour: &QString);
+
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
         #[cxx_name = "readThinkingLevels"]
@@ -473,7 +510,9 @@ use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
+use omp_core::files;
 use omp_core::follow::{self, Followed, Leaf};
+use omp_core::highlight;
 use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
 use omp_core::keystore::{self, SavedServer};
 use omp_core::local::{self, LocalServer};
@@ -676,10 +715,13 @@ pub struct SessionRust {
     commands: QString,
     found_files: QString,
     queue: QString,
+    viewed_file: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
     chat_generation: Arc<AtomicU64>,
+    /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
+    file_generation: Arc<AtomicU64>,
     shared: Arc<Shared>,
 }
 
@@ -1843,6 +1885,96 @@ impl qobject::Session {
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         });
+    }
+
+    pub fn open_file(mut self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let (folder, path) = (folder.to_string(), path.to_string());
+        let opened = Arc::clone(&self.rust().file_generation);
+        let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;
+        let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+        let place = json!({ "folder": folder, "path": path, "name": name });
+        let shown = |mut place: Value, fields: Value| {
+            if let (Some(place), Value::Object(fields)) = (place.as_object_mut(), fields) {
+                place.extend(fields);
+            }
+            QString::from(place.to_string().as_str())
+        };
+        self.as_mut().set_viewed_file(shown(place.clone(), json!({ "state": "reading" })));
+        let Some(connection) = self.rust().shared.connection() else {
+            let failed = json!({ "state": "failed", "error": "the app's server is not connected" });
+            self.as_mut().set_viewed_file(shown(place, failed));
+            return;
+        };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let cache = files::cache_dir();
+            let read = files::view(&folder, &path, cache.as_deref(), |method, args| {
+                let connection = Arc::clone(&connection);
+                async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
+            })
+            .await;
+            let fields = match read {
+                Ok(Value::Object(mut fields)) => {
+                    fields.insert("state".into(), json!("shown"));
+                    Value::Object(fields)
+                }
+                Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
+                Err(why) => json!({ "state": "failed", "error": why }),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                if opened.load(Ordering::SeqCst) == mine {
+                    session.set_viewed_file(shown(place, fields));
+                }
+            });
+        });
+    }
+
+    pub fn close_file(self: Pin<&mut Self>) {
+        self.rust().file_generation.fetch_add(1, Ordering::SeqCst);
+        self.set_viewed_file(QString::default());
+    }
+
+    pub fn open_file_with_system(self: Pin<&mut Self>) {
+        let Ok(mut viewed) = serde_json::from_str::<Value>(&self.viewed_file().to_string()) else { return };
+        let (Some(folder), Some(path)) =
+            (viewed["folder"].as_str().map(str::to_owned), viewed["path"].as_str().map(str::to_owned))
+        else {
+            return;
+        };
+        let opened = Arc::clone(&self.rust().file_generation);
+        let mine = opened.load(Ordering::SeqCst);
+        let (Some(connection), Some(cache)) = (self.rust().shared.connection(), files::cache_dir()) else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let saved = files::save(&folder, &path, &cache, |method, args| {
+                let connection = Arc::clone(&connection);
+                async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
+            })
+            .await;
+            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                if opened.load(Ordering::SeqCst) != mine {
+                    return;
+                }
+                match saved {
+                    Ok(url) => session.open_externally(QString::from(url.as_str())),
+                    Err(why) => {
+                        viewed["saveProblem"] = json!(format!("Could not open it with the system's app: {why}."));
+                        session.as_mut().set_viewed_file(QString::from(viewed.to_string().as_str()));
+                    }
+                }
+            });
+        });
+    }
+
+    pub fn set_link_colour(&self, colour: &QString) {
+        crate::palette::ffi::set_link_colour(&colour.to_string());
+    }
+
+    pub fn highlight_code(&self, code: &QString, language: &QString) -> QString {
+        match highlight::highlight(&code.to_string(), &language.to_string()) {
+            Some(runs) => QString::from(files::runs_json(&runs).to_string().as_str()),
+            None => QString::default(),
+        }
     }
 
     /// Stars (or hides) a model, or takes it back: shown at once, saved on the server, undone when the server refuses.

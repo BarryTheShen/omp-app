@@ -1,0 +1,138 @@
+//! A linked file read for the viewer (`files.rs`): which viewer, how it is read, what is kept.
+
+use std::cell::RefCell;
+
+use omp_core::files::{choose, decode_text, keep, language_of, read_length, read_start, Chunk, Choice, Viewer};
+
+const MIB: u64 = 1024 * 1024;
+
+#[test]
+fn the_viewer_is_the_web_ones_read_only() {
+    let shown = |viewer| Choice { viewer, sniff: false };
+    assert_eq!(choose("text/markdown; charset=utf-8", 10), shown(Viewer::Markdown));
+    assert_eq!(choose("text/x-rust", 10), shown(Viewer::Text));
+    assert_eq!(choose("application/json", 10), shown(Viewer::Text));
+    assert_eq!(choose("text/html", 10), shown(Viewer::Text));
+    assert_eq!(choose("image/png", 10), shown(Viewer::Image));
+    // Too big to show, or a kind this viewer does not show: the system's app.
+    assert_eq!(choose("text/plain", 21 * MIB), shown(Viewer::Other));
+    assert_eq!(choose("image/png", 51 * MIB), shown(Viewer::Other));
+    assert_eq!(choose("application/pdf", 10), shown(Viewer::Other));
+    assert_eq!(choose("video/mp4", 10), shown(Viewer::Other));
+    // Unknown: tried as text up to 2 MiB.
+    assert_eq!(choose("application/octet-stream", 10), Choice { viewer: Viewer::Text, sniff: true });
+    assert_eq!(choose("application/octet-stream", 3 * MIB), shown(Viewer::Other));
+    assert_eq!(read_length(shown(Viewer::Text), 7 * MIB), 2 * MIB);
+    assert_eq!(read_length(shown(Viewer::Image), 7 * MIB), 7 * MIB);
+}
+
+#[test]
+fn text_cut_at_the_read_limit_loses_only_its_cut_character() {
+    let bytes = "aé".as_bytes();
+    assert_eq!(decode_text(&bytes[..2], false).as_deref(), Some("a"));
+    assert_eq!(decode_text(&bytes[..2], true), None);
+    assert_eq!(decode_text(&[0xff, b'a'], false), None);
+}
+
+fn chunk(bytes: &[u8], size: u64, modified_ms: f64) -> Chunk {
+    Chunk { bytes: bytes.to_vec(), size, modified_ms }
+}
+
+#[tokio::test]
+async fn chunks_join_and_a_change_mid_read_starts_over() {
+    let file = vec![7u8; 1_200_000];
+    let calls = RefCell::new(Vec::new());
+    // The file's time changes after the first chunk of the first attempt.
+    let (bytes, size) = read_start(file.len() as u64, |offset, length| {
+        calls.borrow_mut().push((offset, length));
+        let time = if calls.borrow().len() == 1 { 1.0 } else { 2.0 };
+        let piece = file[offset as usize..(offset + length) as usize].to_vec();
+        async move { Ok(chunk(&piece, 1_200_000, time)) }
+    })
+    .await
+    .unwrap();
+    assert_eq!((bytes.len(), size), (1_200_000, 1_200_000));
+    assert_eq!(
+        *calls.borrow(),
+        vec![(0, 524_288), (524_288, 524_288), (0, 524_288), (524_288, 524_288), (1_048_576, 151_424)]
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_never_holds_still_fails_and_a_shortened_one_ends() {
+    let mut time = 0.0;
+    let failed = read_start(2 * MIB, |_, length| {
+        time += 1.0;
+        let piece = vec![0u8; length as usize];
+        let at = time;
+        async move { Ok(chunk(&piece, 2 * MIB, at)) }
+    })
+    .await;
+    assert_eq!(failed, Err("it kept changing while it was read".to_owned()));
+    let (bytes, _) = read_start(10, |offset, _| async move {
+        Ok(chunk(if offset == 0 { b"abcd" } else { b"" }, 10, 1.0))
+    })
+    .await
+    .unwrap();
+    assert_eq!(bytes, b"abcd");
+}
+
+#[test]
+fn kept_under_its_own_name_and_its_language_from_its_name() {
+    let dir = std::env::temp_dir().join(format!("omp-files-test-{}", std::process::id()));
+    let kept = keep(&dir, "/work", "docs/report.pdf", b"%PDF").unwrap();
+    assert_eq!(kept.file_name().unwrap(), "report.pdf");
+    assert_eq!(std::fs::read(&kept).unwrap(), b"%PDF");
+    assert_ne!(keep(&dir, "/other", "docs/report.pdf", b"x").unwrap(), kept);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(language_of("src/app.ts"), "ts");
+    assert_eq!(language_of("Dockerfile"), "Dockerfile");
+    assert_eq!(language_of(".bashrc"), ".bashrc");
+}
+
+/// The files port of a folder holding these files (path, media type, bytes).
+fn port(files: &'static [(&'static str, &'static str, &'static [u8])]) -> impl Fn(&'static str, serde_json::Value) -> std::future::Ready<Result<serde_json::Value, String>> {
+    use base64::Engine;
+    move |method, args| {
+        let path = args["path"].as_str().unwrap().to_owned();
+        let Some((_, media, bytes)) = files.iter().find(|(name, _, _)| *name == path) else {
+            return std::future::ready(Err("not found".to_owned()));
+        };
+        std::future::ready(Ok(match method {
+            "stat" => serde_json::json!({ "kind": "file", "size": bytes.len(), "modifiedMs": 1.0, "hash": null, "mediaType": media }),
+            _ => {
+                let offset = args["offset"].as_u64().unwrap() as usize;
+                let end = (offset + args["length"].as_u64().unwrap() as usize).min(bytes.len());
+                serde_json::json!({ "bytes": base64::engine::general_purpose::STANDARD.encode(&bytes[offset..end]), "size": bytes.len(), "modifiedMs": 1.0 })
+            }
+        }))
+    }
+}
+
+#[tokio::test]
+async fn a_linked_file_is_shown_as_its_kind() {
+    use omp_core::files::view;
+    let call = port(&[
+        ("docs/guide.md", "text/markdown", b"# Guide\n[next](next.md)"),
+        ("src/app.ts", "text/typescript", b"const a = 1;"),
+        ("blob.bin", "application/octet-stream", &[0xff, 0x00]),
+        ("paper.pdf", "application/pdf", b"%PDF"),
+        ("logo.png", "image/png", b"\x89PNG"),
+    ]);
+    let guide = view("/work", "docs/guide.md", None, &call).await.unwrap();
+    assert_eq!(guide["viewer"], "markdown");
+    assert_eq!(guide["from"], "docs");
+    assert_eq!(guide["text"], "# Guide\n[next](next.md)");
+    let code = view("/work", "src/app.ts", None, &call).await.unwrap();
+    assert_eq!(code["viewer"], "text");
+    assert_eq!(code["runs"][0], serde_json::json!(["keyword", "const"]));
+    assert_eq!(view("/work", "blob.bin", None, &call).await.unwrap()["viewer"], "other");
+    assert_eq!(view("/work", "paper.pdf", None, &call).await.unwrap()["viewer"], "other");
+    let dir = std::env::temp_dir().join(format!("omp-view-test-{}", std::process::id()));
+    let logo = view("/work", "logo.png", Some(&dir), &call).await.unwrap();
+    assert!(logo["image"].as_str().unwrap().starts_with("file:///") && logo["image"].as_str().unwrap().ends_with("/logo.png"));
+    let saved = omp_core::files::save("/work", "paper.pdf", &dir, &call).await.unwrap();
+    assert!(saved.ends_with("/paper.pdf"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(view("/work", "gone.md", None, &call).await, Err("not found".to_owned()));
+}

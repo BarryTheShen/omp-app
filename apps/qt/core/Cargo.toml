@@ -14,6 +14,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Code's colours in replies (`highlight.rs`): Sublime grammars, with bat's extra ones.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-onig"] }
+two-face = "0.5"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }

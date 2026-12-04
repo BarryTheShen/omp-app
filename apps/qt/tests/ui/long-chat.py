@@ -92,3 +92,15 @@ opened = ('<host-context host="vscode" kind="file" title="app.ts" uri="src/app.t
           '<selection>\nconst a = 1;\n</selection>\n</host-context>')
 message("user", [{"type": "text", "text": f"{words} last: sum it up\n\n{mentioned}\n\n{opened}"}])
 message("assistant", [{"type": "text", "text": "Summed up."}], stopReason="stop")
+# The newest turn: your words as Markdown, and a reply taller than the window with a heading at its top, code blocks
+# (their colours and Copy), links to two files of the folder (a picture the scenario puts there) and one outside it,
+# and at its foot a link back up to the heading.
+message("user", [{"type": "text", "text": f"{words} links: show **the links**"}])
+code = "\n".join(f'export const value{n}: number = add({n}, "two"); // line {n}' for n in range(1, 61))
+links = (
+    "## Notes\n\nThe checks of the app, as code:\n\n"
+    f"```ts\n{code}\n```\n\n"
+    "```bash\nls -la # list the folder\n```\n\n"
+    "[README.md](README.md)\n\n[qt-picture.png](qt-picture.png)\n\n[A secret](../../etc/passwd)\n\n[Back to the notes](#notes)"
+)
+message("assistant", [{"type": "text", "text": links}], stopReason="stop")

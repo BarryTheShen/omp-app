@@ -1,0 +1,256 @@
+//! A file a reply links to (#8), read through the app's server (`A1.workspaceFiles`) and shown in the app's viewer, as
+//! the web app's file links open its viewer (`links/LinkEngine.tsx`). Read-only here: which viewer is the web's choice
+//! (`panels/files/viewer.ts`) without editing, PDF, audio and video, which the Files panel (#10) brings; HTML shows as
+//! its source. A file this viewer cannot show is saved on this computer and opened with the system's app.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use serde_json::{json, Value};
+
+const MIB: u64 = 1024 * 1024;
+/// Text read at first: the first 2 MiB (the web's editable size); the rest is the system's app's.
+pub const TEXT_READ_BYTES: u64 = 2 * MIB;
+/// Text past this is not shown at all (the web's read-only limit).
+pub const TEXT_VIEW_BYTES: u64 = 20 * MIB;
+pub const IMAGE_BYTES: u64 = 50 * MIB;
+pub const HTML_BYTES: u64 = 5 * MIB;
+/// The largest file saved for the system's app (the web's media limit).
+pub const SAVE_BYTES: u64 = 100 * MIB;
+/// One read: the port's largest chunk.
+pub const CHUNK_BYTES: u64 = 512 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Viewer {
+    Text,
+    Markdown,
+    Image,
+    /// Shown here as nothing: saved and opened with the system's app.
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub viewer: Viewer,
+    /// Of unknown type: shown as text only if it is UTF-8.
+    pub sniff: bool,
+}
+
+const TEXT_APPLICATION_TYPES: &[&str] =
+    &["application/json", "application/x-ndjson", "application/x-ipynb+json", "application/xml", "application/toml"];
+const IMAGE_TYPES: &[&str] = &[
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "image/bmp",
+    "image/x-icon",
+    "image/svg+xml",
+];
+
+/// Which viewer shows a file of this media type (as the server names it) and size.
+pub fn choose(media_type: &str, size: u64) -> Choice {
+    let kind = media_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let text = |viewer| Choice { viewer: if size <= TEXT_VIEW_BYTES { viewer } else { Viewer::Other }, sniff: false };
+    let other = Choice { viewer: Viewer::Other, sniff: false };
+    if kind == "text/markdown" {
+        text(Viewer::Markdown)
+    } else if kind == "text/html" {
+        if size <= HTML_BYTES { Choice { viewer: Viewer::Text, sniff: false } } else { other }
+    } else if kind.starts_with("text/") || TEXT_APPLICATION_TYPES.contains(&kind.as_str()) {
+        text(Viewer::Text)
+    } else if IMAGE_TYPES.contains(&kind.as_str()) {
+        if size <= IMAGE_BYTES { Choice { viewer: Viewer::Image, sniff: false } } else { other }
+    } else if kind == "application/pdf" || kind.starts_with("audio/") || kind.starts_with("video/") {
+        other
+    } else if size <= TEXT_READ_BYTES {
+        Choice { viewer: Viewer::Text, sniff: true }
+    } else {
+        other
+    }
+}
+
+/// How many bytes a viewer reads: text its first 2 MiB, a picture all of it, nothing for the system's app.
+pub fn read_length(choice: Choice, size: u64) -> u64 {
+    match choice.viewer {
+        Viewer::Text | Viewer::Markdown => size.min(TEXT_READ_BYTES),
+        Viewer::Image => size,
+        Viewer::Other => 0,
+    }
+}
+
+/// The text of bytes read from the start of a file: None when they are not UTF-8. When only the start was read, a
+/// character cut at the end is left off.
+pub fn decode_text(bytes: &[u8], whole: bool) -> Option<String> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(text.to_owned()),
+        Err(error) if !whole && error.error_len().is_none() => {
+            Some(std::str::from_utf8(&bytes[..error.valid_up_to()]).ok()?.to_owned())
+        }
+        Err(_) => None,
+    }
+}
+
+/// One chunk as the port returns it: its bytes, and the file's size and time when it was read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chunk {
+    pub bytes: Vec<u8>,
+    pub size: u64,
+    pub modified_ms: f64,
+}
+
+impl Chunk {
+    pub fn from_result(value: &Value) -> Result<Chunk, String> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(value["bytes"].as_str().ok_or("no bytes in the answer")?)
+            .map_err(|_| "the bytes were not base64".to_owned())?;
+        Ok(Chunk {
+            bytes,
+            size: value["size"].as_u64().ok_or("no size in the answer")?,
+            modified_ms: value["modifiedMs"].as_f64().ok_or("no time in the answer")?,
+        })
+    }
+}
+
+/// The read call's arguments for one chunk.
+pub fn read_args(folder: &str, path: &str, offset: u64, length: u64) -> Value {
+    json!({ "folder": folder, "path": path, "offset": offset, "length": length })
+}
+
+/// The first `length` bytes of a file, chunk by chunk (`read(offset, length)`), started over when the file changes
+/// between chunks (its size or time), at most three times. Returns the bytes and the file's size.
+pub async fn read_start<F, Fut>(length: u64, mut read: F) -> Result<(Vec<u8>, u64), String>
+where
+    F: FnMut(u64, u64) -> Fut,
+    Fut: Future<Output = Result<Chunk, String>>,
+{
+    'attempt: for _ in 0..3 {
+        let mut bytes = Vec::with_capacity(length.min(SAVE_BYTES) as usize);
+        let mut seen: Option<(u64, f64)> = None;
+        while (bytes.len() as u64) < length {
+            let offset = bytes.len() as u64;
+            let chunk = read(offset, (length - offset).min(CHUNK_BYTES)).await?;
+            match seen {
+                Some(was) if was != (chunk.size, chunk.modified_ms) => continue 'attempt,
+                _ => seen = Some((chunk.size, chunk.modified_ms)),
+            }
+            if chunk.bytes.is_empty() {
+                // The file got shorter than its size said: what was read is all there is.
+                return Ok((bytes, chunk.size));
+            }
+            bytes.extend_from_slice(&chunk.bytes);
+        }
+        return Ok((bytes, seen.map_or(0, |(size, _)| size)));
+    }
+    Err("it kept changing while it was read".to_owned())
+}
+
+/// Where files are kept for the viewer and the system's app: `$XDG_CACHE_HOME/omp-desktop/files`, else
+/// `~/.cache/omp-desktop/files`.
+pub fn cache_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+    Some(base.join("omp-desktop").join("files"))
+}
+
+/// Keeps a file's bytes under `dir`, in a folder of its own named for the file's place, under the file's own name (so
+/// the system's app shows that name): `<dir>/<folder-and-path hash>/<name>`.
+pub fn keep(dir: &Path, folder: &str, path: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    (folder, path).hash(&mut hasher);
+    let name = path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("file");
+    let place = dir.join(format!("{:016x}", hasher.finish()));
+    std::fs::create_dir_all(&place)?;
+    let file = place.join(name);
+    std::fs::write(&file, bytes)?;
+    Ok(file)
+}
+
+/// The language a file's code is in, for its colours: its extension, or its name for the ones without one.
+pub fn language_of(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => extension.to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+/// A kept file's `file://` address, for the viewer's picture and the system's app.
+pub fn file_url(path: &Path) -> Option<String> {
+    url::Url::from_file_path(path).ok().map(String::from)
+}
+
+/// Code's colour runs as the window takes them: `[[colour, text], …]`, the colour a `syn-*` name or "" for the text's own.
+pub fn runs_json(runs: &[(Option<crate::highlight::Syn>, String)]) -> Value {
+    Value::Array(runs.iter().map(|(syn, text)| json!([syn.map_or("", |syn| syn.name()), text])).collect())
+}
+
+/// The port the files are read through.
+pub const WORKSPACE_FILES: &str = "A1.workspaceFiles";
+
+/// What the viewer shows of a file of `folder` at `path`, read with `call(method, args)` (the files port): the fields
+/// of `viewedFile` past its place (`viewer`, `size`, and `text`, `runs`, `from`, `cut` or `image`). A picture is kept
+/// under `cache` for the window to draw.
+pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, call: C) -> Result<Value, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let stat = call("stat", json!({ "folder": folder, "path": path })).await?;
+    if stat["kind"] == "directory" {
+        return Err("it is a folder, not a file".to_owned());
+    }
+    let size = stat["size"].as_u64().unwrap_or(0);
+    let choice = choose(stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
+    let (bytes, _) = read_start(read_length(choice, size), |offset, length| {
+        let read = call("read", read_args(folder, path, offset, length));
+        async move { Chunk::from_result(&read.await?) }
+    })
+    .await?;
+    let other = || json!({ "viewer": "other", "size": size });
+    Ok(match choice.viewer {
+        Viewer::Text | Viewer::Markdown => {
+            let Some(text) = decode_text(&bytes, bytes.len() as u64 >= size) else { return Ok(other()) };
+            let cut = (bytes.len() as u64) < size;
+            if choice.viewer == Viewer::Markdown {
+                let from = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                json!({ "viewer": "markdown", "size": size, "text": text, "from": from, "cut": cut })
+            } else {
+                let runs = crate::highlight::highlight(&text, &language_of(path)).map(|runs| runs_json(&runs));
+                json!({ "viewer": "text", "size": size, "text": text, "runs": runs, "cut": cut })
+            }
+        }
+        Viewer::Image => {
+            let kept = cache
+                .ok_or("this computer has no folder to keep it in")
+                .and_then(|dir| keep(dir, folder, path, &bytes).map_err(|_| "it could not be kept on this computer"))?;
+            json!({ "viewer": "image", "size": size, "image": file_url(&kept) })
+        }
+        Viewer::Other => other(),
+    })
+}
+
+/// The whole file, kept under `cache` for the system's app: its `file://` address. Files past 100 MiB are not.
+pub async fn save<C, Fut>(folder: &str, path: &str, cache: &Path, call: C) -> Result<String, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let stat = call("stat", json!({ "folder": folder, "path": path })).await?;
+    let size = stat["size"].as_u64().unwrap_or(0);
+    if size > SAVE_BYTES {
+        return Err("it is over 100 MiB".to_owned());
+    }
+    let (bytes, _) = read_start(size, |offset, length| {
+        let read = call("read", read_args(folder, path, offset, length));
+        async move { Chunk::from_result(&read.await?) }
+    })
+    .await?;
+    let kept = keep(cache, folder, path, &bytes).map_err(|_| "it could not be kept on this computer".to_owned())?;
+    file_url(&kept).ok_or_else(|| "it could not be kept on this computer".to_owned())
+}

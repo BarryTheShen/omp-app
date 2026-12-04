@@ -12,6 +12,10 @@ import "threads.mjs" as T
 FocusScope {
     id: wb
     required property var session
+    /** The chat's folder, which file links in threads open in. */
+    property string folder: ""
+    /** Why a link in a thread did not open: the window says it. */
+    signal said(string text)
 
     /** The chat you are in: the Workbench is its. */
     readonly property string here: session.chatId

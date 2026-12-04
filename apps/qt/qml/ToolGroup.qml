@@ -78,21 +78,19 @@ Rectangle {
         }
     }
 
-    // The model's words before a call (`tv-group-lead`): Markdown, in the muted ink.
+    // The model's words before a call (`tv-group-lead`): Markdown, in the muted ink, its links as a reply's.
     Component {
         id: leadIn
-        TextEdit {
-            topPadding: 2
-            leftPadding: 2
-            rightPadding: 2
-            readOnly: true
-            selectByMouse: true
-            wrapMode: TextEdit.Wrap
-            textFormat: TextEdit.MarkdownText
-            text: parent ? parent.entry.text : ""
+        MarkdownText {
+            markdown: parent ? parent.entry.text : ""
+            knownIds: group.holder ? group.holder.knownIds : null
+            folder: group.holder ? group.holder.chatFolder : ""
+            session: group.holder ? group.holder.session : null
             color: Theme.t2
-            font.pixelSize: Theme.px(13)
-            selectionColor: Theme.accentFill
+            fontSize: Theme.px(13)
+            onOpenThread: (id) => group.holder.openThread(id)
+            onAnchorAt: (item, y) => group.holder.reveal(item, y)
+            onSaid: (text) => group.holder.say(text)
         }
     }
 

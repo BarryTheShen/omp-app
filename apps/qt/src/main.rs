@@ -6,6 +6,7 @@
 
 mod access_hub;
 mod clipboard;
+mod palette;
 mod runtime;
 mod session;
 

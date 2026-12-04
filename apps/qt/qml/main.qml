@@ -42,7 +42,11 @@ ApplicationWindow {
 
     Session {
         id: session
-        Component.onCompleted: start()
+        // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
+        Component.onCompleted: {
+            setLinkColour(String(Theme.accent))
+            start()
+        }
         // Another launch of the app, or an `omp-app://` link: the window comes forward, and the chat the link names
         // opens once the server it names is the one connected (a link never brings a new server). A launch with
         // --new-window gets a window of its own.
@@ -67,6 +71,26 @@ ApplicationWindow {
         }
         // A window that shows the deleted chat moves on to a new chat.
         onChatDeleted: (id) => { if (session.chatId === id) session.newChat() }
+        // A file a link opened shows in the side panel; closed, the panel shown before it comes back.
+        onViewedFileChanged: {
+            if (session.viewedFile !== "") {
+                if (root.panel !== "file") root.panelBeforeFile = root.panel
+                root.panel = "file"
+            } else if (root.panel === "file") root.panel = root.panelBeforeFile
+        }
+        // A file saved for the system's app: the system opens it.
+        onOpenExternally: (url) => Qt.openUrlExternally(url)
+    }
+    // A theme or look change: links drawn from here on take its accent.
+    readonly property color linkColour: Theme.accent
+    onLinkColourChanged: session.setLinkColour(String(linkColour))
+    // The open chat's folder, which its file links open in: a chat running in another folder carries that folder in
+    // the list; any other is the launch folder's.
+    readonly property string chatFolder: {
+        for (const section of chatSections)
+            for (const row of section.rows)
+                if (row.id === session.chatId && row.folder) return row.folder
+        return session.folder
     }
     /** What a list action did: a problem stays until the next action; a notice for a moment (the web's 4 s). */
     property var listSaid: null
@@ -173,6 +197,8 @@ ApplicationWindow {
     }
     // The side panel shown ("workbench", "access"), or none; Workbench on Ctrl+Alt+B, as the web app's.
     property string panel: ""
+    // The panel a file's viewer took the place of (`session.viewedFile`).
+    property string panelBeforeFile: ""
     function togglePanel(name) {
         panel = panel === name ? "" : name
     }
@@ -630,16 +656,17 @@ ApplicationWindow {
             Layout.bottomMargin: 8
             Layout.rightMargin: 8
             session: root.appSession
+            chatFolder: root.chatFolder
             onOpenThread: (id) => {
                 root.panel = "workbench"
                 workbench.openThread(id)
             }
         }
 
-        // The side panel (Workbench, or Agent access), beside the chat.
+        // The side panel (Workbench, Agent access, or a file a link opened), beside the chat.
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: 360
+            Layout.preferredWidth: root.panel === "file" ? 560 : 360
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             visible: root.panel !== ""
@@ -649,10 +676,12 @@ ApplicationWindow {
             StackLayout {
                 anchors.fill: parent
                 anchors.margins: 1
-                currentIndex: root.panel === "access" ? 1 : 0
+                currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
+                    folder: root.chatFolder
+                    onSaid: (text) => chatView.say(text)
                 }
                 AccessPanel {
                     session: root.appSession
@@ -662,6 +691,15 @@ ApplicationWindow {
                         const row = root.chats.find((chat) => chat.id === threadId)
                         root.appSession.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
                     }
+                }
+                FileViewer {
+                    session: root.appSession
+                    knownIds: workbench.knownIds
+                    onOpenThread: (id) => {
+                        root.panel = "workbench"
+                        workbench.openThread(id)
+                    }
+                    onSaid: (text) => chatView.say(text)
                 }
             }
         }

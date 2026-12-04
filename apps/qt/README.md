@@ -48,7 +48,14 @@ The version given is the package's; the app compares it with a newer release's t
 - **The queue:** while omp works, Enter steers the reply and Ctrl+Enter queues the message behind it as a follow-up.
   The queued messages show above the box as Steer or Follow-up, each with ✎ to take it back into the box (Alt+Up takes
   the last one). Esc never stops omp; the Stop button does.
-- **Thread links:** a Workbench thread's id in a reply or a thread's text is a link that opens that thread.
+- **Replies and links:** replies, your own messages and threads' texts are Markdown; a code block shows in the theme's
+  code colours (Sublime grammars through syntect, with bat's extra ones: `core/src/highlight.rs`) with **Copy** while
+  the pointer is over it. A link does what the web app's does (`qml/links.mjs`): a Workbench thread's id opens that
+  thread; `#section` scrolls to that heading; a file of the chat's folder opens beside the chat, read over the app's
+  connection (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
+  system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
+  out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
+  theme's accent. The viewer is read-only: editing a file is the Files panel's.
 
 ## Checks
 
