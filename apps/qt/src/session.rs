@@ -55,6 +55,21 @@ pub mod qobject {
         #[qproperty(QString, job_detail, cxx_name = "jobDetail")]
         /// What Pause all chats or Resume all came to, as JSON `{text, failed}`; empty before either.
         #[qproperty(QString, pause_all_said, cxx_name = "pauseAllSaid")]
+        /// The open chat's numbers (`readUsage`), as JSON: `{usage: {stats, tokensPerSecond}}` or `{problem}`; empty
+        /// before a read.
+        #[qproperty(QString, chat_usage, cxx_name = "chatUsage")]
+        /// The chat's whole history in omp's statistics (`readWholeChat`), as JSON: `{file, chat: StatsChat | null}` or
+        /// `{file, problem}`; empty before a read.
+        #[qproperty(QString, whole_chat, cxx_name = "wholeChat")]
+        /// The accounts' usage limits, followed from connect time, as JSON: `{result: UsageLimitsResult}` or
+        /// `{problem}`; empty before the first read.
+        #[qproperty(QString, usage_limits, cxx_name = "usageLimits")]
+        /// The chat's part of its provider's 5-hour window and its budget (`readUsageParts`), as JSON: `{shares,
+        /// budget}` (`budget` a percent or null) or `{problem}`; empty before a read.
+        #[qproperty(QString, usage_parts, cxx_name = "usageParts")]
+        /// What the last change from the Usage panel came to, as JSON: `{what, chats?, problem?}` (`what`: "pause",
+        /// "budget" or "provider:<id>").
+        #[qproperty(QString, usage_said, cxx_name = "usageSaid")]
         /// The server's launch folder.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
@@ -371,6 +386,36 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "pauseAll"]
         fn pause_all(self: Pin<&mut Session>, paused: bool);
+
+        /// Reads the open chat's numbers (omp's `/session` figures and the last reply's speed) into `chatUsage`.
+        #[qinvokable]
+        #[cxx_name = "readUsage"]
+        fn read_usage(self: Pin<&mut Session>);
+
+        /// Reads a chat's whole history from omp's statistics (its session file) into `wholeChat`.
+        #[qinvokable]
+        #[cxx_name = "readWholeChat"]
+        fn read_whole_chat(self: Pin<&mut Session>, file: &QString);
+
+        /// Reads the chat's part of its provider's window and its budget into `usageParts`.
+        #[qinvokable]
+        #[cxx_name = "readUsageParts"]
+        fn read_usage_parts(self: Pin<&mut Session>);
+
+        /// Marks the chat to pause at this percent of its provider's 5-hour window; below 1 removes the mark.
+        #[qinvokable]
+        #[cxx_name = "setUsagePause"]
+        fn set_usage_pause(self: Pin<&mut Session>, percent: i32);
+
+        /// Gives the chat its own budget, a percent of its provider's 5-hour window; below 1 removes it.
+        #[qinvokable]
+        #[cxx_name = "setUsageBudget"]
+        fn set_usage_budget(self: Pin<&mut Session>, percent: i32);
+
+        /// Pauses (`paused`) or continues every running chat on a provider; what it came to in `usageSaid`.
+        #[qinvokable]
+        #[cxx_name = "pauseProvider"]
+        fn pause_provider(self: Pin<&mut Session>, provider: &QString, paused: bool);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -803,6 +848,11 @@ pub struct SessionRust {
     chat_jobs: QString,
     job_detail: QString,
     pause_all_said: QString,
+    chat_usage: QString,
+    whole_chat: QString,
+    usage_limits: QString,
+    usage_parts: QString,
+    usage_said: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -848,6 +898,8 @@ enum Change {
     AppUpdateProgress(String),
     ServerUpdates(String),
     ServerUpdateProgress(String),
+    /// The accounts' usage limits (JSON, `usageLimits`).
+    UsageLimits(String),
 }
 
 /// One change to the open chat's properties.
@@ -923,6 +975,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::ServerUpdateProgress(json) => {
                     session.as_mut().set_server_update_progress(QString::from(json.as_str()))
                 }
+                Change::UsageLimits(json) => session.as_mut().set_usage_limits(QString::from(json.as_str())),
             }
         }
     });
@@ -1092,6 +1145,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -2335,6 +2389,135 @@ impl qobject::Session {
         });
     }
 
+    /// Runs `work` for the open chat on the runtime and puts what it answers into one of the chat's properties (`set`),
+    /// unless another chat opened meanwhile.
+    fn chat_read<F, Fut>(self: Pin<&mut Self>, work: F, set: fn(Pin<&mut qobject::Session>, QString))
+    where
+        F: FnOnce(String, Arc<Connection>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Value> + Send + 'static,
+    {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let shown = work(thread_id, connection).await.to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                if chats.load(Ordering::SeqCst) == mine {
+                    set(session, QString::from(shown.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn read_usage(self: Pin<&mut Self>) {
+        self.chat_read(
+            |thread_id, connection| async move {
+                let (stats, state) = tokio::join!(
+                    models::request(&connection, &thread_id, "get_session_stats", json!({})),
+                    models::request(&connection, &thread_id, "get_state", json!({}))
+                );
+                match (stats, state) {
+                    (Ok(stats), Ok(state)) => {
+                        json!({ "usage": { "stats": stats, "tokensPerSecond": state["tokensPerSecond"] } })
+                    }
+                    (Err(error), _) | (_, Err(error)) => {
+                        json!({ "problem": format!("Could not read this chat's usage: {error}") })
+                    }
+                }
+            },
+            |session, shown| session.set_chat_usage(shown),
+        );
+    }
+
+    pub fn read_whole_chat(self: Pin<&mut Self>, file: &QString) {
+        let file = file.to_string();
+        if file.is_empty() {
+            return;
+        }
+        self.chat_read(
+            move |_, connection| async move {
+                match connection.call("A0.stats", "chat", json!({ "file": file })).await {
+                    Ok(answer) => json!({ "file": file, "chat": answer["chat"] }),
+                    Err(error) => json!({ "file": file, "problem": error.to_string() }),
+                }
+            },
+            |session, shown| session.set_whole_chat(shown),
+        );
+    }
+
+    pub fn read_usage_parts(self: Pin<&mut Self>) {
+        self.chat_read(
+            |thread_id, connection| async move {
+                let (shares, budgets) = tokio::join!(
+                    connection.call("A0.chatSession", "usageShares", json!({})),
+                    connection.call("A0.chatSession", "usageBudgets", json!({}))
+                );
+                match (shares, budgets) {
+                    (Ok(shares), Ok(budgets)) => {
+                        let budget = budgets["budgets"]
+                            .as_array()
+                            .and_then(|all| all.iter().find(|each| each["threadId"] == thread_id.as_str()))
+                            .map_or(Value::Null, |each| each["percent"].clone());
+                        json!({ "shares": shares, "budget": budget })
+                    }
+                    (Err(error), _) => json!({ "problem": older_server(&error, "count each chat's part of the window") }),
+                    (_, Err(error)) => json!({ "problem": older_server(&error, "keep a chat's budget") }),
+                }
+            },
+            |session, shown| session.set_usage_parts(shown),
+        );
+    }
+
+    pub fn set_usage_pause(self: Pin<&mut Self>, percent: i32) {
+        self.chat_read(
+            move |thread_id, connection| async move {
+                let percent = if percent < 1 { Value::Null } else { json!(percent) };
+                let asked = json!({ "threadId": thread_id, "percent": percent });
+                match connection.call("A0.chatSession", "setUsagePause", asked).await {
+                    Ok(_) => json!({ "what": "pause" }),
+                    Err(error) => json!({ "what": "pause", "problem": format!("Not set: {error}") }),
+                }
+            },
+            |session, shown| session.set_usage_said(shown),
+        );
+    }
+
+    pub fn set_usage_budget(self: Pin<&mut Self>, percent: i32) {
+        self.chat_read(
+            move |thread_id, connection| async move {
+                let percent = if percent < 1 { Value::Null } else { json!(percent) };
+                let asked = json!({ "threadId": thread_id, "percent": percent });
+                match connection.call("A0.chatSession", "setUsageBudget", asked).await {
+                    Ok(_) => json!({ "what": "budget", "budget": percent }),
+                    Err(error) => {
+                        json!({ "what": "budget", "problem": format!("Not set: {}", older_server(&error, "keep a chat's budget")) })
+                    }
+                }
+            },
+            |session, shown| session.set_usage_said(shown),
+        );
+    }
+
+    pub fn pause_provider(self: Pin<&mut Self>, provider: &QString, paused: bool) {
+        let provider = provider.to_string();
+        let Some(connection) = self.rust().shared.connection.lock().unwrap().clone() else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let what = format!("provider:{provider}");
+            let asked = json!({ "providerId": provider, "paused": paused });
+            let said = match connection.call("A0.chatSession", "pauseProvider", asked).await {
+                Ok(done) => json!({ "what": what, "paused": paused, "chats": done["chats"] }),
+                Err(error) => json!({
+                    "what": what,
+                    "problem": format!("Not done: {}", older_server(&error, "pause a provider's chats")),
+                }),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.set_usage_said(QString::from(said.to_string().as_str()));
+            });
+        });
+    }
+
     pub fn set_link_colour(&self, colour: &QString) {
         crate::palette::ffi::set_link_colour(&colour.to_string());
     }
@@ -2740,6 +2923,37 @@ const ACCESS_PORT: &str = "A0.deviceAccess";
 
 /// The port keeping the look every device shares.
 const LOOK_PORT: &str = "A1.appLookStore";
+const USAGE_LIMITS: &str = "A1.usageLimitStore";
+
+/// A failure from a server older than the call, in words a person acts on (the web's `olderServer`); else its own words.
+fn older_server(error: &CallError, cannot: &str) -> String {
+    match error {
+        CallError::App(error) if error.code == "invalid_args" && !error.details.contains_key("omp") => {
+            format!("This app server cannot {cannot} yet; it needs an update.")
+        }
+        other => other.to_string(),
+    }
+}
+
+/// The accounts' usage limits as omp reports them (`A1.usageLimitStore`): read once, then each reading the server makes
+/// (`changed`, every 5 minutes, every minute near a limit). The Usage panel shows them, and a fresh reading moves a
+/// chat's part of its window on.
+async fn follow_usage_limits(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let stream = format!("{USAGE_LIMITS}/changed");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    let shown = match connection.call(USAGE_LIMITS, "read", json!({})).await {
+        Ok(result) => json!({ "result": result }),
+        Err(error) => json!({ "problem": format!("Could not read your accounts' usage: {error}") }),
+    };
+    apply(&qt, &generation, mine, vec![Change::UsageLimits(shown.to_string())]);
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        apply(&qt, &generation, mine, vec![Change::UsageLimits(json!({ "result": event.payload }).to_string())]);
+    }
+    connection.unsubscribe(&stream);
+}
 
 /// The look every device shares over one connection: read, then kept current by `changed`; none on an older server.
 async fn follow_look(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {

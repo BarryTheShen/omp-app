@@ -686,7 +686,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
-                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : 0
+                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
@@ -730,6 +730,10 @@ ApplicationWindow {
                     session: root.appSession
                     shown: root.panel === "jobs"
                 }
+                UsagePanel {
+                    session: root.appSession
+                    shown: root.panel === "usage"
+                }
             }
         }
 
@@ -743,6 +747,7 @@ ApplicationWindow {
             spacing: 4
             Repeater {
                 model: [
+                    { name: "usage", title: "Usage", glyph: "◔" },
                     { name: "agents", title: "Agents", glyph: "◎" },
                     { name: "progress", title: "Progress", glyph: "☑" },
                     { name: "jobs", title: "Jobs", glyph: "▤" },

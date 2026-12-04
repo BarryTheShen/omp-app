@@ -530,7 +530,7 @@ dbus-run-session -- bash -c '
   xdotool type --delay 10 "make_todos"
   xdotool key Return
   sleep 6
-  xdotool mousemove 1180 60 click 1
+  xdotool mousemove 1180 96 click 1
   sleep 2
   shot 32a-progress-todos
   xdotool mousemove 856 91 click 1
@@ -545,24 +545,36 @@ dbus-run-session -- bash -c '
   xdotool type --delay 10 "spawn_subagent"
   xdotool key Return
   sleep 10
-  xdotool mousemove 1180 24 click 1
+  xdotool mousemove 1180 60 click 1
   sleep 2
   shot 32c-agents
   xdotool mousemove 500 717 click 1
   xdotool type --delay 10 "run_background_job"
   xdotool key Return
   sleep 6
-  xdotool mousemove 1180 96 click 1
+  xdotool mousemove 1180 132 click 1
   sleep 3
   shot 32d-jobs
   xdotool mousemove 900 106 click 1
   sleep 3
   shot 32e-job-open
-  xdotool mousemove 1180 96 click 1
-  sleep 1
+  # The Usage panel (#10b, the rail button at the top): this chat numbers, its pause and budget, the accounts.
+  xdotool mousemove 1180 24 click 1
+  sleep 4
+  shot 33a-usage
+  # Marked to pause at 95 percent, and given its own budget of 40: both switches show what the server keeps.
+  xdotool mousemove 1105 523 click 1
+  sleep 3
+  xdotool mousemove 1105 728 click 1
+  sleep 3
+  shot 33c-usage-switches-on
+  xdotool mousemove 980 400
+  for _ in $(seq 1 12); do xdotool click 5; done
+  sleep 2
+  shot 33b-usage-accounts
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
-  xdotool mousemove 1180 168 click 1
+  xdotool mousemove 1180 204 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it
