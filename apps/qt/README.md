@@ -87,7 +87,9 @@ The version given is the package's; the app compares it with a newer release's t
   copy**, **Overwrite** or **Compare** (the disk's text beside yours, changed lines marked, **Save merged**), and
   deleted on disk, saving puts it back after asking; a change on disk reloads an unedited file and says so over an
   edited one; unsaved edits are kept on this computer and come back (**Drop them**); **Load all** for a text read to
-  its first 2 MB, **Wrap**, a picture **Fit** or at **100%**, Markdown as **Source** or **Rendered**), **Ports** (the services
+  its first 2 MB, **Wrap**, a picture **Fit** or at **100%**, Markdown as **Source** or **Rendered**; an HTML file as
+  its source, with **Share as a page** (its folder shared to the paired devices) and then **Open in browser** through a
+  one-time link; a PDF drawn by Qt PDF, `PdfPage.qml`), **Ports** (the services
   listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
   others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
   through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**

@@ -16,7 +16,7 @@ pub const TEXT_READ_BYTES: u64 = 2 * MIB;
 pub const TEXT_VIEW_BYTES: u64 = 20 * MIB;
 pub const IMAGE_BYTES: u64 = 50 * MIB;
 pub const HTML_BYTES: u64 = 5 * MIB;
-/// The largest file saved for the system's app (the web's media limit).
+/// The largest file saved for the system's app, and the largest PDF drawn (the web's media limit).
 pub const SAVE_BYTES: u64 = 100 * MIB;
 /// One read: the port's largest chunk.
 pub const CHUNK_BYTES: u64 = 512 * 1024;
@@ -25,7 +25,11 @@ pub const CHUNK_BYTES: u64 = 512 * 1024;
 pub enum Viewer {
     Text,
     Markdown,
+    /// Its source, as text; a page of its own through a share (no web engine here to draw it).
+    Html,
     Image,
+    /// Drawn by Qt PDF from a copy kept on this computer.
+    Pdf,
     /// Shown here as nothing: saved and opened with the system's app.
     Other,
 }
@@ -73,24 +77,26 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
     if kind == "text/markdown" {
         as_text(Viewer::Markdown, size, false)
     } else if kind == "text/html" {
-        if size <= HTML_BYTES { Choice { viewer: Viewer::Text, editable: true, partial: false, sniff: false } } else { OTHER }
+        if size <= HTML_BYTES { Choice { viewer: Viewer::Html, editable: true, partial: false, sniff: false } } else { OTHER }
     } else if kind.starts_with("text/") || TEXT_APPLICATION_TYPES.contains(&kind.as_str()) {
         as_text(Viewer::Text, size, false)
     } else if IMAGE_TYPES.contains(&kind.as_str()) {
         if size <= IMAGE_BYTES { Choice { viewer: Viewer::Image, editable: false, partial: false, sniff: false } } else { OTHER }
-    } else if kind == "application/pdf" || kind.starts_with("audio/") || kind.starts_with("video/") {
+    } else if kind == "application/pdf" {
+        if size <= SAVE_BYTES { Choice { viewer: Viewer::Pdf, editable: false, partial: false, sniff: false } } else { OTHER }
+    } else if kind.starts_with("audio/") || kind.starts_with("video/") {
         OTHER
     } else {
         as_text(Viewer::Text, size, true)
     }
 }
 
-/// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture all of
-/// it; nothing for the system's app.
+/// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture, a page
+/// and a PDF all of it; nothing for the system's app.
 pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
         Viewer::Text | Viewer::Markdown if choice.partial && !all => size.min(TEXT_READ_BYTES),
-        Viewer::Text | Viewer::Markdown | Viewer::Image => size,
+        Viewer::Text | Viewer::Markdown | Viewer::Html | Viewer::Image | Viewer::Pdf => size,
         Viewer::Other => 0,
     }
 }
@@ -230,7 +236,7 @@ where
     .await?;
     let other = || json!({ "viewer": "other", "size": size, "hash": hash });
     Ok(match choice.viewer {
-        Viewer::Text | Viewer::Markdown => {
+        Viewer::Text | Viewer::Markdown | Viewer::Html => {
             let Some(text) = decode_text(&bytes, bytes.len() as u64 >= size) else { return Ok(other()) };
             let cut = (bytes.len() as u64) < size;
             // Only a file read whole is edited: a save writes the whole file.
@@ -241,15 +247,20 @@ where
                     "editable": editable })
             } else {
                 let runs = crate::highlight::highlight(&text, &language_of(path)).map(|runs| runs_json(&runs));
-                json!({ "viewer": "text", "size": size, "hash": hash, "text": text, "runs": runs, "cut": cut,
+                let viewer = if choice.viewer == Viewer::Html { "html" } else { "text" };
+                json!({ "viewer": viewer, "size": size, "hash": hash, "text": text, "runs": runs, "cut": cut,
                     "editable": editable })
             }
         }
-        Viewer::Image => {
+        Viewer::Image | Viewer::Pdf => {
             let kept = cache
                 .ok_or("this computer has no folder to keep it in")
                 .and_then(|dir| keep(dir, folder, path, &bytes).map_err(|_| "it could not be kept on this computer"))?;
-            json!({ "viewer": "image", "size": size, "image": file_url(&kept) })
+            if choice.viewer == Viewer::Pdf {
+                json!({ "viewer": "pdf", "size": size, "pdf": file_url(&kept) })
+            } else {
+                json!({ "viewer": "image", "size": size, "image": file_url(&kept) })
+            }
         }
         Viewer::Other => other(),
     })

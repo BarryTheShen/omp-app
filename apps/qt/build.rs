@@ -13,6 +13,7 @@ fn main() {
         QmlFile::from("qml/ThreadRow.qml"),
         QmlFile::from("qml/ThreadAsk.qml"),
         QmlFile::from("qml/PanelButton.qml"),
+        QmlFile::from("qml/PdfPage.qml"),
         QmlFile::from("qml/RoundSend.qml"),
         QmlFile::from("qml/LinkLabel.qml"),
         QmlFile::from("qml/PairingPrompt.qml"),

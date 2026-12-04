@@ -530,6 +530,12 @@ pub mod qobject {
         #[cxx_name = "makeShareLink"]
         fn make_share_link(self: Pin<&mut Session>, id: &QString);
 
+        /// Shares the folder of an HTML file of `folder` as a page, so it opens with its styles, scripts and pictures;
+        /// the shares are read again into `shares` once it is (`sharesSaid` says how it went).
+        #[qinvokable]
+        #[cxx_name = "sharePage"]
+        fn share_page(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
         /// Lists a directory of `folder` (`path` empty for the folder itself), with ignored entries or not, and only the
         /// names holding `matching` when it is not empty; the listing comes as `filesListed`.
         #[qinvokable]
@@ -2538,8 +2544,10 @@ impl qobject::Session {
                     // Unsaved edits kept from last time come back when they differ from the file.
                     let kept = omp_core::kept::unsaved_file(&folder, &path)
                         .and_then(|file| omp_core::kept::unsaved(&file, &folder, &path));
-                    if let (Some((text, hash)), true) = (kept, fields["editable"] == true) {
-                        if fields["text"].as_str() != Some(text.as_str()) {
+                    // `get`, not `[…]`: indexing a map panics on a missing key, and a PDF's answer has no `editable`.
+                    let editable = fields.get("editable").and_then(Value::as_bool) == Some(true);
+                    if let (Some((text, hash)), true) = (kept, editable) {
+                        if fields.get("text").and_then(Value::as_str) != Some(text.as_str()) {
                             fields.insert("unsaved".into(), json!({ "text": text, "hash": hash }));
                         }
                     }
@@ -2728,6 +2736,11 @@ impl qobject::Session {
     pub fn stop_share(self: Pin<&mut Self>, id: &QString) {
         let asked = json!({ "id": id.to_string() });
         self.with_connection(move |connection, qt| share_act(connection, qt, "stop", asked, "Stopped sharing.".into()));
+    }
+
+    pub fn share_page(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let asked = json!({ "folder": folder.to_string(), "path": path.to_string() });
+        self.with_connection(move |connection, qt| share_act(connection, qt, "sharePage", asked, "Shared as a page.".into()));
     }
 
     pub fn make_share_link(self: Pin<&mut Self>, id: &QString) {

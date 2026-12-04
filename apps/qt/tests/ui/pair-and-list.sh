@@ -719,6 +719,17 @@ dbus-run-session -- bash -c '
   xdotool mousemove 1025 674 click 1
   sleep 3
   shot 38h-edit-merged-saved
+  # HTML and PDF (10d4): web-page.html shows its source with Share as a page; shared, Open in browser takes its place.
+  # sample.pdf is drawn by Qt PDF. Both are put in the folder by the runner.
+  xdotool mousemove 900 368 click 1
+  sleep 3
+  shot 39a-html-source
+  xdotool mousemove 865 537 click 1
+  sleep 3
+  shot 39b-html-shared
+  xdotool mousemove 900 284 click 1
+  sleep 4
+  shot 39c-pdf
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

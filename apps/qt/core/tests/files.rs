@@ -14,8 +14,8 @@ fn the_viewer_is_the_web_ones() {
     assert_eq!(choose("text/markdown; charset=utf-8", 10), editable(Viewer::Markdown));
     assert_eq!(choose("text/x-rust", 10), editable(Viewer::Text));
     assert_eq!(choose("application/json", 10), editable(Viewer::Text));
-    assert_eq!(choose("text/html", 10), editable(Viewer::Text));
-    assert_eq!(choose("text/html", 4 * MIB), editable(Viewer::Text));
+    assert_eq!(choose("text/html", 10), editable(Viewer::Html));
+    assert_eq!(choose("text/html", 4 * MIB), editable(Viewer::Html));
     assert_eq!(choose("image/png", 10), shown(Viewer::Image));
     // Past 2 MiB text is read-only, its first 2 MiB read until Load all.
     assert_eq!(choose("text/plain", 3 * MIB), partial(Viewer::Text));
@@ -24,7 +24,8 @@ fn the_viewer_is_the_web_ones() {
     assert_eq!(choose("text/plain", 21 * MIB), shown(Viewer::Other));
     assert_eq!(choose("text/html", 6 * MIB), shown(Viewer::Other));
     assert_eq!(choose("image/png", 51 * MIB), shown(Viewer::Other));
-    assert_eq!(choose("application/pdf", 10), shown(Viewer::Other));
+    assert_eq!(choose("application/pdf", 10), shown(Viewer::Pdf));
+    assert_eq!(choose("application/pdf", 101 * MIB), shown(Viewer::Other));
     assert_eq!(choose("video/mp4", 10), shown(Viewer::Other));
     // Unknown: tried as text up to 2 MiB.
     assert_eq!(choose("application/octet-stream", 10), Choice { viewer: Viewer::Text, editable: true, partial: false, sniff: true });
@@ -126,6 +127,7 @@ async fn a_linked_file_is_shown_as_its_kind() {
         ("src/app.ts", "text/typescript", b"const a = 1;"),
         ("blob.bin", "application/octet-stream", &[0xff, 0x00]),
         ("paper.pdf", "application/pdf", b"%PDF"),
+        ("site/index.html", "text/html", b"<p>hi</p>"),
         ("logo.png", "image/png", b"\x89PNG"),
     ]);
     let guide = view("/work", "docs/guide.md", None, false, &call).await.unwrap();
@@ -136,10 +138,15 @@ async fn a_linked_file_is_shown_as_its_kind() {
     assert_eq!(code["viewer"], "text");
     assert_eq!(code["runs"][0], serde_json::json!(["keyword", "const"]));
     assert_eq!(view("/work", "blob.bin", None, false, &call).await.unwrap()["viewer"], "other");
-    assert_eq!(view("/work", "paper.pdf", None, false, &call).await.unwrap()["viewer"], "other");
+    assert_eq!(view("/work", "paper.pdf", None, false, &call).await, Err("this computer has no folder to keep it in".to_owned()));
     let dir = std::env::temp_dir().join(format!("omp-view-test-{}", std::process::id()));
     let logo = view("/work", "logo.png", Some(&dir), false, &call).await.unwrap();
     assert!(logo["image"].as_str().unwrap().starts_with("file:///") && logo["image"].as_str().unwrap().ends_with("/logo.png"));
+    let paper = view("/work", "paper.pdf", Some(&dir), false, &call).await.unwrap();
+    assert_eq!(paper["viewer"], "pdf");
+    assert!(paper["pdf"].as_str().unwrap().ends_with("/paper.pdf"));
+    let page = view("/work", "site/index.html", None, false, &call).await.unwrap();
+    assert_eq!((page["viewer"].as_str(), page["text"].as_str(), page["editable"].as_bool()), (Some("html"), Some("<p>hi</p>"), Some(true)));
     let saved = omp_core::files::save("/work", "paper.pdf", &dir, &call).await.unwrap();
     assert!(saved.ends_with("/paper.pdf"));
     std::fs::remove_dir_all(&dir).unwrap();
