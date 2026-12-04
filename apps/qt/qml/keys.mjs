@@ -65,7 +65,7 @@ export const BINDINGS = [
 
 /** The bindings whose target this app has: bound by the window and listed by the keys sheet and the palette. */
 const AVAILABLE = [
-    "newChat", "chatList", "sidePanel", "newWindow",
+    "newChat", "chatList", "sidePanel", "newWindow", "palette", "shortcuts",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "retry", "takeBack",
@@ -79,6 +79,21 @@ export function available(id) {
 export function binding(id) {
     for (let i = 0; i < BINDINGS.length; i++) if (BINDINGS[i].id === id) return BINDINGS[i];
     return null;
+}
+
+/** The keys sheet's groups, in the web sheet's order (`palette/Shortcuts.tsx`). */
+const SHEET_GROUPS = ["Windows", "Workspaces", "Message box", "Transcript", "Workbench", "App"];
+
+/**
+ * What the keys sheet (Ctrl+/) lists: each group with its bindings this app has, each with its label and a keycap per
+ * alternative, as the web's sheet; a group with none is left out.
+ */
+export function sheet() {
+    return SHEET_GROUPS.map((group) => ({
+        group: group,
+        rows: BINDINGS.filter((each) => each.group === group && available(each.id))
+            .map((each) => ({ id: each.id, label: each.label, caps: chords(each.hotkey).map(keycap) })),
+    })).filter((each) => each.rows.length > 0);
 }
 
 const MODIFIERS = ["meta", "ctrl", "alt", "shift"];

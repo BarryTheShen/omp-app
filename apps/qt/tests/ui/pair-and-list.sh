@@ -148,7 +148,7 @@ dbus-run-session -- bash -c '
   shot 5-opened-from-list
   # The long chat (long-chat.py <folder> "Older test", put on the server before the run; listed by its first
   # question): found by search, opened at its end; scrolled to the top, its older messages are read in front.
-  xdotool key ctrl+k
+  xdotool mousemove 120 85 click 1
   xdotool type --delay 20 "Older test 1:"
   sleep 1
   xdotool mousemove 120 151 click 1
@@ -205,7 +205,8 @@ dbus-run-session -- bash -c '
   shot 7-long-chat-older
   # A chat omp cannot resume (a file whose header it refuses, put there before the run, listed as "Question 1: …"):
   # its messages, then why it could not open, with what to do.
-  xdotool key ctrl+k ctrl+a
+  xdotool mousemove 120 85 click 1
+  xdotool key ctrl+a
   xdotool type --delay 20 "Question 1:"
   # Its title is past the newest chats the list reads (the test server keeps the chats of every run): it is the first chat found
   # by meaning, under the empty Chats section.
@@ -345,7 +346,8 @@ dbus-run-session -- bash -c '
   # Search by meaning (the throwaway server indexes with a stand-in embedder, fake-embed.ts): under the title matches,
   # "By meaning" lists the chats whose talk has the words, each with its passage and folder (the web app lists two
   # chats for these words).
-  xdotool key ctrl+k ctrl+a
+  xdotool mousemove 120 85 click 1
+  xdotool key ctrl+a
   xdotool type --delay 20 "hello desktop"
   sleep 4
   shot 18-by-meaning
@@ -470,7 +472,8 @@ dbus-run-session -- bash -c '
   xdotool type --delay 20 "A chat for the list menu"
   xdotool key Return
   sleep 6
-  xdotool key ctrl+k ctrl+a BackSpace
+  xdotool mousemove 120 85 click 1
+  xdotool key ctrl+a BackSpace
   sleep 1
   xdotool mousemove 60 121 click 1
   sleep 1
@@ -798,6 +801,30 @@ dbus-run-session -- bash -c '
   sleep 2
   shot 40f-agents-panel
   xdotool key alt+a
+  sleep 1
+  # The palette (Ctrl+K, the web one): its commands before anything is typed; typed words find a side panel row
+  # and Enter runs it; "fake" finds the chats and the model by name; Esc closes it.
+  xdotool key ctrl+k
+  sleep 1
+  shot 42a-palette
+  xdotool type --delay 20 "side panel: usage"
+  sleep 1
+  shot 42b-palette-found
+  xdotool key Return
+  sleep 2
+  shot 42c-palette-ran
+  xdotool key ctrl+k
+  sleep 1
+  xdotool type --delay 20 "fake"
+  sleep 2
+  shot 42d-palette-chats-models
+  xdotool key Escape
+  sleep 1
+  # The keys sheet (Ctrl+/): every key this app has, by group; Esc closes it.
+  xdotool key ctrl+slash
+  sleep 1
+  shot 42e-keys-sheet
+  xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).

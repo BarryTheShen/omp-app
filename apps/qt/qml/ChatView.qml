@@ -33,6 +33,8 @@ Rectangle {
         }
     }
     readonly property bool paused: status !== null && status.pausedAt !== null && status.pausedAt !== undefined
+    // Plan mode as omp offers it for this chat (the box's chip), for the palette's row.
+    readonly property var planStatus: planChip.status
     /** Messages sent while the chat is paused: they wait, and the paused line counts them. */
     property var heldMessages: []
     onPausedChanged: if (!paused) heldMessages = []

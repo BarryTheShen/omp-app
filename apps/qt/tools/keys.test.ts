@@ -7,7 +7,7 @@ import {
 	chords as webChords,
 	keycap as webKeycap,
 } from "../../ui/src/keys/table";
-import { available, BINDINGS, chords, keycap, qtSequence, qtSequences } from "../qml/keys.mjs";
+import { available, BINDINGS, chords, keycap, qtSequence, qtSequences, sheet } from "../qml/keys.mjs";
 
 describe("the table", () => {
 	test("has every web binding with its group, scope, keys, label and window flags, in the web's order", () => {
@@ -85,5 +85,17 @@ describe("Qt sequences", () => {
 			"Ctrl+PgDown",
 			"Ctrl+Shift+Right",
 		]);
+	});
+
+	test("the keys sheet lists every available binding once, by group in the web sheet's order, a keycap per alternative", () => {
+		const groups = sheet();
+		const order = ["Windows", "Workspaces", "Message box", "Transcript", "Workbench", "App"];
+		const listed = groups.flatMap((group: { rows: { id: string }[] }) => group.rows.map((row) => row.id));
+		expect(listed.slice().sort()).toEqual(BINDINGS.filter((each: { id: string }) => available(each.id)).map((each: { id: string }) => each.id).sort());
+		const at = groups.map((group: { group: string }) => order.indexOf(group.group));
+		expect(at).toEqual(at.slice().sort((a: number, b: number) => a - b));
+		expect(at.includes(-1)).toBe(false);
+		const palette = groups.flatMap((group: { rows: { id: string; caps: string[] }[] }) => group.rows).find((row: { id: string }) => row.id === "palette");
+		expect(palette?.caps).toEqual(webChords(WEB.find((each) => each.id === "palette")!).map((chord) => webKeycap({ hotkey: chord })));
 	});
 });

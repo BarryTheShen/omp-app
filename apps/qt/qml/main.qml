@@ -6,6 +6,7 @@ import "meaning.mjs" as Meaning
 import "look.mjs" as Look
 import "chatlist.mjs" as ChatList
 import "keys.mjs" as KeyTable
+import "triggers.mjs" as Triggers
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -191,10 +192,121 @@ ApplicationWindow {
     // field keeps active focus in Qt Quick, so without this what was typed after pairing went into the hidden code field
     // and its Enter paired again (found by tests/ui/pair-and-list.sh).
     onPairedChanged: if (paired) chatView.focusBox()
+    // Ctrl+K: the palette (`Palette.qml`), as the web app's.
     Shortcut {
-        sequences: ["Ctrl+K"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("palette").hotkey)
         enabled: root.paired
-        onActivated: search.forceActiveFocus()
+        onActivated: commandPalette.opened ? commandPalette.close() : commandPalette.open()
+    }
+    // Ctrl+/: the keys sheet (`KeysSheet.qml`), as the web app's.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("shortcuts").hotkey)
+        enabled: root.paired
+        onActivated: keysSheet.opened ? keysSheet.close() : keysSheet.open()
+    }
+    KeysSheet {
+        id: keysSheet
+        parent: Overlay.overlay
+    }
+    Palette {
+        id: commandPalette
+        parent: Overlay.overlay
+        folder: root.chatFolder
+        rows: root.paletteRows
+        onSearched: (query, scope) => {
+            if (query.trim() !== "" && (scope === "All" || scope === "Files") && session.chatId !== "") paletteFiles.restart()
+            if (query.trim() !== "" && (scope === "All" || scope === "Chats")) paletteMeaning.restart()
+        }
+    }
+    // What the palette lists for the open chat: omp's commands and the models, read as it opens.
+    Connections {
+        target: commandPalette
+        function onOpened() {
+            if (session.chatId === "") return
+            if (session.commands === "") session.readCommands()
+            session.openModelMenu()
+        }
+    }
+    // The folder's files and the chats by meaning for the palette's words, asked once typing pauses (the web's).
+    Timer {
+        id: paletteFiles
+        interval: 120
+        onTriggered: session.searchFiles(commandPalette.query.trim())
+    }
+    Timer {
+        id: paletteMeaning
+        interval: Meaning.MEANING_PAUSE_MS
+        onTriggered: session.searchByMeaning(commandPalette.query.trim())
+    }
+    // The palette's rows: what this app has a target for, in the web palette's order and words (`Palette.tsx`).
+    readonly property var paletteRows: {
+        if (!commandPalette.opened) return []
+        const query = commandPalette.query.trim()
+        const keycap = (id) => KeyTable.keycap(KeyTable.binding(id).hotkey)
+        const parsed = (text) => {
+            try {
+                return text === "" ? null : JSON.parse(text)
+            } catch (error) {
+                return null
+            }
+        }
+        const rows = [
+            { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => session.newChat() },
+            { key: "app:shortcuts", group: "Commands", label: KeyTable.binding("shortcuts").label, keys: keycap("shortcuts"),
+              run: () => keysSheet.open() },
+        ]
+        if (session.chatId !== "") {
+            const plan = chatView.planStatus
+            if (plan !== null && plan !== undefined && plan.available === true)
+                rows.push({ key: "chat:plan", group: "Commands", label: plan.enabled ? "Turn plan mode off" : "Turn plan mode on",
+                            keys: keycap("planMode"), run: () => session.setPlanMode(!plan.enabled) })
+            const paused = chatView.paused
+            rows.push({ key: "chat:pause", group: "Commands", label: paused ? "Resume this chat" : "Pause this chat",
+                        detail: paused ? undefined : "Every agent holds at its next step",
+                        run: () => paused ? session.resumeChat() : session.pauseChat() })
+        }
+        rows.push({ key: "chats:pauseAll", group: "Commands", label: "Pause all chats", detail: "Every running chat holds at its next step",
+                    run: () => session.pauseAll(true) })
+        rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
+        rows.push({ key: "app:sidePanel", group: "Commands", label: root.panel === "" ? "Show the side panel" : "Hide the side panel",
+                    keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
+        rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
+                    run: () => Windows.make() })
+        for (const [name, title] of [["usage", "Usage"], ["agents", "Agents"], ["progress", "Progress"], ["jobs", "Jobs"],
+                                     ["workbench", "Workbench"], ["questions", "Questions"], ["files", "Files"], ["ports", "Ports"],
+                                     ["access", "Agent access"]])
+            rows.push({ key: "panel:" + name, group: "Commands", label: "Side panel: " + title, run: () => root.panel = name })
+        // omp's commands, found by typing; each goes into the box.
+        const commands = parsed(session.commands) || []
+        for (const command of commands)
+            rows.push({ key: "omp:" + command.name, group: "Commands", label: "/" + command.name, detail: command.description, typed: true,
+                        run: () => chatView.insertText("/" + command.name + " ") })
+        // The folder's files for the words, each a mention in the box.
+        const files = parsed(session.foundFiles)
+        if (query !== "" && files !== null)
+            for (const file of files.found.slice(0, 20))
+                rows.push({ key: "file:" + file.path, group: "Files", label: file.path, run: () => chatView.insertText(Triggers.mentionText(file.path)) })
+        // The chats by title, then the ones whose talk is closest in meaning.
+        const titled = new Set()
+        for (const chat of root.chats) {
+            const title = chat.title === "" ? "Untitled chat" : chat.title
+            if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
+            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => session.openChat(chat.id, chat.sessionFile || "") })
+        }
+        const meaning = parsed(session.meaning)
+        if (meaning !== null && meaning.kind === "found" && meaning.query === query)
+            for (const match of meaning.matches.filter((each) => !titled.has(each.threadId)))
+                rows.push({ key: "meaning:" + match.threadId, group: "Chats", label: match.title === "" ? "Untitled chat" : match.title,
+                            detail: Meaning.snippet(match.passage, query).map((part) => part.text).join(""), found: true,
+                            run: () => session.openChat(match.threadId, match.sessionFile) })
+        // The models of the chat's model menu, chosen for the chat.
+        const listing = parsed(session.modelMenu)
+        if (listing !== null)
+            for (const section of listing.sections)
+                for (const model of section.models)
+                    rows.push({ key: "model:" + model.provider + "/" + model.id, group: "Models", label: model.name,
+                                detail: model.provider + "/" + model.id, run: () => session.chooseModel(model.provider, model.id) })
+        return rows
     }
     // The window's keys from the web app's table (`keys.mjs`): New chat, the chat list, the side panel, Workbench.
     Shortcut {

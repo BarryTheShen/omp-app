@@ -1,0 +1,205 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "palette.mjs" as P
+
+// The palette (Ctrl+K), as the web app's (`apps/ui/src/palette/Palette.tsx`): one field over the app's commands and
+// omp's, the folder's files, the chats and the models, each a scope, "All" by default. Each row shows its words, a
+// detail and its key; ↑ and ↓ move, Enter runs the row, Esc closes. What shows follows the web's rules (`palette.mjs`).
+// `rows` are given by the window, each with its `run`; `searched` asks the window for the files and the chats by
+// meaning the words find. Each opening starts afresh: all scopes, nothing typed.
+Popup {
+    id: paletteBox
+    property var rows: []
+    property string folder: ""
+    property string query: ""
+    property string scope: "All"
+    property int active: 0
+    signal searched(string query, string scope)
+
+    readonly property var groups: P.groupsOf(rows, scope, query)
+    readonly property var shown: P.shownRows(groups)
+    // The list's lines: each group's heading, its rows (with their place among the rows shown) and its notes.
+    readonly property var lines: {
+        const out = []
+        let at = 0
+        for (const group of groups) {
+            out.push({ kind: "heading", text: group.group })
+            for (const row of group.shown) out.push({ kind: "row", row: row, index: at++ })
+            if (group.more > 0) out.push({ kind: "note", text: P.moreText(group.more, query) })
+            const hint = group.group === "Commands" ? P.typedHint(scope, query) : ""
+            if (hint !== "") out.push({ kind: "note", text: hint })
+        }
+        return out
+    }
+    function lineOf(index) {
+        return lines.findIndex((line) => line.kind === "row" && line.index === index)
+    }
+    // The row runs once the palette has let go of the keys, so it can move them (into the box, a panel).
+    function run(index) {
+        const row = shown[index]
+        if (row === undefined) return
+        close()
+        Qt.callLater(row.run)
+    }
+    function move(step) {
+        if (shown.length === 0) return
+        active = Math.max(0, Math.min(shown.length - 1, active + step))
+        list.positionViewAtIndex(lineOf(active), ListView.Contain)
+    }
+    onQueryChanged: { active = 0; searched(query, scope) }
+    onScopeChanged: { active = 0; searched(query, scope) }
+    onOpened: {
+        field.text = ""
+        query = ""
+        scope = "All"
+        active = 0
+        field.forceActiveFocus()
+    }
+
+    modal: true
+    focus: true
+    padding: 0
+    width: Math.min(576, (parent ? parent.width : 600) - 32)
+    x: parent ? (parent.width - width) / 2 : 0
+    y: parent ? parent.height / 4 : 0
+    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+
+    // A popup is no Item, so its content carries the dialog's role and name.
+    contentItem: ColumnLayout {
+        spacing: 0
+        Accessible.role: Accessible.Dialog
+        Accessible.name: "Palette"
+        TextField {
+            id: field
+            Layout.fillWidth: true
+            Layout.margins: 8
+            placeholderText: "Search commands, files, chats and models"
+            Accessible.name: "Search the palette"
+            color: Theme.t1
+            placeholderTextColor: Theme.t3
+            selectionColor: Theme.accentFill
+            font.pixelSize: Theme.px(14)
+            background: Rectangle { implicitHeight: 34; radius: Theme.radius(6); color: Theme.panel; border.color: field.activeFocus ? Theme.accent : Theme.l3 }
+            onTextEdited: paletteBox.query = text
+            Keys.onUpPressed: paletteBox.move(-1)
+            Keys.onDownPressed: paletteBox.move(1)
+            Keys.onReturnPressed: paletteBox.run(paletteBox.active)
+            Keys.onEnterPressed: paletteBox.run(paletteBox.active)
+            Keys.onEscapePressed: paletteBox.close()
+        }
+        // The scopes, as the web's toggle row.
+        RowLayout {
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.bottomMargin: 4
+            spacing: 4
+            Repeater {
+                model: P.SCOPES
+                PanelButton {
+                    required property string modelData
+                    text: modelData
+                    pressedLook: paletteBox.scope === modelData
+                    Accessible.role: Accessible.PageTab
+                    onClicked: {
+                        paletteBox.scope = modelData
+                        field.forceActiveFocus()
+                    }
+                }
+            }
+        }
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: paletteBox.lines
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            delegate: Item {
+                id: line
+                required property var modelData
+                readonly property bool isRow: modelData.kind === "row"
+                readonly property bool lit: isRow && modelData.index === paletteBox.active
+                width: list.width
+                implicitHeight: isRow ? 32 : modelData.kind === "heading" ? 26 : 24
+                Label {
+                    visible: !line.isRow
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: line.isRow ? "" : line.modelData.text
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(line.modelData.kind === "heading" ? 11 : 12)
+                    font.weight: line.modelData.kind === "heading" ? Font.DemiBold : Font.Normal
+                }
+                Rectangle {
+                    visible: line.isRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    radius: Theme.radius(6)
+                    color: line.lit ? Theme.l2 : "transparent"
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: line.isRow ? line.modelData.row.label : ""
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
+                        Label {
+                            Layout.maximumWidth: parent.width * 0.6
+                            text: line.isRow ? line.modelData.row.label : ""
+                            color: Theme.t1
+                            font.pixelSize: Theme.px(13)
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: line.isRow && line.modelData.row.detail !== undefined ? line.modelData.row.detail : ""
+                            color: line.lit ? Theme.t2 : Theme.t3
+                            font.pixelSize: Theme.px(12)
+                            elide: Text.ElideRight
+                        }
+                        Rectangle {
+                            visible: line.isRow && line.modelData.row.keys !== undefined
+                            implicitWidth: keysLabel.implicitWidth + 8
+                            implicitHeight: 18
+                            radius: Theme.radius(3)
+                            color: "transparent"
+                            border.color: Theme.l2
+                            Label {
+                                id: keysLabel
+                                anchors.centerIn: parent
+                                text: line.isRow && line.modelData.row.keys !== undefined ? line.modelData.row.keys : ""
+                                color: Theme.t2
+                                font.family: Theme.mono
+                                font.pixelSize: Theme.px(11)
+                            }
+                        }
+                    }
+                    HoverHandler { onHoveredChanged: if (hovered && line.isRow) paletteBox.active = line.modelData.index }
+                    TapHandler { onTapped: paletteBox.run(line.modelData.index) }
+                }
+            }
+        }
+        Label {
+            visible: paletteBox.shown.length === 0
+            Layout.fillWidth: true
+            Layout.margins: 14
+            text: P.emptyText(paletteBox.scope, paletteBox.query, paletteBox.folder)
+            color: Theme.t3
+            font.pixelSize: Theme.px(13)
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.topMargin: 6
+            Layout.bottomMargin: 6
+            text: "↑↓ navigate · ↵ run · esc close"
+            color: Theme.t3
+            font.pixelSize: Theme.px(12)
+        }
+    }
+}
