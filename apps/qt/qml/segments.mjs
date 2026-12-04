@@ -12,7 +12,7 @@ export function segments(markdown) {
     let prose = [];
     const flush = () => {
         const text = prose.join("\n");
-        if (text.trim() !== "") out.push({ kind: "prose", text: text });
+        if (text.trim() !== "") out.push({ kind: "prose", text: keepBreaks(text) });
         prose = [];
     };
     let index = 0;
@@ -44,6 +44,33 @@ export function segments(markdown) {
     }
     flush();
     return out;
+}
+
+const FENCE = /^\s*(`{3,}|~{3,})/;
+
+/**
+ * Every line break inside a paragraph kept, as the web's Markdown (`breaks: true`): a line followed by another
+ * non-blank line ends in a hard break (two spaces). Qt's Markdown would join the two lines with a space, so what was
+ * typed on two lines (Shift+Enter, Alt+Enter) showed on one. A fence left in the prose (deeper in a list item) keeps
+ * its lines as they are.
+ */
+export function keepBreaks(text) {
+    const lines = text.split("\n");
+    let fence = "";
+    return lines.map((line, index) => {
+        const mark = FENCE.exec(line);
+        if (fence !== "") {
+            if (mark !== null && mark[1].charAt(0) === fence.charAt(0) && mark[1].length >= fence.length) fence = "";
+            return line;
+        }
+        if (mark !== null) {
+            fence = mark[1];
+            return line;
+        }
+        const next = lines[index + 1];
+        if (next === undefined || line.trim() === "" || next.trim() === "" || / {2,}$|\\$/.test(line)) return line;
+        return line + "  ";
+    }).join("\n");
 }
 
 const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

@@ -29,6 +29,12 @@ describe("a reply's code blocks", () => {
 			{ kind: "code", language: "", code: "b" },
 		]);
 	});
+
+	test("a line break inside a paragraph shows, as the web's (breaks: true)", () => {
+		expect(segments("hello\nagain\n\nnext")).toEqual([{ kind: "prose", text: "hello  \nagain\n\nnext" }]);
+		expect(segments("- one\n  two\n- three")).toEqual([{ kind: "prose", text: "- one  \n  two  \n- three" }]);
+		expect(segments("already  \nbroken\\\nend")).toEqual([{ kind: "prose", text: "already  \nbroken\\\nend" }]);
+	});
 });
 
 describe("code as rich text", () => {
