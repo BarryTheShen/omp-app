@@ -276,12 +276,25 @@ jobs:
       - name: Build the web app the server serves
         run: cd apps/ui && bun x vite build
 
+      # The iOS 26.5 runtime starts dozens of its own apps and daemons (Calendar, Health, News widgets, SpringBoard at
+      # 270-420 MB each): with them the 7.5 GB runner ran out of memory and sat at a load of 400-560 for the whole run
+      # (`load.log`, run 47341925836). The checks take the oldest runtime from iOS 18 on that the image has, as lighter;
+      # with none, the newest. The runtimes the image has go to the log.
       - name: Launch the app in the iPhone simulator
         run: |
           set -euo pipefail
           ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
           app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; v=lambda k: [int(n) for n in re.findall(r"\d+", k.split("iOS-")[-1])]; print(next(x["udid"] for k in sorted((k for k in d if ".iOS-" in k), key=v, reverse=True) for x in d[k] if x["name"].startswith("iPhone")))')
+          xcrun simctl list runtimes available
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          version = lambda key: [int(n) for n in re.findall(r"\d+", key.split("iOS-")[-1])]
+          runtimes = [key for key in devices if ".iOS-" in key and any(x["name"].startswith("iPhone") for x in devices[key])]
+          light = sorted((key for key in runtimes if version(key)[0] >= 18), key=version)
+          key = light[0] if light else sorted(runtimes, key=version)[-1]
+          print(key, file=sys.stderr)
+          print(next(x["udid"] for x in devices[key] if x["name"].startswith("iPhone")))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$app"
