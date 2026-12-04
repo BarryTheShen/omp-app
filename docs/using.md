@@ -272,6 +272,18 @@ Open the settings with Ctrl+, (Ctrl and a comma), the gear at the foot of the ch
 | Show or hide thinking | Alt+T |
 | Open or close the Agent Hub | Alt+A |
 
+| Workbench | Keys |
+|---|---|
+| Open Workbench | Alt+W |
+| New thread | Alt+N |
+| Search the threads | / |
+| Move through the threads; Enter opens one | ↓, ↑, J, K |
+| Back to the threads | Esc |
+| Reply in the thread | R |
+| Close or reopen the thread | Alt+C |
+
+Workbench's keys work while the keys are in it, and /, J, K and R only outside a text field.
+
 | App | Keys |
 |---|---|
 | Open the palette | Ctrl+K |

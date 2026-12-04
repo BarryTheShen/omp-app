@@ -48,6 +48,7 @@ export function WorkbenchSearch({
         <input
           type="search"
           aria-label="Search threads"
+          data-wb-search=""
           placeholder="Search, or kind:bug tag:ios"
           value={text}
           onChange={(event) => onText(event.target.value)}

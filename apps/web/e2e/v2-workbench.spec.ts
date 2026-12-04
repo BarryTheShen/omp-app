@@ -707,4 +707,49 @@ realTest.describe("Workbench", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "Workbench's keys: Alt+W opens it on a thread, arrows move, / searches, Enter opens, R replies, Esc goes back, Alt+N starts a thread",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      for (const title of ["First thread", "Second thread"]) {
+        await send(
+          page,
+          `call_tool thread_open ${JSON.stringify({ title, kind: "task", text: "Start" })}`,
+        );
+        await expect(transcript(page).getByText(/tool said: Opened thread/)).toHaveCount(
+          title === "First thread" ? 1 : 2,
+          { timeout: 90_000 },
+        );
+      }
+      // From the chat's own box.
+      await box(page).press("Alt+w");
+      const panel = workbench(page);
+      const rows = panel.locator("[data-wb-open]");
+      await expect(rows).toHaveCount(2, { timeout: 30_000 });
+      await expect(rows.first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(rows.nth(1)).toBeFocused();
+      await page.keyboard.press("k");
+      await expect(rows.first()).toBeFocused();
+      await page.keyboard.press("/");
+      await expect(panel.getByRole("searchbox", { name: "Search threads" })).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(rows.first()).toBeFocused();
+      const title = (await rows.first().getAttribute("title")) ?? "";
+      await page.keyboard.press("Enter");
+      const thread = panel.getByRole("region", { name: `Thread: ${title}` });
+      await expect(thread).toBeVisible();
+      await page.keyboard.press("r");
+      await expect(thread.getByRole("textbox", { name: "Write in the thread" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      // Back on the list, the keys are on the thread just left.
+      await expect(rows.first()).toBeFocused();
+      await page.keyboard.press("Alt+n");
+      await expect(panel.getByRole("textbox", { name: "Title" })).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

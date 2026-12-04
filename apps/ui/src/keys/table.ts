@@ -8,14 +8,14 @@
  * Where a key acts: anywhere in the app, in the focused pane, in its message box, or in an open menu, which takes its
  * own keys first.
  */
-export type KeyScope = "workspace" | "pane" | "box" | "menu";
+export type KeyScope = "workspace" | "pane" | "box" | "menu" | "workbench";
 
 export interface KeyBinding {
   readonly id: string;
   /** As react-hotkeys-hook reads it, by key code: modifiers first, `,` between alternatives. */
   readonly hotkey: string;
   readonly scope: KeyScope;
-  readonly group: "Windows" | "Workspaces" | "Message box" | "Transcript" | "App";
+  readonly group: "Windows" | "Workspaces" | "Message box" | "Transcript" | "Workbench" | "App";
   readonly label: string;
   /** A key of the desktop window only: a browser keeps its own use of it, so the app neither binds nor lists it there. */
   readonly desktopOnly?: true;
@@ -343,6 +343,39 @@ const TABLE = {
     group: "Message box",
     label: "Take the last queued message back",
   },
+  // Workbench's own keys act while the keys are in it (`panels/workbench/keys.ts`); the letters only outside a text field.
+  workbench: { hotkey: "alt+w", scope: "workspace", group: "Workbench", label: "Open Workbench" },
+  workbenchNew: { hotkey: "alt+n", scope: "workbench", group: "Workbench", label: "New thread" },
+  workbenchSearch: {
+    hotkey: "slash",
+    scope: "workbench",
+    group: "Workbench",
+    label: "Search the threads",
+  },
+  workbenchMove: {
+    hotkey: "down, up, j, k",
+    scope: "workbench",
+    group: "Workbench",
+    label: "Move through the threads; Enter opens one",
+  },
+  workbenchBack: {
+    hotkey: "escape",
+    scope: "workbench",
+    group: "Workbench",
+    label: "Back to the threads",
+  },
+  workbenchReply: {
+    hotkey: "r",
+    scope: "workbench",
+    group: "Workbench",
+    label: "Reply in the thread",
+  },
+  workbenchClose: {
+    hotkey: "alt+c",
+    scope: "workbench",
+    group: "Workbench",
+    label: "Close or reopen the thread",
+  },
 } as const satisfies Record<string, Omit<KeyBinding, "id">>;
 
 export type KeyId = keyof typeof TABLE;
@@ -520,10 +553,11 @@ export function keycap(
  * open menu takes its keys first (`preventDefault`), so a pane's key on the same chord does not act there.
  */
 const REACHES: Record<KeyScope, readonly KeyScope[]> = {
-  workspace: ["workspace", "pane", "box", "menu"],
+  workspace: ["workspace", "pane", "box", "menu", "workbench"],
   pane: ["pane", "box"],
   box: ["box"],
   menu: ["menu"],
+  workbench: ["workbench"],
 };
 
 /** Pairs of bindings that share a key where both act; empty when the table is sound. */
