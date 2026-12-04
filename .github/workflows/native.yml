@@ -244,23 +244,6 @@ jobs:
             sleep 30
           done' >>apps/native/sim-check/load.log 2>&1 &
 
-      - name: Launch the app in the iPhone simulator
-        run: |
-          set -euo pipefail
-          ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
-          app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; v=lambda k: [int(n) for n in re.findall(r"\d+", k.split("iOS-")[-1])]; print(next(x["udid"] for k in sorted((k for k in d if ".iOS-" in k), key=v, reverse=True) for x in d[k] if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          xcrun simctl launch "$device" app.ompapp.native
-          sleep 10
-          mkdir -p apps/native/sim-check
-          xcrun simctl io "$device" screenshot apps/native/sim-check/first-screen.png
-          xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
-            || { echo "the app is not running ten seconds after launch"; exit 1; }
-          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
-
       # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4), as
       # ios.yml does.
       - name: Build the chat host with Bun 1.4.5
@@ -292,6 +275,36 @@ jobs:
       # from (the look's theme check).
       - name: Build the web app the server serves
         run: cd apps/ui && bun x vite build
+
+      - name: Launch the app in the iPhone simulator
+        run: |
+          set -euo pipefail
+          ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
+          app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; v=lambda k: [int(n) for n in re.findall(r"\d+", k.split("iOS-")[-1])]; print(next(x["udid"] for k in sorted((k for k in d if ".iOS-" in k), key=v, reverse=True) for x in d[k] if x["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" app.ompapp.native
+          sleep 10
+          mkdir -p apps/native/sim-check
+          xcrun simctl io "$device" screenshot apps/native/sim-check/first-screen.png
+          xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
+            || { echo "the app is not running ten seconds after launch"; exit 1; }
+          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
+
+      # The simulator's first boot wakes dozens of the system's own extensions and daemons (widgets, diagnosticd,
+      # shortcuts): they held the 3-CPU, 7.5 GB runner at a load of 150-750 for minutes, swapping, and pairing timed out
+      # under it (`load.log`, 2026-12-04). The builds above run before the boot for the same reason. The checks start once
+      # the 1-minute load is under 40, or after 6 minutes.
+      - name: Let the simulator settle
+        run: |
+          for _ in $(seq 1 72); do
+            load=$(sysctl -n vm.loadavg | awk '{print $2}')
+            echo "$(date -u +%H:%M:%S) load $load"
+            awk -v l="$load" 'BEGIN { exit !(l < 40) }' && break
+            sleep 5
+          done
 
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
