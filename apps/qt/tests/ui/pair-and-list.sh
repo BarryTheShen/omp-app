@@ -572,9 +572,25 @@ dbus-run-session -- bash -c '
   for _ in $(seq 1 12); do xdotool click 5; done
   sleep 2
   shot 33b-usage-accounts
-  # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
+  # A side question (#10c): /btw in the message box opens the Questions panel on its answer; a click on its row, then F,
+  # Enter sends a follow-up.
+  xdotool mousemove 500 717 click 1
+  xdotool type --delay 10 "/btw what is the shelf test"
+  sleep 1
+  xdotool key Return
+  sleep 8
+  shot 34a-questions
+  xdotool mousemove 980 40 click 1
+  sleep 1
+  xdotool key f
+  sleep 1
+  xdotool type --delay 10 "and then"
+  xdotool key Return
+  sleep 8
+  shot 34b-follow-up
+  # The Agent access panel (the rail button under Questions): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
-  xdotool mousemove 1180 204 click 1
+  xdotool mousemove 1180 240 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it

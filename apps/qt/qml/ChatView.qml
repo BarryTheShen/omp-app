@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
+import "btw.mjs" as Btw
 import "sent.mjs" as Sent
 import "threads.mjs" as T
 import "triggers.mjs" as Triggers
@@ -16,6 +17,8 @@ Rectangle {
     required property var session
     /** A Workbench thread's id in a reply was clicked: the window shows it in Workbench. */
     signal openThread(string id)
+    /** `/btw` asked for a side panel (the Questions panel): the window shows it. */
+    signal panelWanted(string name)
     /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threads)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
@@ -123,6 +126,23 @@ Rectangle {
     }
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
+    // A `/btw` question on its way, as the box held it when sent: once omp took it, only that leaves the box.
+    property string btwSent: ""
+    Connections {
+        target: view.session
+        function onBtwAsked(fromBox, problem) {
+            if (!fromBox) return
+            const sent = view.btwSent
+            view.btwSent = ""
+            if (problem !== "") {
+                view.boxProblem = "Not asked: " + problem
+                return
+            }
+            const now = box.text
+            box.text = now === sent ? "" : now.indexOf(sent) === 0 ? now.slice(sent.length).replace(/^\s+/, "") : now
+            view.panelWanted("questions")
+        }
+    }
     // The box takes a text that is not typed (a chat's kept text, another window's): not written back as typing.
     property bool settingDraft: false
     function setBox(text) {
@@ -272,6 +292,18 @@ Rectangle {
         if (/^\/pause(?:\s|$)/.test(box.text.trim()) && view.session.chatId !== "") {
             box.text = ""
             view.session.pauseChat()
+            return
+        }
+        // omp's `/btw`: a side question, answered beside the chat on the Questions panel; `/btw` alone opens the panel.
+        const aside = Btw.btwQuestion(box.text)
+        if (aside !== null && view.session.chatId !== "") {
+            if (aside === "") {
+                box.text = ""
+                view.panelWanted("questions")
+            } else if (view.btwSent === "") {
+                view.btwSent = box.text
+                view.session.askBtw(aside, "")
+            }
             return
         }
         const run = Triggers.shellRun(box.text)

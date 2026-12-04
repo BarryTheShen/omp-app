@@ -670,6 +670,7 @@ ApplicationWindow {
                 root.panel = "workbench"
                 workbench.openThread(id)
             }
+            onPanelWanted: (name) => root.panel = name
         }
 
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
@@ -686,7 +687,8 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
-                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6 : 0
+                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
+                            : root.panel === "questions" ? 7 : 0
                 Workbench {
                     id: workbench
                     session: root.appSession
@@ -733,6 +735,10 @@ ApplicationWindow {
                 UsagePanel {
                     session: root.appSession
                     shown: root.panel === "usage"
+                }
+                QuestionsPanel {
+                    session: root.appSession
+                    shown: root.panel === "questions"
                 }
             }
         }
@@ -800,6 +806,13 @@ ApplicationWindow {
                         font.weight: Font.Bold
                     }
                 }
+            }
+            RailButton {
+                panelName: "questions"
+                title: "Questions"
+                glyph: "?"
+                shown: root.panel
+                onToggle: (name) => root.togglePanel(name)
             }
             // Agent access: a red dot while it is on at this computer.
             ToolButton {

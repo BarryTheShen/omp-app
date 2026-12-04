@@ -307,6 +307,11 @@ impl ChatState {
         self.notices.retain(|(notice, _, _)| *notice != id);
     }
 
+    /// One of the app's own status lines (the side questions' words, as omp says them): the toast.
+    pub fn say(&mut self, text: &str) {
+        self.show_toast(text.to_owned(), "info");
+    }
+
     /// The toast's time is up; a newer one stays.
     pub fn dismiss_toast(&mut self, id: i64) {
         if self.toast.as_ref().is_some_and(|toast| toast.id == id) {

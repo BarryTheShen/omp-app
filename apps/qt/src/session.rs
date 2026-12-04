@@ -46,6 +46,9 @@ pub mod qobject {
         /// tasks: [{content, status}]}], goal: {objective, status, tokensUsed, tokenBudget?, timeUsedSeconds} | null,
         /// agents: [SubagentSnapshot]}`.
         #[qproperty(QString, chat_details, cxx_name = "chatDetails")]
+        /// The open chat's side questions (omp's `/btw`, `omp_core::btw::Btw::view`), as JSON: `{records: [BtwRecord] |
+        /// null, selected: id | null, problem: string | null}`.
+        #[qproperty(QString, side_questions, cxx_name = "sideQuestions")]
         /// Why the goal's last operation failed; empty when it did not.
         #[qproperty(QString, goal_problem, cxx_name = "goalProblem")]
         /// The open chat's background jobs as `get_jobs` read them last, as JSON: `{jobs: {running, recent} | null,
@@ -205,6 +208,11 @@ pub mod qobject {
         /// (what a side panel added taken off, a notice left out), with `current`, what the box held.
         #[qsignal]
         fn restored(self: Pin<&mut Session>, messages: QString, current: QString);
+
+        /// A side question asked with `askBtw` was taken (`problem` empty) or not: `fromBox` when the message box asked it.
+        #[qsignal]
+        #[cxx_name = "btwAsked"]
+        fn btw_asked(self: Pin<&mut Session>, from_box: bool, problem: QString);
 
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
@@ -416,6 +424,32 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "pauseProvider"]
         fn pause_provider(self: Pin<&mut Session>, provider: &QString, paused: bool);
+
+        /// Reads the chat's side questions again, as omp keeps them (omp's terminal may have asked some).
+        #[qinvokable]
+        #[cxx_name = "readBtw"]
+        fn read_btw(self: Pin<&mut Session>);
+
+        /// Asks a side question about the chat, or a follow-up in topic `recordId` (empty for a new topic); how it went
+        /// comes as `btwAsked`.
+        #[qinvokable]
+        #[cxx_name = "askBtw"]
+        fn ask_btw(self: Pin<&mut Session>, question: &QString, record_id: &QString);
+
+        /// Stops the side question of topic `recordId` while it answers.
+        #[qinvokable]
+        #[cxx_name = "cancelBtw"]
+        fn cancel_btw(self: Pin<&mut Session>, record_id: &QString);
+
+        /// The Questions panel shows topic `recordId`.
+        #[qinvokable]
+        #[cxx_name = "selectBtw"]
+        fn select_btw(self: Pin<&mut Session>, record_id: &QString);
+
+        /// The Questions panel shows the chat's side questions now, or no longer does.
+        #[qinvokable]
+        #[cxx_name = "setBtwShown"]
+        fn set_btw_shown(self: Pin<&mut Session>, shown: bool);
 
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
@@ -727,6 +761,16 @@ enum Command {
     Restatus,
     /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
     Goal { op: String, objective: Option<String>, budget: Option<i64> },
+    /// Read the side questions (`get_btw_history`).
+    BtwRead,
+    /// Ask a side question, or a follow-up in a topic.
+    BtwAsk { question: String, record_id: Option<String> },
+    /// Stop a side question's answer (its topic).
+    BtwCancel(String),
+    /// The Questions panel shows this topic.
+    BtwSelect(String),
+    /// The Questions panel shows the side questions, or no longer does.
+    BtwShown(bool),
 }
 
 #[derive(Default)]
@@ -853,6 +897,7 @@ pub struct SessionRust {
     usage_limits: QString,
     usage_parts: QString,
     usage_said: QString,
+    side_questions: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -925,6 +970,8 @@ enum ChatChange {
     Status(String),
     /// What the side panels show (JSON, `chatDetails`).
     Details(String),
+    /// The side questions (JSON, `sideQuestions`).
+    SideQuestions(String),
     /// Why the goal's last operation failed, or empty.
     GoalProblem(String),
 }
@@ -1013,6 +1060,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
                 ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
                 ChatChange::Details(details) => session.as_mut().set_chat_details(QString::from(details.as_str())),
+                ChatChange::SideQuestions(view) => session.as_mut().set_side_questions(QString::from(view.as_str())),
                 ChatChange::GoalProblem(words) => session.as_mut().set_goal_problem(QString::from(words.as_str())),
             }
         }
@@ -1287,6 +1335,7 @@ fn follow_chat(
         );
         let mut state = ChatState::new(now);
         let mut details = omp_core::details::Details::new(now);
+        let mut btw = omp_core::btw::Btw::new(now);
         let opened = match &existing {
             Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
             None => {
@@ -1324,6 +1373,7 @@ fn follow_chat(
             state.apply(&event.payload);
             asks.apply(&event.payload, false);
             details.apply(&event.payload);
+            btw.apply(&event.payload);
         }
         if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
             asks.restore(&listed);
@@ -1372,6 +1422,7 @@ fn follow_chat(
                 ChatChange::Asks(asks.view().to_string()),
                 ChatChange::Status(status_json(&state, &shared, &thread_id)),
                 ChatChange::Details(details.view().to_string()),
+                ChatChange::SideQuestions(btw_view(&btw, &None)),
             ],
         );
         if let Some((text, images)) = first {
@@ -1382,6 +1433,8 @@ fn follow_chat(
         let mut file = session_file;
         let mut dirty = false;
         let mut details_dirty = false;
+        let mut btw_dirty = false;
+        let mut btw_problem: Option<String> = None;
         let mut commands_open = true;
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
         // What each run settles with, for omp's notifications while the window is in the background.
@@ -1393,6 +1446,7 @@ fn follow_chat(
                     state.apply(&event.payload);
                     asks.apply(&event.payload, true);
                     details_dirty |= details.apply(&event.payload);
+                    btw_dirty |= btw.apply(&event.payload);
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
                         runtime().spawn(settled_notice(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), attention));
@@ -1538,6 +1592,63 @@ fn follow_chat(
                             }
                             continue;
                         }
+                        Command::BtwRead => {
+                            match models::request(&connection, &thread_id, "get_btw_history", json!({})).await {
+                                Ok(answer) => {
+                                    btw.set_records(answer["records"].as_array().map_or(&[][..], Vec::as_slice));
+                                    btw_problem = None;
+                                }
+                                Err(error) => {
+                                    let why = older_server(&error, "answer side questions");
+                                    btw_problem = Some(format!("Could not read the side questions: {why}"));
+                                }
+                            }
+                            btw_dirty = true;
+                            continue;
+                        }
+                        Command::BtwAsk { question, record_id } => {
+                            let from_box = record_id.is_none();
+                            let mut params = json!({ "question": question });
+                            if let Some(id) = record_id {
+                                params["recordId"] = json!(id);
+                            }
+                            let problem = match models::request(&connection, &thread_id, "btw", params).await {
+                                Ok(answer) => {
+                                    btw.asked(&answer["record"]);
+                                    // A new topic from the message box shows at once.
+                                    if let (true, Some(id)) = (from_box, answer["record"]["id"].as_str()) {
+                                        btw.select(id);
+                                    }
+                                    btw_dirty = true;
+                                    String::new()
+                                }
+                                Err(error) => older_server(&error, "answer side questions"),
+                            };
+                            let still = Arc::clone(&chats);
+                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                if still.load(Ordering::SeqCst) == mine {
+                                    session.btw_asked(from_box, QString::from(problem.as_str()));
+                                }
+                            });
+                            continue;
+                        }
+                        Command::BtwCancel(id) => {
+                            let asked = json!({ "recordId": id });
+                            if let Err(error) = models::request(&connection, &thread_id, "btw_cancel", asked).await {
+                                btw_problem = Some(format!("Could not stop the answer: {error}"));
+                                btw_dirty = true;
+                            }
+                            continue;
+                        }
+                        Command::BtwSelect(id) => {
+                            btw.select(&id);
+                            btw_dirty = true;
+                            continue;
+                        }
+                        Command::BtwShown(shown) => {
+                            btw.set_shown(shown);
+                            continue;
+                        }
                         Command::Older => {}
                     }
                     let Some(file) = &file else { continue };
@@ -1561,6 +1672,15 @@ fn follow_chat(
                     }
                 }
                 _ = tick.tick() => {
+                    // omp's words about a side answer that goes on or ends while the panel is put away: the toast.
+                    for text in btw.take_said() {
+                        state.say(text);
+                        dirty = true;
+                    }
+                    if btw_dirty {
+                        btw_dirty = false;
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::SideQuestions(btw_view(&btw, &btw_problem))]);
+                    }
                     if details_dirty {
                         details_dirty = false;
                         apply_chat(&qt, &chats, mine, vec![ChatChange::Details(details.view().to_string())]);
@@ -2265,7 +2385,7 @@ impl qobject::Session {
     pub fn goal_op(self: Pin<&mut Self>, op: &QString) {
         let op = op.to_string();
         if matches!(op.as_str(), "pause" | "resume" | "drop") {
-            self.send_goal(Command::Goal { op, objective: None, budget: None });
+            self.tell_chat(Command::Goal { op, objective: None, budget: None });
         }
     }
 
@@ -2275,13 +2395,44 @@ impl qobject::Session {
             return;
         }
         let budget = (budget > 0).then_some(budget);
-        self.send_goal(Command::Goal { op: "create".into(), objective: Some(objective), budget });
+        self.tell_chat(Command::Goal { op: "create".into(), objective: Some(objective), budget });
     }
 
-    fn send_goal(self: Pin<&mut Self>, command: Command) {
+    fn tell_chat(self: Pin<&mut Self>, command: Command) {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(command);
         }
+    }
+
+    pub fn read_btw(self: Pin<&mut Self>) {
+        self.tell_chat(Command::BtwRead);
+    }
+
+    pub fn ask_btw(self: Pin<&mut Self>, question: &QString, record_id: &QString) {
+        let question = question.to_string().trim().to_owned();
+        let record_id = record_id.to_string();
+        let from_box = record_id.is_empty();
+        if question.is_empty() {
+            return;
+        }
+        let open = self.rust().shared.chat.lock().unwrap().is_some();
+        if !open {
+            self.btw_asked(from_box, QString::from("Open a chat first."));
+            return;
+        }
+        self.tell_chat(Command::BtwAsk { question, record_id: (!from_box).then_some(record_id) });
+    }
+
+    pub fn cancel_btw(self: Pin<&mut Self>, record_id: &QString) {
+        self.tell_chat(Command::BtwCancel(record_id.to_string()));
+    }
+
+    pub fn select_btw(self: Pin<&mut Self>, record_id: &QString) {
+        self.tell_chat(Command::BtwSelect(record_id.to_string()));
+    }
+
+    pub fn set_btw_shown(self: Pin<&mut Self>, shown: bool) {
+        self.tell_chat(Command::BtwShown(shown));
     }
 
     pub fn read_jobs(self: Pin<&mut Self>) {
@@ -2933,6 +3084,13 @@ fn older_server(error: &CallError, cannot: &str) -> String {
         }
         other => other.to_string(),
     }
+}
+
+/// The side questions as the Questions panel reads them, with why the last read or stop failed.
+fn btw_view(btw: &omp_core::btw::Btw, problem: &Option<String>) -> String {
+    let mut view = btw.view();
+    view["problem"] = json!(problem);
+    view.to_string()
 }
 
 /// The accounts' usage limits as omp reports them (`A1.usageLimitStore`): read once, then each reading the server makes
