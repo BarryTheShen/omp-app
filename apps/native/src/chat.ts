@@ -76,10 +76,12 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
 /**
- * A window read while the rows do not yet fill the screen: a chat of long tool runs holds few rows in 128 KB (its
- * steps fold into one group), and window after window took about 5 s to fill the screen (2026-12-02).
+ * A window read while the rows do not yet fill the screen, or the reader nears the oldest loaded row: a chat of long
+ * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to `OUTPUT_BYTES`, 256 KB holds
+ * about 190 entries, several screens of folded steps; 1 MB held 730 and took 4.3 s on a relay's 250 KB/s for each load
+ * while scrolling up (stress test, 2026-12-04).
  */
-export const FILL_WINDOW_BYTES = 1024 * 1024;
+export const FILL_WINDOW_BYTES = 256 * 1024;
 /**
  * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
  * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
