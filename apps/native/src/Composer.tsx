@@ -19,7 +19,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   Image,
@@ -152,6 +152,7 @@ export function Composer({
   sent,
   onBtw,
   onRoles,
+  pills,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -176,6 +177,8 @@ export function Composer({
   onBtw: () => void;
   /** omp's roles and models, from the ＋ sheet's model menu. */
   onRoles: () => void;
+  /** The row above the box (`ChatPills`): the to-do list's progress and the agents running. */
+  pills: ReactNode;
 }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
@@ -657,6 +660,7 @@ export function Composer({
       ) : (
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
+      {pills}
       <QueueRows queue={queue} onEdit={takeBack} />
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       {menu.trigger === null ? null : (

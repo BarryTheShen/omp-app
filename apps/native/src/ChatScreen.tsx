@@ -43,6 +43,7 @@ import {
 import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
+import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
@@ -814,6 +815,14 @@ export function ChatScreen({
                                       sent={sent}
                                       onBtw={() => setDetails("questions")}
                                       onRoles={onRoles}
+                                      pills={
+                                        <ChatPills
+                                          phases={snapshot.todos}
+                                          agents={snapshot.agents}
+                                          onTodos={() => setDetails("progress")}
+                                          onAgents={() => setDetails("agents")}
+                                        />
+                                      }
                                     />
                                   </TourTarget>
                                 </View>
