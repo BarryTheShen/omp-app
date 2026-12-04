@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -128,7 +127,8 @@ function ModelMenu({
   };
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close the model menu">
+      {/* Any touch outside the menu puts it away as it lands: a tap, and a touch that starts to scroll the chat too. */}
+      <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
         <Pressable
           style={[styles.menu, { marginBottom: insets.bottom + 72 }]}
           onPress={() => undefined}
@@ -136,11 +136,8 @@ function ModelMenu({
           {roles.length > 0 ? (
             <>
               <Text style={styles.label}>Role</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pills}
-              >
+              {/* Every role at once, two to a row: one tap, no scrolling sideways to reach one. */}
+              <View style={styles.pills}>
                 {roles.map((role) => {
                   const on = inUse.includes(role);
                   return (
@@ -165,7 +162,7 @@ function ModelMenu({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
             </>
           ) : null}
           <Text style={styles.label}>Thinking</Text>
@@ -246,11 +243,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: 4 },
-  pills: { gap: 8, paddingVertical: 2 },
+  pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 8, paddingVertical: 2 },
   pill: {
+    width: "48.5%",
     minHeight: 48,
-    minWidth: 88,
-    maxWidth: 200,
     justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 6,
