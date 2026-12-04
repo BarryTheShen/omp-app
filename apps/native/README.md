@@ -64,14 +64,15 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   **Edit**, one list of every module with handles to drag and Move up/Move down. Holding a tab in the bar also opens
   Edit. The order is kept on the phone.
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
-  came. The whole path decides, not its first points: a touch that goes flatter than about 42° is a swipe, steeper is
+  came; the details panel only from a swipe that starts at the screen's right edge (32 pt). The whole path decides, not
+  its first points: a touch that goes flatter than about 42° is a swipe, steeper is
   the list's scroll, so a thumb that curls a little up or down at its start still swipes. Once the list scrolls, a
   sideways run of about 60 pt that stays level still opens the side it goes to, and the list stops under the finger
   (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`).
 - **The background check:** now and then (iOS decides when; at the earliest every 15 minutes) iOS wakes the app. It
   asks the server which chats run and shows a notification for each chat that started waiting for you or ended its
   turn since the last check; a tap opens the chat. A server that sends notifications through Bark already reaches the
-  phone, so the check then shows nothing. The same wake downloads a waiting update.
+  phone, so the check then shows nothing. The same wake downloads a waiting update when updates download by themselves.
 - **Errors in the server's log:** JavaScript errors, unhandled rejections, `console.error`/`console.warn` and failed
   update looks go to the server's debug log as `client.error` lines (page `ios-app`). A native crash ends the app
   before it can say anything, so a flight recorder on the phone keeps the app's last actions; a launch that finds the

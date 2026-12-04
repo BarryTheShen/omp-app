@@ -20,6 +20,12 @@ export const SIDE_GIVE_UP = 9;
 /** The pan setting those swipes add: they give up only once the touch is a scroll. */
 export const SCROLL_FIRST: [number, number] = [-SIDE_GIVE_UP, SIDE_GIVE_UP];
 
+/**
+ * The details panel's swipe starts only this close to the screen's right edge: a swipe left across the middle of the
+ * chat stays the chat's (the owner, 2026-12-04: "only triggered when I'm swiping left close to the edge").
+ */
+export const RIGHT_EDGE = 32;
+
 /** The touch goes this far (either way) before its path is judged from the start. */
 export const SIDE_DECIDE = 20;
 

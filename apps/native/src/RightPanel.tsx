@@ -15,7 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { SCROLL_FIRST, SIDE_START } from "./sideSwipe";
+import { RIGHT_EDGE, SCROLL_FIRST, SIDE_START } from "./sideSwipe";
 import { sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
@@ -81,6 +81,8 @@ export function useRightPanel(onOpen: () => void, onClose: () => void): RightPan
         ? Gesture.Pan().activeOffsetX(-SIDE_START).failOffsetY(SCROLL_FIRST)
         : sideRule(Gesture.Pan(), -1, taken, track)
     )
+      // Only a touch that starts at the right edge (`RIGHT_EDGE`) can open the panel.
+      .hitSlop({ right: 0, width: RIGHT_EDGE })
       .onStart(() => {
         dragging.value = true;
         runOnJS(opened)();
