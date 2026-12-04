@@ -263,6 +263,38 @@ describe("usage pause (#2781 part 3)", () => {
     expect(sent).toEqual(["pause A", "pause B", "resume A", "pause A"]);
   });
 
+  test("holdsFor names each provider the chat's own conditions hold, whatever model the chat runs (#108)", async () => {
+    const { timer, running, sent, rule } = setup();
+    running.set(A, "openai-codex");
+    running.set(B, "openai-codex");
+    const reset = timer.now + 2 * HOUR;
+    expect(rule.holdsFor(A)).toEqual([]);
+
+    // A, on GPT and marked at 95%: Anthropic at 96% holds Anthropic for it (its subagents there), not the chat itself.
+    await rule.setMark(A, FOLDER, 95);
+    await rule.onUsage(
+      usage({ anthropic: { fiveHour: 96, resetsAt: reset }, "openai-codex": { fiveHour: 40 } }),
+    );
+    expect(sent).toEqual([]);
+    expect(rule.holdsFor(A)).toEqual([
+      {
+        providerId: "anthropic",
+        until: reset + USAGE_PAUSE_RESUME_GRACE_MS,
+        reason: "five_hour",
+      },
+    ]);
+    // B has no mark: nothing holds it anywhere.
+    expect(rule.holdsFor(B)).toEqual([]);
+
+    // Under the mark again, or the mark taken off: no hold.
+    await rule.onUsage(usage({ anthropic: { fiveHour: 94 }, "openai-codex": { fiveHour: 40 } }));
+    expect(rule.holdsFor(A)).toEqual([]);
+    await rule.onUsage(usage({ anthropic: { fiveHour: 99 }, "openai-codex": { fiveHour: 40 } }));
+    expect(rule.holdsFor(A).map((hold) => hold.providerId)).toEqual(["anthropic"]);
+    await rule.setMark(A, FOLDER, null);
+    expect(rule.holdsFor(A)).toEqual([]);
+  });
+
   test("a chat the reader paused or resumed stays as the reader left it", async () => {
     const { timer, running, paused, sent, rule } = setup();
     running.set(A, "anthropic");

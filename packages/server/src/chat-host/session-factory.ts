@@ -63,6 +63,7 @@ import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensio
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { scheduleMarketplaceAutoUpdate } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace-auto-update";
+import { cfgExtensionHandlersToolCallTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import { cfgGoalEnabled } from "@oh-my-pi/pi-coding-agent/goals/settings";
 import {
   buildSessionOptions,
@@ -130,6 +131,7 @@ import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { MESSAGES_NOTE, readAccessNote, withNote } from "./access-note";
 import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
+import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";
 import { WorkThreadTools } from "./work-threads";
 
@@ -143,6 +145,8 @@ export interface ChatSession {
   readonly sharedTodos: SharedTodosTool;
   /** Workbench's `thread_*` tools; the loop gives them the host's line to the server. */
   readonly workThreads: WorkThreadTools;
+  /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
+  readonly providerHolds: ProviderHolds;
 }
 
 /** Where omp's launch notices go: omp prints them on stderr in a protocol mode, and so does the chat host. */
@@ -218,6 +222,12 @@ export async function createChatSession(
   if (parsed.hideThinking) cfgHideThinkingBlock.override(settings, true);
   if (parsed.advisor) cfgAdvisorEnabled.override(settings, true);
   if (parsed.externalThinking) cfgExternalThinking.override(settings, true);
+  // A subagent the usage pause holds waits in a `tool_call` hook (`provider-holds.ts`), which omp would cut off after
+  // 30 s: the hooks get the hold's wait, or the person's own longer setting.
+  cfgExtensionHandlersToolCallTimeoutMs.override(
+    settings,
+    Math.max(cfgExtensionHandlersToolCallTimeoutMs.get(settings), PROVIDER_HOLD_WAIT_MS + 60_000),
+  );
   initTheme({
     symbolPreset: cfgSymbolPreset.get(settings),
     colorBlindMode: cfgColorBlindMode.get(settings),
@@ -362,14 +372,20 @@ export async function createChatSession(
 
   // The app's own tools, beside omp's: the to-do list it shares with the person and the other chats
   // (`shared-todos.ts`), and Workbench's threads (`work-threads.ts`), where it asks the person too. Secrets saved while
-  // the chat runs reach it through `live-secrets.ts`'s hook.
+  // the chat runs reach it through `live-secrets.ts`'s hook; `provider-holds.ts`'s refuses subagents on a provider the
+  // chat's usage pause holds.
   const sharedTodos = new SharedTodosTool();
   const workThreads = new WorkThreadTools();
   const liveSecrets = new LiveSecrets();
+  const providerHolds = new ProviderHolds();
   const created = await createAgentSession({
     ...sessionOptions,
     customTools: [sharedTodos.definition, ...workThreads.definitions],
-    extensions: [...(sessionOptions.extensions ?? []), liveSecrets.extension],
+    extensions: [
+      ...(sessionOptions.extensions ?? []),
+      liveSecrets.extension,
+      providerHolds.extension,
+    ],
     eventBus,
     subagentEventBus,
     preloadedExtensions: extensions,
@@ -435,6 +451,7 @@ export async function createChatSession(
     subagentEventBus,
     sharedTodos,
     workThreads,
+    providerHolds,
   };
 }
 

@@ -57,6 +57,36 @@ export interface UsageBudget {
   readonly folder: string;
 }
 
+/** A provider the chat's conditions hold now, until when (null: no expected end), and why (#108). */
+export interface ProviderHold {
+  readonly providerId: string;
+  readonly until: number | null;
+  readonly reason: UsagePauseReason;
+}
+
+const HOLD_WHY: Record<UsagePauseReason, string> = {
+  five_hour: "its 5-hour window is at this chat's limit",
+  weekly: "its weekly window is at this chat's limit",
+  pace: "its use is ahead of this chat's pace limit",
+  hours: "these are this chat's paused hours",
+};
+
+/** What the chat's agents read of a provider hold (#108): the provider, why, and until when in the server's zone. */
+export function providerHoldSentence(hold: ProviderHold, timeZone: string): string {
+  const until =
+    hold.until === null
+      ? "with no set end"
+      : `until ${new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          weekday: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+          timeZoneName: "short",
+        }).format(hold.until)}`;
+  return `The usage pause holds ${hold.providerId} for this chat (${HOLD_WHY[hold.reason]}) ${until}.`;
+}
+
 /** What is kept beside the pause's own file (#14): the chats' budgets, and who each rule pauses. */
 export interface UsagePauseExtras {
   readonly budgets: ReadonlyMap<ThreadId, UsageBudget>;
@@ -201,6 +231,7 @@ export class UsagePause {
   readonly #overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
   readonly #timers = new Map<ThreadId, { readonly handle: unknown; readonly at: number }>();
   readonly #listeners = new Set<UsagePauseListener>();
+  readonly #judged = new Set<() => void>();
   /** The held chats in the queue's order; a new hold joins at the end. */
   #order: ThreadId[] = [];
   /** Held chats no condition holds any more, waiting for their turn to continue. */
@@ -315,6 +346,21 @@ export class UsagePause {
   /** Whether the chat is marked to pause at its usage limit or has a budget: a setting only this server holds for it. */
   hasMarkOrBudget(threadId: ThreadId): boolean {
     return this.#marks.has(threadId) || this.#budgets.has(threadId);
+  }
+
+  /**
+   * For each provider of the last usage reading, the hold the chat's own conditions (its mark, its budget, the rules
+   * that reach it) would put on a model of that provider now: the chat's subagents on a provider other than its own
+   * are refused while it holds (#108). Empty for a chat nothing watches or before the first reading.
+   */
+  holdsFor(threadId: ThreadId): readonly ProviderHold[] {
+    const result = this.#usage?.result;
+    if (result === undefined || result.state !== "ready" || !this.#watched(threadId)) return [];
+    const now = this.#deps.now();
+    return result.providers.flatMap(({ providerId }) => {
+      const named = longest(this.#holding(threadId, providerId, null, now));
+      return named === undefined ? [] : [{ providerId, until: named.until, reason: named.reason }];
+    });
   }
 
   /**
@@ -575,6 +621,17 @@ export class UsagePause {
     this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);
+    };
+  }
+
+  /**
+   * Calls `listener` after each change has been judged (a usage read, a mark, budget or rule change, a timer), when
+   * what `holdsFor` answers may have changed (#108); the returned function stops it.
+   */
+  onJudged(listener: () => void): () => void {
+    this.#judged.add(listener);
+    return () => {
+      this.#judged.delete(listener);
     };
   }
 
@@ -945,9 +1002,14 @@ export class UsagePause {
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
-    const next = this.#judging.then(work).catch((failure: unknown) => {
-      this.#deps.logger?.warn("usage_pause.failed", { error: String(failure) });
-    });
+    const next = this.#judging
+      .then(work)
+      .then(() => {
+        for (const listener of [...this.#judged]) listener();
+      })
+      .catch((failure: unknown) => {
+        this.#deps.logger?.warn("usage_pause.failed", { error: String(failure) });
+      });
     this.#judging = next;
     return next;
   }
