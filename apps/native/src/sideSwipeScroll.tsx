@@ -69,6 +69,11 @@ export function useSideSwipeScroll(): SideSwipeScroll | null {
  * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
  * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
  * the touch's path (one per swipe).
+ *
+ * Its callbacks are worklets, as the drawer's own: a gesture with a callback that is not runs on JavaScript, and
+ * `GestureDetector` draws a JavaScript gesture in another wrapper than a worklet one. The drawer's pan is this one shut
+ * and its plain own open, so a mixed pair changed the wrapper on every open and shut, and everything under the drawer
+ * mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone, 2026-12-04).
  */
 export function sideRule<G extends LegacyPanGesture>(
   pan: G,
@@ -81,10 +86,12 @@ export function sideRule<G extends LegacyPanGesture>(
     .failOffsetX([-100_000, 100_000])
     .failOffsetY([-100_000, 100_000])
     .onTouchesDown((event) => {
+      "worklet";
       const touch = event.allTouches[0];
       if (touch !== undefined) track.value = trackFrom(touch.absoluteX, touch.absoluteY);
     })
     .onTouchesMove((event, manager) => {
+      "worklet";
       const touch = event.allTouches[0];
       if (touch === undefined || event.allTouches.length > 1) return;
       const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
@@ -95,10 +102,12 @@ export function sideRule<G extends LegacyPanGesture>(
       }
     })
     .onTouchesUp(() => {
+      "worklet";
       taken.value = false;
       track.value = noTrack();
     })
     .onTouchesCancelled(() => {
+      "worklet";
       taken.value = false;
       track.value = noTrack();
     }) as G;
