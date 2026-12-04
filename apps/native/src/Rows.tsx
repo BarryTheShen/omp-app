@@ -150,6 +150,17 @@ const markdownStyle: MarkdownStyle = {
     checkedColor: colors.accent,
     checkmarkColor: colors.onAccent,
   },
+  // Math in the theme's colours, as the web's KaTeX takes the text's (the library's own are black on white: dark ink on
+  // a dark chat, 2026-12-04); a display formula sits on the chat itself, centred.
+  math: {
+    color: colors.text,
+    backgroundColor: "transparent",
+    padding: 4,
+    marginTop: 4,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  inlineMath: { color: colors.text },
 } as MarkdownStyle;
 
 /** In a person's bubble: the same Markdown, with less room under each paragraph. */
@@ -178,6 +189,9 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
     ...base,
     paragraph: { ...base.paragraph, ...face },
     list: { ...base.list, ...face },
+    ...(typeof words.color === "string"
+      ? { math: { ...base.math, color: words.color }, inlineMath: { color: words.color } }
+      : {}),
   } as MarkdownStyle;
   styled.set(key, next);
   return next;
@@ -947,7 +961,11 @@ export function WorkingLine() {
   return (
     <View style={styles.aboveBox}>
       <View
-        style={[styles.callLine, styles.island, { backgroundColor: translucent(colors.background, 0.82) }]}
+        style={[
+          styles.callLine,
+          styles.island,
+          { backgroundColor: translucent(colors.background, 0.82) },
+        ]}
         accessibilityRole="summary"
       >
         <ActivityIndicator size="small" color={colors.muted} />
@@ -1059,7 +1077,12 @@ const styles = StyleSheet.create({
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
   // Above the box, lined up with the box's own text; the words on a small island of their own (`WorkingLine`), not a
   // bar across (that read as an empty bar).
-  aboveBox: { minHeight: 30, paddingHorizontal: 8, alignItems: "flex-start", justifyContent: "center" },
+  aboveBox: {
+    minHeight: 30,
+    paddingHorizontal: 8,
+    alignItems: "flex-start",
+    justifyContent: "center",
+  },
   island: { maxWidth: "100%", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 13 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
