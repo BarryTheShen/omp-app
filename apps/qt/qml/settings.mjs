@@ -203,3 +203,40 @@ export function choiceWrite(def, next, value) {
     if (next === current) return { same: true };
     return { value: def.type === "number" ? Number(next) : next };
 }
+
+/** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it (`SignIn.tsx`). */
+export function sourceWords(source) {
+    switch (source.kind) {
+        case "env":
+            return source.envVar === undefined
+                ? "Signed in through an environment variable: unset it to sign out."
+                : "Signed in through the environment variable " + source.envVar + ": unset it to sign out.";
+        case "config":
+            return "Signed in through a key in omp's models.yml: remove it there to sign out.";
+        case "runtime":
+            return "Signed in through the key omp was started with (--api-key).";
+        default:
+            return "";
+    }
+}
+
+/** omp's providers as the sign-in shows them: those signed in, with their accounts, and those one can sign in to. */
+export function signInLists(providers) {
+    return {
+        signedIn: providers.filter((provider) => provider.authenticated),
+        choices: providers.filter((provider) => provider.available),
+    };
+}
+
+/** The lines under a signed-in provider: no stored account says where its key comes from, else they are listed. */
+export function accountNotes(accounts) {
+    const notes = [];
+    if (accounts.accounts.length === 0) notes.push(accounts.otherSource === undefined ? "Signed in." : sourceWords(accounts.otherSource));
+    else if (accounts.otherSource !== undefined) notes.push(sourceWords(accounts.otherSource));
+    return notes;
+}
+
+/** The chat's question a sign-in waits on, when it asks one: it carries the sign-in's page. */
+export function signInQuestion(requests) {
+    return requests.find((request) => request.method === "ui.input" && request.params && request.params.signIn !== undefined);
+}

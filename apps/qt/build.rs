@@ -12,6 +12,7 @@ fn main() {
         QmlFile::from("qml/KeysSheet.qml"),
         QmlFile::from("qml/SettingsSheet.qml"),
         QmlFile::from("qml/SettingRow.qml"),
+        QmlFile::from("qml/SignInSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
         QmlFile::from("qml/ThreadView.qml"),
         QmlFile::from("qml/ThreadRow.qml"),

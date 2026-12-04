@@ -224,6 +224,12 @@ pub mod qobject {
         #[cxx_name = "btwAsked"]
         fn btw_asked(self: Pin<&mut Session>, from_box: bool, problem: QString);
 
+        /// What a `hostRequest` came to: its tag, whether it failed, and omp's answer as JSON (the failure's words when it
+        /// failed).
+        #[qsignal]
+        #[cxx_name = "hostAnswered"]
+        fn host_answered(self: Pin<&mut Session>, tag: QString, failed: bool, answer: QString);
+
         /// A share's one-time address (`A0.shares.open`): `url` empty while there is none, `ended` once the share has.
         #[qsignal]
         #[cxx_name = "shareLinkMade"]
@@ -615,6 +621,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "writeConfig"]
         fn write_config(self: Pin<&mut Session>, key: &QString, write: &QString);
+
+        /// One of omp's requests to the open chat's host (`get_login_providers`, `login`, `cancel_sign_in`,
+        /// `get_provider_accounts`, `logout_account`, …) with its params as JSON; it ends as `hostAnswered(tag, …)`.
+        /// With no chat open it fails at once.
+        #[qinvokable]
+        #[cxx_name = "hostRequest"]
+        fn host_request(self: Pin<&mut Session>, tag: &QString, method: &QString, params: &QString);
+
+        /// The sign-in ended (signed in, refused or failed): its page leaves the chat's status (`signIn`).
+        #[qinvokable]
+        #[cxx_name = "clearSignIn"]
+        fn clear_sign_in(self: Pin<&mut Session>);
 
         /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
         #[qinvokable]
@@ -1035,6 +1053,8 @@ enum Command {
     DismissNotice(i64),
     /// The toast's time is up (its id).
     DismissToast(i64),
+    /// The sign-in ended: its page goes.
+    ClearSignIn,
     /// The chat's continue time or usage pause changed: its status is drawn again.
     Restatus,
     /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
@@ -1404,6 +1424,7 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
     let list = shared.list.lock().unwrap();
     shown["continuesAt"] = json!(list.continues_at(thread_id));
     shown["usagePause"] = list.usage_pause(thread_id).cloned().unwrap_or(Value::Null);
+    shown["signIn"] = state.sign_in();
     shown.to_string()
 }
 
@@ -1827,6 +1848,11 @@ fn follow_chat(
                         }
                         Command::DismissToast(id) => {
                             state.dismiss_toast(id);
+                            dirty = true;
+                            continue;
+                        }
+                        Command::ClearSignIn => {
+                            state.clear_sign_in();
                             dirty = true;
                             continue;
                         }
@@ -2681,6 +2707,33 @@ impl qobject::Session {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::DismissNotice(id));
         }
+    }
+
+    pub fn clear_sign_in(self: Pin<&mut Self>) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::ClearSignIn);
+        }
+    }
+
+    pub fn host_request(mut self: Pin<&mut Self>, tag: &QString, method: &QString, params: &QString) {
+        let tag = tag.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else {
+            let words = QString::from("Open a chat first: omp answers this inside a chat.");
+            self.as_mut().host_answered(QString::from(tag.as_str()), true, words);
+            return;
+        };
+        let method = method.to_string();
+        let params: Value = serde_json::from_str(&params.to_string()).unwrap_or(json!({}));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let (failed, answer) = match models::request(&connection, &thread_id, &method, params).await {
+                Ok(answer) => (false, answer.to_string()),
+                Err(error) => (true, error.to_string()),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.host_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
+            });
+        });
     }
 
     pub fn dismiss_toast(self: Pin<&mut Self>, id: i64) {

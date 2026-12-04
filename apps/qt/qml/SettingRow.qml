@@ -437,6 +437,8 @@ Item {
         id: plain
         property bool outlined: false
         property bool filled: false
+        // The web's destructive button: the bad colour as a light tint under its readable shade.
+        property bool danger: false
         implicitHeight: 28
         leftPadding: 10
         rightPadding: 10
@@ -444,7 +446,7 @@ Item {
         Accessible.name: text
         contentItem: Label {
             text: plain.text
-            color: plain.filled ? "#ffffff" : plain.hovered ? Theme.t1 : Theme.t2
+            color: plain.danger ? Theme.bad : plain.filled ? "#ffffff" : plain.hovered ? Theme.t1 : Theme.t2
             font.pixelSize: Theme.small
             font.weight: Font.Medium
             horizontalAlignment: Text.AlignHCenter
@@ -452,7 +454,8 @@ Item {
         }
         background: Rectangle {
             radius: Theme.radius(6)
-            color: plain.filled ? (plain.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill) : plain.hovered ? Theme.l1 : "transparent"
+            color: plain.danger ? Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, plain.hovered || plain.down ? 0.2 : 0.1)
+                 : plain.filled ? (plain.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill) : plain.hovered ? Theme.l1 : "transparent"
             border.color: plain.outlined ? Theme.l3 : "transparent"
         }
     }

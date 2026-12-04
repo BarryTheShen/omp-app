@@ -45,6 +45,8 @@ Popup {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
             out.push({ kind: "head", tab: tab, index: Math.max(0, index) })
+            // The Providers tab opens with sign-in, before omp's settings (the web's).
+            if (tab.id === "providers") out.push({ kind: "signIn" })
             for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
                 if (section.group !== null) out.push({ kind: "group", text: section.group })
                 for (const def of section.defs) out.push({ kind: "row", def: def })
@@ -240,7 +242,12 @@ Popup {
                             required property var modelData
                             width: page.width - 48
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
-                                           : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine : rowLine
+                                           : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
+                                           : modelData.kind === "signIn" ? signInLine : rowLine
+                            Component {
+                                id: signInLine
+                                SignInSection {}
+                            }
                             Component {
                                 id: headLine
                                 ColumnLayout {

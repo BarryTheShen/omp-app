@@ -84,6 +84,8 @@ pub struct ChatState {
     continuing: bool,
     paused_at: Option<Value>,
     toast: Option<Toast>,
+    /// The page a sign-in asks to open (omp's `ui_open_url`: `{url, instructions?}`), until the sign-in ends.
+    sign_in: Option<Value>,
     toast_seq: i64,
     now: Box<dyn Fn() -> i64 + Send>,
 }
@@ -145,6 +147,7 @@ impl ChatState {
             continuing: false,
             paused_at: None,
             toast: None,
+            sign_in: None,
             toast_seq: 0,
             now: Box::new(now),
         }
@@ -305,6 +308,16 @@ impl ChatState {
     /// The notice's row goes (its ×).
     pub fn dismiss_notice(&mut self, id: i64) {
         self.notices.retain(|(notice, _, _)| *notice != id);
+    }
+
+    /// The page the running sign-in asks to open, `{url, instructions?}`, or null.
+    pub fn sign_in(&self) -> Value {
+        self.sign_in.clone().unwrap_or(Value::Null)
+    }
+
+    /// The sign-in ended (signed in, refused or failed): its page is not shown any more.
+    pub fn clear_sign_in(&mut self) {
+        self.sign_in = None;
     }
 
     /// One of the app's own status lines (the side questions' words, as omp says them): the toast.
@@ -486,6 +499,14 @@ impl ChatState {
                 }
             }
             "pause_changed" => self.paused_at = event.get("pausedAt").filter(|at| !at.is_null()).cloned(),
+            // A sign-in's page to open, with omp's instructions for it.
+            "ui_open_url" => {
+                let mut page = json!({ "url": str_of(event, "url").unwrap_or_default() });
+                if let Some(instructions) = str_of(event, "instructions") {
+                    page["instructions"] = json!(instructions);
+                }
+                self.sign_in = Some(page);
+            }
             // An extension's or omp's notification: a toast (a long one stays as a row).
             "ui_notify" => {
                 let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();

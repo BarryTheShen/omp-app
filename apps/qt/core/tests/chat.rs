@@ -68,3 +68,24 @@ fn an_older_window_goes_in_front_without_repeating_what_is_shown() {
     assert_eq!(state.snapshot().entries.len(), 4);
     assert!(!state.has_older());
 }
+
+#[test]
+fn a_sign_in_page_shows_until_the_sign_in_ends() {
+    let mut state = ChatState::new(|| 0);
+    assert_eq!(state.sign_in(), Value::Null);
+    let opened = |instructions: Option<&str>| {
+        let mut event = serde_json::json!({ "type": "ui_open_url", "url": "https://example.com/device" });
+        if let Some(words) = instructions {
+            event["instructions"] = serde_json::json!(words);
+        }
+        serde_json::json!({ "kind": "event", "event": event })
+    };
+    state.apply(&opened(Some("Enter the code ABCD")));
+    assert_eq!(state.sign_in(), serde_json::json!({ "url": "https://example.com/device", "instructions": "Enter the code ABCD" }));
+    // A page without instructions replaces it whole; the status the web app compares stays as it was.
+    state.apply(&opened(None));
+    assert_eq!(state.sign_in(), serde_json::json!({ "url": "https://example.com/device" }));
+    assert!(state.status().to_json().get("signIn").is_none());
+    state.clear_sign_in();
+    assert_eq!(state.sign_in(), Value::Null);
+}

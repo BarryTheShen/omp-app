@@ -144,4 +144,28 @@ describe("the Settings page's model", () => {
 		expect(qt.choiceWrite(numberChoice, String(first?.value), Number(first?.value))).toEqual({ same: true });
 		expect(qt.choiceWrite(def("defaultThinkingLevel"), "high", "auto")).toEqual({ value: "high" });
 	});
+
+	test("the sign-in's words are the web's SignIn.tsx's, and its lists and question are found as there", () => {
+		const web = readFileSync(join(import.meta.dir, "../../ui/src/settings/SignIn.tsx"), "utf8");
+		for (const source of [{ kind: "env" }, { kind: "config" }, { kind: "runtime" }])
+			expect(web).toContain(qt.sourceWords(source));
+		const named = qt.sourceWords({ kind: "env", envVar: "ANTHROPIC_API_KEY" });
+		expect(named).toBe("Signed in through the environment variable ANTHROPIC_API_KEY: unset it to sign out.");
+		expect(web).toContain("`Signed in through the environment variable ${source.envVar}: unset it to sign out.`");
+		const providers = [
+			{ id: "a", name: "A", authenticated: true, available: true },
+			{ id: "b", name: "B", authenticated: false, available: true },
+			{ id: "c", name: "C", authenticated: true, available: false },
+		];
+		const lists = qt.signInLists(providers);
+		expect(lists.signedIn.map((one: { id: string }) => one.id)).toEqual(["a", "c"]);
+		expect(lists.choices.map((one: { id: string }) => one.id)).toEqual(["a", "b"]);
+		expect(qt.accountNotes({ accounts: [] })).toEqual(["Signed in."]);
+		expect(qt.accountNotes({ accounts: [], otherSource: { kind: "config" } })).toEqual([qt.sourceWords({ kind: "config" })]);
+		expect(qt.accountNotes({ accounts: [{}], otherSource: { kind: "runtime" } })).toEqual([qt.sourceWords({ kind: "runtime" })]);
+		expect(qt.accountNotes({ accounts: [{}] })).toEqual([]);
+		const question = { id: "q", method: "ui.input", params: { signIn: { url: "u", name: "A" } } };
+		expect(qt.signInQuestion([{ id: "x", method: "ui.confirm", params: {} }, question])).toBe(question);
+		expect(qt.signInQuestion([{ id: "x", method: "ui.input", params: {} }])).toBeUndefined();
+	});
 });

@@ -870,6 +870,10 @@ dbus-run-session -- bash -c '
   shot 43e-settings-this-folder
   xdotool mousemove 899 67 click 1
   sleep 1
+  # The Providers tab: sign-in first (through the open chat), with the providers signed in and the menu to sign in.
+  xdotool mousemove 164 393 click 1
+  sleep 3
+  shot 43g-settings-providers
   xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
