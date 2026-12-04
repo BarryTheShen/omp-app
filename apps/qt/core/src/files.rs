@@ -235,6 +235,20 @@ where
     })
 }
 
+/// A whole file of `size` bytes, chunk by chunk, read again from the start if it changes meanwhile.
+async fn read_whole<C, Fut>(folder: &str, path: &str, size: u64, call: &C) -> Result<Vec<u8>, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let (bytes, _) = read_start(size, |offset, length| {
+        let read = call("read", read_args(folder, path, offset, length));
+        async move { Chunk::from_result(&read.await?) }
+    })
+    .await?;
+    Ok(bytes)
+}
+
 /// The whole file, kept under `cache` for the system's app: its `file://` address. Files past 100 MiB are not.
 pub async fn save<C, Fut>(folder: &str, path: &str, cache: &Path, call: C) -> Result<String, String>
 where
@@ -246,11 +260,18 @@ where
     if size > SAVE_BYTES {
         return Err("it is over 100 MiB".to_owned());
     }
-    let (bytes, _) = read_start(size, |offset, length| {
-        let read = call("read", read_args(folder, path, offset, length));
-        async move { Chunk::from_result(&read.await?) }
-    })
-    .await?;
+    let bytes = read_whole(folder, path, size, &call).await?;
     let kept = keep(cache, folder, path, &bytes).map_err(|_| "it could not be kept on this computer".to_owned())?;
     file_url(&kept).ok_or_else(|| "it could not be kept on this computer".to_owned())
+}
+
+/// Download: the whole file written to `dest` on this computer (the web's row Download reads it whole, with no limit).
+pub async fn download<C, Fut>(folder: &str, path: &str, dest: &Path, call: C) -> Result<(), String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let stat = call("stat", json!({ "folder": folder, "path": path })).await?;
+    let bytes = read_whole(folder, path, stat["size"].as_u64().unwrap_or(0), &call).await?;
+    std::fs::write(dest, &bytes).map_err(|error| format!("{}: {error}", dest.display()))
 }

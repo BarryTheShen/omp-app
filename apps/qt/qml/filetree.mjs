@@ -134,3 +134,49 @@ export function parentRow(rows, index) {
   for (let at = 0; at < rows.length; at++) if (rows[at].path === parent) return at;
   return -1;
 }
+
+/** `name` split before its extension: `notes.md` → `notes` and `.md`; a dotfile or no dot has no extension. */
+function splitName(name) {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? [name, ""] : [name.slice(0, dot), name.slice(dot)];
+}
+
+/** "Keep both": the first `name (n).ext` not among `taken` (a list of names). */
+export function keepBothName(name, taken) {
+  const parts = splitName(name);
+  for (let n = 1; ; n += 1) {
+    const candidate = parts[0] + " (" + n + ")" + parts[1];
+    if (taken.indexOf(candidate) < 0) return candidate;
+  }
+}
+
+/** Where a row's New file, New folder and Upload here go: a folder itself, a file's folder. */
+export function directoryOf(row) {
+  return isDirectory(row.entry) ? row.path : parentOf(row.path);
+}
+
+/** A name the naming dialog takes: not blank, no `/`. */
+export function nameAllowed(text) {
+  return text.trim() !== "" && text.indexOf("/") < 0;
+}
+
+/** The naming dialog's title and the line under it (`{kind: "file"|"folder", directory}` or `{kind: "rename", path}`). */
+export function namingWords(naming) {
+  const where = naming.kind === "rename" ? parentOf(naming.path) : naming.directory;
+  return {
+    title: naming.kind === "rename" ? "Rename" : naming.kind === "folder" ? "New folder" : "New file",
+    where: "In " + (where === "" ? "the folder" : where),
+    button: naming.kind === "rename" ? "Rename" : "Make it",
+  };
+}
+
+/** The names listed in `directory` now (the collision check of an upload). */
+export function namesIn(listings, directory) {
+  const listing = listings[directory];
+  return listing === undefined ? [] : listing.entries.map((entry) => entry.name);
+}
+
+/** A local file's own name, from its path on this computer. */
+export function localName(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}

@@ -756,6 +756,7 @@ ApplicationWindow {
                         workbench.openThread(id)
                     }
                     onSaid: (text) => chatView.say(text)
+                    onMention: (text) => chatView.insertText(text)
                 }
             }
         }

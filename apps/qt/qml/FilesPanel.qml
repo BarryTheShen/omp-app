@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
+import "attach.mjs" as Attach
 import "filetree.mjs" as F
 
 // Files, as the web's (`panels/files/FilesPanel.tsx`): the chat folder's files as a tree, a preview below it. Listed
@@ -19,6 +21,8 @@ Item {
     property var knownIds: null
     signal openThread(string id)
     signal said(string text)
+    /** Mention in chat: `@path ` goes into the message box at its caret. */
+    signal mention(string text)
 
     property bool showIgnored: false
     /** Listings by directory (`""` the folder itself). */
@@ -29,6 +33,19 @@ Item {
     property string selected: ""
     property var git: ({})
     property string status: ""
+    /** Undo of the last Delete: the trash id and the path it put back. */
+    property string undoTrash: ""
+    property string undoPath: ""
+    /** The uploads going now (`{id, name, directory, sent, total}`), and the files still to go, one after another. */
+    property var uploads: []
+    property var uploadQueue: []
+    property string uploadInto: ""
+    /** The naming dialog's errand: `{kind: "file"|"folder", directory}` or `{kind: "rename", path}`. */
+    property var naming: null
+    /** Moves asked, by where from: where to (the server answers only how a move ended). */
+    property var moves: ({})
+    /** The directory a drag is over (`""` the folder itself), or null. */
+    property var dropTarget: null
     property real previewHeight: 320
     property var pending: ({})
     property string typed: ""
@@ -169,6 +186,133 @@ Item {
             panel.pending = next
             relistSoon.restart()
         }
+        function onUploadSent(id, sent, total) {
+            panel.uploads = panel.uploads.map((row) => row.id === id ? Object.assign({}, row, { sent: sent, total: total }) : row)
+        }
+        // How a change asked here ended: the directories it touched are listed again, and a failure says why.
+        function onFilesActed(action, folder, path, detail, code, message) {
+            if (action !== "restore" && folder !== panel.folder) return
+            const name = F.baseName(path)
+            if (action === "mkdir" || action === "newfile") {
+                if (code !== "") {
+                    panel.say(code === "conflict" ? name + " is already there." : "Could not make " + name + ": " + message)
+                    return
+                }
+                const directory = F.parentOf(path)
+                if (directory !== "") panel.toggle(directory, true)
+                panel.list(directory)
+                panel.selected = path
+                if (action === "newfile") panel.session.openFile(panel.folder, path)
+            } else if (action === "move") {
+                const to = panel.moves[path]
+                const next = Object.assign({}, panel.moves)
+                delete next[path]
+                panel.moves = next
+                if (code !== "") {
+                    panel.say(code === "conflict" ? F.baseName(to) + " is already there." : "Could not move " + name + ": " + message)
+                    return
+                }
+                panel.list(F.parentOf(path))
+                panel.list(F.parentOf(to))
+                if (panel.open === path) panel.session.openFile(panel.folder, to)
+                panel.selected = to
+            } else if (action === "trash") {
+                if (code !== "") {
+                    panel.say("Could not delete " + name + ": " + message)
+                    return
+                }
+                if (panel.open === path) panel.session.closeFile()
+                panel.list(F.parentOf(path))
+                panel.say("Deleted " + name)
+                panel.undoTrash = detail
+                panel.undoPath = path
+            } else if (action === "restore") {
+                if (code !== "") {
+                    panel.say("Could not put it back: " + message)
+                    return
+                }
+                panel.list(F.parentOf(detail))
+                panel.say("Put " + F.baseName(detail) + " back")
+            } else if (action === "download") {
+                if (code !== "") panel.say("Could not download " + name + ": " + message)
+            } else if (action === "upload") {
+                const row = panel.uploads.filter((each) => each.path === path)[0]
+                panel.uploads = panel.uploads.filter((each) => each.path !== path)
+                // A cancelled upload says nothing; the others say why they failed.
+                if (code !== "" && code !== "cancelled") {
+                    const shown = row === undefined ? name : row.name
+                    panel.say(code === "conflict" ? shown + " appeared there meanwhile: not uploaded." : "Could not upload " + shown + ": " + message)
+                }
+                panel.list(F.parentOf(path))
+                panel.nextUpload()
+            }
+        }
+    }
+
+    /** A line in the status row; a new one takes Undo away. */
+    function say(text) {
+        status = text
+        undoTrash = ""
+    }
+    function trash(path) {
+        session.trashFile(folder, path)
+    }
+    function move(from, to) {
+        if (from === to) return
+        const next = Object.assign({}, moves)
+        next[from] = to
+        moves = next
+        session.moveFile(folder, from, to)
+    }
+    property string downloadPath: ""
+    function download(path) {
+        downloadPath = path
+        saveDialog.currentFile = session.homeFolder() + "/" + encodeURIComponent(F.baseName(path))
+        saveDialog.open()
+    }
+    function startNaming(next) {
+        naming = next
+        nameField.text = next.kind === "rename" ? F.baseName(next.path) : ""
+        namingPopup.open()
+    }
+    function finishNaming() {
+        const name = nameField.text.trim()
+        const current = naming
+        namingPopup.close()
+        if (current === null || !F.nameAllowed(name)) return
+        if (current.kind === "rename") move(current.path, F.childPath(F.parentOf(current.path), name))
+        else if (current.kind === "folder") session.makeDirectory(folder, F.childPath(current.directory, name))
+        else session.makeFile(folder, F.childPath(current.directory, name))
+    }
+    // Files to upload into `directory`, one after another, each asking Skip, Keep both or Replace when its name is
+    // there already (as listed now); over 100 MB stays home.
+    function upload(paths, directory) {
+        uploadQueue = uploadQueue.concat(paths.map((path) => ({ path: path, directory: directory })))
+        if (uploads.length === 0 && !collisionPopup.opened) nextUpload()
+    }
+    function nextUpload() {
+        while (uploadQueue.length > 0) {
+            const next = uploadQueue[0]
+            uploadQueue = uploadQueue.slice(1)
+            const name = F.localName(next.path)
+            const size = session.localSize(next.path)
+            if (size > 100 * 1024 * 1024) {
+                say(name + " is larger than 100 MB, so it was not uploaded.")
+                continue
+            }
+            const taken = F.namesIn(listings, next.directory)
+            if (taken.indexOf(name) >= 0) {
+                collisionPopup.ask(next, name, taken)
+                return
+            }
+            startUpload(next, name, false)
+            return
+        }
+    }
+    function startUpload(next, name, overwrite) {
+        const path = F.childPath(next.directory, name)
+        const id = session.uploadFile(folder, path, next.path, overwrite)
+        uploads = uploads.concat([{ id: id, name: name, path: path, sent: 0, total: Math.max(0, session.localSize(next.path)) }])
     }
 
     function toggle(path, to) {
@@ -250,6 +394,23 @@ Item {
                 }
             }
             Item { Layout.fillWidth: true }
+            PanelButton {
+                text: "+ File"
+                tip: "New file"
+                onClicked: panel.startNaming({ kind: "file", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
+            }
+            PanelButton {
+                text: "+ Folder"
+                tip: "New folder"
+                onClicked: panel.startNaming({ kind: "folder", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
+            }
+            PanelButton {
+                text: "Upload"
+                onClicked: {
+                    panel.uploadInto = ""
+                    uploadDialog.open()
+                }
+            }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
@@ -308,6 +469,10 @@ Item {
                     else if (row !== undefined) panel.go(F.parentRow(rows, index))
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     if (row !== undefined) panel.activate(row)
+                } else if (event.key === Qt.Key_F2) {
+                    if (row !== undefined) panel.startNaming({ kind: "rename", path: row.path })
+                } else if (event.key === Qt.Key_Delete) {
+                    if (row !== undefined) panel.trash(row.path)
                 } else if (event.text.length === 1 && event.text.trim() !== ""
                            && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                     const now = Date.now()
@@ -319,6 +484,46 @@ Item {
                     return
                 }
                 event.accepted = true
+            }
+            // A drag over the tree's empty part, or from outside: into the folder itself.
+            DropArea {
+                anchors.fill: parent
+                z: -1
+                keys: ["application/x-omp-app-file", "text/uri-list"]
+                onEntered: panel.dropTarget = ""
+                onExited: if (panel.dropTarget === "") panel.dropTarget = null
+                onDropped: (drop) => panel.dropInto("", drop)
+            }
+        }
+
+        // The uploads going now, each with its share sent and Cancel.
+        Repeater {
+            model: panel.uploads
+            delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 8
+                Label { Layout.fillWidth: true; text: modelData.name; color: Theme.t2; font.pixelSize: Theme.px(12); elide: Text.ElideMiddle }
+                Rectangle {
+                    implicitWidth: 80
+                    implicitHeight: 6
+                    radius: 3
+                    color: Theme.l2
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: "Uploading " + modelData.name
+                    Rectangle {
+                        width: parent.width * (modelData.total > 0 ? modelData.sent / modelData.total : 0)
+                        height: parent.height
+                        radius: 3
+                        color: Theme.accentInk
+                    }
+                }
+                PanelButton {
+                    text: "Cancel"
+                    onClicked: panel.session.cancelUpload(modelData.id)
+                }
             }
         }
 
@@ -336,9 +541,22 @@ Item {
                 wrapMode: Text.Wrap
             }
             PanelButton {
+                visible: panel.undoTrash !== ""
+                text: "Undo"
+                tip: "Put " + F.baseName(panel.undoPath) + " back"
+                onClicked: {
+                    panel.session.restoreFile(panel.undoTrash)
+                    panel.status = ""
+                    panel.undoTrash = ""
+                }
+            }
+            PanelButton {
                 text: "OK"
                 tip: "Dismiss"
-                onClicked: panel.status = ""
+                onClicked: {
+                    panel.status = ""
+                    panel.undoTrash = ""
+                }
             }
         }
 
@@ -390,7 +608,7 @@ Item {
             readonly property bool expandedNow: directory && panel.isOpen(info.path)
             readonly property string badge: panel.git[info.path] === undefined ? "" : panel.git[info.path]
             implicitHeight: 28
-            color: info.path === panel.selected ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
+            color: panel.dropTarget === info.path ? Theme.faded(Theme.accent, 0.15) : info.path === panel.selected ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
             opacity: info.entry.ignored ? 0.6 : 1
             Accessible.role: Accessible.TreeItem
             Accessible.name: info.entry.name
@@ -402,6 +620,21 @@ Item {
                     treeView.forceActiveFocus()
                     panel.activate(rowBox.info)
                 }
+            }
+            // Dragged onto a folder (or the tree's empty part), the row moves there; dragged out, the system gets its
+            // path.
+            DragHandler { id: rowDrag; target: null }
+            Drag.active: rowDrag.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: Qt.MoveAction
+            Drag.mimeData: ({ "application/x-omp-app-file": info.path })
+            DropArea {
+                anchors.fill: parent
+                enabled: rowBox.directory
+                keys: ["application/x-omp-app-file", "text/uri-list"]
+                onEntered: panel.dropTarget = rowBox.info.path
+                onExited: if (panel.dropTarget === rowBox.info.path) panel.dropTarget = null
+                onDropped: (drop) => panel.dropInto(rowBox.info.path, drop)
             }
             RowLayout {
                 anchors.fill: parent
@@ -438,6 +671,37 @@ Item {
                     HoverHandler { id: badgeHover }
                     ToolTip.visible: badgeHover.hovered
                     ToolTip.text: "Changed in git"
+                }
+                ToolButton {
+                    id: moreButton
+                    visible: rowHover.hovered || rowBox.info.path === panel.selected || rowMenu.visible
+                    implicitWidth: 22
+                    implicitHeight: 22
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: "More for " + rowBox.info.entry.name
+                    contentItem: Label { text: "⋯"; color: moreButton.hovered ? Theme.t1 : Theme.t3; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { radius: Theme.radius(4); color: moreButton.hovered ? Theme.l2 : "transparent" }
+                    onClicked: rowMenu.popup(moreButton, 0, moreButton.height)
+                }
+            }
+            Menu {
+                id: rowMenu
+                background: Rectangle { implicitWidth: 192; radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
+                readonly property string here: F.directoryOf(rowBox.info)
+                // One list, so the entries keep the web's order (two Repeaters in a Menu put theirs out of order).
+                Repeater {
+                    model: [
+                        { text: "New file", act: () => panel.startNaming({ kind: "file", directory: rowMenu.here }) },
+                        { text: "New folder", act: () => panel.startNaming({ kind: "folder", directory: rowMenu.here }) },
+                        { text: "Rename", act: () => panel.startNaming({ kind: "rename", path: rowBox.info.path }) },
+                        { text: "Delete", act: () => panel.trash(rowBox.info.path) },
+                        { separator: true, text: "", act: () => {} },
+                        { text: "Copy path", act: () => panel.copyText(rowBox.info.path) },
+                        { text: "Mention in chat", off: panel.session.chatId === "", act: () => panel.mention("@" + rowBox.info.path + " ") },
+                    ].concat(rowBox.directory ? [] : [{ text: "Download", act: () => panel.download(rowBox.info.path) }]).concat([
+                        { text: "Upload here", act: () => { panel.uploadInto = rowMenu.here; uploadDialog.open() } },
+                    ])
+                    delegate: FileMenuItem {}
                 }
             }
         }
@@ -491,5 +755,178 @@ Item {
             }
         }
         Item { implicitHeight: 4 }
+    }
+
+    // A row's menu entry, as the chat list's: `{text, act, off}`; `{separator: true}` is the line between the groups.
+    component FileMenuItem: MenuItem {
+        id: entry
+        required property var modelData
+        readonly property bool line: modelData.separator === true
+        text: modelData.text
+        enabled: !line && modelData.off !== true
+        onTriggered: modelData.act()
+        // 30 px an entry with the item's own padding, as the chat list's menu; the line a few px.
+        topPadding: line ? 4 : 7
+        bottomPadding: line ? 4 : 7
+        contentItem: Item {
+            implicitHeight: entry.line ? 1 : 16
+            Rectangle { visible: entry.line; anchors.centerIn: parent; width: parent.width; height: 1; color: Theme.l2 }
+            Label {
+                visible: !entry.line
+                anchors.fill: parent
+                leftPadding: 4
+                text: entry.text
+                color: entry.text === "Delete" ? Theme.bad : Theme.t1
+                opacity: entry.enabled ? 1 : 0.5
+                font.pixelSize: Theme.px(13)
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        background: Rectangle {
+            implicitWidth: 192
+            implicitHeight: entry.line ? 9 : 30
+            radius: Theme.radius(6)
+            color: entry.highlighted && !entry.line ? Theme.l2 : "transparent"
+        }
+    }
+
+    // A drop on a folder (or the tree's empty part): a row of the tree moves there; files from this computer upload.
+    function dropInto(directory, drop) {
+        dropTarget = null
+        if (drop.formats.indexOf("application/x-omp-app-file") >= 0) {
+            const moved = drop.getDataAsString("application/x-omp-app-file")
+            if (moved !== "") move(moved, F.childPath(directory, F.baseName(moved)))
+        } else if (drop.hasUrls) {
+            const addresses = []
+            for (let at = 0; at < drop.urls.length; at++) addresses.push(String(drop.urls[at]))
+            upload(Attach.copiedPaths(addresses.join("\n"), ""), directory)
+        }
+        drop.accept(Qt.MoveAction)
+    }
+    // The clipboard, through a text field of its own (Qt Quick has no clipboard type).
+    TextEdit { id: clipboard; visible: false }
+    function copyText(text) {
+        clipboard.text = text
+        clipboard.selectAll()
+        clipboard.copy()
+        clipboard.text = ""
+    }
+
+    FileDialog {
+        id: uploadDialog
+        title: "Files to upload"
+        fileMode: FileDialog.OpenFiles
+        currentFolder: panel.session.homeFolder()
+        onAccepted: {
+            const addresses = []
+            for (const address of selectedFiles) addresses.push(String(address))
+            panel.upload(Attach.copiedPaths(addresses.join("\n"), ""), panel.uploadInto)
+        }
+    }
+    FileDialog {
+        id: saveDialog
+        title: "Download"
+        fileMode: FileDialog.SaveFile
+        currentFolder: panel.session.homeFolder()
+        onAccepted: {
+            const local = Attach.copiedPaths(String(selectedFile), "")[0]
+            if (local !== undefined) panel.session.downloadFile(panel.folder, panel.downloadPath, local)
+        }
+    }
+
+    // New file, New folder and Rename: a name, in a folder; Enter makes it.
+    Popup {
+        id: namingPopup
+        readonly property var words: panel.naming === null ? ({ title: "", where: "", button: "" }) : F.namingWords(panel.naming)
+        modal: true
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: 360
+        padding: 20
+        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+        Overlay.modal: Rectangle { color: "#80000000" }
+        onOpened: nameField.forceActiveFocus()
+        onClosed: treeView.forceActiveFocus()
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label { text: namingPopup.words.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            Label { text: namingPopup.words.where; color: Theme.t2; font.pixelSize: Theme.px(13) }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                Accessible.name: "Name"
+                color: Theme.t1
+                font.pixelSize: Theme.px(13)
+                background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: nameField.activeFocus ? Theme.accent : Theme.l3 }
+                onAccepted: if (F.nameAllowed(text)) panel.finishNaming()
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PanelButton {
+                    text: "Cancel"
+                    outlined: true
+                    onClicked: namingPopup.close()
+                }
+                PanelButton {
+                    text: namingPopup.words.button
+                    primary: true
+                    enabled: F.nameAllowed(nameField.text)
+                    onClicked: panel.finishNaming()
+                }
+            }
+        }
+    }
+
+    // An upload whose name is in its folder already: Skip, Keep both (a free `name (n)`), or Replace.
+    Popup {
+        id: collisionPopup
+        property var next: null
+        property string name: ""
+        property var taken: []
+        function ask(file, wanted, names) {
+            next = file
+            name = wanted
+            taken = names
+            open()
+        }
+        function choose(choice) {
+            const file = next
+            // Taken before closing: put away without a choice is a Skip, and this one has its choice.
+            next = null
+            close()
+            if (choice === "keep") panel.startUpload(file, F.keepBothName(name, taken), false)
+            else if (choice === "replace") panel.startUpload(file, name, true)
+            else panel.nextUpload()
+        }
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        anchors.centerIn: Overlay.overlay
+        width: 380
+        padding: 20
+        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+        Overlay.modal: Rectangle { color: "#80000000" }
+        // Put away without a choice (Esc): Skip, as the web's dialog does.
+        onClosed: if (next !== null) {
+            next = null
+            panel.nextUpload()
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label { text: collisionPopup.name + " is already there"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            Label {
+                text: "In " + (collisionPopup.next === null || collisionPopup.next.directory === "" ? "the folder" : collisionPopup.next.directory) + "."
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PanelButton { text: "Skip"; onClicked: collisionPopup.choose("skip") }
+                PanelButton { text: "Keep both"; onClicked: collisionPopup.choose("keep") }
+                PanelButton { text: "Replace"; danger: true; onClicked: collisionPopup.choose("replace") }
+            }
+        }
     }
 }

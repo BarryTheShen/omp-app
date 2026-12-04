@@ -248,6 +248,26 @@ pub mod qobject {
         #[cxx_name = "fileChanged"]
         fn file_changed(self: Pin<&mut Session>, folder: QString, path: QString, change: QString);
 
+        /// A change made in the Files panel ended: `action` (mkdir, newfile, move, trash, restore, download, upload) on
+        /// `path` of `folder`, with `detail` (move: where to; trash: the trash id; upload: its id), or the failure's
+        /// `code` and `message`.
+        #[qsignal]
+        #[cxx_name = "filesActed"]
+        fn files_acted(
+            self: Pin<&mut Session>,
+            action: QString,
+            folder: QString,
+            path: QString,
+            detail: QString,
+            code: QString,
+            message: QString,
+        );
+
+        /// An upload sent `sent` of its `total` bytes.
+        #[qsignal]
+        #[cxx_name = "uploadSent"]
+        fn upload_sent(self: Pin<&mut Session>, id: i32, sent: f64, total: f64);
+
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
         #[qsignal]
@@ -551,6 +571,57 @@ pub mod qobject {
         #[cxx_name = "keepPreviewHeight"]
         fn keep_preview_height(self: &Session, height: i32);
 
+        /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
+        #[qinvokable]
+        #[cxx_name = "makeDirectory"]
+        fn make_directory(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// Makes an empty file at `path` of `folder`, never over one there; it ends as `filesActed("newfile")`.
+        #[qinvokable]
+        #[cxx_name = "makeFile"]
+        fn make_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// Moves (renames) `from` to `to` in `folder`; it ends as `filesActed("move")`.
+        #[qinvokable]
+        #[cxx_name = "moveFile"]
+        fn move_file(self: Pin<&mut Session>, folder: &QString, from: &QString, to: &QString);
+
+        /// Puts `path` of `folder` in the trash; it ends as `filesActed("trash")` with the trash id for Undo.
+        #[qinvokable]
+        #[cxx_name = "trashFile"]
+        fn trash_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// Puts a trashed file back; it ends as `filesActed("restore")`.
+        #[qinvokable]
+        #[cxx_name = "restoreFile"]
+        fn restore_file(self: Pin<&mut Session>, trash_id: &QString);
+
+        /// Writes the whole of `path` of `folder` to `dest` on this computer; it ends as `filesActed("download")`.
+        #[qinvokable]
+        #[cxx_name = "downloadFile"]
+        fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString);
+
+        /// Uploads the file at `local` on this computer to `path` of `folder`: over one there with `overwrite`, else
+        /// never. Its id, for `uploadSent`, `cancelUpload` and the `filesActed("upload")` it ends with.
+        #[qinvokable]
+        #[cxx_name = "uploadFile"]
+        fn upload_file(self: Pin<&mut Session>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32;
+
+        /// Stops an upload before its next chunk; nothing is written.
+        #[qinvokable]
+        #[cxx_name = "cancelUpload"]
+        fn cancel_upload(self: &Session, id: i32);
+
+        /// The size of the file at `local` on this computer; -1 when it cannot be read.
+        #[qinvokable]
+        #[cxx_name = "localSize"]
+        fn local_size(self: &Session, local: &QString) -> f64;
+
+        /// The home folder on this computer as a `file://` address: where the file dialogs start.
+        #[qinvokable]
+        #[cxx_name = "homeFolder"]
+        fn home_folder(self: &Session) -> QString;
+
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
         #[cxx_name = "readThinkingLevels"]
@@ -763,6 +834,7 @@ use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
 use omp_core::files;
+use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::highlight;
 use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
@@ -778,6 +850,7 @@ use omp_core::threads;
 use omp_core::update;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -886,6 +959,9 @@ struct Shared {
     shares_shown: AtomicBool,
     /// The folder whose file changes are followed: its stream, the task, and the connection it is on.
     files_follow: Mutex<Option<FilesFollow>>,
+    /// The Files panel's uploads: whether each was cancelled, by id.
+    uploads: Mutex<HashMap<i32, Arc<AtomicBool>>>,
+    next_upload: std::sync::atomic::AtomicI32,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
@@ -2687,6 +2763,125 @@ impl qobject::Session {
         }
     }
 
+    /// Runs a change on the files port and says how it ended (`filesActed`): `work` answers the detail, or the failure.
+    fn files_act<F, Fut>(self: Pin<&mut Self>, action: &'static str, folder: String, path: String, work: F)
+    where
+        F: FnOnce(Arc<Connection>) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<String, (String, String)>> + Send + 'static,
+    {
+        self.with_connection(move |connection, qt| async move {
+            let (detail, code, message) = match work(connection).await {
+                Ok(detail) => (detail, String::new(), String::new()),
+                Err((code, message)) => (String::new(), code, message),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                let text = |value: &str| QString::from(value);
+                session.files_acted(text(action), text(&folder), text(&path), text(&detail), text(&code), text(&message));
+            });
+        });
+    }
+
+    pub fn make_directory(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let (folder, path) = (folder.to_string(), path.to_string());
+        let asked = json!({ "folder": folder, "path": path });
+        self.files_act("mkdir", folder, path, move |connection| async move {
+            connection.call(files::WORKSPACE_FILES, "createDirectory", asked).await.map(|_| String::new()).map_err(failure_of)
+        });
+    }
+
+    pub fn make_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let (folder, path) = (folder.to_string(), path.to_string());
+        let (at, name) = (folder.clone(), path.clone());
+        self.files_act("newfile", folder, path, move |connection| async move {
+            let mut empty: &[u8] = &[];
+            upload::write_file(&connection, &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
+                .await
+                .map_err(|failure| (failure.code, failure.message))
+        });
+    }
+
+    pub fn move_file(self: Pin<&mut Self>, folder: &QString, from: &QString, to: &QString) {
+        let (folder, from, to) = (folder.to_string(), from.to_string(), to.to_string());
+        let asked = json!({ "folder": folder, "from": from, "to": to });
+        self.files_act("move", folder, from, move |connection| async move {
+            connection.call(files::WORKSPACE_FILES, "move", asked).await.map(|_| to).map_err(failure_of)
+        });
+    }
+
+    pub fn trash_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let (folder, path) = (folder.to_string(), path.to_string());
+        let asked = json!({ "folder": folder, "path": path });
+        self.files_act("trash", folder, path, move |connection| async move {
+            let trashed = connection.call(files::WORKSPACE_FILES, "trash", asked).await.map_err(failure_of)?;
+            Ok(trashed["trashId"].as_str().unwrap_or_default().to_owned())
+        });
+    }
+
+    pub fn restore_file(self: Pin<&mut Self>, trash_id: &QString) {
+        let asked = json!({ "trashId": trash_id.to_string() });
+        self.files_act("restore", String::new(), String::new(), move |connection| async move {
+            let back = connection.call(files::WORKSPACE_FILES, "restore", asked).await.map_err(failure_of)?;
+            Ok(back["path"].as_str().unwrap_or_default().to_owned())
+        });
+    }
+
+    pub fn download_file(self: Pin<&mut Self>, folder: &QString, path: &QString, dest: &QString) {
+        let (folder, path, dest) = (folder.to_string(), path.to_string(), PathBuf::from(dest.to_string()));
+        let (at, name) = (folder.clone(), path.clone());
+        self.files_act("download", folder, path, move |connection| async move {
+            files::download(&at, &name, &dest, |method, args| {
+                let connection = Arc::clone(&connection);
+                async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
+            })
+            .await
+            .map(|()| dest.display().to_string())
+            .map_err(|message| (String::new(), message))
+        });
+    }
+
+    pub fn upload_file(self: Pin<&mut Self>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32 {
+        let shared = Arc::clone(&self.rust().shared);
+        let id = shared.next_upload.fetch_add(1, Ordering::SeqCst) + 1;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        shared.uploads.lock().unwrap().insert(id, Arc::clone(&cancelled));
+        let (folder, path, local) = (folder.to_string(), path.to_string(), PathBuf::from(local.to_string()));
+        let (at, name) = (folder.clone(), path.clone());
+        let qt = self.qt_thread();
+        self.files_act("upload", folder, path, move |connection| async move {
+            let written = async {
+                let mut file = std::fs::File::open(&local).map_err(|error| (String::new(), format!("{}: {error}", local.display())))?;
+                let size = file.metadata().map_err(|error| (String::new(), error.to_string()))?.len();
+                let expect = if overwrite { upload::Expect::Any } else { upload::Expect::Absent };
+                let sent = |bytes: u64| {
+                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
+                };
+                let stop = || cancelled.load(Ordering::SeqCst);
+                upload::write_file(&connection, &at, &name, &mut file, size, &expect, sent, &stop)
+                    .await
+                    .map_err(|failure| (if stop() { "cancelled".to_owned() } else { failure.code }, failure.message))
+            }
+            .await;
+            shared.uploads.lock().unwrap().remove(&id);
+            written.map(|_| id.to_string())
+        });
+        id
+    }
+
+    pub fn cancel_upload(&self, id: i32) {
+        if let Some(cancelled) = self.rust().shared.uploads.lock().unwrap().get(&id) {
+            cancelled.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn local_size(&self, local: &QString) -> f64 {
+        std::fs::metadata(local.to_string()).map_or(-1.0, |meta| meta.len() as f64)
+    }
+
+    pub fn home_folder(&self) -> QString {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+        QString::from(files::file_url(&home).unwrap_or_default().as_str())
+    }
+
     pub fn read_jobs(self: Pin<&mut Self>) {
         // A chat not sent yet has no omp, so no jobs; the next read after its first message finds them.
         let Some((thread_id, connection)) = self.chat_link() else {
@@ -3329,6 +3524,14 @@ const LOOK_PORT: &str = "A1.appLookStore";
 const USAGE_LIMITS: &str = "A1.usageLimitStore";
 /// The services listening on the server's machine and the pages shared from it.
 const SHARES: &str = "A0.shares";
+
+/// A call's failure as the Files panel tells it: its code (`conflict`, `not_found`) and its words.
+fn failure_of(error: CallError) -> (String, String) {
+    match error {
+        CallError::App(error) => (error.code, error.message),
+        other => (String::new(), other.to_string()),
+    }
+}
 
 /// The services and shares as the Ports panel reads them: `{list}`, or `{problem: {code, message}}` for its words.
 async fn list_shares(connection: &Connection) -> String {

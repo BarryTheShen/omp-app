@@ -600,14 +600,16 @@ dbus-run-session -- bash -c '
   xdotool mousemove 930 139 click 1
   sleep 2
   shot 35b-ports-others
-  # The Files panel (#10d1, the rail button under Questions): the tree of the folder; a click on a file row (long.txt)
-  # opens it in the preview under the tree, typing jumps to a name and Enter opens that file instead.
+  # The Files panel (#10d1, the rail button under Questions): the tree of the folder; a click on the folder row (src)
+  # opens it and Left closes it again, typing jumps to a name and Enter opens that file in the preview under the tree.
   xdotool mousemove 1180 240 click 1
   sleep 4
   shot 36a-files
-  xdotool mousemove 900 72 click 1
+  xdotool mousemove 900 60 click 1
   sleep 2
-  shot 36b-files-opened
+  shot 36b-files-folder
+  xdotool key Left
+  sleep 1
   xdotool type --delay 30 "qt"
   xdotool key Return
   sleep 4
@@ -621,6 +623,56 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 8
   shot 36d-files-watched
+  # Changing files (#10d2): + File makes one (it opens), F2 renames it, Delete puts it in the trash with Undo, and Undo
+  # puts it back. The rows then: src, long.txt, outside-the-plan.txt, pixel.png, qt-picture.png, README.md, renamed.txt.
+  xdotool mousemove 990 27 click 1
+  sleep 1
+  xdotool type --delay 20 "made-here.txt"
+  xdotool key Return
+  sleep 3
+  shot 37a-files-new-file
+  xdotool key F2
+  sleep 1
+  xdotool key ctrl+a
+  xdotool type --delay 20 "renamed.txt"
+  xdotool key Return
+  sleep 3
+  shot 37b-files-renamed
+  xdotool key Delete
+  sleep 3
+  shot 37c-files-deleted
+  xdotool mousemove 1095 776 click 1
+  sleep 3
+  shot 37d-files-undone
+  # The row menu of README.md (its row, then the dots at its end): Mention in chat puts @README.md into the box.
+  xdotool mousemove 900 200 click 1
+  sleep 2
+  xdotool mousemove 1131 200 click 1
+  sleep 1
+  shot 37e-files-row-menu
+  for _ in 1 2 3 4 5 6; do xdotool key Down; done
+  xdotool key Return
+  sleep 1
+  shot 37f-files-mentioned
+  # Upload opens the system file dialog (here the dialog of Qt itself) in the home folder: its only file uploads into the
+  # folder. Uploaded again, the name is there already: Keep both makes "upload me (1).txt".
+  printf "uploaded\n" > "$HOME/upload me.txt"
+  xdotool mousemove 1123 27 click 1
+  sleep 2
+  shot 37g-files-upload-dialog
+  xdotool mousemove 490 298 click 1
+  xdotool mousemove 717 636 click 1
+  sleep 3
+  shot 37h-files-uploaded
+  xdotool mousemove 1123 27 click 1
+  sleep 2
+  xdotool mousemove 490 298 click 1
+  xdotool mousemove 717 636 click 1
+  sleep 2
+  shot 37i-files-already-there
+  xdotool mousemove 659 426 click 1
+  sleep 3
+  shot 37j-files-kept-both
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

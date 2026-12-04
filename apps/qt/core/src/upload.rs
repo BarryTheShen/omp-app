@@ -77,6 +77,79 @@ pub fn free_name(wanted: &str, taken: &HashSet<String>) -> String {
     (1..).map(|n| format!("{stem} ({n}){extension}")).find(|candidate| !taken.contains(candidate)).unwrap()
 }
 
+/// What a write expects of the file already at its place (`beginWrite`'s `expectedHash`): nothing there (null), any
+/// file or none (left out: it overwrites), or this version (its hash).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expect {
+    Absent,
+    Any,
+    Hash(String),
+}
+
+/// A write the server turned down: its code (`conflict`: a file is there, or it changed) and its words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WriteFailure {
+    pub code: String,
+    pub message: String,
+}
+
+impl WriteFailure {
+    fn of(error: CallError) -> WriteFailure {
+        match error {
+            CallError::App(error) => WriteFailure { code: error.code, message: error.message },
+            other => WriteFailure { code: String::new(), message: other.to_string() },
+        }
+    }
+
+    fn local(message: String) -> WriteFailure {
+        WriteFailure { code: String::new(), message }
+    }
+}
+
+/// Writes `size` bytes from `source` to `path` in `folder` (`transfer.ts` `uploadChunks`): begun with what it expects of
+/// the file there, in 512 KB chunks, committed once all went; `sent` hears the bytes sent after each chunk, and
+/// `cancelled` is asked between chunks (then nothing is committed and the server drops the upload). The file's new hash.
+pub async fn write_file(
+    connection: &Connection,
+    folder: &str,
+    path: &str,
+    source: &mut (dyn Read + Send),
+    size: u64,
+    expect: &Expect,
+    sent: impl Fn(u64),
+    cancelled: impl Fn() -> bool,
+) -> Result<String, WriteFailure> {
+    let mut begin = json!({ "folder": folder, "path": path });
+    match expect {
+        Expect::Absent => begin["expectedHash"] = Value::Null,
+        Expect::Any => {}
+        Expect::Hash(hash) => begin["expectedHash"] = json!(hash),
+    }
+    let begun = connection.call(FILES, "beginWrite", begin).await.map_err(WriteFailure::of)?;
+    let upload_id = begun["uploadId"].as_str().ok_or_else(|| WriteFailure::local("The server gave no upload.".into()))?.to_owned();
+    let mut chunk = vec![0u8; CHUNK_BYTES];
+    let mut offset: u64 = 0;
+    while offset < size {
+        if cancelled() {
+            return Err(WriteFailure::local("The upload was cancelled.".into()));
+        }
+        let want = CHUNK_BYTES.min((size - offset) as usize);
+        source.read_exact(&mut chunk[..want]).map_err(|error| WriteFailure::local(error.to_string()))?;
+        let bytes = STANDARD.encode(&chunk[..want]);
+        connection
+            .call(FILES, "writeChunk", json!({ "uploadId": upload_id, "offset": offset, "bytes": bytes }))
+            .await
+            .map_err(WriteFailure::of)?;
+        offset += want as u64;
+        sent(offset);
+    }
+    if cancelled() {
+        return Err(WriteFailure::local("The upload was cancelled.".into()));
+    }
+    let committed = connection.call(FILES, "commit", json!({ "uploadId": upload_id })).await.map_err(WriteFailure::of)?;
+    Ok(committed["hash"].as_str().unwrap_or_default().to_owned())
+}
+
 /// Uploads the file at `path` as `name` into `folder`, never over a file there; `sent` hears the bytes sent after each
 /// chunk, and `cancelled` is asked between chunks (then nothing is committed and the server drops the upload).
 pub async fn upload(
@@ -89,35 +162,10 @@ pub async fn upload(
 ) -> Result<(), String> {
     let mut file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    let begun = connection
-        .call(FILES, "beginWrite", json!({ "folder": folder, "path": name, "expectedHash": Value::Null }))
+    write_file(connection, folder, name, &mut file, size, &Expect::Absent, sent, cancelled)
         .await
-        .map_err(|error| error.to_string())?;
-    let upload_id = begun["uploadId"].as_str().ok_or("The server gave no upload.")?.to_owned();
-    let mut chunk = vec![0u8; CHUNK_BYTES];
-    let mut offset: u64 = 0;
-    while offset < size {
-        if cancelled() {
-            return Err("The upload was cancelled.".into());
-        }
-        let want = CHUNK_BYTES.min((size - offset) as usize);
-        file.read_exact(&mut chunk[..want]).map_err(|error| format!("{}: {error}", path.display()))?;
-        connection
-            .call(
-                FILES,
-                "writeChunk",
-                json!({ "uploadId": upload_id, "offset": offset, "bytes": STANDARD.encode(&chunk[..want]) }),
-            )
-            .await
-            .map_err(|error| error.to_string())?;
-        offset += want as u64;
-        sent(offset);
-    }
-    if cancelled() {
-        return Err("The upload was cancelled.".into());
-    }
-    connection.call(FILES, "commit", json!({ "uploadId": upload_id })).await.map_err(|error| error.to_string())?;
-    Ok(())
+        .map(|_| ())
+        .map_err(|failure| failure.message)
 }
 
 /// Takes a file this box uploaded, then took out before sending, out of the chat's folder (to the trash).

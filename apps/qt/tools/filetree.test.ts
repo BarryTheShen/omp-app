@@ -117,3 +117,32 @@ describe("badges, watching and words, as the panel's", () => {
 		for (const n of [0, 7, 999, 1_000, 12_345, 1_234_567]) expect(count(n)).toBe(n.toLocaleString("en-US"));
 	});
 });
+
+describe("changing files, as the panel's", () => {
+	test("Keep both, as names.ts", async () => {
+		const { keepBothName: webKeep } = await import("../../ui/src/panels/files/names");
+		const { keepBothName } = await import("../qml/filetree.mjs");
+		for (const [name, taken] of [
+			["notes.md", ["notes.md"]],
+			["notes.md", ["notes.md", "notes (1).md", "notes (2).md"]],
+			[".env", [".env"]],
+			["archive.tar.gz", ["archive.tar.gz"]],
+			["Makefile", ["Makefile", "Makefile (1)"]],
+		] as const)
+			expect(keepBothName(name, [...taken])).toBe(webKeep(name, new Set(taken)));
+	});
+	test("the naming dialog and where a row's New file goes", async () => {
+		const { directoryOf, localName, nameAllowed, namesIn, namingWords } = await import("../qml/filetree.mjs");
+		expect(namingWords({ kind: "file", directory: "" })).toEqual({ title: "New file", where: "In the folder", button: "Make it" });
+		expect(namingWords({ kind: "folder", directory: "src/lib" })).toEqual({ title: "New folder", where: "In src/lib", button: "Make it" });
+		expect(namingWords({ kind: "rename", path: "src/a.ts" })).toEqual({ title: "Rename", where: "In src", button: "Rename" });
+		expect(namingWords({ kind: "rename", path: "a.ts" }).where).toBe("In the folder");
+		for (const [text, ok] of [["a.txt", true], ["  ", false], ["", false], ["a/b", false], [" b ", true]] as const) expect(nameAllowed(text)).toBe(ok);
+		expect(directoryOf({ path: "src/lib", entry: { kind: "directory" } })).toBe("src/lib");
+		expect(directoryOf({ path: "src/a.ts", entry: { kind: "file" } })).toBe("src");
+		expect(directoryOf({ path: "a.ts", entry: { kind: "file" } })).toBe("");
+		expect(namesIn({ "": { entries: [{ name: "a" }, { name: "b" }] } }, "")).toEqual(["a", "b"]);
+		expect(namesIn({}, "src")).toEqual([]);
+		expect(localName("/tmp/upload me.txt")).toBe("upload me.txt");
+	});
+});

@@ -50,6 +50,14 @@ Rectangle {
         linkSaidFor.restart()
     }
     Timer { id: linkSaidFor; interval: 5000; onTriggered: view.linkSaid = "" }
+    // Text put into the box at its caret, over what is selected, the caret after it (Files' Mention in chat).
+    function insertText(text) {
+        const start = Math.min(box.selectionStart, box.selectionEnd)
+        box.remove(start, Math.max(box.selectionStart, box.selectionEnd))
+        box.insert(start, text)
+        box.cursorPosition = start + text.length
+        box.forceActiveFocus()
+    }
 
     radius: Theme.radius(10)
     color: Theme.panel

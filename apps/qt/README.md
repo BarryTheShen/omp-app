@@ -77,8 +77,12 @@ The version given is the package's; the app compares it with a newer release's t
   follow-ups; **Stop answer** (X), **Copy answer** (C), **Follow up** (F)), **Files** (the chat folder's files as a
   tree, listed directory by directory as they open, the ones open last time opening again; **Show ignored**, git's
   M/A/U/D badges, a note with **Find in … by name** under a folder cut short at 5,000 entries; arrows, Right/Left,
-  Enter and typing a name; the server watches the folder, the open directories and the open file, and a change lists
-  its directory again; a file opens in a preview under the tree, its height dragged and kept), **Ports** (the services
+  Enter and typing a name, F2 renames, Delete deletes; the server watches the folder, the open directories and the open
+  file, and a change lists its directory again; a file opens in a preview under the tree, its height dragged and kept;
+  **+ File**, **+ Folder**, **Upload** and each row's **⋯** menu (New file, New folder, Rename, Delete, Copy path,
+  Mention in chat, Download, Upload here); Delete offers **Undo**; uploads go one after another with their progress and
+  Cancel, asking **Skip**, **Keep both** or **Replace** for a name there already; a row dragged onto a folder moves
+  there, and files dropped from this computer upload), **Ports** (the services
   listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
   others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
   through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**
