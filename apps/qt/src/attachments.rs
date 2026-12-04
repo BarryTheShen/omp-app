@@ -355,7 +355,7 @@ impl qobject::Session {
         self.show_attachments();
     }
 
-    pub fn send_with(self: Pin<&mut Self>, text: &QString, keep: &QString) {
+    pub fn send_with(self: Pin<&mut Self>, text: &QString, keep: &QString, follow_up: bool) {
         let keep: Vec<usize> = serde_json::from_str(&keep.to_string()).unwrap_or_default();
         let (images, sent) = {
             let held = self.rust().shared.held.lock().unwrap();
@@ -364,7 +364,7 @@ impl qobject::Session {
             let sent: Vec<u32> = held.pictures.iter().map(|held| held.id).chain(held.files.iter().map(|held| held.id)).collect();
             (images, sent)
         };
-        self.send_message(text.to_string(), images, sent);
+        self.send_message(text.to_string(), images, sent, follow_up);
     }
 
     pub fn hold_pictures(self: Pin<&mut Self>, images: &QString) -> QString {

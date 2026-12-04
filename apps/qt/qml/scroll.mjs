@@ -1,17 +1,21 @@
-// How the lists scroll (`SmoothScroll.qml`), after Firefox's release defaults on Linux, which Zen keeps
-// (.data/docs/native-desktop/SCROLL-RESEARCH.md has the sources):
-// - a mouse wheel moves smoothly, each move lasting twice the mean of the last three notches' spacing, 50 to 200 ms,
-//   and a notch during a move starts from the move's speed (ScrollAnimationBezierPhysics);
-// - a touchpad follows the fingers one to one, and on lift-off glides from the fingers' speed, slowing by 0.2 % each
-//   millisecond until 0.01 px/ms (APZ's DesktopFlingPhysics, SimpleVelocityTracker).
+// How the lists scroll (`SmoothScroll.qml`), as Zen does on Linux, measured with the scroll bench
+// (.data/docs/native-desktop/SCROLL-PLAN.md has the numbers; SCROLL-RESEARCH.md the sources):
+// - a mouse wheel notch moves the aim 114 px, and the list follows the aim as a critically damped spring with a 45 ms
+//   time constant (Firefox's spring physics: half way in about 60 ms, at rest in about 300 ms); notches in a row move
+//   the aim on and the spring keeps its speed, so they chain without a jolt;
+// - a touchpad moves the list 7.6 px for each pixel the system reports (GTK hands Firefox a tenth of it, which Firefox
+//   turns into lines; Zen moved 7 to 8 times the input in the bench), and on lift-off glides from the fingers' speed,
+//   slowing by 0.2 % each millisecond until 0.01 px/ms (APZ's DesktopFlingPhysics, SimpleVelocityTracker).
 // Times are in milliseconds, distances in pixels, speeds in px/ms.
 
-export const WHEEL_MIN_MS = 50;
-export const WHEEL_MAX_MS = 200;
-/** A move lasts this many times the notches' mean spacing. */
-export const WHEEL_RATIO = 2;
-/** The spacing assumed before there are three notches: a lone notch moves for 200 ms. */
-export const WHEEL_SEED_MS = WHEEL_MAX_MS / WHEEL_RATIO;
+/** Pixels a wheel notch moves. */
+export const WHEEL_NOTCH_PX = 114;
+/** The wheel spring's time constant. */
+export const WHEEL_TAU_MS = 45;
+/** The wheel move is at rest within half a pixel of its aim, slower than this. */
+export const WHEEL_REST_SPEED = 0.02;
+/** List pixels per touchpad pixel. */
+export const TOUCHPAD_SCALE = 7.6;
 export const FLING_FRICTION = 0.002;
 export const FLING_STOP = 0.01;
 /** The finger samples the lift-off speed is read from: the last five, none closer than 5 ms, none older than 150 ms. */
@@ -19,34 +23,18 @@ export const VELOCITY_SAMPLES = 5;
 export const VELOCITY_MIN_GAP_MS = 5;
 export const VELOCITY_RELEVANT_MS = 150;
 
-/** How long a wheel move lasts after notches at `times` (ascending, the newest last). */
-export function wheelDuration(times) {
-  const gaps = [];
-  for (let i = Math.max(1, times.length - 3); i < times.length; i += 1) gaps.push(times[i] - times[i - 1]);
-  while (gaps.length < 3) gaps.unshift(WHEEL_SEED_MS);
-  const mean = (gaps[0] + gaps[1] + gaps[2]) / 3;
-  return Math.min(WHEEL_MAX_MS, Math.max(WHEEL_MIN_MS, mean * WHEEL_RATIO));
-}
-
 /**
- * A wheel move from `from` at speed `speed` to `to` over `duration`: where it is and how fast at `t` (a cubic that
- * starts at the speed it had and ends at rest, so a notch during a move does not jolt).
+ * One step of the wheel's spring: `offset` from the aim and `speed` now, `elapsed` ms later (the exact solution of a
+ * critically damped spring, so a long frame does not overshoot). `done` once it is at rest on the aim.
  */
-export function wheelAt(from, speed, to, duration, t) {
-  if (t >= duration) return { position: to, speed: 0, done: true };
-  const s = Math.max(0, t) / duration;
-  const distance = to - from;
-  const v0 = speed * duration; // the start speed as distance per whole move
-  // Hermite: p(s) = h00·0 + h10·v0 + h01·d + h11·0
-  const h10 = s * s * s - 2 * s * s + s;
-  const h01 = -2 * s * s * s + 3 * s * s;
-  const dh10 = 3 * s * s - 4 * s + 1;
-  const dh01 = -6 * s * s + 6 * s;
-  return {
-    position: from + h10 * v0 + h01 * distance,
-    speed: (dh10 * v0 + dh01 * distance) / duration,
-    done: false,
-  };
+export function springStep(offset, speed, elapsed) {
+  const w = 1 / WHEEL_TAU_MS;
+  const decay = Math.exp(-w * elapsed);
+  const c2 = speed + w * offset;
+  const next = (offset + c2 * elapsed) * decay;
+  const nextSpeed = (c2 - w * (offset + c2 * elapsed)) * decay;
+  const done = Math.abs(next) < 0.5 && Math.abs(nextSpeed) < WHEEL_REST_SPEED;
+  return { offset: done ? 0 : next, speed: done ? 0 : nextSpeed, done };
 }
 
 /** The fingers' speed at lift-off from `samples` ([{t, position}], oldest first), or 0. */

@@ -238,14 +238,29 @@ dbus-run-session -- bash -c '
   xdotool mousemove 367 699 click 1
   sleep 6
   shot 10b-ask-two-answered
-  # A long tool call: the button is Stop while omp works; Esc in the message box stops it.
+  # A long tool call: the button is Stop while omp works. Esc in the message box does not stop it (a stray Esc stopped
+  # chats); the Stop button does.
   xdotool key ctrl+n
   sleep 1
-  xdotool type --delay 20 "slow_tool"
+  xdotool type --delay 10 "call_tool bash {\"command\": \"sleep 20; echo done\", \"i\": \"Waiting twenty seconds\"}"
   xdotool key Return
   sleep 4
   shot 11-working
+  # Ctrl+Enter while omp works queues the message behind the reply: the queued list shows it as a Follow-up, and Alt+Up
+  # takes it back into the box.
+  xdotool type --delay 20 "for later"
+  xdotool key ctrl+Return
+  sleep 2
+  shot 11c-queued-follow-up
+  xdotool key alt+Up
+  sleep 2
+  shot 11d-queued-taken-back
+  xdotool key ctrl+a BackSpace
+  sleep 0.5
   xdotool key Escape
+  sleep 2
+  shot 11b-esc-keeps-working
+  xdotool mousemove 1056 752 click 1
   sleep 4
   shot 12-stopped
   # Workbench (Ctrl+Alt+B): this chat has no threads yet. What is typed in its message box opens a thread of its own,
@@ -395,6 +410,18 @@ dbus-run-session -- bash -c '
   xdotool mousemove 120 146 click 1
   sleep 3
   shot 28b-draft-back
+  # A thread the fake model opens: its reply names the new thread by id, which the transcript links (Workbench lists it).
+  xdotool key ctrl+a BackSpace
+  xdotool key ctrl+n
+  sleep 2
+  xdotool type --delay 10 "call_tool thread_open {\"title\":\"Linked thread\",\"kind\":\"task\",\"text\":\"Start\"}"
+  xdotool key Return
+  sleep 8
+  shot 28c-thread-id-linked
+  # A click on the id opens that thread in Workbench.
+  xdotool mousemove 520 180 click 1
+  sleep 3
+  shot 28d-thread-opened-from-link
   # The Agent access panel (the rail button under Workbench): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 60 click 1

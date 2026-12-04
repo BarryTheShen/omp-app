@@ -1,27 +1,24 @@
 import QtQuick
 import "scroll.mjs" as Scroll
 
-// The wheel and touchpad on a list, as Zen scrolls (`scroll.mjs`): a wheel notch moves smoothly and a notch during a
-// move carries on from its speed; a touchpad follows the fingers and glides on after they lift. Lay it over the
-// Flickable or ListView it scrolls (`flickable`; it takes only the wheel, clicks pass to the list). Its own dragging, bar and keys stay.
+// The wheel and touchpad on a list, as Zen scrolls (`scroll.mjs`): a wheel notch moves the aim and the list follows it
+// on a spring, notches in a row carrying on its speed; a touchpad follows the fingers, scaled as Zen does, and glides on
+// after they lift. Lay it over the Flickable or ListView it scrolls (`flickable`; it takes only the wheel, clicks pass
+// to the list). Its own dragging, bar and keys stay.
 // `moved(up)` says the reader moved it (up: away from the end); `settled()` when a move or glide ended.
 Item {
     id: smooth
     required property Flickable flickable
-    /** Pixels a wheel notch moves (3 lines). */
-    property real notchPixels: 72
+    /** Pixels a wheel notch moves. */
+    property real notchPixels: Scroll.WHEEL_NOTCH_PX
     signal moved(bool up)
     signal settled()
 
     // "wheel" while a wheel move runs, "glide" after a lift-off, else "".
     property string mode: ""
-    // The wheel move: from where, at what speed, to where, for how long, since when; the last notches' times.
-    property real fromY: 0
-    property real fromSpeed: 0
+    // The wheel move's aim and the list's speed on the way to it.
     property real toY: 0
-    property real duration: 0
-    property real startedAt: 0
-    property var notchTimes: []
+    property real wheelSpeed: 0
     // The glide's speed, and the fingers' recent positions while they move.
     property real glideSpeed: 0
     property var samples: []
@@ -46,11 +43,10 @@ Item {
         mode = ""
         if (was !== "") settled()
     }
-    // A change of contentY not made here moves the running move's ends by as much.
+    // A change of contentY not made here moves the running move's aim by as much.
     function follow() {
         const shift = flickable.contentY - lastY
         if (shift !== 0) {
-            fromY += shift
             toY += shift
             lastY = flickable.contentY
         }
@@ -66,25 +62,17 @@ Item {
         }
         if (event.angleDelta.y === 0) return
         const delta = -event.angleDelta.y / 120 * notchPixels
-        let at = flickable.contentY
         let speed = 0
-        let aim = at
+        let aim = flickable.contentY
         if (mode === "wheel") {
             follow()
-            const now_ = Scroll.wheelAt(fromY, fromSpeed, toY, duration, now - startedAt)
-            at = now_.position
-            speed = now_.speed
+            speed = wheelSpeed
             aim = toY
         } else if (mode === "glide") {
             speed = glideSpeed
         }
-        const times = (mode === "wheel" ? notchTimes : []).concat([now]).slice(-4)
-        notchTimes = times
-        fromY = at
-        fromSpeed = speed
+        wheelSpeed = speed
         toY = clamp(aim + delta)
-        duration = Scroll.wheelDuration(times)
-        startedAt = now
         lastY = flickable.contentY
         lastFrame = now
         mode = "wheel"
@@ -100,7 +88,7 @@ Item {
         }
         if (pixels !== 0) {
             if (mode === "wheel" || mode === "glide") mode = ""
-            fingerY = (samples.length === 0 ? flickable.contentY : fingerY) - pixels
+            fingerY = (samples.length === 0 ? flickable.contentY : fingerY) - pixels * Scroll.TOUCHPAD_SCALE
             samples = samples.concat([{ t: now, position: fingerY }]).slice(-12)
             put(fingerY)
             moved(pixels > 0)
@@ -137,9 +125,12 @@ Item {
             const now = Date.now()
             smooth.follow()
             if (smooth.mode === "wheel") {
-                const at = Scroll.wheelAt(smooth.fromY, smooth.fromSpeed, smooth.toY, smooth.duration, now - smooth.startedAt)
-                const put = smooth.put(at.position)
-                if (at.done || (put !== at.position)) smooth.stop()
+                const step = Scroll.springStep(smooth.flickable.contentY - smooth.toY, smooth.wheelSpeed,
+                    Math.max(1, now - smooth.lastFrame))
+                const want = smooth.toY + step.offset
+                const put = smooth.put(want)
+                smooth.wheelSpeed = step.speed
+                if (step.done || put !== want) smooth.stop()
             } else if (smooth.mode === "glide") {
                 const step = Scroll.flingStep(smooth.glideSpeed, Math.max(1, now - smooth.lastFrame))
                 const want = smooth.flickable.contentY + step.moved

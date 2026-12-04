@@ -1,33 +1,48 @@
 import { expect, test } from "bun:test";
 import * as scroll from "../qml/scroll.mjs";
 
-test("a wheel move lasts twice the notches' spacing, 50 to 200 ms; a lone notch 200 ms (Firefox's release defaults)", () => {
-  expect(scroll.wheelDuration([0])).toBe(200);
-  expect(scroll.wheelDuration([0, 50, 100, 150])).toBe(100);
-  expect(scroll.wheelDuration([0, 10, 20, 30])).toBe(50);
-  expect(scroll.wheelDuration([0, 400, 800, 1200])).toBe(200);
-  // Two quick notches after a pause: the seed spacing still weighs in.
-  expect(scroll.wheelDuration([0, 40])).toBeCloseTo(((100 + 100 + 40) / 3) * 2, 6);
+/** Runs the wheel's spring from `offset` and `speed` in steps of `frame` ms; where it is at each step's end. */
+function springPath(offset: number, speed: number, frame: number, steps: number): number[] {
+  const path: number[] = [];
+  let at = offset;
+  let v = speed;
+  for (let i = 0; i < steps; i += 1) {
+    const step = scroll.springStep(at, v, frame);
+    at = step.offset;
+    v = step.speed;
+    path.push(at);
+  }
+  return path;
+}
+
+test("one wheel notch moves as Zen's does: under a third in 50 ms, two thirds in 100, 94 % in 200, at rest by 400", () => {
+  // Zen's measured share of a notch's 114 px at 50, 100, 150 and 200 ms: 27 %, 66 %, 87 %, 95 %.
+  const path = springPath(-scroll.WHEEL_NOTCH_PX, 0, 50, 8).map((offset) => 1 + offset / scroll.WHEEL_NOTCH_PX);
+  expect(path[0]).toBeGreaterThan(0.22);
+  expect(path[0]).toBeLessThan(0.35);
+  expect(path[1]).toBeGreaterThan(0.6);
+  expect(path[1]).toBeLessThan(0.72);
+  expect(path[2]).toBeGreaterThan(0.8);
+  expect(path[3]).toBeGreaterThan(0.9);
+  expect(path[7]).toBe(1);
+  // It never passes the aim and comes back.
+  for (const share of springPath(-scroll.WHEEL_NOTCH_PX, 0, 5, 120).map((o) => 1 + o / scroll.WHEEL_NOTCH_PX))
+    expect(share).toBeLessThanOrEqual(1 + 1e-9);
 });
 
-test("a wheel move ends where it aims, at rest, and a notch during a move keeps its speed", () => {
-  const end = scroll.wheelAt(0, 0, 100, 200, 200);
-  expect(end).toEqual({ position: 100, speed: 0, done: true });
-  // From rest it starts at rest and passes half way at half time.
-  expect(scroll.wheelAt(0, 0, 100, 200, 0).speed).toBe(0);
-  expect(scroll.wheelAt(0, 0, 100, 200, 100).position).toBeCloseTo(50, 6);
-  // Retargeted mid-move: the new move starts at the old move's position and speed.
-  const mid = scroll.wheelAt(0, 0, 100, 200, 100);
-  const again = scroll.wheelAt(mid.position, mid.speed, 200, 150, 0);
-  expect(again.position).toBeCloseTo(mid.position, 6);
-  expect(again.speed).toBeCloseTo(mid.speed, 6);
-  // Its position only grows on the way (no overshoot back).
-  let last = -1;
-  for (let t = 0; t <= 150; t += 5) {
-    const at = scroll.wheelAt(mid.position, mid.speed, 200, 150, t).position;
-    expect(at).toBeGreaterThanOrEqual(last - 1e-9);
-    last = at;
-  }
+test("a notch during a move keeps the move's speed, and the frames' length does not change the path", () => {
+  // Half way through a notch, a second one moves the aim on: the speed carries over, so the next step moves further
+  // than a notch from rest would.
+  const mid = scroll.springStep(-scroll.WHEEL_NOTCH_PX, 0, 60);
+  const chained = scroll.springStep(mid.offset - scroll.WHEEL_NOTCH_PX, mid.speed, 16);
+  const fromRest = scroll.springStep(mid.offset - scroll.WHEEL_NOTCH_PX, 0, 16);
+  expect(chained.offset - (mid.offset - scroll.WHEEL_NOTCH_PX)).toBeGreaterThan(
+    fromRest.offset - (mid.offset - scroll.WHEEL_NOTCH_PX),
+  );
+  // 8 ms frames and 32 ms frames land in the same place.
+  const fine = springPath(-300, 0, 8, 12)[11];
+  const coarse = springPath(-300, 0, 32, 3)[2];
+  expect(fine).toBeCloseTo(coarse ?? Number.NaN, 6);
 });
 
 test("the lift-off speed is the mean of the last samples, skipping ones under 5 ms apart and older than 150 ms", () => {

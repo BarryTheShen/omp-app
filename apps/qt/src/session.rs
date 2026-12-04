@@ -63,6 +63,8 @@ pub mod qobject {
         #[qproperty(QString, roles)]
         /// omp's plan mode in the chat (JSON `{enabled, available}`), empty before it is read.
         #[qproperty(QString, plan)]
+        /// The messages omp has queued in the open chat (JSON `{steering, followUp}` of texts), empty with none.
+        #[qproperty(QString, queue)]
         /// Workbench's list (`WorkThreadList` JSON), empty until read.
         #[qproperty(QString, threads)]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown.
@@ -129,9 +131,16 @@ pub mod qobject {
         #[cxx_name = "newChat"]
         fn new_chat(self: Pin<&mut Session>);
 
-        /// Sends a message to the open chat (a new chat when none is open); it steers the reply while omp works.
+        /// Sends a message to the open chat (a new chat when none is open); while omp works it steers the reply, or
+        /// with `follow_up` waits behind it (Ctrl+Enter).
         #[qinvokable]
-        fn send(self: Pin<&mut Session>, text: &QString);
+        fn send(self: Pin<&mut Session>, text: &QString, follow_up: bool);
+
+        /// Takes a queued message back (`queue`: "steering" or "followUp") into the box, which holds `current`: it
+        /// comes as `restored`, with its pictures, unless omp delivered it meanwhile.
+        #[qinvokable]
+        #[cxx_name = "takeQueued"]
+        fn take_queued(self: Pin<&mut Session>, message: &QString, queue: &QString, current: &QString);
 
         /// Reads the open chat's next older messages in front of those shown (the list asks near its top).
         #[qinvokable]
@@ -379,10 +388,11 @@ pub mod qobject {
         #[cxx_name = "removeAttachment"]
         fn remove_attachment(self: Pin<&mut Session>, id: i32);
 
-        /// Sends `text` (markers renumbered, files paragraph written) with the box's pictures at `keep` (JSON places).
+        /// Sends `text` (markers renumbered, files paragraph written) with the box's pictures at `keep` (JSON places),
+        /// as a follow-up with `follow_up`.
         #[qinvokable]
         #[cxx_name = "sendWith"]
-        fn send_with(self: Pin<&mut Session>, text: &QString, keep: &QString);
+        fn send_with(self: Pin<&mut Session>, text: &QString, keep: &QString, follow_up: bool);
 
         /// Holds pictures given back (JSON image blocks) and answers each one's place in the box (JSON, from 1): one the
         /// box holds already keeps its place.
@@ -615,6 +625,7 @@ pub struct SessionRust {
     attachments: QString,
     commands: QString,
     found_files: QString,
+    queue: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -675,6 +686,8 @@ enum ChatChange {
     Roles(String, String),
     /// Plan mode (JSON).
     Plan(String),
+    /// omp's queue (JSON `{steering, followUp}`).
+    Queue(String),
 }
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
@@ -756,6 +769,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     session.as_mut().set_roles(QString::from(roles.as_str()));
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
+                ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
             }
         }
     });
@@ -1062,7 +1076,7 @@ fn follow_chat(
             ],
         );
         if let Some((text, images)) = first {
-            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, false).await {
+            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, follow::Delivery::Prompt).await {
                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
             }
         }
@@ -1092,6 +1106,9 @@ fn follow_chat(
                             changes.push(model_change(&now));
                         }
                         apply_chat(&qt, &chats, mine, changes);
+                    }
+                    if let Some(queue) = follow::queue_of(&event.payload) {
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue.to_string())]);
                     }
                     if models::changes_plan(&event.payload) {
                         let plan = models::plan_mode(&connection, &thread_id).await;
@@ -1142,8 +1159,8 @@ fn follow_chat(
                     match command {
                         // A message typed while a new chat was opening.
                         Command::Send(text, images) => {
-                            let working = state.snapshot().working;
-                            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, working).await {
+                            let delivery = if state.snapshot().working { follow::Delivery::Steer } else { follow::Delivery::Prompt };
+                            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, delivery).await {
                                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
                             }
                             continue;
@@ -1440,15 +1457,43 @@ impl qobject::Session {
         self.as_mut().set_roles(QString::from("[]"));
         self.as_mut().set_plan(QString::default());
         self.as_mut().set_commands(QString::default());
+        self.as_mut().set_queue(QString::default());
     }
 
-    pub fn send(self: Pin<&mut Self>, text: &QString) {
-        self.send_message(text.to_string(), Vec::new(), Vec::new());
+    pub fn send(self: Pin<&mut Self>, text: &QString, follow_up: bool) {
+        self.send_message(text.to_string(), Vec::new(), Vec::new(), follow_up);
     }
 
-    /// Sends `text` with `images` (omp's image blocks) to the open chat, a new chat when none is open; the box's
-    /// attachments `sent` (their ids) leave the box once the message is sent, or handed to a chat still opening.
-    fn send_message(mut self: Pin<&mut Self>, text: String, images: Vec<Value>, sent: Vec<u32>) {
+    pub fn take_queued(self: Pin<&mut Self>, message: &QString, queue: &QString, current: &QString) {
+        let (message, queue, current) = (message.to_string(), queue.to_string(), current.to_string());
+        let (shared, chats) = self.handles();
+        let open = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone());
+        let Some(thread_id) = open.filter(|id| !id.is_empty()) else { return };
+        let qt = self.qt_thread();
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            let Some(connection) = shared.connection() else { return };
+            match follow::take_queued(&connection, &thread_id, &message, &queue).await {
+                Ok(Some(message)) => {
+                    let back = json!(given_back(&[message])).to_string();
+                    let still = Arc::clone(&chats);
+                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                        if still.load(Ordering::SeqCst) == mine {
+                            session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
+                        }
+                    });
+                }
+                // omp delivered it meanwhile: nothing to take back.
+                Ok(None) => {}
+                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not taken back: {error}"))]),
+            }
+        });
+    }
+
+    /// Sends `text` with `images` (omp's image blocks) to the open chat, a new chat when none is open, as a follow-up
+    /// with `follow_up` while omp works; the box's attachments `sent` (their ids) leave the box once the message is sent,
+    /// or handed to a chat still opening.
+    fn send_message(mut self: Pin<&mut Self>, text: String, images: Vec<Value>, sent: Vec<u32>, follow_up: bool) {
         if text.trim().is_empty() && images.is_empty() {
             return;
         }
@@ -1458,13 +1503,18 @@ impl qobject::Session {
         });
         match open {
             Some((thread_id, working, _)) if !thread_id.is_empty() => {
+                let delivery = match (working, follow_up) {
+                    (false, _) => follow::Delivery::Prompt,
+                    (true, false) => follow::Delivery::Steer,
+                    (true, true) => follow::Delivery::FollowUp,
+                };
                 let qt = self.qt_thread();
                 let mine = chats.load(Ordering::SeqCst);
                 runtime().spawn(async move {
                     let Some(connection) = shared.connection() else {
                         return apply_chat(&qt, &chats, mine, vec![ChatChange::Problem("Not sent: not connected.".into())]);
                     };
-                    match follow::send(&connection, &thread_id, &text, &images, working).await {
+                    match follow::send(&connection, &thread_id, &text, &images, delivery).await {
                         Ok(_) => {
                             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
                         }

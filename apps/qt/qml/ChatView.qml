@@ -78,7 +78,20 @@ Rectangle {
     readonly property bool uploading: held.files.some((file) => file.progress !== null)
     // Send pressed while a file uploads: the message goes once the files are up, as the web box holds it.
     property bool waitingToSend: false
-    onUploadingChanged: if (!uploading && waitingToSend) sendMessage()
+    // ...as a follow-up (Ctrl+Enter) or not.
+    property bool waitingFollowUp: false
+    onUploadingChanged: if (!uploading && waitingToSend) sendMessage(waitingFollowUp)
+    // What omp has queued, in its order: the steering messages, then the follow-ups (`session.queue`).
+    readonly property var queuedRows: {
+        try {
+            if (session.queue === "") return []
+            const queue = JSON.parse(session.queue)
+            return queue.steering.map((text) => ({ text: text, queue: "steering" }))
+                .concat(queue.followUp.map((text) => ({ text: text, queue: "followUp" })))
+        } catch (error) {
+            return []
+        }
+    }
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
     // The box takes a text that is not typed (a chat's kept text, another window's): not written back as typing.
@@ -220,23 +233,26 @@ Rectangle {
     readonly property var shell: Triggers.shellRun(box.text)
 
     // Sends the box: only the pictures its text still names go, numbered 1..K; its files as a paragraph after the text.
-    // A `!` or `$` run goes to omp's shell instead, in an open chat (an empty one does nothing, as on the web).
-    function sendMessage() {
+    // A `!` or `$` run goes to omp's shell instead, in an open chat (an empty one does nothing, as on the web). With
+    // `followUp` (Ctrl+Enter) it waits behind omp's reply instead of steering it.
+    function sendMessage(followUp) {
+        const behind = followUp === true
         view.boxProblem = ""
         const run = Triggers.shellRun(box.text)
         if (run !== null && (run.input === "" || view.session.chatId === "")) return
         if (run !== null) {
             view.session.runShell(run.method === "python", run.input, run.excludeFromContext)
         } else if (!view.holding) {
-            view.session.send(box.text)
+            view.session.send(box.text, behind)
         } else {
             if (view.uploading) {
                 view.waitingToSend = true
+                view.waitingFollowUp = behind
                 return
             }
             const compacted = Attach.compactImageMarkers(box.text.trim(), view.held.pictures.length)
             const files = view.held.files.map((file) => ({ name: file.name, size: file.size }))
-            view.session.sendWith(Attach.withAttached(compacted.text, files), JSON.stringify(compacted.keep))
+            view.session.sendWith(Attach.withAttached(compacted.text, files), JSON.stringify(compacted.keep), behind)
         }
         view.waitingToSend = false
         box.text = ""
@@ -361,8 +377,9 @@ Rectangle {
         function onDraftFollowed(before, next) {
             if (box.text === before) view.setBox(next)
         }
-        // Stop gave back the messages still queued, or an Edit its message: their text is in the box again, and their
-        // pictures and files are its attachments again (each message's markers follow where its pictures land).
+        // Stop gave back the messages still queued, an Edit its message, or ✎ (Alt+Up) a queued one: their text is in
+        // the box again, and their pictures and files are its attachments again (each message's markers follow where its
+        // pictures land).
         function onRestored(messages, current) {
             view.editing = false
             const given = JSON.parse(messages)
@@ -555,6 +572,57 @@ Rectangle {
                 }
             }
 
+            // What omp has queued: each message as "Steer" or "Follow-up" with its text, and ✎ to take it back into the
+            // box (the web box's queued list). Alt+Up takes the last one back.
+            Rectangle {
+                Layout.fillWidth: true
+                visible: view.queuedRows.length > 0
+                implicitHeight: queuedColumn.implicitHeight + 8
+                radius: Theme.radius(8)
+                color: Theme.raise
+                border.color: Theme.l2
+                Accessible.role: Accessible.List
+                Accessible.name: "Queued messages"
+                ColumnLayout {
+                    id: queuedColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 4
+                    spacing: 2
+                    Repeater {
+                        model: view.queuedRows
+                        delegate: RowLayout {
+                            id: queuedRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Label {
+                                text: queuedRow.modelData.queue === "steering" ? "Steer" : "Follow-up"
+                                color: Theme.t3
+                                font.pixelSize: Theme.px(12)
+                                Layout.leftMargin: 6
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: queuedRow.modelData.text
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                color: Theme.t1
+                                font.pixelSize: Theme.px(13)
+                            }
+                            ToolButton {
+                                text: "✎"
+                                Accessible.name: "Edit queued message"
+                                ToolTip.visible: hovered
+                                ToolTip.text: "Back into the box"
+                                onClicked: view.session.takeQueued(queuedRow.modelData.text, queuedRow.modelData.queue, box.text)
+                            }
+                        }
+                    }
+                }
+            }
+
             // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
             // thinking level, what went wrong (its status), and Send at its end.
             Rectangle {
@@ -739,7 +807,12 @@ Rectangle {
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_R && alt && !modified && !shift && !view.session.working
                                            && view.session.chatId !== "") {
-                                    view.session.send("/retry")
+                                    view.session.send("/retry", false)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Up && alt && !modified && !shift && view.queuedRows.length > 0) {
+                                    // Alt+Up: the last queued message back into the box.
+                                    const last = view.queuedRows[view.queuedRows.length - 1]
+                                    view.session.takeQueued(last.text, last.queue, box.text)
                                     event.accepted = true
                                 } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !modified && !alt && !shift) {
                                     event.accepted = view.browse(event.key === Qt.Key_Up ? -1 : 1)
@@ -753,9 +826,14 @@ Rectangle {
                                     view.takeMenuRow(view.menuActive)
                                     return
                                 }
-                                // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does.
+                                // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does; else
+                                // it queues the message behind omp's reply as a follow-up (sent at once when omp is idle).
                                 if ((event.modifiers & Qt.ControlModifier) && view.approval !== null) {
                                     askCard.answered("once")
+                                    return
+                                }
+                                if (event.modifiers & Qt.ControlModifier) {
+                                    if (box.text.trim() !== "" || view.holding) view.sendMessage(true)
                                     return
                                 }
                                 if (event.modifiers & Qt.ShiftModifier) {
@@ -764,12 +842,11 @@ Rectangle {
                                 }
                                 sendButton.clicked()
                             }
-                            // Esc puts the menu away; else it denies the tool omp asks about; else it stops omp's
-                            // reply, as omp's Escape does.
+                            // Esc puts the menu away, else it denies the tool omp asks about. It never stops omp's
+                            // reply: a stray Esc stopped chats; the Stop button does that.
                             Keys.onEscapePressed: (event) => {
                                 if (view.menuOpen) view.menuDismissed = view.menuTriggerId
                                 else if (view.approval !== null) askCard.answered("deny")
-                                else if (view.session.working) view.session.stop(box.text)
                                 else event.accepted = false
                             }
                         }
@@ -823,7 +900,7 @@ Rectangle {
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
                             ToolTip.visible: hovered || view.waitingToSend
                             ToolTip.text: view.waitingToSend ? "Sends once the files are uploaded"
-                                          : stops ? "Stop  Esc" : view.session.working ? "Steer the reply  Enter" : "Send  Enter"
+                                          : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
                             onClicked: {
                                 if (!enabled) return
                                 if (stops) {

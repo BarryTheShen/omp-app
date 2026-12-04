@@ -186,23 +186,70 @@ async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(
     options.map(|_| ())
 }
 
-/// Sends a message with its pictures (omp's image blocks): it starts a turn, or, while omp works, steers the reply
-/// running (as the web app's Send does).
+/// How a message goes: a new turn, or while omp works, steering the reply or queued behind it as a follow-up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Prompt,
+    Steer,
+    FollowUp,
+}
+
+/// Sends a message with its pictures (omp's image blocks) as `delivery` says (the web app's Send and Ctrl+Enter).
 pub async fn send(
     connection: &Connection,
     thread_id: &str,
     text: &str,
     images: &[Value],
-    working: bool,
+    delivery: Delivery,
 ) -> Result<Value, CallError> {
     let mut params = json!({ "text": text });
     if !images.is_empty() {
         params["images"] = json!(images);
     }
-    if working {
-        params["streamingBehavior"] = json!("steer");
+    match delivery {
+        Delivery::Prompt => {}
+        Delivery::Steer => params["streamingBehavior"] = json!("steer"),
+        Delivery::FollowUp => params["streamingBehavior"] = json!("followUp"),
     }
     connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": "prompt", "params": params })).await
+}
+
+/// Takes a queued message (`queue`: "steering" or "followUp") back out of omp's queue: the message (`{text, images?}`,
+/// as `stop` gives them back), or None when omp had already delivered it.
+pub async fn take_queued(
+    connection: &Connection,
+    thread_id: &str,
+    message: &str,
+    queue: &str,
+) -> Result<Option<Value>, CallError> {
+    let taken = connection
+        .call(
+            CHAT,
+            "request",
+            json!({ "threadId": thread_id, "method": "remove_queued_message", "params": { "message": message, "queue": queue } }),
+        )
+        .await?;
+    if taken["removed"] != true {
+        return Ok(None);
+    }
+    let mut back = json!({ "text": taken["text"].as_str().unwrap_or_default() });
+    if taken["images"].is_array() {
+        back["images"] = taken["images"].clone();
+    }
+    Ok(Some(back))
+}
+
+/// omp's queue from a `queue_update` event, as the box shows it: `{steering, followUp}`, the steering messages already
+/// sent into the reply left out (as the web's `takeBackable`). None for any other event.
+pub fn queue_of(payload: &Value) -> Option<Value> {
+    let event = &payload["event"];
+    if payload["kind"] != "event" || event["type"] != "queue_update" {
+        return None;
+    }
+    let texts = |key: &str| -> Vec<Value> { event[key].as_array().cloned().unwrap_or_default() };
+    let live = event["liveSteered"].as_u64().unwrap_or(0) as usize;
+    let steering: Vec<Value> = texts("steering").into_iter().skip(live).collect();
+    Some(json!({ "steering": steering, "followUp": texts("followUp") }))
 }
 
 /// Lets the chat's view go, as a closed pane does.
@@ -263,5 +310,14 @@ mod tests {
         assert_eq!(leaf_of_state(&json!({ "leafId": "e9", "leafAtEnd": true })), Leaf::End);
         // A host of before it says nothing of its leaf.
         assert_eq!(leaf_of_state(&json!({ "model": null })), Leaf::End);
+    }
+
+    #[test]
+    fn the_queue_leaves_out_steering_already_in_the_reply() {
+        let update = json!({ "kind": "event", "event": {
+            "type": "queue_update", "steering": ["a", "b"], "followUp": ["c"], "liveSteered": 1
+        } });
+        assert_eq!(queue_of(&update), Some(json!({ "steering": ["b"], "followUp": ["c"] })));
+        assert_eq!(queue_of(&json!({ "kind": "event", "event": { "type": "agent_end" } })), None);
     }
 }
