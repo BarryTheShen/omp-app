@@ -21,7 +21,6 @@ import {
   SessionFileStore,
   SharesPort,
   type SubagentReadResult,
-  type SubagentTranscript,
   TasksPort,
   type TaskWhen,
   type ThreadId,
@@ -64,6 +63,7 @@ import {
   ThinkingLevelParams,
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
+import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
 import { follow } from "../follow";
@@ -142,30 +142,6 @@ export type ChatTarget =
       readonly folder?: FolderPath;
     }
   | { readonly kind: "new"; readonly folder: FolderPath };
-
-/**
- * A transcript beside the chat's file that records an end, as a row of omp's roster: the outcome omp recorded in the
- * parent's task result wins, else the transcript's own end. One that records none may still run, and omp's roster has
- * it while it does.
- */
-function endedAgent(transcript: SubagentTranscript): SubagentSnapshot[] {
-  const status = transcript.recordedStatus ?? transcript.status;
-  if (status === "unknown" || transcript.endedAt === null) return [];
-  const endedAt = Date.parse(transcript.endedAt);
-  if (!Number.isFinite(endedAt)) return [];
-  return [
-    {
-      id: transcript.agentId,
-      index: 0,
-      agent: transcript.agent ?? "",
-      // A transcript does not record where its agent type came from; nothing shows it.
-      agentSource: "bundled",
-      status: status === "stopped" ? "aborted" : status,
-      sessionFile: transcript.sessionFile,
-      lastUpdate: endedAt,
-    },
-  ];
-}
 
 /** How long a chat shown working may hear no event before the page asks omp whether its turn still runs. */
 const QUIET_MS = 20_000;
