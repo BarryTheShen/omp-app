@@ -921,9 +921,18 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
   );
 }
 
+/** `hex` (`#rrggbb`) at `alpha`; any other colour as it is. */
+function translucent(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (match === null) return hex;
+  const [r, g, b] = match.slice(1).map((part) => Number.parseInt(part, 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 /**
  * What omp is doing, above the box while it works, as the web's working row says it: its step and how long it has
- * been at it. Nothing while omp is idle.
+ * been at it. Nothing while omp is idle. It sits on a small island of the chat's own colour, see-through, sized to its
+ * words: over a reply's text it was often unreadable (owner's phone, 2026-12-04).
  */
 export function WorkingLine() {
   const activity = useContext(ActivityContext);
@@ -936,12 +945,17 @@ export function WorkingLine() {
   }, [activity]);
   if (activity === null) return null;
   return (
-    <View style={[styles.callLine, styles.aboveBox]} accessibilityRole="summary">
-      <ActivityIndicator size="small" color={colors.muted} />
-      <Text style={styles.working} numberOfLines={1}>
-        {activity.label}
-      </Text>
-      <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
+    <View style={styles.aboveBox}>
+      <View
+        style={[styles.callLine, styles.island, { backgroundColor: translucent(colors.background, 0.82) }]}
+        accessibilityRole="summary"
+      >
+        <ActivityIndicator size="small" color={colors.muted} />
+        <Text style={styles.working} numberOfLines={1}>
+          {activity.label}
+        </Text>
+        <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
+      </View>
     </View>
   );
 }
@@ -1043,8 +1057,10 @@ const styles = StyleSheet.create({
   noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
   noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
-  // Above the box: the words alone, lined up with the box's own text (a surface around them read as an empty bar).
-  aboveBox: { minHeight: 30, paddingHorizontal: 14 },
+  // Above the box, lined up with the box's own text; the words on a small island of their own (`WorkingLine`), not a
+  // bar across (that read as an empty bar).
+  aboveBox: { minHeight: 30, paddingHorizontal: 8, alignItems: "flex-start", justifyContent: "center" },
+  island: { maxWidth: "100%", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 13 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
