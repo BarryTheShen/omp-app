@@ -47,14 +47,40 @@ const scopeKey = (scope: DraftScope): string =>
     : scope.kind === "folder"
       ? `folder:${scope.folder}`
       : `work:${scope.key}`;
+
+/**
+ * This device's copy of a draft: its text, and whether the app's copy lacks it yet (`unsent`: typed here, not written
+ * there). Kept as JSON; a copy kept before 2026-12-04 is the bare text, and counts as written.
+ */
+interface KeptHere {
+  readonly text: string;
+  readonly unsent: boolean;
+}
+const KEPT_VERSION = 2;
+const encodeKept = (kept: KeptHere): string =>
+  JSON.stringify({ v: KEPT_VERSION, text: kept.text, unsent: kept.unsent });
+function decodeKept(raw: string | undefined): KeptHere | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null) {
+      const { v, text, unsent } = parsed as { v?: unknown; text?: unknown; unsent?: unknown };
+      if (v === KEPT_VERSION && typeof text === "string") return { text, unsent: unsent === true };
+    }
+  } catch {
+    // The bare text of an older copy.
+  }
+  return { text: raw, unsent: false };
+}
 /** How long typing pauses before the app's copy is written. */
 const SERVER_DELAY_MS = 800;
 
 /**
  * A chat's unsent text, kept so typed text is never lost (H2): every change goes to this device's own copy at once (a
  * browser's IndexedDB, the phone app's files: `keepDraftsIn`), and to the app's draft store a moment later, where
- * another device finds it. This device's copy wins when both
- * exist; an empty box is kept as an empty text, so text sent or deleted here does not come back from the app's copy.
+ * another device finds it. This device's copy wins only while the app's copy lacks it (typed here and not written
+ * there yet) or cannot be read; otherwise the app's copy is the newer one, so a text sent or cleared on another device
+ * does not come back here (2026-12-04: typed on a phone, finished and sent on the desktop, back in the phone's box).
  * While a window is open it follows the app's copy too (`follow`), so a text another window or browser saved, sent or
  * cleared shows in its box while nothing of its own waits to be written.
  *
@@ -79,6 +105,8 @@ export class ChatDraft {
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** A write to the app's copy is under way: what the app says meanwhile may be that write. */
   #writing = false;
+  /** This device's copy holds text typed here that the app's copy may lack (`KeptHere.unsent`). */
+  #unsentHere = false;
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
   #follower: ((before: string, next: string) => void) | null = null;
   #stopFollowing: (() => void) | null = null;
@@ -118,7 +146,7 @@ export class ChatDraft {
 
   async load(): Promise<string> {
     const loadScope = this.#loadScope;
-    const [mine, theirs] = await Promise.all([
+    const [raw, theirs] = await Promise.all([
       local()
         .get(this.#loadKey)
         .catch(() => undefined),
@@ -128,18 +156,19 @@ export class ChatDraft {
             .get({ scope: loadScope })
             .catch(() => null),
     ]);
+    const mine = decodeKept(raw);
     if (loadScope !== null) this.#revision = theirs?.draft?.revision ?? null;
-    const kept = mine ?? theirs?.draft?.text ?? "";
+    const fromHere = mine !== undefined && (mine.unsent || theirs === null);
+    const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
+    if (!fromHere && mine !== undefined && mine.text !== kept) this.#keepHere(kept, false);
     this.#text ??= kept;
     return kept;
   }
 
   change(text: string): void {
     this.#text = text;
-    for (const key of this.#keys)
-      void local()
-        .set(key, text)
-        .catch(() => undefined);
+    this.#unsentHere = true;
+    this.#keepHere(text, true);
     this.#queue(text);
   }
 
@@ -153,8 +182,11 @@ export class ChatDraft {
     this.#revision = null;
     this.#followScope();
     if (this.#text === null) return;
+    // An empty box (untouched, or emptied) is nothing the app's copy could lack.
+    const unsent = this.#text !== "";
+    if (unsent) this.#unsentHere = true;
     void local()
-      .set(threadId, this.#text)
+      .set(threadId, encodeKept({ text: this.#text, unsent }))
       .catch(() => undefined);
     this.#queue(this.#text);
   }
@@ -215,15 +247,37 @@ export class ChatDraft {
     const next = changed.draft?.text ?? "";
     this.#revision = revision;
     this.#text = next;
-    for (const key of this.#keys)
-      void local()
-        .set(key, next)
-        .catch(() => undefined);
+    this.#keepHere(next, false);
     if (next !== before) this.#follower(before, next);
   }
 
   #port() {
     return this.#client.port(DraftStore);
+  }
+
+  /** This device's copy, under each key the draft has. */
+  #keepHere(text: string, unsent: boolean): void {
+    const kept = encodeKept({ text, unsent });
+    for (const key of this.#keys)
+      void local()
+        .set(key, kept)
+        .catch(() => undefined);
+  }
+
+  /**
+   * The app's copy has `text` now: each copy here that still holds it is marked written. A copy gone meanwhile (a new
+   * chat's pane closed, `forgetNewChatDraft`) stays gone, and one typed on since keeps its `unsent`.
+   */
+  #markSent(text: string): void {
+    for (const key of this.#keys)
+      void local()
+        .get(key)
+        .then((raw) => {
+          const kept = decodeKept(raw);
+          if (kept?.unsent === true && kept.text === text)
+            return local().set(key, encodeKept({ text, unsent: false }));
+        })
+        .catch(() => undefined);
   }
 
   #queue(text: string): void {
@@ -240,17 +294,27 @@ export class ChatDraft {
     if (text === null || scope === null) return;
     this.#pending = null;
     this.#writing = true;
+    let written = false;
     try {
       await this.#write(scope, text);
+      written = true;
     } catch {
       // Another writer moved the app's copy on: take its revision and write once more.
       const current = await this.#port()
         .get({ scope })
         .catch(() => null);
       this.#revision = current?.draft?.revision ?? null;
-      await this.#write(scope, text).catch(() => undefined);
+      written = await this.#write(scope, text).then(
+        () => true,
+        () => false,
+      );
     } finally {
       this.#writing = false;
+    }
+    // The app's copy has what was typed here now: from here a newer one written elsewhere wins over this device's.
+    if (written && this.#unsentHere && this.#pending === null && this.#text === text) {
+      this.#unsentHere = false;
+      this.#markSent(text);
     }
   }
 

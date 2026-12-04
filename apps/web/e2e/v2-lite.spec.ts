@@ -424,7 +424,8 @@ realTest.describe("new UI lite view", () => {
       await expect(box(first)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
       const gone = "01a1ffff-0000-7000-8000-00000000d0d0";
       // This browser's copy of the unsent text of a chat the server does not have, as typing there just before leaving
-      // its tab leaves it (the server's copy comes 0.8 s after the last key, which the page may not outlive).
+      // its tab leaves it (the server's copy comes 0.8 s after the last key, which the page may not outlive): not written
+      // to the server yet (`unsent`), so it wins over the server's empty copy.
       await first.evaluate(
         (id) =>
           new Promise<void>((resolve, reject) => {
@@ -433,7 +434,12 @@ realTest.describe("new UI lite view", () => {
             opening.onsuccess = () => {
               const db = opening.result;
               const writing = db.transaction("drafts", "readwrite");
-              writing.objectStore("drafts").put("words typed just before leaving", id);
+              writing
+                .objectStore("drafts")
+                .put(
+                  JSON.stringify({ v: 2, text: "words typed just before leaving", unsent: true }),
+                  id,
+                );
               writing.oncomplete = () => {
                 db.close();
                 resolve();
