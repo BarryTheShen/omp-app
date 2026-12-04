@@ -166,6 +166,48 @@ test("a package that does not match the release's checksum is never installed", 
   expect(machine.ran.some((each) => each[0] === "systemd-run")).toBe(false);
 });
 
+test("the package's bytes are counted as they arrive, for the progress bar", async () => {
+  // The package comes in two halves; the second waits until the test lets it go.
+  let release = (): void => undefined;
+  const second = new Promise<void>((done) => {
+    release = done;
+  });
+  const half = Math.floor(DEB.length / 2);
+  const fetch = async (url: string): Promise<Response> => {
+    if (url.endsWith("/SHA256SUMS")) return new Response(`${SUM}  omp-app_0.3.1700_amd64.deb\n`);
+    if (url.endsWith("_amd64.deb")) {
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(DEB.subarray(0, half)));
+          await second;
+          controller.enqueue(new Uint8Array(DEB.subarray(half)));
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: { "content-length": String(DEB.length) } });
+    }
+    return github().fetch(url);
+  };
+  const { updater: one } = await updater({ fetch });
+  expect(one.progress()).toBeNull();
+  await one.update("0.3.1700");
+  await Bun.sleep(30);
+  expect(one.progress()).toEqual({
+    version: "0.3.1700",
+    step: "downloading",
+    received: half,
+    total: DEB.length,
+  });
+  release();
+  await Bun.sleep(50);
+  expect(one.progress()).toEqual({
+    version: "0.3.1700",
+    step: "installing",
+    received: DEB.length,
+    total: DEB.length,
+  });
+});
+
 test("after the restart the server shows the update that brought it; an install that failed shows why", async () => {
   dir = await mkdtemp(join(tmpdir(), "omp-app-updates-"));
   const updates = join(dir, "updates");

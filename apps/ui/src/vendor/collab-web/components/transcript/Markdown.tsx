@@ -1,4 +1,4 @@
-import type { RendererObject, Token } from "@oh-my-pi/pi-utils/marked";
+import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
 import { Marked } from "@oh-my-pi/pi-utils/marked";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { MouseEvent, ReactNode } from "react";
@@ -40,6 +40,61 @@ export const ThreadLinkContext = createContext<((id: string) => void) | null>(nu
 
 /** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+
+/**
+ * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids is a link to
+ * that thread (`omp-thread:<id>`), so a reply's "thread mx7y5amsdbdvu2" opens it. Only known ids: any other word of
+ * letters and digits stays text. Null: no thread ids are linked.
+ */
+export const ThreadIdsContext = createContext<ReadonlySet<string> | null>(null);
+
+/** The ids `ThreadIdsContext` gave the render under way (marked's extensions see no context). */
+let knownThreads: ReadonlySet<string> | null = null;
+
+/** Renders with `known` as the threads whose ids link (`ThreadIdsContext`); exported for the tests. */
+export function withThreads<T>(known: ReadonlySet<string> | null, render: () => T): T {
+	const before = knownThreads;
+	knownThreads = known;
+	try {
+		return render();
+	} finally {
+		knownThreads = before;
+	}
+}
+
+/** A link's own words are rendered: a thread's id in them stays text, never a link inside a link. */
+let insideLink = 0;
+
+/** A word that could be a thread's id: 6 to 32 lower-case letters and digits, not inside a longer word. */
+const THREAD_WORD = /(?<![\p{L}\p{N}_])[a-z0-9]{6,32}(?![\p{L}\p{N}_])/gu;
+
+function threadAnchor(id: string, inner: string): string {
+	if (insideLink > 0) return inner;
+	return `<a href="#" class="tr-thread" data-thread="${escapeHtml(id)}" title="Open the thread">${inner}</a>`;
+}
+
+const threadIdExtension: MarkedExtension = {
+	extensions: [
+		{
+			name: "threadId",
+			level: "inline",
+			startFrom(source, from) {
+				if (knownThreads === null || knownThreads.size === 0) return undefined;
+				THREAD_WORD.lastIndex = from;
+				for (let match = THREAD_WORD.exec(source); match !== null; match = THREAD_WORD.exec(source)) {
+					if (knownThreads.has(match[0])) return match.index;
+				}
+				return undefined;
+			},
+			tokenizer(source) {
+				const word = /^[a-z0-9]{6,32}(?![\p{L}\p{N}_])/u.exec(source)?.[0];
+				if (word === undefined || knownThreads?.has(word) !== true) return undefined;
+				return { type: "threadId", raw: word };
+			},
+			renderer: (token) => threadAnchor((token as Tokens.Generic).raw, escapeHtml((token as Tokens.Generic).raw)),
+		},
+	],
+};
 
 function unescapeHtml(raw: string): string {
 	const parseCodePoint = (value: number): string => {
@@ -162,7 +217,13 @@ const md = new Marked({
 			return `<h${depth} data-heading="${escapeHtml(slug)}">${inner}</h${depth}>\n`;
 		},
 		link({ href, title, tokens }) {
-			const inner = this.parser.parseInline(tokens);
+			insideLink += 1;
+			let inner: string;
+			try {
+				inner = this.parser.parseInline(tokens);
+			} finally {
+				insideLink -= 1;
+			}
 			// omp-app: a `#section` link goes to that heading of the same text (`clickIn`), in place, not to a new tab.
 			if (href.trim().startsWith("#")) {
 				const fragment = href.trim().slice(1);
@@ -207,6 +268,11 @@ const md = new Marked({
 			const titleAttr = ` title="${escapeHtml(title || url)}"`;
 			return `<a href="${escapeHtml(url)}"${titleAttr} target="_blank" rel="noopener noreferrer">${label}</a>`;
 		},
+		// omp-app: inline code that is a known thread's id (`ThreadIdsContext`) links to it, as the word would.
+		codespan({ text }) {
+			const code = `<code>${escapeHtml(text)}</code>`;
+			return knownThreads?.has(text) === true ? threadAnchor(text, code) : code;
+		},
 		// A code block, with a Copy button that `clickIn` handles; in code's colours where its language is known (#2801).
 		// The setup's proposal (omp-app: `omp-app-setup`, `setup/proposal.ts`) also gets Review these settings.
 		code({ text, lang, escaped }) {
@@ -227,6 +293,7 @@ const md = new Marked({
 md.use(mathExtension);
 // After math: marked tries the newest extension first, and a Hide Secrets placeholder would read as an equation.
 md.use(secretPlaceholderExtension);
+md.use(threadIdExtension);
 
 function renderMarkdown(text: string): string {
 	try {
@@ -304,7 +371,8 @@ function sayForAMoment(button: HTMLButtonElement, said: string): void {
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }): ReactNode {
-	const html = useMemo(() => renderMarkdown(text), [text]);
+	const known = use(ThreadIdsContext);
+	const html = useMemo(() => withThreads(known, () => renderMarkdown(text)), [text, known]);
 	const openFile = use(FileLinkContext);
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
@@ -418,12 +486,19 @@ export function renderStreamingMarkdown(
  * {@link Markdown} for the same text.
  */
 export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { text: string }): ReactNode {
+	const known = use(ThreadIdsContext);
 	const prefixRef = useRef(NO_PREFIX);
+	const knownRef = useRef(known);
 	const html = useMemo(() => {
-		const rendered = renderStreamingMarkdown(text, prefixRef.current);
+		// Other known threads: the frozen blocks were linked with the ones before.
+		if (knownRef.current !== known) {
+			knownRef.current = known;
+			prefixRef.current = NO_PREFIX;
+		}
+		const rendered = withThreads(known, () => renderStreamingMarkdown(text, prefixRef.current));
 		prefixRef.current = rendered.prefix;
 		return rendered.html;
-	}, [text]);
+	}, [text, known]);
 	const openFile = use(FileLinkContext);
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);

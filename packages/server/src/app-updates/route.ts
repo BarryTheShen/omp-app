@@ -96,14 +96,22 @@ function multipart(
   });
 }
 
-/** The newest published folder for a runtime version, or undefined when none is. */
-async function newestUpdate(dir: string, runtime: string): Promise<string | undefined> {
+/** The published folders for a runtime version, newest first. */
+async function publishedUpdates(dir: string, runtime: string): Promise<readonly string[]> {
   const names = await readdir(join(dir, runtime)).catch(() => [] as string[]);
-  const published = names
-    .filter((name) => PUBLISHED.test(name))
-    .sort((a, b) => Number(b) - Number(a));
-  return published[0];
+  return names.filter((name) => PUBLISHED.test(name)).sort((a, b) => Number(b) - Number(a));
 }
+
+/**
+ * The updates the app says failed to launch on it (`Expo-Recent-Failed-Update-IDs`, a structured-field list of
+ * strings: `"id", "id"`), lowercased; such an update is never offered to it again.
+ */
+const failedUpdateIds = (request: Request): ReadonlySet<string> =>
+  new Set(
+    [...(request.headers.get("expo-recent-failed-update-ids") ?? "").matchAll(/"([^"\\]*)"/g)].map(
+      (match) => (match[1] ?? "").toLowerCase(),
+    ),
+  );
 
 async function readMetadata(folder: string): Promise<{ raw: Buffer; metadata: Metadata }> {
   const raw = await readFile(join(folder, "metadata.json"));
@@ -182,13 +190,22 @@ async function manifest(
   const runtime = request.headers.get("expo-runtime-version") ?? "";
   if (!NAME.test(runtime)) return json(400, { error: "No valid runtime version." });
 
-  const published = await newestUpdate(options.dir, runtime);
-  if (published === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  // The newest update that has not failed to launch on this app: one that crashed it is skipped, so the app is not
+  // told an update is waiting that it will never run (its crash rollback keeps it on the one before).
+  const failed = failedUpdateIds(request);
+  let chosen: { published: string; metadata: Metadata; id: string } | undefined;
+  for (const published of await publishedUpdates(options.dir, runtime)) {
+    const { raw, metadata } = await readMetadata(join(options.dir, runtime, published));
+    const id = uuidOf(createHash("sha256").update(raw).digest("hex"));
+    if (failed.has(id)) continue;
+    chosen = { published, metadata, id };
+    break;
+  }
+  if (chosen === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  const { published, metadata, id } = chosen;
   const folder = join(options.dir, runtime, published);
-  const { raw, metadata } = await readMetadata(folder);
   const files = metadata.fileMetadata[platform];
   if (files === undefined) return directive(options.dir, request, "noUpdateAvailable");
-  const id = uuidOf(createHash("sha256").update(raw).digest("hex"));
   if (request.headers.get("expo-current-update-id") === id)
     return directive(options.dir, request, "noUpdateAvailable");
 
@@ -220,8 +237,32 @@ async function manifest(
   ]);
 }
 
-/** One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. */
-async function asset(pathname: string, options: AppUpdatesOptions): Promise<Response> {
+/** Already compressed: an image is sent as it is. */
+const PACKED = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+/** Files sent gzipped, by path: an update's files never change, so each is compressed once; the newest few are kept. */
+const gzipped = new Map<string, Uint8Array>();
+const GZIPPED_MOST = 16;
+
+async function gzipOf(path: string): Promise<Uint8Array> {
+  const kept = gzipped.get(path);
+  if (kept !== undefined) return kept;
+  const packed = Bun.gzipSync(new Uint8Array(await Bun.file(path).arrayBuffer()), { level: 9 });
+  const oldest = gzipped.keys().next();
+  if (gzipped.size >= GZIPPED_MOST && oldest.done !== true) gzipped.delete(oldest.value);
+  gzipped.set(path, packed);
+  return packed;
+}
+
+/**
+ * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. Gzipped when
+ * the app accepts it (as expo-updates does) and the file is not an image: the bundle shrinks to about 40%, which
+ * matters on a slow relayed connection, where an app sent to the background mid-download gives up.
+ */
+async function asset(
+  request: Request,
+  pathname: string,
+  options: AppUpdatesOptions,
+): Promise<Response> {
   const [runtime, published, ...rest] = pathname.slice(ASSETS_PREFIX.length).split("/");
   if (
     runtime === undefined ||
@@ -245,13 +286,21 @@ async function asset(pathname: string, options: AppUpdatesOptions): Promise<Resp
     namedFiles(read.metadata, platform)?.includes(file),
   );
   if (!named) return json(404, { error: "No such file in this update." });
-  const isBundle = Object.values(read.metadata.fileMetadata).some((files) => files.bundle === file);
-  return new Response(Bun.file(join(folder, file)), {
-    headers: {
-      "Cache-Control": "private, max-age=31536000, immutable",
-      ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
-    },
-  });
+  const platforms = Object.values(read.metadata.fileMetadata);
+  const isBundle = platforms.some((files) => files.bundle === file);
+  const ext =
+    platforms.flatMap((files) => files.assets).find((each) => each.path === file)?.ext ?? "";
+  const headers: Record<string, string> = {
+    "Cache-Control": "private, max-age=31536000, immutable",
+    Vary: "Accept-Encoding",
+    ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
+  };
+  const gzipOk = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
+  if (gzipOk && !PACKED.has(ext.toLowerCase()))
+    return new Response(await gzipOf(join(folder, file)), {
+      headers: { ...headers, "Content-Encoding": "gzip" },
+    });
+  return new Response(Bun.file(join(folder, file)), { headers });
 }
 
 /** Answers a request under `/app-updates/`, or undefined for any other path. */
@@ -266,6 +315,6 @@ export async function appUpdatesRoute(
   if (key === "" || options.deviceForKey(key) === undefined)
     return json(401, { error: "Only a paired device gets the app's updates." });
   if (url.pathname === MANIFEST_PATH) return manifest(request, options, key);
-  if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(url.pathname, options);
+  if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(request, url.pathname, options);
   return json(404, { error: "Not found." });
 }

@@ -91,13 +91,22 @@ export function FormDialog({
   readonly inPanel?: boolean;
 }): ReactNode {
   const [values, setValues] = useState<FieldValue[]>(() => initialValues(dialog));
+  /** Each card's verdict: its yes side, its no side, or none yet (skipped). */
+  const [verdicts, setVerdicts] = useState<(boolean | null)[]>(() =>
+    (dialog.cards ?? []).map(() => null),
+  );
   const [shownErrors, setShownErrors] = useState<ReadonlyMap<number, string>>(new Map());
   const [hidden, setHidden] = useState(false);
   const secondsLeft = useSecondsLeft(dialog.timeout);
   const root = useRef<HTMLDivElement>(null);
-  // The folded line names the first question, and how many more there are, as the questions dialog's does.
-  const firstQuestion = dialog.fields[0]?.question ?? "";
-  const moreQuestions = dialog.fields.length - 1;
+  // The folded line names the first question, and how many more there are, as the questions dialog's does; a card is a
+  // question too.
+  const questions = [
+    ...dialog.fields.map((field) => field.question),
+    ...(dialog.cards ?? []).map((card) => card.question),
+  ];
+  const firstQuestion = questions[0] ?? "";
+  const moreQuestions = questions.length - 1;
 
   const update = (index: number, value: FieldValue): void => {
     setValues((now) => now.map((old, at) => (at === index ? value : old)));
@@ -119,7 +128,7 @@ export function FormDialog({
         ?.focus();
       return;
     }
-    onAnswer(formAnswer(dialog, values));
+    onAnswer(formAnswer(dialog, values, verdicts));
   };
   const skip = (): void => onAnswer({ cancelled: true });
 
@@ -231,6 +240,56 @@ export function FormDialog({
               ))}
             </section>
           ))}
+          {(dialog.cards ?? []).length > 0 && (
+            <section aria-label="Cards" className="flex flex-col gap-2">
+              {(dialog.cards ?? []).map((card, cardIndex) => (
+                <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a form's cards never move
+                  key={cardIndex}
+                  role="group"
+                  aria-label={card.question}
+                  className="flex flex-col gap-2 rounded-lg border border-l2 px-3 py-2.5"
+                >
+                  <p className="font-medium whitespace-pre-wrap wrap-anywhere text-t1">
+                    {card.question}
+                  </p>
+                  {card.blocks.map((block, blockIndex) => (
+                    <Block
+                      // biome-ignore lint/suspicious/noArrayIndexKey: a card's blocks never move
+                      key={blockIndex}
+                      block={block}
+                      dialog={dialog}
+                      values={values}
+                      errors={shownErrors}
+                      onChange={update}
+                    />
+                  ))}
+                  {/* omp's deck swipes a card left (no) or right (yes); here a button for each side. Pressing the
+                      chosen side again takes it back: the card is then skipped and sends nothing. */}
+                  <div className="flex gap-2">
+                    {([false, true] as const).map((side) => (
+                      <Button
+                        key={String(side)}
+                        size="sm"
+                        variant={verdicts[cardIndex] === side ? "default" : "outline"}
+                        aria-pressed={verdicts[cardIndex] === side}
+                        disabled={busy}
+                        onClick={() =>
+                          setVerdicts((now) =>
+                            now.map((old, at) =>
+                              at === cardIndex ? (old === side ? null : side) : old,
+                            ),
+                          )
+                        }
+                      >
+                        {side ? card.yes : card.no}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
         </div>
         {error !== null && <p className="shrink-0 px-3.5 pb-1 text-xs text-bad-ink">{error}</p>}
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-l2 px-3.5 py-2">
@@ -313,6 +372,16 @@ function Block({
         <pre className="max-h-48 overflow-auto rounded-lg border border-l2 bg-(--code-bg) px-3 py-2 text-xs">
           {block.text}
         </pre>
+      );
+    case "mermaid":
+      // The app draws no Mermaid: its source, as omp shows a diagram where it cannot draw one.
+      return (
+        <figure className="flex flex-col gap-1">
+          <figcaption className="text-xs text-t3">Diagram (Mermaid)</figcaption>
+          <pre className="max-h-48 overflow-auto rounded-lg border border-l2 bg-(--code-bg) px-3 py-2 text-xs">
+            {block.source}
+          </pre>
+        </figure>
       );
     case "table":
       return (

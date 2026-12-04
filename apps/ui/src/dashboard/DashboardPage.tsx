@@ -165,6 +165,7 @@ function RuleEditor({
   const [from, setFrom] = useState(rule.hours?.from ?? "08:00");
   const [to, setTo] = useState(rule.hours?.to ?? "23:00");
   const [hoursOn, setHoursOn] = useState(rule.hours !== null);
+  const [together, setTogether] = useState(rule.accounts === "together");
   const [everyChat, setEveryChat] = useState(scope.everyChat);
   const [provider, setProvider] = useState<string | null>(scope.provider);
   const [problem, setProblem] = useState<string | null>(null);
@@ -217,6 +218,7 @@ function RuleEditor({
           weeklyAt,
           paceAt,
           hours: hoursOn ? { from, to } : null,
+          accounts: together ? "together" : "fullest",
         },
         { everyChat, provider },
       );
@@ -298,6 +300,32 @@ function RuleEditor({
         <p className="text-xs text-t3">
           A chat pauses at its next step and continues once none of these holds any more. A chat you
           resume by hand runs on until the condition next starts.
+        </p>
+      </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-xs text-t3">
+          A provider with two or more accounts counts
+        </legend>
+        <RadioGroup
+          aria-label="A provider with two or more accounts counts"
+          className="gap-0"
+          value={together ? "together" : "fullest"}
+          onValueChange={(picked) => setTogether(picked === "together")}
+        >
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
+          <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
+            <RadioGroupItem value="fullest" aria-label="Its fullest account" />
+            Its fullest account
+          </label>
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
+          <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
+            <RadioGroupItem value="together" aria-label="All its accounts together" />
+            All its accounts together
+          </label>
+        </RadioGroup>
+        <p className="text-xs text-t3">
+          Together, a window is as full as its accounts added up: 1.02 of 2 used is 51%. The pace
+          follows the fullest account either way.
         </p>
       </fieldset>
       <fieldset className="flex flex-col gap-1">

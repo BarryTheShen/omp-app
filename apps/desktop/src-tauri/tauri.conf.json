@@ -31,8 +31,7 @@
       "resources/ui": "ui",
       "resources/chat-host": "chat-host",
       "resources/omp-app-desktop-server": "omp-app-desktop-server",
-      "resources/pi_natives.linux-x64-modern.node": "pi_natives.linux-x64-modern.node",
-      "resources/pi_natives.linux-x64-baseline.node": "pi_natives.linux-x64-baseline.node"
+      "resources/pi_natives.linux-x64.node": "pi_natives.linux-x64.node"
     },
     "linux": {
       "deb": {

@@ -60,11 +60,13 @@ realTest.describe("new UI: the dashboard", () => {
       const editor = rules.getByRole("form", { name: "Edit rule" });
       await editor.getByLabel("Name").fill("Day hours");
       await editor.getByLabel("From").fill(await clockIn(page, zone, -2));
-      await editor.getByLabel("To").fill(await clockIn(page, zone, 60));
+      await editor.getByLabel("To", { exact: true }).fill(await clockIn(page, zone, 60));
       await editor.getByRole("checkbox").first().check();
+      await editor.getByRole("radio", { name: "All its accounts together" }).click();
       await editor.getByRole("button", { name: "Save rule" }).click();
 
       await expect(rules.getByText("Day hours")).toBeVisible();
+      await expect(rules).toContainText("accounts together");
       await expect(rules).toContainText("holding 1 now", { timeout: 60_000 });
       // The chat, in its own workspace, says why it waits; the button brings the dashboard back as it was.
       await workspaces(page).getByRole("tab").first().click();

@@ -32,7 +32,7 @@ realTest.describe("new UI core", () => {
       await box.press("Enter");
       await expect(transcript.getByText(/Steady line 3:/)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-      await box.press("Escape");
+      await page.getByRole("button", { name: "Stop" }).click();
       await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
       await expect(transcript.getByText(/Steady line 230:/)).toHaveCount(0);
 

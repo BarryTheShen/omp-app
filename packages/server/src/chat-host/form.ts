@@ -7,6 +7,8 @@
  */
 
 import {
+  cardQuestion,
+  cardTitle,
   choiceValue,
   defaultFormData,
   fieldQuestions,
@@ -23,6 +25,7 @@ import {
 import type {
   FormAnswer,
   FormBlock,
+  FormCard,
   FormDialog,
   FormField,
   FormSpan,
@@ -32,11 +35,15 @@ import { loadMedia, type Media, svgMedia } from "./form-media";
 /** A form as omp parsed it, and as a page draws it. */
 export interface ReadForm {
   readonly form: HtmlForm;
-  readonly dialog: Pick<FormDialog, "sections" | "fields">;
+  readonly dialog: Pick<FormDialog, "sections" | "fields"> & {
+    readonly cards: readonly FormCard[];
+  };
 }
 
 /** A submitted answer: one entry per field, in the form's order. */
 type SubmittedFields = Extract<FormAnswer, { readonly fields: unknown }>["fields"];
+/** A submitted answer's card verdicts: one per card, in the form's order (`null` skipped). */
+type SubmittedCards = NonNullable<Extract<FormAnswer, { readonly fields: unknown }>["cards"]>;
 
 const spansOf = (spans: readonly OmpFormSpan[]): FormSpan[] =>
   spans.map((span) =>
@@ -111,6 +118,8 @@ async function blockOf(
     case "svg":
       // Drawn as a picture: a page shows an SVG picture without running anything in it.
       return { kind: "image", src: dataUrl(svgMedia(block.markup)), alt: block.alt };
+    case "mermaid":
+      return { kind: "mermaid", source: block.source };
     case "field":
       return { kind: "field", index: index.get(block.field) ?? -1 };
   }
@@ -127,21 +136,41 @@ export async function readForm(html: string, cwd: string, signal?: AbortSignal):
     })),
   );
   const questions = fieldQuestions(form);
+  // A card's question is its first text block (omp's `cardTitle`): shown as its question, not again among its blocks.
+  const cards = await Promise.all(
+    form.cards.map(async (card) => ({
+      name: card.name,
+      question: cardQuestion(card),
+      blocks: await Promise.all(
+        card.blocks
+          .filter((_, at) => at !== cardTitle(card))
+          .map((block) => blockOf(block, index, cwd, signal)),
+      ),
+      yes: card.yes,
+      no: card.no,
+    })),
+  );
   return {
     form,
     dialog: {
       sections,
       fields: form.fields.map((field) => fieldOf(field, questions.get(field) ?? field.name)),
+      cards,
     },
   };
 }
 
 /**
  * The page's answer as omp's form data: the hidden inputs, then each named field's value by omp's rules (a number for
- * a number box, Other…'s text among a choice's values, nothing from an option that cannot be picked). An answer that
- * does not fit the form is refused, as the ask dialog's is.
+ * a number box, Other…'s text among a choice's values, nothing from an option that cannot be picked), then each named
+ * card's verdict (`true` its yes side, `false` its no side, nothing when skipped). An answer that does not fit the form
+ * is refused, as the ask dialog's is; a page older than the cards sends none, and every card counts as skipped.
  */
-export function formData(form: HtmlForm, fields: SubmittedFields): HtmlFormData {
+export function formData(
+  form: HtmlForm,
+  fields: SubmittedFields,
+  cards: SubmittedCards = [],
+): HtmlFormData {
   if (fields.length !== form.fields.length) {
     throw new Error(`The form's answer must carry ${form.fields.length} fields in form order`);
   }
@@ -163,6 +192,15 @@ export function formData(form: HtmlForm, fields: SubmittedFields): HtmlFormData 
       value = choiceValue(field, new Set(given.checked), given.other);
     }
     if (value !== undefined) data[field.name] = value;
+  });
+  if (cards.length > form.cards.length) {
+    throw new Error(
+      `The form's answer carries ${cards.length} cards; the form has ${form.cards.length}`,
+    );
+  }
+  form.cards.forEach((card, position) => {
+    const verdict = cards[position];
+    if (card.name && typeof verdict === "boolean") data[card.name] = verdict;
   });
   return data;
 }

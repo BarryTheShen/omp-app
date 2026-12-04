@@ -144,9 +144,9 @@ export function createRunningChatsRuntime(context: RunningChatsContext): {
       const paused = context
         .held()
         .some((chat) => chat.threadId === threadId && chat.pausedAt !== null);
-      // A turn that runs is asked to end, as Esc ends it, so omp finishes it itself; the process then ends it, ended or
-      // not, after TURN_END_MS. The abort is not awaited: omp may answer it only once the turn is over. A paused turn
-      // waits at omp's gate and goes with the process at once.
+      // A turn that runs is asked to end, as the Stop button ends it, so omp finishes it itself; the process then ends
+      // it, ended or not, after TURN_END_MS. The abort is not awaited: omp may answer it only once the turn is over. A
+      // paused turn waits at omp's gate and goes with the process at once.
       if (context.busyOf(threadId) === true && !paused) {
         void context.abortTurn(threadId, call).catch(() => undefined);
         for (

@@ -474,7 +474,7 @@ export class HostUIContext implements ExtensionUIContext {
           return undefined;
         }
         return {
-          data: formData(read.form, answer.fields),
+          data: formData(read.form, answer.fields, answer.cards),
           ...(answer.timedOut === true ? { timedOut: true } : {}),
         };
       },

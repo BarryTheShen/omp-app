@@ -35,7 +35,9 @@ notes=${3:?usage: packaging/release-notes.sh <version> <last tag, or empty> <not
   if [[ -n $last ]]; then
     echo "## What changed since $last"
     echo
-    git log --pretty='- %s' "$last^{commit}..HEAD" -- apps packages packaging | head -80
+    # git stops at 80 itself: piped into `head`, it died of SIGPIPE once more than 80 commits came since the last
+    # release, and with pipefail the release failed (0.3.1991, 2026-12-03).
+    git log --pretty='- %s' -n 80 "$last^{commit}..HEAD" -- apps packages packaging
   else
     echo "## What is in it"
     echo

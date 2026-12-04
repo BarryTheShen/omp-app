@@ -63,18 +63,18 @@ realTest.describe("pausing a chat", () => {
   );
 
   realTest(
-    "Pause beside esc to stop holds a working chat, and Resume puts the working row back",
+    "Pause on the working line holds a working chat, and Resume puts the working row back",
     async ({ realApp }) => {
       const page = await newChat(realApp);
       const box = page.getByRole("textbox", { name: "Message" });
       await box.fill("stream_held");
       await box.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "to stop" })).toBeVisible({
+      await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible({
         timeout: 60_000,
       });
       await page.getByRole("button", { name: "Pause", exact: true }).click();
       await expect(paused(page)).toBeVisible();
-      await expect(page.getByRole("status").filter({ hasText: "to stop" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
 
       await paused(page).getByRole("button", { name: "Resume" }).click();
       await expect(paused(page)).toHaveCount(0);
@@ -101,7 +101,7 @@ realTest.describe("pausing a chat", () => {
       const idle = await bottom();
       await box.fill("stream_held");
       await box.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "to stop" })).toBeVisible({
+      await expect(page.getByRole("status").filter({ hasText: /\d+s/ })).toBeVisible({
         timeout: 60_000,
       });
       expect(await bottom()).toBeCloseTo(idle, 0);
@@ -144,7 +144,7 @@ realTest.describe("pausing a chat", () => {
       ).toBeVisible({ timeout: 60_000 });
       await box.fill("stream_held");
       await box.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "to stop" })).toBeVisible({
+      await expect(page.getByRole("status").filter({ hasText: /\d+s/ })).toBeVisible({
         timeout: 60_000,
       });
       await page.getByRole("button", { name: "Pause", exact: true }).click();

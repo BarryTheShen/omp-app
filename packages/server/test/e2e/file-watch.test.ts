@@ -94,6 +94,9 @@ async function startServerWithFailingWatches(): Promise<{
     agentDir,
     appDataDir,
     ompBin,
+    // The fake is the chat host too (it says hello for `__omp_app_chat`), as in the capabilities test: the start-up
+    // checks pass without running omp itself, which needs a newer Bun than the tests run on.
+    chatHostBinary: ompBin,
     fileWatch: registry,
   });
   servers.push(server);

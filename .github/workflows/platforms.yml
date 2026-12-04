@@ -175,7 +175,7 @@ jobs:
           # Linux's names let the build script run for the lint (the window already built above uses the real ones).
           # Made with Bun, not `touch`: Git Bash on Windows takes `chat-host` for the `chat-host.exe` beside it.
           bun -e 'const fs = require("node:fs");
-            for (const name of ["chat-host", "omp-app-desktop-server", "pi_natives.linux-x64-modern.node", "pi_natives.linux-x64-baseline.node"])
+            for (const name of ["chat-host", "omp-app-desktop-server", "pi_natives.linux-x64.node"])
               if (!fs.existsSync(`resources/${name}`)) fs.writeFileSync(`resources/${name}`, "");'
           cargo clippy --locked --all-targets -- -D warnings
 

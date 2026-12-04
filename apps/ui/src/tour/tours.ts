@@ -177,7 +177,7 @@ const MESSAGE_BOX_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Write here",
-      text: "{send} sends. While omp works, {send} steers it, {followUp} queues a follow-up and {stop} stops it. {newline} starts a new line.",
+      text: "{send} sends. While omp works, {send} steers it, {followUp} queues a follow-up and the Stop button stops it. {newline} starts a new line.",
       action: next,
     },
     {
@@ -202,7 +202,7 @@ const MESSAGE_BOX_TOUR: Tour = {
     {
       target: part("model"),
       title: "The model",
-      text: "{model} opens omp's models (or click here). Try it, then {stop} to close the list.",
+      text: "{model} opens omp's models (or click here). Try it, then Esc to close the list.",
       action: keys("model"),
     },
     {
@@ -300,7 +300,7 @@ const INSIDE_A_CHAT: Tour = {
     {
       target: MESSAGE_BOX,
       title: "When omp asks",
-      text: "Approvals and questions appear above the box: {followUp} approves, {stop} denies, and questions mark the recommended answer.",
+      text: "Approvals and questions appear above the box: {followUp} approves, {deny} denies, and questions mark the recommended answer.",
       action: next,
     },
     {
@@ -329,7 +329,7 @@ const PALETTE_AND_SETTINGS: Tour = {
     {
       target: PALETTE,
       title: "Narrow it",
-      text: "The tabs at the top narrow it to one kind; type to search. {stop} closes it.",
+      text: "The tabs at the top narrow it to one kind; type to search. Esc closes it.",
       action: { kind: "disappears", selector: PALETTE },
     },
     {
@@ -342,7 +342,7 @@ const PALETTE_AND_SETTINGS: Tour = {
     {
       target: KEY_LIST,
       title: "Close the list",
-      text: "{stop} closes it.",
+      text: "Esc closes it.",
       action: { kind: "disappears", selector: KEY_LIST },
     },
     {
@@ -361,7 +361,7 @@ const PALETTE_AND_SETTINGS: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -391,7 +391,7 @@ const FOLDERS: Tour = {
     {
       target: FOLDER_MENU,
       title: "Pick one",
-      text: "Pick a folder to see its chats, or press {stop} to stay here. The app remembers the folder you pick.",
+      text: "Pick a folder to see its chats, or press Esc to stay here. The app remembers the folder you pick.",
       action: { kind: "disappears", selector: FOLDER_MENU },
     },
   ],
@@ -592,7 +592,7 @@ const SETTINGS_SEARCH_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -816,7 +816,7 @@ const OMP_UPDATES_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -886,7 +886,7 @@ const FIRST_OPEN_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings. The dashboard's first open is as quick, and so is the first file you open from the Files panel.",
+      text: "Esc closes settings. The dashboard's first open is as quick, and so is the first file you open from the Files panel.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -1112,7 +1112,7 @@ const CHANGE_SERVER_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -1309,7 +1309,7 @@ const DEBUG_LOG_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -1359,7 +1359,7 @@ const MODEL_HUB_TOUR: Tour = {
     {
       target: MODEL_HUB,
       title: "Each role's model",
-      text: "The roles are on the left, each with its model (<b>auto</b> is omp's own pick). Choosing a model on the right gives it to the role: <b>Default</b> also switches this chat; the others serve {nextRole} and omp's own work (subagents, commit messages, …). The chips set the role's thinking, <b>Clear role</b> hands it back to omp. {stop} closes it; the palette has it too.",
+      text: "The roles are on the left, each with its model (<b>auto</b> is omp's own pick). Choosing a model on the right gives it to the role: <b>Default</b> also switches this chat; the others serve {nextRole} and omp's own work (subagents, commit messages, …). The chips set the role's thinking, <b>Clear role</b> hands it back to omp. Esc closes it; the palette has it too.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1381,7 +1381,7 @@ const PRESETS_TOUR: Tour = {
     {
       target: `${MODEL_HUB} [data-tour="model-presets"]`,
       title: "Presets",
-      text: "A preset keeps every role's model and the default thinking level under a name. <b>Save as…</b> keeps them as they are; picking a preset puts them back and moves this chat to its default model. Under the roles, <b>New role…</b> names a role of your own: the first model you give it creates it. {stop} closes Models.",
+      text: "A preset keeps every role's model and the default thinking level under a name. <b>Save as…</b> keeps them as they are; picking a preset puts them back and moves this chat to its default model. Under the roles, <b>New role…</b> names a role of your own: the first model you give it creates it. Esc closes Models.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1403,7 +1403,7 @@ const FALLBACKS_TOUR: Tour = {
     {
       target: `${MODEL_HUB} [data-tour="role-fallbacks"]`,
       title: "Fallbacks",
-      text: "When the picked role's model fails (an outage, a usage limit), omp tries these models instead, in order. <b>Add a fallback…</b> adds one of the models the role takes; the arrows change the order and × removes one. omp keeps them in its own settings, so the terminal uses them too. {stop} closes Models.",
+      text: "When the picked role's model fails (an outage, a usage limit), omp tries these models instead, in order. <b>Add a fallback…</b> adds one of the models the role takes; the arrows change the order and × removes one. omp keeps them in its own settings, so the terminal uses them too. Esc closes Models.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1437,7 +1437,7 @@ const SEARCH_ENGINES_TOUR: Tour = {
     {
       target: `${MODEL_HUB} [data-tour="search-engines"]`,
       title: "Every engine, with its key",
-      text: "Every search engine omp has, by whether it can search now; each says where its key comes from. Open one for its key: typed hidden, kept in omp's own store and checked with a real search, with <b>Replace key</b> and <b>Remove key</b> once saved. <b>Test search</b> runs one search with it alone; <b>Search with this first</b> and <b>Add as a fallback</b> put it in the order. {stop} closes Models.",
+      text: "Every search engine omp has, by whether it can search now; each says where its key comes from. Open one for its key: typed hidden, kept in omp's own store and checked with a real search, with <b>Replace key</b> and <b>Remove key</b> once saved. <b>Test search</b> runs one search with it alone; <b>Search with this first</b> and <b>Add as a fallback</b> put it in the order. Esc closes Models.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1459,7 +1459,7 @@ const COMPACTION_LIMIT_TOUR: Tour = {
     {
       target: `${MODEL_HUB} [data-tour="compaction-limit"]`,
       title: "Compaction limit",
-      text: "This line says when chats on the picked role's model compact, and what decides it. <b>Compaction limit…</b> (or K on the role) sets the model's own limit: a token base the policy scales (400k), a fixed point (f400k) or a share of the window (80%); omp says where that compacts as you type, and empty goes back to omp's setting. A limit that opens the model's larger window asks first. {stop} closes Models.",
+      text: "This line says when chats on the picked role's model compact, and what decides it. <b>Compaction limit…</b> (or K on the role) sets the model's own limit: a token base the policy scales (400k), a fixed point (f400k) or a share of the window (80%); omp says where that compacts as you type, and empty goes back to omp's setting. A limit that opens the model's larger window asks first. Esc closes Models.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1481,7 +1481,7 @@ const MODELS_VIEW_TOUR: Tour = {
     {
       target: `${MODEL_HUB} [aria-label="View"]`,
       title: "Roles or models",
-      text: "<b>Models</b> lists every model omp has, as its Models view does: Recent, All models and each provider with its count, then the providers not signed in, with how to sign in (Sign in, for one with a sign-in page). Kind tabs and the search narrow the list. Pick a model, then a role under the list to give it that role; a lit role clears it. {stop} closes Models.",
+      text: "<b>Models</b> lists every model omp has, as its Models view does: Recent, All models and each provider with its count, then the providers not signed in, with how to sign in (Sign in, for one with a sign-in page). Kind tabs and the search narrow the list. Pick a model, then a role under the list to give it that role; a lit role clears it. Esc closes Models.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1664,7 +1664,7 @@ const PAUSE_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Pause a chat",
-      text: "Type <b>/pause</b> here and send it. Every agent of this chat (the main one, its subagents and the advisor) holds at its next step, as omp's /pause does; a reply or tool already under way finishes. While omp works, <b>Pause</b> sits beside “esc to stop”.",
+      text: "Type <b>/pause</b> here and send it. Every agent of this chat (the main one, its subagents and the advisor) holds at its next step, as omp's /pause does; a reply or tool already under way finishes. While omp works, <b>Pause</b> sits at the end of the line above the box.",
       action: { kind: "appears", selector: PAUSED_ROW },
     },
     {
@@ -1691,7 +1691,7 @@ const PAUSE_LIST_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "Paused chats",
-      text: "A paused chat has a pause mark before its title here, in every window that shows the list, also when the chat is open somewhere else. Pause a chat with <b>/pause</b>, or <b>Pause</b> beside “esc to stop”.",
+      text: "A paused chat has a pause mark before its title here, in every window that shows the list, also when the chat is open somewhere else. Pause a chat with <b>/pause</b>, or <b>Pause</b> at the end of the working line above the box.",
       action: next,
     },
   ],
@@ -2007,7 +2007,7 @@ const PROVIDER_ACCOUNTS_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2041,7 +2041,7 @@ const SIGN_IN_PAGE_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2082,7 +2082,7 @@ const DEVICES_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2142,7 +2142,7 @@ const PAIRED_ONLY_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2183,7 +2183,7 @@ const THEMES_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings. The palette ({palette}) lists every theme too: type <b>Theme</b> and pick one.",
+      text: "Esc closes settings. The palette ({palette}) lists every theme too: type <b>Theme</b> and pick one.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2217,7 +2217,7 @@ const THEME_CLICK_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings. In the palette ({palette}), moving through the theme rows changes nothing either; Enter picks one.",
+      text: "Esc closes settings. In the palette ({palette}), moving through the theme rows changes nothing either; Enter picks one.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2734,7 +2734,7 @@ const MCP_SIGN_IN_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2768,7 +2768,7 @@ const MCP_SERVERS_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2855,7 +2855,7 @@ const COMMAND_KEYS_TOUR: Tour = {
     {
       target: KEY_LIST,
       title: "Close the list",
-      text: "{stop} closes it.",
+      text: "Esc closes it.",
       action: { kind: "disappears", selector: KEY_LIST },
     },
   ],
@@ -4213,7 +4213,7 @@ const OMP_UPDATE_SETTINGS_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4279,7 +4279,7 @@ const SEARCH_BY_MEANING_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
     {
@@ -4357,7 +4357,7 @@ const STYLES_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4397,7 +4397,7 @@ const TOOL_GROUPS_TOUR: Tour = {
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "{stop} closes settings.",
+      text: "Esc closes settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4752,11 +4752,34 @@ const OMP_19_3_0_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.4.1 (2026-12-04). */
+const OMP_19_4_1_TOUR: Tour = {
+  id: "omp-19-4-1",
+  title: "omp 19.4.1",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.4.1",
+      text: "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-04-omp-19-4-1",
+    when: "2026-12-04T11:14:50Z",
+    summary:
+      "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_4_1_TOUR],
+  },
   {
     id: "2026-12-01-thread-box-in-place",
     when: "2026-12-01T18:30:00Z",

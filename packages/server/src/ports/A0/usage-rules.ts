@@ -1,4 +1,4 @@
-import type { UsageLimitsResult, UsagePauseReason } from "@omp-app/contracts";
+import type { UsageLimitsResult, UsagePauseReason, UsageRuleAccounts } from "@omp-app/contracts";
 
 /** The 5-hour window, by its length: providers label it differently (#2781). */
 export const FIVE_HOUR_MS = 5 * 3_600_000;
@@ -22,6 +22,8 @@ export interface UsageConditions {
   readonly hours: { readonly from: string; readonly to: string } | null;
   /** The chat's own part of its provider's 5-hour window at or past this percent: a chat's budget (#14). */
   readonly shareAt?: number | null;
+  /** How the windows count a provider's accounts: the fullest one (absent) or all together. */
+  readonly accounts?: UsageRuleAccounts;
 }
 
 /** One of a provider's windows in a reading: its used percent and its reset (epoch ms; null when omp gave none). */
@@ -46,11 +48,16 @@ export interface Holding {
   readonly until: number | null;
 }
 
-/** The window of `durationMs` of `providerId` in a reading. */
+/**
+ * The window of `durationMs` of `providerId` in a reading. With two or more accounts, its used percent is the fullest
+ * account's, or with `together` all the accounts' shares added up over their number (omp's combined line: 1.02 of 2
+ * used reads 51 %); the reset is the fullest account's either way, when the most comes free.
+ */
 export function windowOf(
   result: UsageLimitsResult,
   providerId: string,
   durationMs: number,
+  together = false,
 ): UsageWindowRead | undefined {
   if (result.state !== "ready") return undefined;
   const window = result.providers
@@ -58,9 +65,13 @@ export function windowOf(
     ?.windows.find((candidate) => candidate.durationMs === durationMs);
   if (window === undefined) return undefined;
   const reset = window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt);
+  const combined =
+    together && window.accounts > 1 && window.usedAccounts !== undefined
+      ? (window.usedAccounts / window.accounts) * 100
+      : null;
   return {
     label: window.label,
-    usedPercent: window.usedPercent,
+    usedPercent: combined ?? window.usedPercent,
     resetsAt: Number.isFinite(reset) ? reset : null,
   };
 }

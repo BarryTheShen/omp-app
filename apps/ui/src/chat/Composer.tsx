@@ -126,7 +126,8 @@ const asAttachment = (image: ChatHostImage, index: number): Attachment => ({
 
 /**
  * The message box: Enter sends; while omp works, Enter steers and Ctrl+Enter queues a follow-up; Shift+Enter or
- * Alt+Enter adds a line; Esc stops omp and brings queued messages back into the box. `/` at the start lists omp's
+ * Alt+Enter adds a line; Esc closes a menu, denies a waiting approval or resumes a paused chat (it never stops omp), and
+ * Alt+Up takes a queued message back into the box. `/` at the start lists omp's
  * commands and `@` lists the folder's files; `!` and `$` run bash and Python (doubled, out of the model's context).
  * Files pasted, dropped or picked with the paperclip go with the next message: pictures to the model, any other file
  * uploaded to the chat's own folder and named in the message (#2830). The text is kept as it is typed (`drafts.ts`), and
@@ -666,6 +667,7 @@ export const Composer = memo(function Composer({
     if (!disabled && !uploading && waitingToSend !== null) send(waitingToSend);
   }, [disabled, uploading]);
 
+  // Only the Stop button stops a reply: Esc no longer does, as a stray Esc (in a side panel's box, say) stopped chats.
   const stop = (): void => {
     controller
       .stop()
@@ -801,11 +803,6 @@ export const Composer = memo(function Composer({
     if (pausedAt !== null && resumes && textRef.current === "" && !modified && !event.altKey) {
       event.preventDefault();
       resume();
-      return;
-    }
-    if (event.key === "Escape" && working) {
-      event.preventDefault();
-      stop();
       return;
     }
     if (event.key === "Tab" && event.shiftKey && !modified && !event.altKey) {
@@ -1129,7 +1126,7 @@ export const Composer = memo(function Composer({
             resumeKey={!phone}
           />
         ) : activity !== null ? (
-          <WorkingRow activity={activity} stopKey={!phone} {...(phone ? {} : { onPause: pause })} />
+          <WorkingRow activity={activity} {...(phone ? {} : { onPause: pause })} />
         ) : (
           // On a computer the line keeps its room while nothing runs, so the chat does not move when a turn starts or ends.
           !phone && <WorkingRowSpace />

@@ -56,6 +56,8 @@ export const FormAnswer = z.union([
         z.object({ text: z.string() }),
       ]),
     ),
+    /** Each card's verdict, in the form's order: `true` its yes side, `false` its no side, null skipped (omp 19.4). */
+    cards: z.array(z.boolean().nullable()).optional(),
     timedOut: z.boolean().optional(),
   }),
   Cancelled,
@@ -165,7 +167,10 @@ export interface FormTextField {
 
 export type FormField = FormChoiceField | FormTextField;
 
-/** What a form shows, in order: text, a list, preformatted text, a table, a picture, or one of its fields. */
+/**
+ * What a form shows, in order: text, a list, preformatted text, a table, a picture, a Mermaid diagram (omp 19.4), or one
+ * of its fields.
+ */
 export type FormBlock =
   | { readonly kind: "text"; readonly spans: readonly FormSpan[]; readonly heading: boolean }
   | {
@@ -181,6 +186,8 @@ export type FormBlock =
     }
   /** A picture the host loaded, as a `data:` URL; null when it could not, and `alt` says what it was. */
   | { readonly kind: "image"; readonly src: string | null; readonly alt: string }
+  /** A Mermaid diagram's source (`<pre class="mermaid">`); the app shows the source, as omp does where it cannot draw. */
+  | { readonly kind: "mermaid"; readonly source: string }
   /** The field at this index of `fields`. */
   | { readonly kind: "field"; readonly index: number };
 
@@ -191,6 +198,19 @@ export interface FormSection {
 }
 
 /**
+ * One yes/no question of a `<booldeck>` deck (omp 19.4, `HtmlForm.cards`): the question, the card's other content
+ * (pictures, diagrams, text; never fields), and what its two sides mean. Its answer goes under `name`; a card without
+ * one is shown but sends nothing.
+ */
+export interface FormCard {
+  readonly name: string;
+  readonly question: string;
+  readonly blocks: readonly FormBlock[];
+  readonly yes: string;
+  readonly no: string;
+}
+
+/**
  * omp's question form (its `ask` tool, omp 18.18.3), as the host reads it with omp's own parser (pi-tui
  * `html-form/parse.ts`): text, pictures and fields only. Nothing in it is HTML, so nothing the form's author wrote can
  * run in a page; the pictures are `data:` URLs the host loaded, so no page fetches an address the form names.
@@ -198,6 +218,8 @@ export interface FormSection {
 export interface FormDialog extends Timed {
   readonly sections: readonly FormSection[];
   readonly fields: readonly FormField[];
+  /** The form's yes/no cards, in order; absent from a host older than omp 19.4. */
+  readonly cards?: readonly FormCard[];
 }
 
 /** A tool approval with omp's own choices: `once` is always among them, so a host never matches labels to find it. */

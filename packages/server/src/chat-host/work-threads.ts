@@ -223,18 +223,19 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_link",
     label: "Link to a Workbench thread",
     description:
-      "Links what a thread's work made or touched: a commit (sha), a GitHub issue or any page (url), a release (version), or another chat (chat: its id).",
+      "Links what a thread's work made or touched: a commit (sha), a GitHub issue or any page (url), a release (version), another chat (chat: its id), or another Workbench thread (thread: its id; it opens in that thread's Workbench). A thread's id written in a reply or a thread's text opens it too.",
     parameters: {
       type: "object",
       properties: {
         id: ID,
-        kind: { type: "string", enum: ["commit", "issue", "release", "url", "chat"] },
+        kind: { type: "string", enum: ["commit", "issue", "release", "url", "chat", "thread"] },
         sha: { type: "string" },
         repo: { type: "string" },
         url: { type: "string" },
         title: { type: "string" },
         version: { type: "string" },
         chat: { type: "string" },
+        thread: { type: "string" },
       },
       required: ["id", "kind"],
     },

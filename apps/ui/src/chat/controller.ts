@@ -945,6 +945,7 @@ export class ChatController {
     mode: "auto" | "followUp" = "auto",
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
+    this.#sentAt = Date.now();
     await this.#planSwitch;
     // In another app's side panel whose tools act on what is in front there (a browser's tab), a message sent while no
     // reply runs begins one, which holds them on what is in front now (`began`, `lite/embed.ts`). One sent into a running
@@ -1050,12 +1051,30 @@ export class ChatController {
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
 
+  /** When this page last sent a message into the chat (`send`), for the stop's trace. */
+  #sentAt = 0;
+
   /**
    * Stops the reply as omp's Escape does: every queued message comes back, in order, with its pictures, for the message
-   * box. In another app's side panel, what the stopped reply held there goes (`letGo`, `lite/embed.ts`).
+   * box. In another app's side panel, what the stopped reply held there goes (`letGo`, `lite/embed.ts`). Each stop is
+   * logged as a `trace` line tagged `stop` with how long after this page sent a message, so a chat that stopped "by
+   * itself" shows where the stop came from. Only the Stop button asks for it.
    */
   async stop(): Promise<readonly QueuedMessage[]> {
     if (this.#threadId === null) return [];
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: {
+          since_send_ms: this.#sentAt === 0 ? -1 : Date.now() - this.#sentAt,
+          focused: document.hasFocus() ? 1 : 0,
+          hidden: document.visibilityState === "hidden" ? 1 : 0,
+          framed: window.self === window.top ? 0 : 1,
+        },
+        gaps: [],
+        supported: ["stop", ...clientTags()],
+      })
+      .catch(() => undefined);
     embed?.letGo(this);
     const restored = await this.#request("abort_and_restore_queue", {});
     return [...restored.steering, ...restored.followUp];

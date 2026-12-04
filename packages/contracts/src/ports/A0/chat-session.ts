@@ -319,11 +319,19 @@ export const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export type ClockTime = z.infer<typeof ClockTime>;
 
 /**
+ * How a usage rule counts a provider with two or more accounts: by its fullest account's share of a window (the
+ * default), or by all its accounts together, their shares added up over their number (1.02 of 2 used: 51 %).
+ */
+export const UsageRuleAccounts = z.enum(["fullest", "together"]);
+export type UsageRuleAccounts = z.infer<typeof UsageRuleAccounts>;
+
+/**
  * A usage rule (#2836): it pauses the chats it lists, at their next step as omp's `/pause`, while any of its conditions
  * holds, and continues them once none does. A condition left null is not used, and a rule has at least one:
  * - `fiveHourAt`, `weeklyAt`: the chat's provider's 5-hour or weekly window at or past this percent;
  * - `paceAt`: the 5-hour window, at its pace of the last hour, would end past this percent at its reset;
  * - `hours`: the clock between `from` and `to` (a `from` later than `to` runs past midnight).
+ * `accounts` says how the windows count a provider's accounts (`UsageRuleAccounts`; absent: the fullest).
  * A chat paused by hand is left alone; one resumed by hand while held stays running until that condition next starts.
  */
 export const UsageRule = z
@@ -334,6 +342,7 @@ export const UsageRule = z
     fiveHourAt: z.int().min(1).max(100).nullable(),
     weeklyAt: z.int().min(1).max(100).nullable(),
     paceAt: z.int().min(1).max(100).nullable(),
+    accounts: UsageRuleAccounts.optional(),
     hours: z
       .strictObject({ from: ClockTime, to: ClockTime })
       .refine((hours) => hours.from !== hours.to, "The hours start and end at the same time.")

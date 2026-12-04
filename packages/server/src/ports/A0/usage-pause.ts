@@ -655,12 +655,12 @@ export class UsagePause {
     ];
   }
 
-  /** The provider's windows in the last reading and its 5-hour window's pace. */
-  #reading(providerId: string): ProviderReading | undefined {
+  /** The provider's windows in the last reading (its accounts counted `together` or by the fullest) and its pace. */
+  #reading(providerId: string, together = false): ProviderReading | undefined {
     if (this.#usage === null) return undefined;
     const { result, receivedAt } = this.#usage;
-    const fiveHour = windowOf(result, providerId, FIVE_HOUR_MS);
-    const weekly = windowOf(result, providerId, WEEK_MS);
+    const fiveHour = windowOf(result, providerId, FIVE_HOUR_MS, together);
+    const weekly = windowOf(result, providerId, WEEK_MS, together);
     if (fiveHour === undefined && weekly === undefined) return undefined;
     const pace =
       fiveHour === undefined
@@ -680,11 +680,22 @@ export class UsagePause {
     heldFor: HeldFor | null,
     now: number,
   ): RuleHolding[] {
-    const reading = this.#reading(providerId);
+    const readings = new Map<boolean, ProviderReading | undefined>();
+    const readingOf = (together: boolean): ProviderReading | undefined => {
+      if (!readings.has(together)) readings.set(together, this.#reading(providerId, together));
+      return readings.get(together);
+    };
     const overrides = this.#overrides.get(threadId);
     const share = this.#deps.shareOf?.(threadId, providerId) ?? null;
     return this.#conditionsOf(threadId, providerId).flatMap(({ rule, conditions }) =>
-      holdingConditions(conditions, reading, now, this.#zone, heldFor, share)
+      holdingConditions(
+        conditions,
+        readingOf(conditions.accounts === "together"),
+        now,
+        this.#zone,
+        heldFor,
+        share,
+      )
         .filter(({ reason }) => (overrides?.get(reason) ?? 0) <= now)
         .map((holding) => ({ ...holding, rule })),
     );
