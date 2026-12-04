@@ -5,6 +5,7 @@ import app.omp.desktop
 import "meaning.mjs" as Meaning
 import "look.mjs" as Look
 import "chatlist.mjs" as ChatList
+import "keys.mjs" as KeyTable
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -195,28 +196,44 @@ ApplicationWindow {
         enabled: root.paired
         onActivated: search.forceActiveFocus()
     }
+    // The window's keys from the web app's table (`keys.mjs`): New chat, the chat list, the side panel, Workbench.
     Shortcut {
-        sequences: ["Ctrl+N"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("newChat").hotkey)
         enabled: root.paired
         onActivated: session.newChat()
     }
     // A window of its own beside this one, as the web app's Ctrl+Shift+N.
     Shortcut {
-        sequences: ["Ctrl+Shift+N"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("newWindow").hotkey)
         onActivated: Windows.make()
     }
     // The side panel shown ("usage", "agents", "progress", "jobs", "workbench", "questions", "files", "ports", "access",
-    // "file"), or none; Workbench on Ctrl+Alt+B, as the web app's.
+    // "file"), or none.
     property string panel: ""
     // The panel a file's viewer took the place of (`session.viewedFile`).
     property string panelBeforeFile: ""
+    // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown); a file's viewer is not one.
+    property string panelLast: "workbench"
+    onPanelChanged: if (panel !== "" && panel !== "file") panelLast = panel
     function togglePanel(name) {
         panel = panel === name ? "" : name
     }
+    // Whether the chat list shows beside the chat (Ctrl+B hides and shows it, as the web app's).
+    property bool listShown: true
     Shortcut {
-        sequences: ["Ctrl+Alt+B"]
+        sequences: KeyTable.qtSequences(KeyTable.binding("chatList").hotkey)
         enabled: root.paired
-        onActivated: root.togglePanel("workbench")
+        onActivated: root.listShown = !root.listShown
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("sidePanel").hotkey)
+        enabled: root.paired
+        onActivated: root.panel = root.panel === "" ? root.panelLast : ""
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("workbench").hotkey)
+        enabled: root.paired
+        onActivated: root.panel = "workbench"
     }
     // A click on an agent access request's notification brings this window forward on its panel; the tray's line and
     // menu go through the window that last said what it is.
@@ -356,6 +373,7 @@ ApplicationWindow {
 
         Rectangle {
             id: sidebar
+            visible: root.listShown
             Layout.fillHeight: true
             Layout.preferredWidth: 244
             color: Theme.page
@@ -401,7 +419,11 @@ ApplicationWindow {
                             color: newHover.hovered ? Theme.t1 : Theme.t2
                             font.pixelSize: Theme.px(13)
                         }
-                        Label { text: "Ctrl+N"; color: Theme.t4; font.pixelSize: Theme.px(11) }
+                        Label {
+                            text: KeyTable.keycap(KeyTable.binding("newChat").hotkey)
+                            color: Theme.t4
+                            font.pixelSize: Theme.px(11)
+                        }
                     }
                 }
 

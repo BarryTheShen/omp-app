@@ -59,7 +59,7 @@ dbus-run-session -- bash -c '
   shot 2-paired-list
   # A new chat: its box has the keys; Enter sends, and the fake model answers.
   xdotool search --name "omp app" windowfocus --sync
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "hello from the desktop"
   xdotool key Return
@@ -141,7 +141,7 @@ dbus-run-session -- bash -c '
   xdotool key alt+o
   sleep 1
   # The first row of the chat list, the chat just made: opened again from its file.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool mousemove 120 151 click 1
   sleep 4
@@ -214,7 +214,7 @@ dbus-run-session -- bash -c '
   sleep 6
   shot 8-could-not-open
   # omp asks (the fake model asks on cue): its card above the message box. One question, then two (a tab each).
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "ask_user"
   xdotool key Return
@@ -226,7 +226,7 @@ dbus-run-session -- bash -c '
   xdotool mousemove 367 699 click 1
   sleep 6
   shot 9b-ask-one-answered
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "checkbox_ask_two"
   xdotool key Return
@@ -245,7 +245,7 @@ dbus-run-session -- bash -c '
   shot 10b-ask-two-answered
   # A long tool call: the button is Stop while omp works. Esc in the message box does not stop it (a stray Esc stopped
   # chats); the Stop button does.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 10 "call_tool bash {\"command\": \"sleep 20; echo done\", \"i\": \"Waiting twenty seconds\"}"
   xdotool key Return
@@ -268,9 +268,9 @@ dbus-run-session -- bash -c '
   xdotool mousemove 1056 752 click 1
   sleep 4
   shot 12-stopped
-  # Workbench (Ctrl+Alt+B): this chat has no threads yet. What is typed in its message box opens a thread of its own,
+  # Workbench (Alt+W): this chat has no threads yet. What is typed in its message box opens a thread of its own,
   # which shows with its reply box ready; a reply goes into it; Escape with the box empty goes back to the list.
-  xdotool key ctrl+alt+b
+  xdotool key alt+w
   sleep 2
   shot 13-workbench
   xdotool mousemove 960 744 click 1
@@ -326,7 +326,7 @@ dbus-run-session -- bash -c '
   xmessage -geometry 300x60+60+760 elsewhere &
   sleep 1
   xdotool search --name "omp app" windowfocus --sync
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "slow_tool 4"
   xdotool key Return
@@ -339,7 +339,7 @@ dbus-run-session -- bash -c '
   # The chat starts waiting while the window is in the background: the fake model runs a slow step, then asks (a
   # steered message would not do: omp moves the running step to the background and answers at once).
   xdotool search --name "omp app" windowfocus --sync
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "slow_then_ask 5"
   xdotool key Return
@@ -363,7 +363,7 @@ dbus-run-session -- bash -c '
   printf "the attached notes\n" > "/tmp/notes one.txt"
   xdotool mousemove 640 400
   xdotool search --name "omp app" windowfocus --sync
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "compare "
   xclip -selection clipboard -t image/png -i /tmp/sky.png
@@ -388,7 +388,7 @@ dbus-run-session -- bash -c '
   shot 27-edit-gave-back
   xdotool key ctrl+a BackSpace
   # A steer with a picture: typed and pasted while a slow step runs, sent with Enter; omp takes it at once.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "slow_tool 8"
   xdotool key Return
@@ -417,7 +417,7 @@ dbus-run-session -- bash -c '
   shot 28b-draft-back
   # A thread the fake model opens: its reply names the new thread by id, which the transcript links (Workbench lists it).
   xdotool key ctrl+a BackSpace
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 2
   xdotool type --delay 10 "call_tool thread_open {\"title\":\"Linked thread\",\"kind\":\"task\",\"text\":\"Start\"}"
   xdotool key Return
@@ -430,7 +430,7 @@ dbus-run-session -- bash -c '
   # The chat list as the web app has it: sections (Needs you, Pinned, Chats), each chat with its mark, and a menu per
   # row (a right click, or its button while hovered). A chat made here (the newest, so the first under Chats once
   # Needs you is folded) is pinned, renamed, then deleted after the dialog asks.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   xdotool type --delay 20 "A chat for the list menu"
   xdotool key Return
   sleep 6
@@ -496,7 +496,7 @@ dbus-run-session -- bash -c '
   # What omp is doing (#9): a slow tool shows its step and the time on it above the box, with Pause; paused, the line
   # says so with Resume, and Esc in the empty box goes on; a failed request is a strip with Retry, Copy error and
   # Switch model.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 2
   xdotool type --delay 10 "slow_tool 20"
   xdotool key Return
@@ -525,7 +525,7 @@ dbus-run-session -- bash -c '
   shot 31f-enter-resumed
   # The side panels (#10): Progress with the todo list omp keeps and a goal set from its dialog, Agents with a subagent,
   # Jobs with a background job and, opened, its command and output. The rail: Agents, Progress, Jobs, Workbench, access.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 2
   xdotool type --delay 10 "make_todos"
   xdotool key Return
@@ -616,7 +616,7 @@ dbus-run-session -- bash -c '
   shot 36c-files-preview
   # The fake model writes a file into the folder (outside-the-plan.txt, deleted before each run): the watched tree lists
   # it by itself.
-  xdotool key ctrl+n
+  xdotool key ctrl+o
   sleep 1
   xdotool mousemove 500 717 click 1
   xdotool type --delay 20 "plan_write_outside"
@@ -730,6 +730,19 @@ dbus-run-session -- bash -c '
   xdotool mousemove 900 284 click 1
   sleep 4
   shot 39c-pdf
+  # The window keys from the web table: Ctrl+B hides the chat list and shows it again; Ctrl+Alt+B hides the side panel
+  # and brings back the one shown last (Files).
+  xdotool key ctrl+b
+  sleep 1
+  shot 40a-list-hidden
+  xdotool key ctrl+b
+  sleep 1
+  xdotool key ctrl+alt+b
+  sleep 1
+  shot 40b-panel-hidden
+  xdotool key ctrl+alt+b
+  sleep 1
+  shot 40c-panel-back
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1
