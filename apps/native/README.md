@@ -12,6 +12,10 @@ and the same app for the iOS simulator, driven through the checks of [`scripts/s
 against a throwaway server. The `.ipa` is signed when it is installed, with iloader or SideStore on your own computer
 and phone.
 
+Replies' math (`$…$` and `$$…$$`) is drawn natively by the markdown library's RaTeX (`"enriched-markdown"` in
+`package.json`, `enableMath`). Its library downloads RaTeX in a postinstall that Bun does not run, so a build runs
+[`scripts/math-assets.ts`](scripts/math-assets.ts) after `bun install`; without it the iOS build stops.
+
 The app pairs with a server as any device does: open it, give the server's address and a one-time code from
 `omp-app pair` (or from a device already paired). Its key is kept in the Keychain.
 

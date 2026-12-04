@@ -57,6 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
+          bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x tsc --noEmit
           bun x tsc -p tsconfig.scripts.json
@@ -169,6 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
+          bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x expo prebuild --platform ios --clean
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"

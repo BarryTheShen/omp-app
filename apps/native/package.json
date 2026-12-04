@@ -57,7 +57,7 @@
   },
   "enriched-markdown": {
     "enableCodeHighlight": false,
-    "enableMath": false,
+    "enableMath": true,
     "enableVideo": false
   }
 }
