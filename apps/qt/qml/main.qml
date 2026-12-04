@@ -706,14 +706,9 @@ ApplicationWindow {
                         root.appSession.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
                     }
                 }
-                FileViewer {
-                    session: root.appSession
-                    knownIds: workbench.knownIds
-                    onOpenThread: (id) => {
-                        root.panel = "workbench"
-                        workbench.openThread(id)
-                    }
-                    onSaid: (text) => chatView.say(text)
+                // The file viewer's place while Files does not show (the viewer is below).
+                Item {
+                    id: fileSlot
                 }
                 AgentsPanel {
                     session: root.appSession
@@ -747,17 +742,25 @@ ApplicationWindow {
                     shown: root.panel === "ports"
                 }
                 FilesPanel {
+                    id: filesPanel
                     session: root.appSession
                     folder: root.chatFolder
                     shown: root.panel === "files"
-                    knownIds: workbench.knownIds
-                    onOpenThread: (id) => {
-                        root.panel = "workbench"
-                        workbench.openThread(id)
-                    }
-                    onSaid: (text) => chatView.say(text)
                     onMention: (text) => chatView.insertText(text)
                 }
+            }
+            // One viewer for the open file (`session.viewedFile`), so its unsaved edits stay one: in the Files panel's
+            // preview while Files shows, else in the side panel's place for it.
+            FileViewer {
+                parent: root.panel === "files" ? filesPanel.preview : fileSlot
+                anchors.fill: parent
+                session: root.appSession
+                knownIds: workbench.knownIds
+                onOpenThread: (id) => {
+                    root.panel = "workbench"
+                    workbench.openThread(id)
+                }
+                onSaid: (text) => chatView.say(text)
             }
         }
 

@@ -58,6 +58,7 @@ fn main() {
         QmlFile::from("qml/btw.mjs"),
         QmlFile::from("qml/ports.mjs"),
         QmlFile::from("qml/filetree.mjs"),
+        QmlFile::from("qml/merge.mjs"),
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
         QmlFile::from("qml/Windows.qml").singleton(true),

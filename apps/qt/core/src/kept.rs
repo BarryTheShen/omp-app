@@ -71,6 +71,36 @@ pub fn keep_preview_height(path: &Path, height: i64) {
     write(path, &kept);
 }
 
+/// Where a file's unsaved edits are kept (the web keeps them in IndexedDB, `FileViewer.tsx`): one small file each under
+/// `unsaved/`, named for the file's place (FNV-1a, the same across builds).
+pub fn unsaved_file(folder: &str, path: &str) -> Option<PathBuf> {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in folder.bytes().chain([0]).chain(path.bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    state_file(&format!("unsaved/{hash:016x}.json"))
+}
+
+/// The unsaved edits kept in `file` for `folder`'s `path`: their text and the hash of the file they were made on.
+pub fn unsaved(file: &Path, folder: &str, path: &str) -> Option<(String, Option<String>)> {
+    let kept = read(file);
+    if kept["folder"] != folder || kept["path"] != path {
+        return None;
+    }
+    Some((kept["text"].as_str()?.to_owned(), kept["hash"].as_str().map(str::to_owned)))
+}
+
+/// Keeps unsaved edits (every 2 seconds while there are some).
+pub fn keep_unsaved(file: &Path, folder: &str, path: &str, text: &str, hash: Option<&str>) {
+    write(file, &json!({ "folder": folder, "path": path, "text": text, "hash": hash }));
+}
+
+/// Forgets unsaved edits: saved, dropped, or the same as the file again.
+pub fn forget_unsaved(file: &Path) {
+    let _ = std::fs::remove_file(file);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,12 +1,18 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.syntaxhighlighting
 import "segments.mjs" as Seg
+import "attach.mjs" as Attach
+import "tools.mjs" as Tools
+import "merge.mjs" as Merge
 
-// The file a link opened (#8), beside the chat as the web's viewer opens it: its name and place, then a Markdown file as
-// Markdown (its own links starting in its folder), text in the theme's code colours, a picture, or for any other file
-// the words that it cannot be shown here. Open with the system's app saves it on this computer and opens it there;
-// Close puts the viewer away. Read-only: editing a file is the Files panel's (#10).
+// The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
+// rendered or as source, text in the theme's code colours, a picture fitted or at 100%, or for any other file the words
+// that it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
+// (Discard mine, Save as copy, Overwrite, Compare); a change on disk reloads an unedited file in place and puts a banner
+// over an edited one; unsaved edits are kept on this computer and come back. Open with the system's app saves it here
+// and opens it there; Close puts the viewer away.
 Rectangle {
     id: viewer
     required property var session
@@ -23,16 +29,200 @@ Rectangle {
             return null
         }
     }
+    readonly property bool ready: file !== null && file.state === "shown"
+    readonly property string kind: ready ? file.viewer : ""
+    readonly property bool textual: kind === "text" || kind === "markdown"
+    readonly property bool editable: ready && file.editable === true
+    readonly property bool showsSource: kind === "text" || (kind === "markdown" && !rendered)
+    readonly property string place: file === null ? "" : file.folder + "\u0000" + file.path
     readonly property var colours: ({
         "keyword": Theme.c["syn-keyword"], "string": Theme.c["syn-string"], "number": Theme.c["syn-number"],
         "comment": Theme.c["syn-comment"], "function": Theme.c["syn-function"], "type": Theme.c["syn-type"],
         "property": Theme.c["syn-property"], "variable": Theme.c["syn-variable"], "operator": Theme.c["syn-operator"]
     })
 
-    function sizeWords(bytes) {
-        if (bytes < 1024) return bytes + " B"
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KiB"
-        return (bytes / (1024 * 1024)).toFixed(1) + " MiB"
+    /** The text in the editor, and the text and hash on disk it was opened from or last saved as. */
+    property string mine: ""
+    property string baseText: ""
+    property string baseHash: ""
+    property bool editing: false
+    property bool rendered: true
+    property bool wrap: true
+    property bool fit: true
+    /** Over the file: "changed" (on disk, while edited), "deleted" (on disk), "restored" (unsaved edits back), or "". */
+    property string banner: ""
+    property string status: ""
+    property bool busy: false
+    /** The save under way: "save" or "merged" (Compare's), "" for none; `sent` its text. */
+    property string saving: ""
+    property string sent: ""
+    /** The file shown last, so a reload of the same file keeps the editor's state. */
+    property string loadedPlace: ""
+    /** A reload after a change on disk says "Updated" once read. */
+    property bool updatedOnLoad: false
+    /** What is kept on this computer: the text last kept, and whether anything may be kept. */
+    property string keptText: ""
+    property bool keptAny: false
+    readonly property bool dirty: ready && textual && mine !== baseText
+
+    function setMine(text) {
+        editor.text = text
+        mine = text
+    }
+
+    // A file read: a new one starts fresh; unsaved edits kept from last time come back over it. Read from `file` itself:
+    // the bindings made from it (`ready`, `textual`, `place`) are not up to date yet while this runs.
+    onFileChanged: {
+        const shown = file
+        // Closed, or opened anew (read from the start, not reloaded in place): the next file shown starts fresh.
+        if (shown === null || shown.state === "reading") loadedPlace = ""
+        if (shown === null || shown.state !== "shown") return
+        const at = shown.folder + "\u0000" + shown.path
+        if (at !== loadedPlace) {
+            editing = false
+            rendered = true
+            status = ""
+            busy = false
+            saving = ""
+        }
+        loadedPlace = at
+        if ((shown.viewer !== "text" && shown.viewer !== "markdown") || typeof shown.text !== "string") return
+        const kept = shown.unsaved ?? null
+        const restore = kept !== null && shown.editable === true
+        baseText = shown.text
+        baseHash = restore ? (kept.hash ?? "") : (shown.hash ?? "")
+        setMine(restore ? kept.text : shown.text)
+        banner = restore ? "restored" : ""
+        if (restore) editing = true
+        // Whatever was kept: the next tick keeps it again or forgets it.
+        keptAny = true
+        keptText = ""
+        if (updatedOnLoad) {
+            updatedOnLoad = false
+            status = "Updated"
+        }
+    }
+
+    function keepNow() {
+        if (!ready || !textual) return
+        if (dirty) {
+            if (mine !== keptText) {
+                session.keepUnsaved(file.folder, file.path, mine, baseHash)
+                keptText = mine
+                keptAny = true
+            }
+        } else if (keptAny) {
+            forget()
+        }
+    }
+    function forget() {
+        if (file !== null) session.forgetUnsaved(file.folder, file.path)
+        keptAny = false
+        keptText = ""
+    }
+    // Unsaved edits are kept every 2 seconds, and forgotten once saved or dropped.
+    Timer {
+        interval: 2000
+        repeat: true
+        running: viewer.ready && viewer.textual
+        onTriggered: viewer.keepNow()
+    }
+
+    function save(recreate) {
+        if (busy || !ready) return
+        if (banner === "deleted" && !recreate) {
+            recreatePopup.open()
+            return
+        }
+        busy = true
+        saving = "save"
+        sent = mine
+        session.saveFile(file.folder, file.path, mine, banner === "deleted" ? "" : baseHash, banner === "deleted")
+    }
+    function saveMerged() {
+        if (busy || !ready) return
+        busy = true
+        saving = "merged"
+        sent = mergedArea.text
+        session.saveFile(file.folder, file.path, sent, conflictPopup.diskHash, conflictPopup.diskHash === "")
+    }
+    function choose(choice) {
+        if (busy || !ready) return
+        busy = true
+        sent = mine
+        session.settleConflict(file.folder, file.path, choice, mine)
+    }
+
+    Connections {
+        target: viewer.session
+        function onFileSaved(folder, path, outcome, hash, message) {
+            if (viewer.file === null || folder !== viewer.file.folder || path !== viewer.file.path || viewer.saving === "") return
+            const merged = viewer.saving === "merged"
+            viewer.busy = false
+            viewer.saving = ""
+            if (outcome === "conflict") {
+                conflictPopup.ask()
+                return
+            }
+            if (outcome !== "saved") {
+                viewer.status = "Could not save it: " + message
+                return
+            }
+            if (merged) {
+                viewer.setMine(viewer.sent)
+                conflictPopup.settled()
+            }
+            viewer.baseText = viewer.sent
+            viewer.baseHash = hash
+            viewer.banner = ""
+            viewer.status = "Saved"
+            viewer.forget()
+        }
+        function onConflictSettled(folder, path, outcome, hash, diskText, copy, message) {
+            if (viewer.file === null || folder !== viewer.file.folder || path !== viewer.file.path || !viewer.busy) return
+            viewer.busy = false
+            if (outcome === "failed") {
+                viewer.status = "Could not do that: " + message
+                return
+            }
+            if (outcome === "compare") {
+                conflictPopup.compare(diskText, hash, viewer.sent)
+                return
+            }
+            conflictPopup.settled()
+            viewer.banner = ""
+            viewer.forget()
+            if (outcome === "overwritten") {
+                viewer.baseText = viewer.sent
+                viewer.baseHash = hash
+                viewer.status = "Saved over the version on disk"
+                return
+            }
+            viewer.setMine(diskText)
+            viewer.baseText = diskText
+            viewer.baseHash = hash
+            viewer.status = outcome === "copied" ? "Saved yours as " + copy.slice(copy.lastIndexOf("/") + 1) : "Your edits were dropped"
+        }
+        // A change on disk: an unedited file reloads in place; an edited one gets a banner. A disk holding what this
+        // viewer last read or saved is no change: a save's own write is told too.
+        function onFileChanged(folder, path, change) {
+            if (!viewer.ready || folder !== viewer.file.folder || path !== viewer.file.path) return
+            if (change === "deleted") viewer.banner = "deleted"
+            else viewer.session.statFile(folder, path)
+        }
+        function onFileStatted(folder, path, hash, gone) {
+            if (!viewer.ready || folder !== viewer.file.folder || path !== viewer.file.path || gone) return
+            if (hash !== "" && hash === viewer.baseHash) {
+                if (viewer.banner === "deleted") viewer.banner = ""
+                return
+            }
+            if (viewer.dirty) {
+                viewer.banner = "changed"
+                return
+            }
+            viewer.updatedOnLoad = true
+            viewer.session.reloadFile(false)
+        }
     }
 
     ColumnLayout {
@@ -48,7 +238,8 @@ Rectangle {
                 spacing: 2
                 Label {
                     Layout.fillWidth: true
-                    text: viewer.file ? viewer.file.name : ""
+                    text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
+                    textFormat: Text.StyledText
                     color: Theme.t1
                     font.pixelSize: Theme.px(14)
                     font.weight: 600
@@ -63,32 +254,138 @@ Rectangle {
                 }
             }
             PanelButton {
-                text: "Open with the system's app"
-                visible: viewer.file !== null && viewer.file.state === "shown"
-                onClicked: viewer.session.openFileWithSystem()
-            }
-            PanelButton {
                 text: "Close"
                 Accessible.name: "Close the file"
                 onClicked: viewer.session.closeFile()
             }
         }
+        // The file's actions, on as many rows as the panel's width needs.
+        Flow {
+            Layout.fillWidth: true
+            visible: viewer.ready
+            spacing: 6
+            PanelButton {
+                visible: viewer.kind === "markdown"
+                text: viewer.rendered ? "Source" : "Rendered"
+                onClicked: viewer.rendered = !viewer.rendered
+            }
+            PanelButton {
+                visible: viewer.showsSource
+                text: "Wrap"
+                pressedLook: viewer.wrap
+                onClicked: viewer.wrap = !viewer.wrap
+            }
+            PanelButton {
+                visible: viewer.kind === "image"
+                text: viewer.fit ? "100%" : "Fit"
+                onClicked: viewer.fit = !viewer.fit
+            }
+            // In the Rendered view too: Edit opens the source to type in.
+            PanelButton {
+                visible: viewer.editable && viewer.textual && !viewer.editing
+                text: "Edit"
+                onClicked: {
+                    viewer.rendered = false
+                    viewer.editing = true
+                    editor.forceActiveFocus()
+                }
+            }
+            PanelButton {
+                visible: viewer.editable && (viewer.dirty || viewer.banner === "deleted")
+                text: "Save"
+                primary: true
+                enabled: !viewer.busy
+                onClicked: viewer.save(false)
+            }
+            PanelButton {
+                text: "Open with the system's app"
+                onClicked: viewer.session.openFileWithSystem()
+            }
+        }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
+        // Changed on disk while edited: Compare, or Reload (dropping the edits).
+        Rectangle {
+            Layout.fillWidth: true
+            visible: viewer.banner === "changed"
+            implicitHeight: changedRow.implicitHeight + 8
+            radius: Theme.radius(6)
+            color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.1)
+            Accessible.role: Accessible.AlertMessage
+            RowLayout {
+                id: changedRow
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 4
+                Label {
+                    Layout.fillWidth: true
+                    text: "Changed on disk while you were editing."
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(12)
+                    wrapMode: Text.Wrap
+                }
+                PanelButton { text: "Compare"; onClicked: viewer.choose("compare") }
+                PanelButton { text: "Reload"; onClicked: viewer.choose("discard") }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            visible: viewer.banner === "deleted"
+            implicitHeight: deletedWords.implicitHeight + 12
+            radius: Theme.radius(6)
+            color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.1)
+            Accessible.role: Accessible.AlertMessage
+            Label {
+                id: deletedWords
+                anchors.fill: parent
+                anchors.margins: 6
+                anchors.leftMargin: 8
+                text: "Deleted on disk. Saving puts it back."
+                color: Theme.t1
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.Wrap
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            visible: viewer.banner === "restored"
+            implicitHeight: restoredRow.implicitHeight + 8
+            radius: Theme.radius(6)
+            color: Theme.l1
+            RowLayout {
+                id: restoredRow
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 4
+                Label {
+                    Layout.fillWidth: true
+                    text: "Restored unsaved edits."
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(12)
+                }
+                PanelButton {
+                    text: "Drop them"
+                    onClicked: {
+                        viewer.setMine(viewer.baseText)
+                        viewer.banner = ""
+                        viewer.forget()
+                    }
+                }
+            }
+        }
         Label {
             Layout.fillWidth: true
-            visible: viewer.file !== null && (viewer.file.saveProblem ?? "") !== ""
-            text: viewer.file ? viewer.file.saveProblem ?? "" : ""
-            color: Theme.bad
+            visible: viewer.status !== ""
+            text: viewer.status
+            color: Theme.t3
             font.pixelSize: Theme.px(12)
             wrapMode: Text.Wrap
         }
         Label {
             Layout.fillWidth: true
-            visible: viewer.file !== null && viewer.file.cut === true
-            text: viewer.file ? "Showing the first 2 MiB of " + viewer.sizeWords(viewer.file.size)
-                + ": the system's app opens all of it." : ""
-            color: Theme.t3
+            visible: viewer.file !== null && (viewer.file.saveProblem ?? "") !== ""
+            text: viewer.file ? viewer.file.saveProblem ?? "" : ""
+            color: Theme.bad
             font.pixelSize: Theme.px(12)
             wrapMode: Text.Wrap
         }
@@ -106,37 +403,87 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            visible: viewer.file !== null && viewer.file.state === "shown" && viewer.file.viewer === "other"
-            text: viewer.file ? "This file (" + viewer.sizeWords(viewer.file.size) + ") can't be shown here: open it with the system's app." : ""
+            visible: viewer.kind === "other"
+            text: viewer.file ? "This file (" + Attach.sizeText(viewer.file.size) + ") can't be shown here: open it with the system's app." : ""
             color: Theme.t2
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
+        }
+        // The source being edited (Ctrl+S saves).
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: viewer.showsSource && viewer.editing
+            clip: true
+            TextArea {
+                id: editor
+                textFormat: TextEdit.PlainText
+                wrapMode: viewer.wrap ? TextEdit.WrapAnywhere : TextEdit.NoWrap
+                selectByMouse: true
+                persistentSelection: true
+                color: Theme.t1
+                font.family: Theme.mono
+                font.pixelSize: Theme.px(12)
+                selectionColor: Theme.accentFill
+                background: null
+                Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
+                onTextChanged: viewer.mine = text
+                Keys.onPressed: (event) => {
+                    if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
+                        event.accepted = true
+                        if (viewer.dirty || viewer.banner === "deleted") viewer.save(false)
+                    }
+                }
+                SyntaxHighlighter {
+                    textEdit: editor
+                    definition: viewer.editing && viewer.file ? Tools.syntaxName(Tools.languageFromPath(viewer.file.path)) : ""
+                    theme: Repository.defaultTheme(Theme.dark ? Repository.DarkTheme : Repository.LightTheme)
+                }
+            }
         }
         Flickable {
             id: page
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: viewer.file !== null && viewer.file.state === "shown" && viewer.file.viewer !== "other"
+            visible: viewer.ready && viewer.kind !== "other" && !(viewer.showsSource && viewer.editing)
             clip: true
-            contentWidth: width
+            contentWidth: shown.width + 10
             contentHeight: shown.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded; height: 8 }
             Loader {
                 id: shown
-                width: page.width - 10
-                sourceComponent: viewer.file === null || viewer.file.state !== "shown" ? null
-                    : viewer.file.viewer === "markdown" ? markdownFile
-                    : viewer.file.viewer === "text" ? textFile
-                    : viewer.file.viewer === "image" ? pictureFile : null
+                // Unwrapped source and a picture at 100% are as wide as they are; the rest as wide as the panel.
+                width: shown.item === null ? page.width - 10
+                    : viewer.kind === "text" && !viewer.wrap ? Math.max(page.width - 10, shown.item.implicitWidth)
+                    : viewer.kind === "image" && !viewer.fit ? Math.max(page.width - 10, shown.item.sourceSize.width)
+                    : page.width - 10
+                sourceComponent: !viewer.ready ? null
+                    : viewer.kind === "markdown" ? (viewer.rendered ? markdownFile : textFile)
+                    : viewer.kind === "text" ? textFile
+                    : viewer.kind === "image" ? pictureFile : null
             }
+        }
+        // A long text read to its first 2 MB: read-only until all of it is read.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: viewer.ready && viewer.textual && viewer.file.cut === true
+            Label {
+                Layout.fillWidth: true
+                text: viewer.file ? "Showing the first 2 MB of " + Attach.sizeText(viewer.file.size) + ", read-only." : ""
+                color: Theme.t3
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.Wrap
+            }
+            PanelButton { text: "Load all"; onClicked: viewer.session.reloadFile(true) }
         }
     }
 
     Component {
         id: markdownFile
         MarkdownText {
-            markdown: viewer.file.text
+            markdown: viewer.mine
             knownIds: viewer.knownIds
             folder: viewer.file.folder
             from: viewer.file.from ?? ""
@@ -155,9 +502,9 @@ Rectangle {
         TextEdit {
             readOnly: true
             selectByMouse: true
-            wrapMode: TextEdit.WrapAnywhere
+            wrapMode: viewer.wrap ? TextEdit.WrapAnywhere : TextEdit.NoWrap
             textFormat: TextEdit.RichText
-            text: Seg.codeHtml(viewer.file.runs ?? null, viewer.file.text, viewer.colours)
+            text: Seg.codeHtml(viewer.kind === "text" ? viewer.file.runs ?? null : null, viewer.mine, viewer.colours)
             color: Theme.t1
             font.family: Theme.mono
             font.pixelSize: Theme.px(12)
@@ -169,10 +516,225 @@ Rectangle {
         Image {
             source: viewer.file.image ?? ""
             fillMode: Image.PreserveAspectFit
-            // As large as the panel allows, never larger than the picture.
-            height: sourceSize.width > 0 ? Math.min(sourceSize.height, width * sourceSize.height / sourceSize.width) : 0
+            horizontalAlignment: Image.AlignLeft
+            // Fit: as large as the panel allows, never larger than the picture; 100%: its own size.
+            height: !viewer.fit ? sourceSize.height
+                : sourceSize.width > 0 ? Math.min(sourceSize.height, width * sourceSize.height / sourceSize.width) : 0
             asynchronous: true
             cache: false
+        }
+    }
+
+    // A save met a file changed on disk: the four ways out, then Compare's merge.
+    Popup {
+        id: conflictPopup
+        /** "ask" or "compare". */
+        property string stage: "ask"
+        property string diskText: ""
+        property string diskHash: ""
+        /** Each side's changed lines, 0-based. */
+        property var marks: ({ "left": [], "right": [] })
+        function ask() {
+            stage = "ask"
+            open()
+        }
+        function compare(text, hash, yours) {
+            diskText = text
+            diskHash = hash
+            diskArea.text = text
+            mergedArea.text = yours
+            stage = "compare"
+            marks = Merge.changedLines(text, yours)
+            open()
+        }
+        function settled() {
+            close()
+            stage = "ask"
+        }
+        parent: Overlay.overlay
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        anchors.centerIn: Overlay.overlay
+        width: stage === "compare" ? Math.min(Overlay.overlay ? Overlay.overlay.width - 80 : 900, 980) : 480
+        padding: 20
+        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+        Overlay.modal: Rectangle { color: "#80000000" }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                text: "This file changed since you opened it"
+                color: Theme.t1
+                font.pixelSize: Theme.px(15)
+                font.weight: Font.DemiBold
+            }
+            Label {
+                Layout.fillWidth: true
+                text: conflictPopup.stage === "compare" ? "Merge on the right, then save it."
+                    : (viewer.file ? viewer.file.name : "") + " was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it."
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+                wrapMode: Text.Wrap
+            }
+            GridLayout {
+                visible: conflictPopup.stage === "compare"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(Overlay.overlay ? Overlay.overlay.height * 0.6 : 480, 640)
+                columns: 2
+                columnSpacing: 8
+                rowSpacing: 4
+                Label { text: "On disk now"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
+                Label { text: "Yours: merge here"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    clip: true
+                    TextArea {
+                        id: diskArea
+                        readOnly: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.NoWrap
+                        selectByMouse: true
+                        color: Theme.t1
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                        selectionColor: Theme.accentFill
+                        background: MergeMarks { area: diskArea; lines: conflictPopup.marks.left; tint: Theme.badBase }
+                        Accessible.name: "On disk now"
+                    }
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    clip: true
+                    TextArea {
+                        id: mergedArea
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.NoWrap
+                        selectByMouse: true
+                        color: Theme.t1
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                        selectionColor: Theme.accentFill
+                        background: MergeMarks { area: mergedArea; lines: conflictPopup.marks.right; tint: Theme.accentFill }
+                        Accessible.name: "Yours: merge here"
+                        onTextChanged: if (conflictPopup.stage === "compare") remark.restart()
+                    }
+                }
+            }
+            Timer {
+                id: remark
+                interval: 300
+                onTriggered: conflictPopup.marks = Merge.changedLines(conflictPopup.diskText, mergedArea.text)
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PanelButton {
+                    visible: conflictPopup.stage === "ask"
+                    text: "Discard mine"
+                    enabled: !viewer.busy
+                    onClicked: viewer.choose("discard")
+                }
+                PanelButton {
+                    visible: conflictPopup.stage === "ask"
+                    text: "Save as copy"
+                    enabled: !viewer.busy
+                    onClicked: viewer.choose("copy")
+                }
+                PanelButton {
+                    visible: conflictPopup.stage === "ask"
+                    text: "Overwrite"
+                    enabled: !viewer.busy
+                    onClicked: viewer.choose("overwrite")
+                }
+                PanelButton {
+                    visible: conflictPopup.stage === "ask"
+                    text: "Compare"
+                    primary: true
+                    enabled: !viewer.busy
+                    onClicked: viewer.choose("compare")
+                }
+                PanelButton {
+                    visible: conflictPopup.stage === "compare"
+                    text: "Save merged"
+                    primary: true
+                    enabled: !viewer.busy
+                    onClicked: viewer.saveMerged()
+                }
+            }
+        }
+    }
+
+    // Saving a file deleted on disk makes it again: asked first.
+    Popup {
+        id: recreatePopup
+        parent: Overlay.overlay
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        anchors.centerIn: Overlay.overlay
+        width: 400
+        padding: 20
+        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+        Overlay.modal: Rectangle { color: "#80000000" }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label { text: "Put the file back?"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            Label {
+                Layout.fillWidth: true
+                text: (viewer.file ? viewer.file.name : "") + " was deleted on disk. Saving makes it again with your text."
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PanelButton { text: "Cancel"; onClicked: recreatePopup.close() }
+                PanelButton {
+                    text: "Save it again"
+                    primary: true
+                    onClicked: {
+                        recreatePopup.close()
+                        viewer.save(true)
+                    }
+                }
+            }
+        }
+    }
+
+    // A side of Compare: its changed lines tinted behind the text (the side's background, so they scroll with it).
+    component MergeMarks: Rectangle {
+        id: marks
+        property TextArea area: null
+        /** The changed lines, 0-based. */
+        property var lines: []
+        property color tint: "transparent"
+        color: Theme.panel
+        border.color: Theme.l2
+        radius: Theme.radius(6)
+        /** Where each line starts in the side's text. */
+        readonly property var starts: {
+            const text = marks.area === null ? "" : marks.area.text
+            const found = [0]
+            for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) found.push(at + 1)
+            return found
+        }
+        Repeater {
+            model: marks.lines
+            Rectangle {
+                required property int modelData
+                readonly property rect line: marks.area === null || modelData >= marks.starts.length ? Qt.rect(0, 0, 0, 0)
+                    : marks.area.positionToRectangle(marks.starts[modelData])
+                x: 1
+                y: line.y
+                width: marks.width - 2
+                height: line.height
+                color: Qt.rgba(marks.tint.r, marks.tint.g, marks.tint.b, 0.18)
+            }
         }
     }
 }

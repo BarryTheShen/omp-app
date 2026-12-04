@@ -673,6 +673,52 @@ dbus-run-session -- bash -c '
   xdotool mousemove 659 426 click 1
   sleep 3
   shot 37j-files-kept-both
+  # Editing (10d3): notes.txt (one, two, three; written fresh by the runner) opened, Edit, typed, Ctrl+S saves.
+  xdotool mousemove 900 116 click 1
+  sleep 3
+  shot 38a-edit-opened
+  xdotool mousemove 886 537 click 1
+  sleep 1
+  xdotool key ctrl+End
+  xdotool type --delay 40 "four"
+  sleep 1
+  shot 38b-edit-typed
+  xdotool key ctrl+s
+  sleep 3
+  shot 38c-edit-saved
+  # Typed again, closed and opened again: the unsaved edits come back (kept every 2 seconds).
+  xdotool key ctrl+End
+  xdotool type --delay 40 " five"
+  sleep 3
+  xdotool mousemove 1120 495 click 1
+  sleep 1
+  xdotool mousemove 900 116 click 1
+  sleep 3
+  shot 38d-edit-restored
+  # The file replaced on disk meanwhile (an upload with Replace): the banner says so; Save meets the conflict.
+  printf "one\nTWO\nthree\n" > "$HOME/notes.txt"
+  xdotool mousemove 1123 27 click 1
+  sleep 2
+  xdotool mousemove 490 298 click 1
+  xdotool mousemove 717 636 click 1
+  sleep 2
+  xdotool mousemove 737 426 click 1
+  sleep 3
+  shot 38e-edit-changed-on-disk
+  xdotool mousemove 886 537 click 1
+  sleep 2
+  shot 38f-edit-conflict
+  # Compare: the disk on the left, mine on the right to merge; Save merged writes the right side.
+  xdotool mousemove 785 438 click 1
+  sleep 2
+  shot 38g-edit-compare
+  xdotool mousemove 837 250 click 1
+  xdotool key ctrl+End
+  xdotool type --delay 40 " merged"
+  sleep 1
+  xdotool mousemove 1025 674 click 1
+  sleep 3
+  shot 38h-edit-merged-saved
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

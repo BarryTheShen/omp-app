@@ -82,13 +82,19 @@ The version given is the package's; the app compares it with a newer release's t
   **+ File**, **+ Folder**, **Upload** and each row's **⋯** menu (New file, New folder, Rename, Delete, Copy path,
   Mention in chat, Download, Upload here); Delete offers **Undo**; uploads go one after another with their progress and
   Cancel, asking **Skip**, **Keep both** or **Replace** for a name there already; a row dragged onto a folder moves
-  there, and files dropped from this computer upload), **Ports** (the services
+  there, and files dropped from this computer upload; a text file is edited after **Edit** and saved (**Save**,
+  Ctrl+S) against the version it was opened from: changed on disk meanwhile, it asks **Discard mine**, **Save as
+  copy**, **Overwrite** or **Compare** (the disk's text beside yours, changed lines marked, **Save merged**), and
+  deleted on disk, saving puts it back after asking; a change on disk reloads an unedited file and says so over an
+  edited one; unsaved edits are kept on this computer and come back (**Drop them**); **Load all** for a text read to
+  its first 2 MB, **Wrap**, a picture **Fit** or at **100%**, Markdown as **Source** or **Rendered**), **Ports** (the services
   listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
   others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
   through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**
-  (`core/src/details.rs`, `core/src/btw.rs`, `core/src/kept.rs`, `qml/details.mjs`, `qml/usage.mjs`, `qml/btw.mjs`,
-  `qml/filetree.mjs`, `qml/ports.mjs`, `UsagePanel.qml`, `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`,
-  `QuestionsPanel.qml`, `FilesPanel.qml`, `PortsPanel.qml`).
+  (`core/src/details.rs`, `core/src/btw.rs`, `core/src/kept.rs`, `core/src/save.rs`, `qml/details.mjs`,
+  `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
+  `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
+  `PortsPanel.qml`).
 
 ## Checks
 

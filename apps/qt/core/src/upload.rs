@@ -8,6 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::future::Future;
 use std::io::Read;
 use std::path::Path;
 
@@ -94,23 +95,25 @@ pub struct WriteFailure {
 }
 
 impl WriteFailure {
-    fn of(error: CallError) -> WriteFailure {
+    pub(crate) fn of(error: CallError) -> WriteFailure {
         match error {
             CallError::App(error) => WriteFailure { code: error.code, message: error.message },
             other => WriteFailure { code: String::new(), message: other.to_string() },
         }
     }
 
-    fn local(message: String) -> WriteFailure {
+    pub(crate) fn local(message: String) -> WriteFailure {
         WriteFailure { code: String::new(), message }
     }
 }
 
-/// Writes `size` bytes from `source` to `path` in `folder` (`transfer.ts` `uploadChunks`): begun with what it expects of
-/// the file there, in 512 KB chunks, committed once all went; `sent` hears the bytes sent after each chunk, and
-/// `cancelled` is asked between chunks (then nothing is committed and the server drops the upload). The file's new hash.
-pub async fn write_file(
-    connection: &Connection,
+/// Writes `size` bytes from `source` to `path` in `folder` (`transfer.ts` `uploadChunks`) with `call(method, args)` on
+/// the files port: begun with what it expects of the file there, in 512 KB chunks, committed once all went; `sent`
+/// hears the bytes sent after each chunk, and `cancelled` is asked between chunks (then nothing is committed and the
+/// server drops the upload). The file's new hash.
+#[allow(clippy::too_many_arguments)]
+pub async fn write_file<C, Fut>(
+    call: &C,
     folder: &str,
     path: &str,
     source: &mut (dyn Read + Send),
@@ -118,14 +121,18 @@ pub async fn write_file(
     expect: &Expect,
     sent: impl Fn(u64),
     cancelled: impl Fn() -> bool,
-) -> Result<String, WriteFailure> {
+) -> Result<String, WriteFailure>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, CallError>>,
+{
     let mut begin = json!({ "folder": folder, "path": path });
     match expect {
         Expect::Absent => begin["expectedHash"] = Value::Null,
         Expect::Any => {}
         Expect::Hash(hash) => begin["expectedHash"] = json!(hash),
     }
-    let begun = connection.call(FILES, "beginWrite", begin).await.map_err(WriteFailure::of)?;
+    let begun = call("beginWrite", begin).await.map_err(WriteFailure::of)?;
     let upload_id = begun["uploadId"].as_str().ok_or_else(|| WriteFailure::local("The server gave no upload.".into()))?.to_owned();
     let mut chunk = vec![0u8; CHUNK_BYTES];
     let mut offset: u64 = 0;
@@ -136,8 +143,7 @@ pub async fn write_file(
         let want = CHUNK_BYTES.min((size - offset) as usize);
         source.read_exact(&mut chunk[..want]).map_err(|error| WriteFailure::local(error.to_string()))?;
         let bytes = STANDARD.encode(&chunk[..want]);
-        connection
-            .call(FILES, "writeChunk", json!({ "uploadId": upload_id, "offset": offset, "bytes": bytes }))
+        call("writeChunk", json!({ "uploadId": upload_id, "offset": offset, "bytes": bytes }))
             .await
             .map_err(WriteFailure::of)?;
         offset += want as u64;
@@ -146,7 +152,7 @@ pub async fn write_file(
     if cancelled() {
         return Err(WriteFailure::local("The upload was cancelled.".into()));
     }
-    let committed = connection.call(FILES, "commit", json!({ "uploadId": upload_id })).await.map_err(WriteFailure::of)?;
+    let committed = call("commit", json!({ "uploadId": upload_id })).await.map_err(WriteFailure::of)?;
     Ok(committed["hash"].as_str().unwrap_or_default().to_owned())
 }
 
@@ -162,7 +168,8 @@ pub async fn upload(
 ) -> Result<(), String> {
     let mut file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    write_file(connection, folder, name, &mut file, size, &Expect::Absent, sent, cancelled)
+    let call = |method: &'static str, args: Value| connection.call(FILES, method, args);
+    write_file(&call, folder, name, &mut file, size, &Expect::Absent, sent, cancelled)
         .await
         .map(|_| ())
         .map_err(|failure| failure.message)

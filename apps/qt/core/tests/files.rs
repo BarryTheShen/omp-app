@@ -7,23 +7,32 @@ use omp_core::files::{choose, decode_text, keep, language_of, read_length, read_
 const MIB: u64 = 1024 * 1024;
 
 #[test]
-fn the_viewer_is_the_web_ones_read_only() {
-    let shown = |viewer| Choice { viewer, sniff: false };
-    assert_eq!(choose("text/markdown; charset=utf-8", 10), shown(Viewer::Markdown));
-    assert_eq!(choose("text/x-rust", 10), shown(Viewer::Text));
-    assert_eq!(choose("application/json", 10), shown(Viewer::Text));
-    assert_eq!(choose("text/html", 10), shown(Viewer::Text));
+fn the_viewer_is_the_web_ones() {
+    let editable = |viewer| Choice { viewer, editable: true, partial: false, sniff: false };
+    let shown = |viewer| Choice { viewer, editable: false, partial: false, sniff: false };
+    let partial = |viewer| Choice { viewer, editable: false, partial: true, sniff: false };
+    assert_eq!(choose("text/markdown; charset=utf-8", 10), editable(Viewer::Markdown));
+    assert_eq!(choose("text/x-rust", 10), editable(Viewer::Text));
+    assert_eq!(choose("application/json", 10), editable(Viewer::Text));
+    assert_eq!(choose("text/html", 10), editable(Viewer::Text));
+    assert_eq!(choose("text/html", 4 * MIB), editable(Viewer::Text));
     assert_eq!(choose("image/png", 10), shown(Viewer::Image));
+    // Past 2 MiB text is read-only, its first 2 MiB read until Load all.
+    assert_eq!(choose("text/plain", 3 * MIB), partial(Viewer::Text));
+    assert_eq!(choose("text/markdown", 3 * MIB), partial(Viewer::Markdown));
     // Too big to show, or a kind this viewer does not show: the system's app.
     assert_eq!(choose("text/plain", 21 * MIB), shown(Viewer::Other));
+    assert_eq!(choose("text/html", 6 * MIB), shown(Viewer::Other));
     assert_eq!(choose("image/png", 51 * MIB), shown(Viewer::Other));
     assert_eq!(choose("application/pdf", 10), shown(Viewer::Other));
     assert_eq!(choose("video/mp4", 10), shown(Viewer::Other));
     // Unknown: tried as text up to 2 MiB.
-    assert_eq!(choose("application/octet-stream", 10), Choice { viewer: Viewer::Text, sniff: true });
+    assert_eq!(choose("application/octet-stream", 10), Choice { viewer: Viewer::Text, editable: true, partial: false, sniff: true });
     assert_eq!(choose("application/octet-stream", 3 * MIB), shown(Viewer::Other));
-    assert_eq!(read_length(shown(Viewer::Text), 7 * MIB), 2 * MIB);
-    assert_eq!(read_length(shown(Viewer::Image), 7 * MIB), 7 * MIB);
+    assert_eq!(read_length(partial(Viewer::Text), 7 * MIB, false), 2 * MIB);
+    assert_eq!(read_length(partial(Viewer::Text), 7 * MIB, true), 7 * MIB);
+    assert_eq!(read_length(editable(Viewer::Text), 4 * MIB, false), 4 * MIB);
+    assert_eq!(read_length(shown(Viewer::Image), 7 * MIB, false), 7 * MIB);
 }
 
 #[test]
@@ -119,20 +128,20 @@ async fn a_linked_file_is_shown_as_its_kind() {
         ("paper.pdf", "application/pdf", b"%PDF"),
         ("logo.png", "image/png", b"\x89PNG"),
     ]);
-    let guide = view("/work", "docs/guide.md", None, &call).await.unwrap();
+    let guide = view("/work", "docs/guide.md", None, false, &call).await.unwrap();
     assert_eq!(guide["viewer"], "markdown");
     assert_eq!(guide["from"], "docs");
     assert_eq!(guide["text"], "# Guide\n[next](next.md)");
-    let code = view("/work", "src/app.ts", None, &call).await.unwrap();
+    let code = view("/work", "src/app.ts", None, false, &call).await.unwrap();
     assert_eq!(code["viewer"], "text");
     assert_eq!(code["runs"][0], serde_json::json!(["keyword", "const"]));
-    assert_eq!(view("/work", "blob.bin", None, &call).await.unwrap()["viewer"], "other");
-    assert_eq!(view("/work", "paper.pdf", None, &call).await.unwrap()["viewer"], "other");
+    assert_eq!(view("/work", "blob.bin", None, false, &call).await.unwrap()["viewer"], "other");
+    assert_eq!(view("/work", "paper.pdf", None, false, &call).await.unwrap()["viewer"], "other");
     let dir = std::env::temp_dir().join(format!("omp-view-test-{}", std::process::id()));
-    let logo = view("/work", "logo.png", Some(&dir), &call).await.unwrap();
+    let logo = view("/work", "logo.png", Some(&dir), false, &call).await.unwrap();
     assert!(logo["image"].as_str().unwrap().starts_with("file:///") && logo["image"].as_str().unwrap().ends_with("/logo.png"));
     let saved = omp_core::files::save("/work", "paper.pdf", &dir, &call).await.unwrap();
     assert!(saved.ends_with("/paper.pdf"));
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(view("/work", "gone.md", None, &call).await, Err("not found".to_owned()));
+    assert_eq!(view("/work", "gone.md", None, false, &call).await, Err("not found".to_owned()));
 }

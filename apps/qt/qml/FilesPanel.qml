@@ -17,10 +17,8 @@ Item {
     property string folder: ""
     /** Whether the panel shows: it lists, watches and follows only then. */
     property bool shown: false
-    /** Viewer pieces passed through to the preview. */
-    property var knownIds: null
-    signal openThread(string id)
-    signal said(string text)
+    /** Where the file opened from the tree shows: the window's one viewer comes here while the panel shows. */
+    readonly property Item preview: previewPlace
     /** Mention in chat: `@path ` goes into the message box at its caret. */
     signal mention(string text)
 
@@ -588,14 +586,11 @@ Item {
                 onReleased: panel.session.keepPreviewHeight(Math.round(panel.previewHeight))
             }
         }
-        FileViewer {
+        Item {
+            id: previewPlace
             visible: panel.open !== ""
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(panel.previewHeight, panel.height - 160)
-            session: panel.session
-            knownIds: panel.knownIds
-            onOpenThread: (id) => panel.openThread(id)
-            onSaid: (text) => panel.said(text)
         }
     }
 

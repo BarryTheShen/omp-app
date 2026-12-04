@@ -31,6 +31,7 @@ pub mod pairing;
 pub mod pictures;
 pub mod protocol;
 pub mod rows;
+pub mod save;
 pub mod threads;
 pub mod update;
 pub mod upload;

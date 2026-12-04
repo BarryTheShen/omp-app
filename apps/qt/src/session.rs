@@ -622,6 +622,64 @@ pub mod qobject {
         #[cxx_name = "homeFolder"]
         fn home_folder(self: &Session) -> QString;
 
+        /// Reads the viewed file again in place, keeping what is shown until it is read: a change on disk, or `all`
+        /// (Load all for a long text).
+        #[qinvokable]
+        #[cxx_name = "reloadFile"]
+        fn reload_file(self: Pin<&mut Session>, all: bool);
+
+        /// Saves `text` to `path` of `folder` against the hash it was opened with (`hash`), or as a file that must not
+        /// be there (`absent`: deleted on disk meanwhile); it ends as `fileSaved`.
+        #[qinvokable]
+        #[cxx_name = "saveFile"]
+        fn save_file(self: Pin<&mut Session>, folder: &QString, path: &QString, text: &QString, hash: &QString, absent: bool);
+
+        /// A save ended: `outcome` saved (with the file's new `hash`), conflict, or failed (with its `message`).
+        #[qsignal]
+        #[cxx_name = "fileSaved"]
+        fn file_saved(self: Pin<&mut Session>, folder: QString, path: QString, outcome: QString, hash: QString, message: QString);
+
+        /// Settles a save's conflict the way chosen (compare, overwrite, copy, discard) with the person's text `mine`;
+        /// it ends as `conflictSettled`.
+        #[qinvokable]
+        #[cxx_name = "settleConflict"]
+        fn settle_conflict(self: Pin<&mut Session>, folder: &QString, path: &QString, choice: &QString, mine: &QString);
+
+        /// A conflict settled: `outcome` overwritten (`hash` the new one), copied (`copy` its path), discarded or
+        /// compare (`diskText` and `hash` the disk's, "" when the file is gone), or failed (`message`).
+        #[qsignal]
+        #[cxx_name = "conflictSettled"]
+        fn conflict_settled(
+            self: Pin<&mut Session>,
+            folder: QString,
+            path: QString,
+            outcome: QString,
+            hash: QString,
+            disk_text: QString,
+            copy: QString,
+            message: QString,
+        );
+
+        /// Reads the hash `path` of `folder` has on disk now; it ends as `fileStatted`.
+        #[qinvokable]
+        #[cxx_name = "statFile"]
+        fn stat_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// The hash a file has on disk now; "" and `gone` when it is not there.
+        #[qsignal]
+        #[cxx_name = "fileStatted"]
+        fn file_statted(self: Pin<&mut Session>, folder: QString, path: QString, hash: QString, gone: bool);
+
+        /// Keeps unsaved edits of `path` of `folder` on this computer, made on the file whose hash is `hash`.
+        #[qinvokable]
+        #[cxx_name = "keepUnsaved"]
+        fn keep_unsaved(self: &Session, folder: &QString, path: &QString, text: &QString, hash: &QString);
+
+        /// Forgets the unsaved edits kept for `path` of `folder`.
+        #[qinvokable]
+        #[cxx_name = "forgetUnsaved"]
+        fn forget_unsaved(self: &Session, folder: &QString, path: &QString);
+
         /// Reads the thinking levels omp offers for the chat's model.
         #[qinvokable]
         #[cxx_name = "readThinkingLevels"]
@@ -834,6 +892,7 @@ use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
 use omp_core::files;
+use omp_core::save::{self, Saved};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::highlight;
@@ -2434,8 +2493,19 @@ impl qobject::Session {
         });
     }
 
-    pub fn open_file(mut self: Pin<&mut Self>, folder: &QString, path: &QString) {
-        let (folder, path) = (folder.to_string(), path.to_string());
+    pub fn open_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        self.show_file(folder.to_string(), path.to_string(), false, false);
+    }
+
+    pub fn reload_file(self: Pin<&mut Self>, all: bool) {
+        let Ok(viewed) = serde_json::from_str::<Value>(&self.viewed_file().to_string()) else { return };
+        let (Some(folder), Some(path)) = (viewed["folder"].as_str(), viewed["path"].as_str()) else { return };
+        let (folder, path) = (folder.to_owned(), path.to_owned());
+        self.show_file(folder, path, all, true);
+    }
+
+    /// Reads a file for the viewer: `all` of a long text; `quiet` keeps what is shown until it is read.
+    fn show_file(mut self: Pin<&mut Self>, folder: String, path: String, all: bool, quiet: bool) {
         let opened = Arc::clone(&self.rust().file_generation);
         let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
@@ -2446,7 +2516,9 @@ impl qobject::Session {
             }
             QString::from(place.to_string().as_str())
         };
-        self.as_mut().set_viewed_file(shown(place.clone(), json!({ "state": "reading" })));
+        if !quiet {
+            self.as_mut().set_viewed_file(shown(place.clone(), json!({ "state": "reading" })));
+        }
         let Some(connection) = self.rust().shared.connection() else {
             let failed = json!({ "state": "failed", "error": "the app's server is not connected" });
             self.as_mut().set_viewed_file(shown(place, failed));
@@ -2455,7 +2527,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let cache = files::cache_dir();
-            let read = files::view(&folder, &path, cache.as_deref(), |method, args| {
+            let read = files::view(&folder, &path, cache.as_deref(), all, |method, args| {
                 let connection = Arc::clone(&connection);
                 async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
             })
@@ -2463,6 +2535,14 @@ impl qobject::Session {
             let fields = match read {
                 Ok(Value::Object(mut fields)) => {
                     fields.insert("state".into(), json!("shown"));
+                    // Unsaved edits kept from last time come back when they differ from the file.
+                    let kept = omp_core::kept::unsaved_file(&folder, &path)
+                        .and_then(|file| omp_core::kept::unsaved(&file, &folder, &path));
+                    if let (Some((text, hash)), true) = (kept, fields["editable"] == true) {
+                        if fields["text"].as_str() != Some(text.as_str()) {
+                            fields.insert("unsaved".into(), json!({ "text": text, "hash": hash }));
+                        }
+                    }
                     Value::Object(fields)
                 }
                 Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
@@ -2794,7 +2874,7 @@ impl qobject::Session {
         let (at, name) = (folder.clone(), path.clone());
         self.files_act("newfile", folder, path, move |connection| async move {
             let mut empty: &[u8] = &[];
-            upload::write_file(&connection, &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
+            upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
                 .await
                 .map_err(|failure| (failure.code, failure.message))
         });
@@ -2856,7 +2936,7 @@ impl qobject::Session {
                     let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
                 };
                 let stop = || cancelled.load(Ordering::SeqCst);
-                upload::write_file(&connection, &at, &name, &mut file, size, &expect, sent, &stop)
+                upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut file, size, &expect, sent, &stop)
                     .await
                     .map_err(|failure| (if stop() { "cancelled".to_owned() } else { failure.code }, failure.message))
             }
@@ -2880,6 +2960,116 @@ impl qobject::Session {
     pub fn home_folder(&self) -> QString {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
         QString::from(files::file_url(&home).unwrap_or_default().as_str())
+    }
+
+    pub fn save_file(self: Pin<&mut Self>, folder: &QString, path: &QString, text: &QString, hash: &QString, absent: bool) {
+        let (folder, path, text, hash) = (folder.to_string(), path.to_string(), text.to_string(), hash.to_string());
+        let qt = self.qt_thread();
+        let connection = self.rust().shared.connection();
+        runtime().spawn(async move {
+            let (outcome, hash, message) = match connection {
+                None => ("failed", String::new(), "the app's server is not connected".to_owned()),
+                Some(connection) => {
+                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                    let expected = (!absent).then_some(hash.as_str());
+                    match save::save_text(&call, &folder, &path, &text, expected).await {
+                        Ok(Saved::Saved(hash)) => ("saved", hash, String::new()),
+                        Ok(Saved::Conflict) => ("conflict", String::new(), String::new()),
+                        Err(failure) => ("failed", String::new(), failure.message),
+                    }
+                }
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.file_saved(
+                    QString::from(folder.as_str()),
+                    QString::from(path.as_str()),
+                    QString::from(outcome),
+                    QString::from(hash.as_str()),
+                    QString::from(message.as_str()),
+                );
+            });
+        });
+    }
+
+    pub fn settle_conflict(self: Pin<&mut Self>, folder: &QString, path: &QString, choice: &QString, mine: &QString) {
+        let Some(choice) = save::Choice::named(&choice.to_string()) else { return };
+        let (folder, path, mine) = (folder.to_string(), path.to_string(), mine.to_string());
+        let qt = self.qt_thread();
+        let connection = self.rust().shared.connection();
+        runtime().spawn(async move {
+            let settled = match connection {
+                None => Err("the app's server is not connected".to_owned()),
+                Some(connection) => {
+                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                    save::resolve_conflict(choice, &call, &folder, &path, &mine, save::At::now())
+                        .await
+                        .map_err(|failure| failure.message)
+                }
+            };
+            let disk = |disk: save::Disk| (disk.hash.unwrap_or_default(), disk.text);
+            // outcome, hash, disk text, copy, message
+            let (outcome, hash, text, copy, message) = match settled {
+                Ok(save::Outcome::Overwritten { hash }) => ("overwritten", hash, String::new(), String::new(), String::new()),
+                Ok(save::Outcome::Copied { copy, disk: found }) => {
+                    let (hash, text) = disk(found);
+                    ("copied", hash, text, copy, String::new())
+                }
+                Ok(save::Outcome::Discarded { disk: found }) => {
+                    let (hash, text) = disk(found);
+                    ("discarded", hash, text, String::new(), String::new())
+                }
+                Ok(save::Outcome::Compare { disk: found }) => {
+                    let (hash, text) = disk(found);
+                    ("compare", hash, text, String::new(), String::new())
+                }
+                Err(message) => ("failed", String::new(), String::new(), String::new(), message),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.conflict_settled(
+                    QString::from(folder.as_str()),
+                    QString::from(path.as_str()),
+                    QString::from(outcome),
+                    QString::from(hash.as_str()),
+                    QString::from(text.as_str()),
+                    QString::from(copy.as_str()),
+                    QString::from(message.as_str()),
+                );
+            });
+        });
+    }
+
+    pub fn stat_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let Some(connection) = self.rust().shared.connection() else { return };
+        let (folder, path) = (folder.to_string(), path.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let asked = json!({ "folder": folder, "path": path });
+            let (hash, gone) = match connection.call(files::WORKSPACE_FILES, "stat", asked).await {
+                Ok(stat) => (stat["hash"].as_str().unwrap_or_default().to_owned(), false),
+                Err(CallError::App(error)) if error.code == "not_found" => (String::new(), true),
+                // Not read: nothing is told, as the web's viewer lets it pass.
+                Err(_) => return,
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.file_statted(QString::from(folder.as_str()), QString::from(path.as_str()), QString::from(hash.as_str()), gone);
+            });
+        });
+    }
+
+    pub fn keep_unsaved(&self, folder: &QString, path: &QString, text: &QString, hash: &QString) {
+        let (folder, path, text, hash) = (folder.to_string(), path.to_string(), text.to_string(), hash.to_string());
+        runtime().spawn(async move {
+            if let Some(file) = omp_core::kept::unsaved_file(&folder, &path) {
+                let hash = (!hash.is_empty()).then_some(hash.as_str());
+                omp_core::kept::keep_unsaved(&file, &folder, &path, &text, hash);
+            }
+        });
+    }
+
+    pub fn forget_unsaved(&self, folder: &QString, path: &QString) {
+        if let Some(file) = omp_core::kept::unsaved_file(&folder.to_string(), &path.to_string()) {
+            runtime().spawn(async move { omp_core::kept::forget_unsaved(&file) });
+        }
     }
 
     pub fn read_jobs(self: Pin<&mut Self>) {

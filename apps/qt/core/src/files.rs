@@ -1,7 +1,7 @@
-//! A file a reply links to (#8), read through the app's server (`A1.workspaceFiles`) and shown in the app's viewer, as
-//! the web app's file links open its viewer (`links/LinkEngine.tsx`). Read-only here: which viewer is the web's choice
-//! (`panels/files/viewer.ts`) without editing, PDF, audio and video, which the Files panel (#10) brings; HTML shows as
-//! its source. A file this viewer cannot show is saved on this computer and opened with the system's app.
+//! A file shown in the app's viewer (#8, #10), read through the app's server (`A1.workspaceFiles`), as the web app's
+//! file links and Files panel open its viewer. Which viewer is the web's choice (`panels/files/viewer.ts`): text
+//! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); PDF, audio and video are the system's
+//! app's here, HTML shows as its source. A file this viewer cannot show is saved on this computer and opened there.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -10,9 +10,9 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 const MIB: u64 = 1024 * 1024;
-/// Text read at first: the first 2 MiB (the web's editable size); the rest is the system's app's.
+/// Text read at first: the first 2 MiB, editable up to this size (the web's `TEXT_EDIT_BYTES`).
 pub const TEXT_READ_BYTES: u64 = 2 * MIB;
-/// Text past this is not shown at all (the web's read-only limit).
+/// Text past this is not shown at all (the web's `TEXT_VIEW_BYTES`).
 pub const TEXT_VIEW_BYTES: u64 = 20 * MIB;
 pub const IMAGE_BYTES: u64 = 50 * MIB;
 pub const HTML_BYTES: u64 = 5 * MIB;
@@ -33,6 +33,10 @@ pub enum Viewer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
     pub viewer: Viewer,
+    /// Text that can be edited and saved.
+    pub editable: bool,
+    /// Only the first 2 MiB are read at first; Load all reads the rest.
+    pub partial: bool,
     /// Of unknown type: shown as text only if it is UTF-8.
     pub sniff: bool,
 }
@@ -50,33 +54,43 @@ const IMAGE_TYPES: &[&str] = &[
     "image/svg+xml",
 ];
 
-/// Which viewer shows a file of this media type (as the server names it) and size.
-pub fn choose(media_type: &str, size: u64) -> Choice {
-    let kind = media_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    let text = |viewer| Choice { viewer: if size <= TEXT_VIEW_BYTES { viewer } else { Viewer::Other }, sniff: false };
-    let other = Choice { viewer: Viewer::Other, sniff: false };
-    if kind == "text/markdown" {
-        text(Viewer::Markdown)
-    } else if kind == "text/html" {
-        if size <= HTML_BYTES { Choice { viewer: Viewer::Text, sniff: false } } else { other }
-    } else if kind.starts_with("text/") || TEXT_APPLICATION_TYPES.contains(&kind.as_str()) {
-        text(Viewer::Text)
-    } else if IMAGE_TYPES.contains(&kind.as_str()) {
-        if size <= IMAGE_BYTES { Choice { viewer: Viewer::Image, sniff: false } } else { other }
-    } else if kind == "application/pdf" || kind.starts_with("audio/") || kind.starts_with("video/") {
-        other
-    } else if size <= TEXT_READ_BYTES {
-        Choice { viewer: Viewer::Text, sniff: true }
+/// Text and its limits (`asText`): editable, read-only from the start, or the system's app's.
+fn as_text(viewer: Viewer, size: u64, sniff: bool) -> Choice {
+    if size <= TEXT_READ_BYTES {
+        Choice { viewer, editable: true, partial: false, sniff }
+    } else if size <= TEXT_VIEW_BYTES && !sniff {
+        Choice { viewer, editable: false, partial: true, sniff: false }
     } else {
-        other
+        OTHER
     }
 }
 
-/// How many bytes a viewer reads: text its first 2 MiB, a picture all of it, nothing for the system's app.
-pub fn read_length(choice: Choice, size: u64) -> u64 {
+const OTHER: Choice = Choice { viewer: Viewer::Other, editable: false, partial: false, sniff: false };
+
+/// Which viewer shows a file of this media type (as the server names it) and size (`chooseViewer`).
+pub fn choose(media_type: &str, size: u64) -> Choice {
+    let kind = media_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if kind == "text/markdown" {
+        as_text(Viewer::Markdown, size, false)
+    } else if kind == "text/html" {
+        if size <= HTML_BYTES { Choice { viewer: Viewer::Text, editable: true, partial: false, sniff: false } } else { OTHER }
+    } else if kind.starts_with("text/") || TEXT_APPLICATION_TYPES.contains(&kind.as_str()) {
+        as_text(Viewer::Text, size, false)
+    } else if IMAGE_TYPES.contains(&kind.as_str()) {
+        if size <= IMAGE_BYTES { Choice { viewer: Viewer::Image, editable: false, partial: false, sniff: false } } else { OTHER }
+    } else if kind == "application/pdf" || kind.starts_with("audio/") || kind.starts_with("video/") {
+        OTHER
+    } else {
+        as_text(Viewer::Text, size, true)
+    }
+}
+
+/// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture all of
+/// it; nothing for the system's app.
+pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
-        Viewer::Text | Viewer::Markdown => size.min(TEXT_READ_BYTES),
-        Viewer::Image => size,
+        Viewer::Text | Viewer::Markdown if choice.partial && !all => size.min(TEXT_READ_BYTES),
+        Viewer::Text | Viewer::Markdown | Viewer::Image => size,
         Viewer::Other => 0,
     }
 }
@@ -194,9 +208,10 @@ pub fn runs_json(runs: &[(Option<crate::highlight::Syn>, String)]) -> Value {
 pub const WORKSPACE_FILES: &str = "A1.workspaceFiles";
 
 /// What the viewer shows of a file of `folder` at `path`, read with `call(method, args)` (the files port): the fields
-/// of `viewedFile` past its place (`viewer`, `size`, and `text`, `runs`, `from`, `cut` or `image`). A picture is kept
-/// under `cache` for the window to draw.
-pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, call: C) -> Result<Value, String>
+/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `runs`, `from`, `cut`, `editable` or
+/// `image`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
+/// window to draw.
+pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, call: C) -> Result<Value, String>
 where
     C: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
@@ -206,23 +221,28 @@ where
         return Err("it is a folder, not a file".to_owned());
     }
     let size = stat["size"].as_u64().unwrap_or(0);
+    let hash = stat["hash"].clone();
     let choice = choose(stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
-    let (bytes, _) = read_start(read_length(choice, size), |offset, length| {
+    let (bytes, _) = read_start(read_length(choice, size, all), |offset, length| {
         let read = call("read", read_args(folder, path, offset, length));
         async move { Chunk::from_result(&read.await?) }
     })
     .await?;
-    let other = || json!({ "viewer": "other", "size": size });
+    let other = || json!({ "viewer": "other", "size": size, "hash": hash });
     Ok(match choice.viewer {
         Viewer::Text | Viewer::Markdown => {
             let Some(text) = decode_text(&bytes, bytes.len() as u64 >= size) else { return Ok(other()) };
             let cut = (bytes.len() as u64) < size;
+            // Only a file read whole is edited: a save writes the whole file.
+            let editable = choice.editable && !cut;
             if choice.viewer == Viewer::Markdown {
                 let from = path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                json!({ "viewer": "markdown", "size": size, "text": text, "from": from, "cut": cut })
+                json!({ "viewer": "markdown", "size": size, "hash": hash, "text": text, "from": from, "cut": cut,
+                    "editable": editable })
             } else {
                 let runs = crate::highlight::highlight(&text, &language_of(path)).map(|runs| runs_json(&runs));
-                json!({ "viewer": "text", "size": size, "text": text, "runs": runs, "cut": cut })
+                json!({ "viewer": "text", "size": size, "hash": hash, "text": text, "runs": runs, "cut": cut,
+                    "editable": editable })
             }
         }
         Viewer::Image => {
@@ -236,7 +256,7 @@ where
 }
 
 /// A whole file of `size` bytes, chunk by chunk, read again from the start if it changes meanwhile.
-async fn read_whole<C, Fut>(folder: &str, path: &str, size: u64, call: &C) -> Result<Vec<u8>, String>
+pub(crate) async fn read_whole<C, Fut>(folder: &str, path: &str, size: u64, call: &C) -> Result<Vec<u8>, String>
 where
     C: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
