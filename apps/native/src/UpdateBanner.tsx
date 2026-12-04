@@ -1,26 +1,35 @@
 /**
- * The banner for updates over the air, below the top bar: while an update downloads (at launch, on a return to the
- * front, or from Check for updates) its bar shows how far it is; once it is in, Restart runs it now, Later leaves it
- * for the next start. Settings → App → This app has the same.
+ * The banner for updates over the air, below the top bar. An update found is offered first: Download, or Later (it is
+ * offered again at the next start), unless updates download by themselves (Settings → App → This app). While it
+ * downloads its bar shows how far it is; once it is in, Restart runs it now, Later leaves it for the next start.
+ * Settings → App → This app has the same.
  */
 import * as Updates from "expo-updates";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { downloadBundleUpdate } from "./bundleUpdates";
 import { restarting } from "./diagnostics";
 import { colors } from "./theme";
-import { updateBannerState } from "./updateBannerState";
+import { type PutOff, updateBannerState } from "./updateBannerState";
 
 /** Below the top bar's buttons (44 pt, with their margins). */
 const BELOW_BAR = 58;
 
 export function UpdateBanner() {
   const insets = useSafeAreaInsets();
-  const { isDownloading, downloadProgress, isUpdatePending } = Updates.useUpdates();
-  const [later, setLater] = useState(false);
+  const { isUpdateAvailable, isDownloading, downloadProgress, isUpdatePending } =
+    Updates.useUpdates();
+  const [putOff, setPutOff] = useState<PutOff>(null);
   const state = updateBannerState(
-    { enabled: Updates.isEnabled, isDownloading, downloadProgress, isUpdatePending },
-    later,
+    {
+      enabled: Updates.isEnabled,
+      isUpdateAvailable,
+      isDownloading,
+      downloadProgress,
+      isUpdatePending,
+    },
+    putOff,
   );
   if (state.kind === "none") return null;
   return (
@@ -45,23 +54,37 @@ export function UpdateBanner() {
         ) : (
           <>
             <View style={styles.words}>
-              <Text style={styles.title}>An update is ready</Text>
+              <Text style={styles.title}>
+                {state.kind === "available" ? "An update is available" : "An update is ready"}
+              </Text>
               <Text style={styles.said}>
-                Restart runs it now; it runs at the next start anyway.
+                {state.kind === "available"
+                  ? "Download it now, or it is offered again at the next start."
+                  : "Restart runs it now; it runs at the next start anyway."}
               </Text>
             </View>
-            <Pressable accessibilityRole="button" onPress={() => setLater(true)} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPutOff(state.kind === "available" ? "available" : "ready")}
+              hitSlop={8}
+            >
               <Text style={styles.later}>Later</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={() => {
+                if (state.kind === "available") {
+                  downloadBundleUpdate();
+                  return;
+                }
                 restarting("update");
                 void Updates.reloadAsync();
               }}
               style={({ pressed }) => [styles.restart, pressed && styles.pressed]}
             >
-              <Text style={styles.restartWords}>Restart</Text>
+              <Text style={styles.restartWords}>
+                {state.kind === "available" ? "Download" : "Restart"}
+              </Text>
             </Pressable>
           </>
         )}

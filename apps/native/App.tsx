@@ -94,6 +94,8 @@ function Connected({
       setState(event.state);
       setProblem(event.error?.message ?? null);
     });
+    // The launch's look for an update, offered unless updates download by themselves; returns to the front look again.
+    lookForBundleUpdate();
     // Each return from the background is timed as its own phase (`appTimes.ts`).
     let away = false;
     const watch = AppState.addEventListener("change", (now) => {

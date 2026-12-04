@@ -36,10 +36,13 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
 - The server signs each manifest when it serves it, with `app-updates/signing/private-key.pem`, and sends the bundle
   and assets gzipped to a phone that accepts it.
 - The phone looks at launch, and again when it comes back to the front (at most every ten minutes). An update found
-  at launch runs at once; one found while the app is open shows a banner under the top bar with the download's bar,
-  then **Restart** (or **Later**: it runs from the next start). Settings → App → This app has the same
-  (**Restart to update**). A look that fails (iOS froze a download when the phone locked, a slow connection) is tried
-  again on the next return after a minute.
+  while the app is open is offered in a banner under the top bar (**Download** or **Later**: offered again at the next
+  start), unless Settings → App → This app → **Download updates automatically** is on (off by default; then it
+  downloads quietly, also in the background check). At launch `expo-updates` itself still downloads what it finds
+  (`checkAutomatically: ON_LOAD`, native: changing it needs a new `.ipa`). While an update downloads the banner shows
+  its bar, then **Restart** (or **Later**: it runs from the next start). Settings → App → This app has the same
+  (**Check for updates**, which downloads what it finds, and **Restart to update**). A look that fails (iOS froze a
+  download when the phone locked, a slow connection) is tried again on the next return after a minute.
 
 ## The widget and the Apple Watch app
 

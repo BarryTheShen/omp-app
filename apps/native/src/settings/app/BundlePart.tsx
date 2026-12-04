@@ -1,21 +1,24 @@
 /**
  * App → This app: which bundle of the app runs (the one it was installed with, or an update its server sent over the
- * air), where updates come from, and Check for updates / Restart to update. An update downloads by itself at launch and
- * when the app comes back to the front (`useBundleUpdates`), and runs from the next start.
+ * air), where updates come from, whether they download by themselves, and Check for updates / Restart to update. The
+ * app looks for an update at launch and when it comes back to the front (`bundleUpdates.ts`); one found is offered
+ * (`UpdateBanner`) unless the switch here is on, and runs from the next start.
  */
 import * as Updates from "expo-updates";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Switch, Text, View } from "react-native";
 import { UpdateSource } from "../../../modules/update-source";
 import { Button, kit } from "../../dashboard/kit";
 import { restarting } from "../../diagnostics";
 import { Section } from "../../UsageTab";
-import { failureWords, timeOf } from "./kit";
+import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../updatePrefs";
+import { failureWords, Line, timeOf } from "./kit";
 
 export function BundlePart() {
   const { currentlyRunning, isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
   const [note, setNote] = useState<string | null>(null);
   const source = Updates.isEnabled ? UpdateSource.manifestURL() : null;
+  const autoDownload = useAutoDownloadUpdates();
 
   const check = (): void => {
     setNote(null);
@@ -46,8 +49,24 @@ export function BundlePart() {
           ? "Updates over the air are off in this build."
           : source === null
             ? "Updates come from the server it is paired with, from the next start after pairing."
-            : `Updates come from ${new URL(source).host}, signed by its key; a change that needs no new install arrives by itself.`}
+            : `Updates come from ${new URL(source).host}, signed by its key; a change that needs no new install arrives over the air.`}
       </Text>
+      {Updates.isEnabled ? (
+        <Line
+          title="Download updates automatically"
+          detail={
+            autoDownload
+              ? "An update downloads by itself and runs from the next start."
+              : "An update found is offered first: Download or Later."
+          }
+        >
+          <Switch
+            accessibilityLabel="Download updates automatically"
+            value={autoDownload}
+            onValueChange={setAutoDownloadUpdates}
+          />
+        </Line>
+      ) : null}
       {Updates.isEnabled && source !== null ? (
         <View style={kit.row}>
           {isUpdatePending ? (
