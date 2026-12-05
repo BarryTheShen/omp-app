@@ -1101,11 +1101,9 @@ dbus-run-session -- bash -c '
   xdotool mousemove 110 22 click 1
   sleep 2
   shot 48c-folder-menu
-  xdotool key Up Return
+  xdotool mousemove 95 171 click 1
   sleep 1
   shot 48d-open-folder
-  xdotool key Escape
-  sleep 1
   xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
