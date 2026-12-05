@@ -9,6 +9,8 @@ import "settings.mjs" as S
 // followed while the sheet is open); each change is written to the scope's file at once.
 Popup {
     id: sheet
+    /** The window's session, for sections that take it as a property (Voice input). */
+    property var appSession: null
     // The open chat's folder, for "This folder"; empty when no chat is open.
     property string folder: ""
     /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
@@ -309,7 +311,7 @@ Popup {
                             }
                             Component {
                                 id: voiceLine
-                                VoiceSettings { session: sheet.session }
+                                VoiceSettings { session: sheet.appSession }
                             }
                             Component {
                                 id: serverLine

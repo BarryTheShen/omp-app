@@ -282,6 +282,7 @@ ApplicationWindow {
     SettingsSheet {
         id: settingsSheet
         parent: Overlay.overlay
+        appSession: session
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
     }
