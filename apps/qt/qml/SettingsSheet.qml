@@ -11,6 +11,8 @@ Popup {
     id: sheet
     /** The window's session, for sections that take it as a property (Voice input). */
     property var appSession: null
+    /** The setup dialog, for the App tab's Set up line (an id is not a property of the sheet). */
+    readonly property alias setupDialogRef: setupDialog
     // The open chat's folder, for "This folder"; empty when no chat is open.
     property string folder: ""
     /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
@@ -320,7 +322,7 @@ Popup {
                             Component {
                                 id: setupLine
                                 SetupSection {
-                                    setupDialog: sheet.setupDialog
+                                    setupDialog: sheet.setupDialogRef
                                     onSetupRequested: setupDialog.open()
                                     onUndoRequested: {
                                         setupDialog.open()
