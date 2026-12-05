@@ -585,10 +585,10 @@ export function Composer({
         .catch(() => undefined);
   }
 
-  async function send(mode: "steer" | "followUp") {
+  async function send(mode: "steer" | "followUp", submittedText = text) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     jumps.tag("send");
-    const value = text;
+    const value = submittedText;
     const items = attached;
     // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
     // numbered 1..K in the text.
@@ -795,7 +795,17 @@ export function Composer({
             testID="message-box"
           />
         </Animated.View>
-        <RecordingRow client={client} owner="chat" />
+        <RecordingRow
+          client={client}
+          owner="chat"
+          onText={(spoken, sendNow) => {
+            const next = spokenAt(textNow.current, caretNow.current, spoken);
+            setText(next.text);
+            setCaret(next.caret);
+            setPlaceCaret({ start: next.caret, end: next.caret });
+            if (sendNow) void send(working ? "followUp" : "steer", next.text);
+          }}
+        />
         <View style={styles.bar}>
           <Pressable
             accessibilityRole="button"

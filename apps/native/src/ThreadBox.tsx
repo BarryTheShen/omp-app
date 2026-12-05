@@ -154,15 +154,15 @@ export function ThreadBox({
     setText(renumberImageMarkers(text, (n) => (n === gone ? null : n > gone ? n - 1 : n)));
   };
 
-  const send = () => {
-    if (empty || sending) return;
+  const send = (submittedText = text) => {
+    if ((submittedText.trim() === "" && pictures.length === 0) || sending) return;
     setSending(true);
     setProblem(null);
     jumps.tag("send");
     // A phone's keyboard goes down on a send, as the web's box does: a box left focused got the keyboard back when the
     // reader swiped back to it from the thread it opened, and the thread jumped up for it mid-swipe.
     field.current?.blur();
-    const typed = text;
+    const typed = submittedText;
     const compacted = compactImageMarkers(typed, pictures.length);
     const words = expandMentions(compacted.text, taken);
     const images = compacted.keep.flatMap((place) => {
@@ -275,7 +275,17 @@ export function ThreadBox({
             testID={testID}
           />
         </View>
-        <RecordingRow client={client} owner={box} />
+        <RecordingRow
+          client={client}
+          owner={box}
+          onText={(spoken, sendNow) => {
+            const next = spokenAt(textNow.current, caretNow.current, spoken);
+            setText(next.text);
+            setCaret(next.caret);
+            setPlaceCaret({ start: next.caret, end: next.caret });
+            if (sendNow) send(next.text);
+          }}
+        />
         <View style={styles.bar}>
           <Pressable
             accessibilityRole="button"
@@ -294,18 +304,19 @@ export function ThreadBox({
                 jumps.tag("voice");
                 field.current?.blur();
               }}
-              onText={(spoken) => {
+              onText={(spoken, sendNow) => {
                 const next = spokenAt(textNow.current, caretNow.current, spoken);
                 setText(next.text);
                 setCaret(next.caret);
                 setPlaceCaret({ start: next.caret, end: next.caret });
+                if (sendNow) send(next.text);
               }}
             />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={sendLabel}
               disabled={empty || sending}
-              onPress={send}
+              onPress={() => send()}
               hitSlop={8}
               style={[styles.send, (empty || sending) && styles.off]}
             >
