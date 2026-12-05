@@ -321,6 +321,15 @@ ApplicationWindow {
             }
         }
     }
+    // Workspaces (#14 P5): new, close, reopen, next and previous, as the web's.
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: session.newWorkspace() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {
+        const open = JSON.parse(session.workspaces || "[]").find((each) => each.active)
+        if (open) session.closeWorkspace(open.id)
+    } }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("reopenTab").hotkey); enabled: root.paired; onActivated: session.reopenWorkspace() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("nextTab").hotkey); enabled: root.paired; onActivated: session.stepWorkspace(1) }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("previousTab").hotkey); enabled: root.paired; onActivated: session.stepWorkspace(-1) }
     // Ctrl+Shift+D: the Dashboard, as the web app's full-page sheet.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("dashboard").hotkey)
@@ -1060,15 +1069,27 @@ ApplicationWindow {
             }
         }
 
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            Layout.rightMargin: 8
+            spacing: 6
+        // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one.
+        WorkspaceStrip {
+            Layout.fillWidth: true
+            visible: count > 1
+            appSession: session
+            chats: root.chats
+            openTitle: root.openTitle
+        }
         // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
         // own (`PaneExtra`). The layout is the window session's (`session.panes`), kept on this computer.
         Item {
             id: paneArea
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            Layout.rightMargin: 8
             readonly property var layoutView: {
                 try { return JSON.parse(session.panes || "null") } catch (error) { return null }
             }
@@ -1183,6 +1204,7 @@ ApplicationWindow {
                     onPanelWanted: (name) => root.panel = name
                 }
             }
+        }
         }
 
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.

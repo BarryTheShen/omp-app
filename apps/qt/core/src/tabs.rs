@@ -104,6 +104,12 @@ impl WorkspaceTabs {
         if tabs.is_empty() {
             return Self::initial();
         }
+        // New workspaces after a restore take ids past the kept ones.
+        for tab in &tabs {
+            if let Some(n) = tab.id.strip_prefix("workspace-").and_then(|n| n.parse::<u64>().ok()) {
+                NEXT_TAB.fetch_max(n + 1, Ordering::Relaxed);
+            }
+        }
         let active = value
             .get("active")
             .and_then(serde_json::Value::as_str)
@@ -340,6 +346,16 @@ impl WorkspaceTabs {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_workspace_after_a_restore_takes_a_fresh_id() {
+        let kept = r#"{"tabs":[{"id":"workspace-40","title":null,"layout":null}],"active":"workspace-40"}"#;
+        let tabs = WorkspaceTabs::load(kept);
+        let added = tabs.insert(WorkspaceTab::blank(), "workspace-40", true);
+        assert_eq!(added.tabs.len(), 2);
+        assert_ne!(added.tabs[1].id, "workspace-40");
+        assert_eq!(added.active, added.tabs[1].id);
+    }
+
     use super::*;
     fn three() -> WorkspaceTabs {
         WorkspaceTabs {

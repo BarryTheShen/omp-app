@@ -67,6 +67,7 @@ export const BINDINGS = [
 const AVAILABLE = [
     "newChat", "chatList", "sidePanel", "newWindow", "palette", "shortcuts", "settings", "dashboard", "zoomIn", "zoomOut", "zoomReset",
     "splitRight", "splitDown", "focusPane", "cyclePane", "resizePane", "equalize", "swapPane", "closePane",
+    "newTab", "closeTab", "reopenTab", "nextTab", "previousTab",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "voice", "retry", "takeBack",

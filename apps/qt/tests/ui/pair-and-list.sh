@@ -1136,6 +1136,13 @@ dbus-run-session -- bash -c '
   shot 48k-voice
   xdotool key Escape
   sleep 1
+  # Workspaces (#14 P5): Ctrl+T opens a new one (the strip shows both), Ctrl+W closes it again.
+  xdotool key ctrl+t
+  sleep 4
+  shot 48l-two-workspaces
+  xdotool key ctrl+w
+  sleep 3
+  shot 48m-workspace-closed
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   # The Browser panel (#19, the rail button under Ports): the server has no browser running here, so it says so.

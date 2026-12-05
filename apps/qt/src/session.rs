@@ -151,6 +151,8 @@ pub mod qobject {
         /// The window's panes (#14) as QML draws them: `{focused, panes: [{id, x, y, width, height, threadId,
         /// sessionFile}]}` on a unit square, in reading order (`omp_core::panes`).
         #[qproperty(QString, panes)]
+        /// The window's workspaces (#14 P5) for the tab strip: `[{id, active, firstThreadId}]`.
+        #[qproperty(QString, workspaces)]
         /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
         /// not be read.
         #[qproperty(QString, machines)]
@@ -1047,6 +1049,22 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "swapPane"]
         fn swap_pane(self: Pin<&mut Session>);
+        /// Workspaces (#14 P5): a new blank one after the active one, close (the web's rules), go to, step, reopen.
+        #[qinvokable]
+        #[cxx_name = "newWorkspace"]
+        fn new_workspace(self: Pin<&mut Session>);
+        #[qinvokable]
+        #[cxx_name = "closeWorkspace"]
+        fn close_workspace(self: Pin<&mut Session>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "activateWorkspace"]
+        fn activate_workspace(self: Pin<&mut Session>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "stepWorkspace"]
+        fn step_workspace(self: Pin<&mut Session>, step: i32);
+        #[qinvokable]
+        #[cxx_name = "reopenWorkspace"]
+        fn reopen_workspace(self: Pin<&mut Session>);
         /// The chat a pane shows (empty thread id for none).
         #[qinvokable]
         #[cxx_name = "setPaneChat"]
@@ -1361,8 +1379,8 @@ struct Shared {
     window_active: AtomicBool,
     /// A pane's session (#14): it follows its chat only; the window's first session follows the rest.
     pane_only: AtomicBool,
-    /// The window's panes (#14).
-    layout: Mutex<omp_core::panes::Layout>,
+    /// The window's workspaces, each with its panes (#14).
+    tabs: Mutex<omp_core::tabs::WorkspaceTabs>,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1458,6 +1476,7 @@ pub struct SessionRust {
     access_tray: QString,
     inbox: QString,
     panes: QString,
+    workspaces: QString,
     machines: QString,
     machines_problem: QString,
     look: QString,
@@ -4503,23 +4522,79 @@ impl qobject::Session {
         });
     }
 
-    // Panes (#14).
-    fn change_panes(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::panes::Layout) -> omp_core::panes::Layout) {
+    // Panes (#14): the active workspace's layout, changed and kept with the workspaces, both published.
+    fn change_panes(self: Pin<&mut Self>, change: impl FnOnce(&omp_core::panes::Layout) -> omp_core::panes::Layout) {
+        self.change_workspaces(|tabs| {
+            let active = tabs.active.clone();
+            let layout = active_layout(tabs);
+            tabs.save_layout(&active, change(&layout))
+        });
+    }
+
+    fn change_workspaces(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::tabs::WorkspaceTabs) -> omp_core::tabs::WorkspaceTabs) {
         let shared = self.handles().0;
-        let view = {
-            let mut layout = shared.layout.lock().unwrap();
-            *layout = change(&layout);
-            if let Some(path) = omp_core::kept::state_file(PANES_FILE) {
-                omp_core::kept::write(&path, &serde_json::from_str(&layout.to_json()).unwrap_or(Value::Null));
+        let (panes, strip) = {
+            let mut tabs = shared.tabs.lock().unwrap();
+            *tabs = change(&tabs);
+            // A workspace without its own layout yet gets one now, so its pane ids stay.
+            let active = tabs.active.clone();
+            if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
+                *tabs = tabs.save_layout(&active, omp_core::panes::Layout::blank());
             }
-            layout.view().to_string()
+            if let Some(path) = omp_core::kept::state_file(PANES_FILE) {
+                omp_core::kept::write(&path, &serde_json::from_str(&tabs.to_json()).unwrap_or(Value::Null));
+            }
+            let strip: Vec<Value> = tabs
+                .tabs
+                .iter()
+                .map(|tab| {
+                    let first = tab.layout.as_ref().and_then(|layout| {
+                        layout.panes().first().and_then(|id| layout.chat_of(id)).map(|chat| chat.thread_id)
+                    });
+                    json!({ "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first })
+                })
+                .collect();
+            (active_layout(&tabs).view().to_string(), Value::Array(strip).to_string())
         };
-        self.as_mut().set_panes(QString::from(view.as_str()));
+        self.as_mut().set_workspaces(QString::from(strip.as_str()));
+        self.as_mut().set_panes(QString::from(panes.as_str()));
+    }
+
+    pub fn new_workspace(self: Pin<&mut Self>) {
+        self.change_workspaces(|tabs| {
+            let active = tabs.active.clone();
+            tabs.insert(omp_core::tabs::WorkspaceTab::blank(), &active, true)
+        });
+    }
+
+    pub fn close_workspace(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.change_workspaces(|tabs| tabs.close(&id, None));
+    }
+
+    pub fn activate_workspace(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.change_workspaces(|tabs| tabs.activate(&id));
+    }
+
+    pub fn step_workspace(self: Pin<&mut Self>, step: i32) {
+        self.change_workspaces(|tabs| tabs.step(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn reopen_workspace(self: Pin<&mut Self>) {
+        self.change_workspaces(omp_core::tabs::WorkspaceTabs::reopen);
     }
 
     pub fn restore_panes(self: Pin<&mut Self>) {
         let kept = omp_core::kept::state_file(PANES_FILE).map(|path| omp_core::kept::read(&path).to_string());
-        self.change_panes(|_| omp_core::panes::Layout::from_json(kept.as_deref().unwrap_or("")));
+        self.change_workspaces(|_| {
+            let mut tabs = omp_core::tabs::WorkspaceTabs::load(kept.as_deref().unwrap_or(""));
+            // Through `Layout::from_json`, so new panes take ids past the kept ones.
+            for tab in &mut tabs.tabs {
+                tab.layout = tab.layout.as_ref().map(|layout| omp_core::panes::Layout::from_json(&layout.to_json()));
+            }
+            tabs
+        });
     }
 
     pub fn split_pane(self: Pin<&mut Self>, direction: &QString) {
@@ -5457,6 +5532,15 @@ async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
 
 /// Where the window's panes are kept (#14).
 const PANES_FILE: &str = "panes.json";
+
+/// The active workspace's layout (a blank one when it has none yet).
+fn active_layout(tabs: &omp_core::tabs::WorkspaceTabs) -> omp_core::panes::Layout {
+    tabs.tabs
+        .iter()
+        .find(|tab| tab.id == tabs.active)
+        .and_then(|tab| tab.layout.clone())
+        .unwrap_or_default()
+}
 
 /// A pane direction as QML names it.
 fn pane_direction(name: &str) -> Option<omp_core::panes::Direction> {
