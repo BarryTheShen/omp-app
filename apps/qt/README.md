@@ -129,7 +129,11 @@ The version given is the package's; the app compares it with a newer release's t
   **Delete**), **New role…**, and **Project** / **Global** where omp keeps roles per project. **Models**: Recent, All
   models and each provider (those not signed in sign in from here), by kind and search, and a picked model's role
   chips, which give it the role or clear it (`ModelsDialog.qml`, `ModelBrowser.qml`, `qml/hub.mjs`, held to the web's
-  `hub.ts` by `tools/hub.test.ts`).
+  `hub.ts` by `tools/hub.test.ts`). The Web search role shows omp's search engines instead (also from **Search
+  engines…** under sign-in in Settings → Providers): the order a search tries them in, each engine by standing with
+  where its key comes from, and, opened, its key (masked, saved in omp's store through the chat), its sign-in, a test
+  search and its place in the order (`SearchEngines.qml`, `SearchEngineRow.qml`, `qml/search.mjs`, held to the web's
+  `search.ts` by `tools/search.test.ts`).
 - **The app's log:** every message of Qt and QML goes to `~/.local/state/omp-desktop/app.log` as well as stderr
   (`cpp/applog.cpp`, set first thing in `main`; the file before it kept as `app.log.1` from 1 MiB). Each new QML or
   JavaScript error goes to the server's log within seconds, once a run (`reportClientError`), and **Send the app's

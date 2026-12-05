@@ -28,6 +28,7 @@ export const ICONS = [
   "ellipsis",
   "external-link",
   "eye",
+  "eye-off",
   "file",
   "file-text",
   "folder",

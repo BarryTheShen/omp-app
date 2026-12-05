@@ -1026,6 +1026,20 @@ dbus-run-session -- bash -c '
   shot 46b-model-menu
   xdotool key Escape
   sleep 1
+  # Search engines (12b2b): the Providers tab line under sign-in opens the Models dialog at Web search, its engines.
+  xdotool key ctrl+comma
+  sleep 2
+  xdotool mousemove 164 393 click 1
+  sleep 2
+  shot 47a-search-keys-line
+  xdotool mousemove 1000 321 click 1
+  sleep 4
+  shot 47b-search-engines
+  xdotool mousemove 600 470 click 1
+  sleep 1
+  shot 47c-engine-open
+  xdotool key Escape
+  sleep 1
   xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity

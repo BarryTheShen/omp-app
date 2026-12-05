@@ -49,7 +49,7 @@ Popup {
             out.push({ kind: "head", tab: tab, index: Math.max(0, index) })
             // The Providers tab opens with sign-in and omp's saved secrets, the Tools tab with omp's MCP servers,
             // before omp's settings (the web's).
-            if (tab.id === "providers") out.push({ kind: "signIn" }, { kind: "secrets" })
+            if (tab.id === "providers") out.push({ kind: "signIn" }, { kind: "searchKeys" }, { kind: "secrets" })
             if (tab.id === "tools") out.push({ kind: "mcp" })
             if (tab.id === "model") out.push({ kind: "roles" })
             for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
@@ -251,7 +251,8 @@ Popup {
                                            : modelData.kind === "signIn" ? signInLine
                                            : modelData.kind === "secrets" ? secretsLine
                                            : modelData.kind === "mcp" ? mcpLine
-                                           : modelData.kind === "roles" ? rolesLine : rowLine
+                                           : modelData.kind === "roles" ? rolesLine
+                                           : modelData.kind === "searchKeys" ? searchKeysLine : rowLine
                             Component {
                                 id: signInLine
                                 SignInSection {}
@@ -267,6 +268,46 @@ Popup {
                             }
                             // The Model tab's first part: which model each of omp's roles uses is set in omp's model
                             // panel (Alt+M), not in the rows below.
+                            // Under sign-in: the web search engines' keys, which the Models dialog has at Web search
+                            // (omp has no sign-in for most of them).
+                            Component {
+                                id: searchKeysLine
+                                ColumnLayout {
+                                    spacing: 6
+                                    Accessible.role: Accessible.Grouping
+                                    Accessible.name: "Web search keys"
+                                    Label {
+                                        Layout.topMargin: 16
+                                        text: "Web search keys"
+                                        color: Theme.t3
+                                        font.pixelSize: Theme.small
+                                        font.weight: Font.Medium
+                                        Accessible.role: Accessible.Heading
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: session.chatId === ""
+                                                  ? "Open a chat to set search engine keys: omp keeps them through a chat."
+                                                  : "Keys for omp's web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and the others), a test search for each, and the order omp tries them in."
+                                            color: Theme.t2
+                                            font.pixelSize: Theme.body
+                                            wrapMode: Text.Wrap
+                                        }
+                                        SettingRow.Plain {
+                                            outlined: true
+                                            enabled: session.chatId !== ""
+                                            text: "Search engines…"
+                                            onClicked: {
+                                                sheet.close()
+                                                sheet.hubWanted("web")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Component {
                                 id: rolesLine
                                 ColumnLayout {

@@ -63,6 +63,8 @@ Popup {
         : hub.models.find((each) => keyOf(each) === keyOf(pickedRole.model))
     readonly property string roleEntryKey: roleEntry === undefined ? "" : keyOf(roleEntry)
     onRoleEntryKeyChanged: closeCompaction()
+    // The Web search role shows its engines instead of the usual role page (when the chat's omp lists them).
+    readonly property bool searchShown: searchLoader.item !== null && !searchLoader.item.generic
     readonly property bool compactConfirming: compactWarning !== null && compactWarning.value === compactText
     readonly property var roleRows: {
         if (hub === null) return []
@@ -685,9 +687,20 @@ Popup {
                 }
                 // The role's fallback chain: the models omp's retry falls back to, in order, when the role's model fails.
                 // A host older than fallbacks sends none.
+                Loader {
+                    id: searchLoader
+                    active: hubDialog.opened && hubDialog.pickedRole !== undefined && hubDialog.pickedRole.role === "web"
+                    visible: hubDialog.searchShown || (item !== null && item.listed === null)
+                    Layout.fillWidth: true
+                    Layout.fillHeight: hubDialog.searchShown
+                    sourceComponent: SearchEngines {
+                        owner: hubDialog
+                        role: hubDialog.pickedRole
+                    }
+                }
                 Rectangle {
                     id: fallbackBox
-                    visible: hubDialog.listedRole !== undefined && hubDialog.listedRole.fallbacks !== undefined
+                    visible: hubDialog.listedRole !== undefined && hubDialog.listedRole.fallbacks !== undefined && !hubDialog.searchShown
                     Layout.fillWidth: true
                     implicitHeight: fallbackColumn.implicitHeight + 16
                     radius: Theme.radius(6)
@@ -785,6 +798,7 @@ Popup {
                 }
                 SettingRow.Field {
                     id: searchField
+                    visible: !hubDialog.searchShown
                     Layout.fillWidth: true
                     placeholderText: "Search models"
                     text: hubDialog.query
@@ -793,13 +807,14 @@ Popup {
                     Keys.onDownPressed: modelsList.forceActiveFocus()
                 }
                 Label {
-                    visible: hubDialog.models.length === 0
+                    visible: hubDialog.models.length === 0 && !hubDialog.searchShown
                     text: hubDialog.query === "" ? "No model can take this role." : "No model matches."
                     color: Theme.t3
                     font.pixelSize: Theme.px(13)
                 }
                 ListView {
                     id: modelsList
+                    visible: !hubDialog.searchShown
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
