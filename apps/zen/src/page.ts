@@ -242,6 +242,160 @@ export function refuseApp(blocked: readonly string[]): void {
     throw new Error("omp app's own pages are off limits to this panel.");
 }
 
+export interface TranscriptReading {
+  readonly title: string;
+  readonly url: string;
+  /** The video's length and where it is, in seconds; null without a video. */
+  readonly duration: number | null;
+  readonly at: number | null;
+  /** Where the lines came from ("YouTube's transcript", "the video's English track"); empty when none was found. */
+  readonly source: string;
+  /** `[m:ss] words`, one line each, in the range asked for. */
+  readonly lines: readonly string[];
+  /** All the lines the transcript has, and whether more were in the range than `maxChars` took. */
+  readonly total: number;
+  readonly truncated: boolean;
+}
+
+/**
+ * The transcript of the video on the page, with times: YouTube's own (its Show transcript panel, opened for the reading
+ * and shut again if it was shut), else the video's caption track (loaded hidden for the reading when it is off). Only
+ * the lines from `from` to `to` seconds (either left out: the start or the end), at most `maxChars` of them.
+ */
+export async function videoTranscript(
+  blocked: readonly string[],
+  from: number | null,
+  to: number | null,
+  maxChars: number,
+): Promise<TranscriptReading> {
+  if (
+    blocked.includes(location.origin) ||
+    document.querySelector("[data-app-root], [data-omp-app]") !== null
+  )
+    throw new Error("omp app's own pages are off limits to this panel.");
+  const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+  const clock = (seconds: number): string => {
+    const whole = Math.max(0, Math.floor(seconds));
+    const [hours, minutes, rest] = [
+      Math.floor(whole / 3600),
+      Math.floor((whole % 3600) / 60),
+      whole % 60,
+    ];
+    const two = (value: number): string => String(value).padStart(2, "0");
+    return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+  };
+  const video =
+    Array.from(document.querySelectorAll("video"))
+      .filter((each) => Number.isFinite(each.duration) && each.duration > 0)
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] ?? null;
+  let cues: { at: number; text: string }[] = [];
+  let source = "";
+
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    // Its panel's lines, in the look YouTube shows now and the one before it.
+    const segments = (): { at: number; text: string }[] =>
+      [
+        ...Array.from(document.querySelectorAll("transcript-segment-view-model")).map((segment) => [
+          segment.querySelector(".ytwTranscriptSegmentViewModelTimestamp")?.textContent ?? "",
+          segment.querySelector(".ytAttributedStringHost")?.textContent ?? "",
+        ]),
+        ...Array.from(document.querySelectorAll("ytd-transcript-segment-renderer")).map(
+          (segment) => [
+            segment.querySelector(".segment-timestamp")?.textContent ?? "",
+            segment.querySelector(".segment-text")?.textContent ?? "",
+          ],
+        ),
+      ].flatMap(([stamp = "", text = ""]) =>
+        /^\d+(:\d+)+$/.test(stamp.trim()) && text.trim() !== ""
+          ? [
+              {
+                at: stamp
+                  .trim()
+                  .split(":")
+                  .reduce((sum, part) => sum * 60 + Number(part), 0),
+                text: text.replace(/\s+/g, " ").trim(),
+              },
+            ]
+          : [],
+      );
+    cues = segments();
+    if (cues.length === 0) {
+      const show = Array.from(document.querySelectorAll("button")).find((button) =>
+        /^show transcript$/i.test(
+          (button.getAttribute("aria-label") ?? button.textContent ?? "").trim(),
+        ),
+      );
+      if (show !== undefined) {
+        show.click();
+        for (let waited = 0; waited < 10_000 && cues.length === 0; waited += 250) {
+          await pause(250);
+          cues = segments();
+        }
+        // Shut again, as it was: the panel's own close button.
+        const panel = document
+          .querySelector("transcript-segment-view-model, ytd-transcript-segment-renderer")
+          ?.closest("ytd-engagement-panel-section-list-renderer");
+        const close = panel?.querySelector<HTMLElement>('button[aria-label^="Close" i]');
+        close?.click();
+      }
+    }
+    if (cues.length > 0) source = "YouTube's transcript";
+  }
+
+  // The playing video's tracks, or those of a video still loading.
+  const captioned =
+    video ??
+    Array.from(document.querySelectorAll("video")).find((each) => each.textTracks.length > 0) ??
+    null;
+  if (cues.length === 0 && captioned !== null) {
+    const tracks = Array.from(captioned.textTracks).filter(
+      (track) => track.kind === "subtitles" || track.kind === "captions",
+    );
+    const track = tracks.find((each) => each.mode === "showing") ?? tracks[0];
+    if (track !== undefined) {
+      const was = track.mode;
+      if (was === "disabled") track.mode = "hidden";
+      for (let waited = 0; waited < 3_000 && (track.cues?.length ?? 0) === 0; waited += 150)
+        await pause(150);
+      cues = Array.from(track.cues ?? []).map((cue) => ({
+        at: cue.startTime,
+        text: ((cue as VTTCue).text ?? "")
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      }));
+      if (was === "disabled") track.mode = "disabled";
+      if (cues.length > 0)
+        source = `the video's ${track.label || track.language || "caption"} track`;
+    }
+  }
+
+  const lines: string[] = [];
+  let length = 0;
+  let truncated = false;
+  for (const cue of cues) {
+    if ((from !== null && cue.at < from) || (to !== null && cue.at > to) || cue.text === "")
+      continue;
+    const line = `[${clock(cue.at)}] ${cue.text}`;
+    if (length + line.length > maxChars) {
+      truncated = true;
+      break;
+    }
+    lines.push(line);
+    length += line.length + 1;
+  }
+  return {
+    title: document.title.slice(0, 2_000),
+    url: location.href.slice(0, 2_000),
+    duration: video === null ? null : video.duration,
+    at: video === null ? null : video.currentTime,
+    source,
+    lines,
+    total: cues.length,
+    truncated,
+  };
+}
+
 /**
  * Tells the panel what the person sees of the page, until the page is left: run once in the bound tab after each load.
  * Firefox gives the function its extension's `browser` in the page's content-script world. It sends the text on screen
@@ -354,6 +508,46 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
       .trim()
       .slice(0, maxChars);
   };
+  const clock = (seconds: number): string => {
+    const whole = Math.max(0, Math.floor(seconds));
+    const [hours, minutes, rest] = [
+      Math.floor(whole / 3600),
+      Math.floor((whole % 3600) / 60),
+      whole % 60,
+    ];
+    const two = (value: number): string => String(value).padStart(2, "0");
+    return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+  };
+  /** The largest playable video on screen: where it is, whether it plays, and its captions now (when they show). */
+  const shownVideo = (): HTMLVideoElement | null =>
+    Array.from(document.querySelectorAll("video"))
+      .filter(
+        (each) =>
+          Number.isFinite(each.duration) && each.duration > 0 && onScreen(each.getClientRects()),
+      )
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] ?? null;
+  const videoLine = (): string => {
+    const video = shownVideo();
+    if (video === null) return "";
+    let captions = Array.from(document.querySelectorAll(".ytp-caption-segment"))
+      .map((segment) => segment.textContent ?? "")
+      .join(" ");
+    if (captions.trim() === "")
+      for (const track of Array.from(video.textTracks))
+        if (track.mode !== "disabled")
+          for (const cue of Array.from(track.activeCues ?? []))
+            captions += ` ${(cue as VTTCue).text ?? ""}`;
+    captions = captions
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 400);
+    return [
+      `Video: ${clock(video.currentTime)} of ${clock(video.duration)}, ${video.paused ? "paused" : "playing"}.`,
+      captions === "" ? "" : ` Captions now: ${captions}`,
+      " Its transcript, with times: the video_transcript tool.",
+    ].join("");
+  };
   const send = (): void => {
     if (appPage()) return;
     const selected =
@@ -366,6 +560,7 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
       .sendMessage({
         type: "omp-app-view",
         visible,
+        video: videoLine(),
         ...(selected === null ? {} : { selection: selected }),
       })
       .catch(() => undefined);
@@ -380,5 +575,12 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
   document.addEventListener("selectionchange", () => {
     if (Date.now() - lastTrusted <= 1_000) soon();
   });
+  // A video's events do not bubble: heard on the way down. While one plays, where it is goes again every 5 seconds.
+  for (const type of ["play", "pause", "seeked", "loadedmetadata"])
+    document.addEventListener(type, soon, true);
+  setInterval(() => {
+    const video = shownVideo();
+    if (video !== null && !video.paused) soon();
+  }, 5_000);
   send();
 }

@@ -7,6 +7,7 @@ import {
   refuseApp,
   scrollPage,
   typeInto,
+  videoTranscript,
   watchView,
 } from "../../zen/src/page";
 import { OFF_LIMITS } from "../../zen/src/tools";
@@ -26,6 +27,31 @@ function inPage<A extends unknown[], R>(
 /** The test page's own address, and omp app's origins as the panel passes them (another site). */
 const SHOP = "https://shop.example";
 const APP = ["https://omp.example.com"];
+
+/**
+ * A YouTube watch page as far as its transcript goes, in the elements YouTube draws now: Show transcript opens a panel
+ * (a moment later) of segments, each its time, the time for screen readers, and its words, with a Close button.
+ */
+const YOUTUBE_PAGE = `<!doctype html>
+<title>A talk - YouTube</title>
+<button aria-label="Show transcript" onclick="openTranscript()">Show transcript</button>
+<script>
+  function openTranscript() {
+    window.opened = (window.opened ?? 0) + 1;
+    setTimeout(() => {
+      const panel = document.createElement("ytd-engagement-panel-section-list-renderer");
+      panel.innerHTML =
+        '<button aria-label="Close" onclick="window.shut = (window.shut ?? 0) + 1; this.parentElement.remove()">x</button>' +
+        [["0:04", "4 seconds", "This is a 3."], ["0:14", "14 seconds", "And I want you to take a moment."], ["1:02:03", "1 hour, 2 minutes, 3 seconds", "The end."]]
+          .map(([time, label, words]) =>
+            '<transcript-segment-view-model><div class="ytwTranscriptSegmentViewModelTimestamp">' + time +
+            '</div><div class="ytwTranscriptSegmentViewModelTimestampA11yLabel">' + label +
+            '</div><span class="ytAttributedStringHost">' + words + "</span></transcript-segment-view-model>")
+          .join("");
+      document.body.append(panel);
+    }, 400);
+  }
+</script>`;
 
 const TEST_PAGE = `<!doctype html>
 <title>Test shop</title>
@@ -197,7 +223,7 @@ test.describe("the Zen extension's page functions", () => {
   });
 
   /** What the view watcher sends, kept in the page in place of the extension's `browser`. */
-  type Sent = { type: string; visible: string; selection?: string };
+  type Sent = { type: string; visible: string; video: string; selection?: string };
   async function listen(page: Page): Promise<() => Promise<Sent[]>> {
     await page.evaluate(() => {
       const heard: unknown[] = [];
@@ -277,5 +303,86 @@ test.describe("the Zen extension's page functions", () => {
       .poll(async () => (await heard()).at(-1)?.visible ?? "", { timeout: 10_000 })
       .toMatch(/^On screen now, 100% down the page:\n(.|\n)*The end$/);
     expect((await heard()).at(-1)?.visible).not.toContain("Winter boots");
+  });
+
+  test("video_transcript reads YouTube's own transcript panel, opening it for the reading and shutting it again", async ({
+    page,
+  }) => {
+    await page.route("https://www.youtube.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: YOUTUBE_PAGE }),
+    );
+    await page.goto("https://www.youtube.com/watch?v=abc");
+    const reading = await inPage(page, videoTranscript, APP, 10, null, 10_000);
+    expect(reading).toMatchObject({
+      title: "A talk - YouTube",
+      duration: null,
+      source: "YouTube's transcript",
+      lines: ["[0:14] And I want you to take a moment.", "[1:02:03] The end."],
+      total: 3,
+      truncated: false,
+    });
+    expect(
+      await page.evaluate(() => {
+        const marks = window as unknown as { opened?: number; shut?: number };
+        return [marks.opened, marks.shut];
+      }),
+    ).toEqual([1, 1]);
+  });
+
+  test("a video's caption track gives its transcript, also while it is off, and the view says where the video is", async ({
+    page,
+  }) => {
+    // A 3-second sound in a video element (silence, as a WAV), with an English caption track that is off.
+    await page.evaluate(async () => {
+      const [seconds, rate] = [3, 8_000];
+      const bytes = new Uint8Array(44 + seconds * rate).fill(128, 44);
+      const view = new DataView(bytes.buffer);
+      const ascii = (at: number, words: string): void => {
+        for (let index = 0; index < words.length; index++)
+          bytes[at + index] = words.charCodeAt(index);
+      };
+      ascii(0, "RIFF");
+      view.setUint32(4, 36 + seconds * rate, true);
+      ascii(8, "WAVEfmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true);
+      view.setUint32(28, rate, true);
+      view.setUint16(32, 1, true);
+      view.setUint16(34, 8, true);
+      ascii(36, "data");
+      view.setUint32(40, seconds * rate, true);
+      const video = document.createElement("video");
+      video.style.cssText = "display: block; width: 320px; height: 180px";
+      document.body.prepend(video);
+      const track = video.addTextTrack("captions", "English", "en");
+      track.addCue(new VTTCue(0, 1, "Hello there."));
+      track.addCue(new VTTCue(1.5, 2.5, "General <b>Kenobi</b>."));
+      track.mode = "disabled";
+      video.src = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+      await new Promise((done) => video.addEventListener("loadedmetadata", done, { once: true }));
+    });
+    const reading = await inPage(page, videoTranscript, APP, null, null, 10_000);
+    expect(reading).toMatchObject({
+      duration: 3,
+      at: 0,
+      source: "the video's English track",
+      lines: ["[0:00] Hello there.", "[0:01] General Kenobi."],
+      total: 2,
+      truncated: false,
+    });
+    expect((await inPage(page, videoTranscript, APP, 1, null, 10_000)).lines).toEqual([
+      "[0:01] General Kenobi.",
+    ]);
+    // The track is off again, as it was.
+    expect(await page.evaluate(() => document.querySelector("video")?.textTracks[0]?.mode)).toBe(
+      "disabled",
+    );
+    const heard = await listen(page);
+    await inPage(page, watchView, APP, 6_000);
+    await expect
+      .poll(async () => (await heard())[0]?.video)
+      .toBe("Video: 0:00 of 0:03, paused. Its transcript, with times: the video_transcript tool.");
   });
 });

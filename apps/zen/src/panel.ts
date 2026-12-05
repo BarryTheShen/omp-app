@@ -135,23 +135,39 @@ function bareAddress(url: string): string {
 const VISIBLE_MAX = 6_000;
 
 /**
- * What a tab shows on screen, as `watchView` last said, or why it says nothing: `unreadable` when the panel cannot run
- * in the tab (the browser's own pages, its PDF viewer), with the browser's words.
+ * What a tab shows on screen, as `watchView` last said (its text, and the line on a video it shows), or why it says
+ * nothing: `unreadable` when the panel cannot run in the tab (the browser's own pages, its PDF viewer), with the
+ * browser's words.
  */
-type View = { readonly visible: string } | { readonly unreadable: string };
+type View = { readonly visible: string; readonly video: string } | { readonly unreadable: string };
 
-/** The context's text for a view: the words on screen, or what the chat can do instead, so a message is never silent. */
-function viewText(view: View | undefined): string | undefined {
+/**
+ * The context's text for a view: the video's line, then the words on screen, or what the chat can do instead, so a
+ * message is never silent. Words the last message already carried go as one line (`sent`): nothing is held back, the
+ * page is a read_page away, but the same screen is not pasted into every message.
+ */
+function viewText(view: View | undefined, sent: string | undefined): string | undefined {
   if (view === undefined) return undefined;
   if ("unreadable" in view)
     return `The panel cannot read this page (${view.unreadable}). Its screenshot tool sees what is on screen.`;
-  return view.visible !== ""
-    ? view.visible
-    : "No text shows on screen here (a picture, a canvas, a PDF or a video). The screenshot tool sees it; read_page reads the whole page.";
+  const words =
+    view.visible === ""
+      ? view.video === ""
+        ? "No text shows on screen here (a picture, a canvas, a PDF or a video). The screenshot tool sees it; read_page reads the whole page."
+        : ""
+      : view.visible === sent
+        ? "Same text on screen as the last message carried; read_page reads the whole page."
+        : view.visible;
+  return [view.video, words].filter((part) => part !== "").join("\n");
 }
 
 /** What the tab shows, as the chat's messages carry it. */
-function contextOf(tab: browser.tabs.Tab, selection: string, view: View | undefined): HostContext {
+function contextOf(
+  tab: browser.tabs.Tab,
+  selection: string,
+  view: View | undefined,
+  sent: string | undefined,
+): HostContext {
   let fallback = "Untitled page";
   try {
     if (tab.url !== undefined) fallback = new URL(tab.url).hostname || fallback;
@@ -159,13 +175,13 @@ function contextOf(tab: browser.tabs.Tab, selection: string, view: View | undefi
     // Not an address: the fallback stays.
   }
   const title = (tab.title ?? "").trim().slice(0, 300) || fallback;
-  const text = viewText(view);
+  const text = viewText(view, sent);
   return {
     kind: "page",
     title,
     ...(tab.url === undefined ? {} : { uri: bareAddress(tab.url).slice(0, 2_000) }),
     ...(selection === "" ? {} : { selection: selection.slice(0, 8_000) }),
-    ...(text === undefined ? {} : { text: text.slice(0, 8_000) }),
+    ...(text === undefined || text === "" ? {} : { text: text.slice(0, 8_000) }),
   };
 }
 
@@ -190,14 +206,35 @@ async function showChat(app: string, windowId: number): Promise<void> {
       void browser.storage.session.set({ [ownedKey(windowId)]: [...owned] });
     },
   };
-  /** What each tab of the window has selected, by the person's own pointer or keys, and shows on screen (`watchView`). */
+  /**
+   * What each tab of the window has selected, by the person's own pointer or keys, and shows on screen (`watchView`),
+   * and the words on screen the last message from it carried (`sentWords`).
+   */
   const selections = new Map<number, string>();
   const views = new Map<number, View>();
+  const sentWords = new Map<number, string>();
   let front: browser.tabs.Tab | undefined;
-  const contextNow = (): HostContext | null =>
-    front === undefined
-      ? null
-      : contextOf(front, selections.get(front.id ?? -1) ?? "", views.get(front.id ?? -1));
+  const contextNow = (): HostContext | null => {
+    if (front === undefined) return null;
+    const id = front.id ?? -1;
+    return contextOf(front, selections.get(id) ?? "", views.get(id), sentWords.get(id));
+  };
+  /** The screen's words the context given to the panel last carried in full, and from which tab. */
+  let carried: { readonly id: number; readonly words: string } | null = null;
+  /** Gives the panel the context now, noting the words it carries in full (for `sentWords` once a message goes). */
+  const give = (): void => {
+    const id = front?.id;
+    const view = id === undefined ? undefined : views.get(id);
+    carried =
+      id !== undefined &&
+      view !== undefined &&
+      !("unreadable" in view) &&
+      view.visible !== "" &&
+      view.visible !== sentWords.get(id)
+        ? { id, words: view.visible }
+        : null;
+    panel.setContext(contextNow());
+  };
 
   [front] = await browser.tabs.query({ active: true, windowId });
   follower.front(front?.id ?? null);
@@ -219,7 +256,13 @@ async function showChat(app: string, windowId: number): Promise<void> {
       note.answered();
       void browser.storage.session.set({ [chatKey(windowId)]: ready.chat });
     },
-    onTurn: (working, sent) => follower.turn(working, sent),
+    onTurn: (working, sent) => {
+      follower.turn(working, sent);
+      // A message went with the screen's words: the next carries them again only once they change.
+      if (!sent || carried === null) return;
+      sentWords.set(carried.id, carried.words);
+      give();
+    },
     onNoAnswer: () => void note.show(),
     // A reply's reference to a passage of a web page (#149): shown in the tab already on that page, else opened.
     onReveal: async (uri) => {
@@ -251,14 +294,14 @@ async function showChat(app: string, windowId: number): Promise<void> {
         const why =
           error instanceof Error && error.message !== "" ? error.message : "the browser refused";
         views.set(tabId, { unreadable: why.slice(0, 200) });
-        if (tabId === front?.id) panel.setContext(contextNow());
+        if (tabId === front?.id) give();
       });
   };
   /** The tab now in front: the chat is pointed at it, as the chip under the box shows. */
   const show = (tab: browser.tabs.Tab): void => {
     front = tab;
     follower.front(tab.id ?? null);
-    panel.setContext(contextNow());
+    give();
   };
   if (front?.id !== undefined) watch(front.id);
 
@@ -280,6 +323,7 @@ async function showChat(app: string, windowId: number): Promise<void> {
     if (change.url !== undefined) {
       selections.delete(updated);
       views.delete(updated);
+      sentWords.delete(updated);
     }
     if (updated !== front?.id) return;
     if (change.status === "complete") watch(updated);
@@ -289,17 +333,26 @@ async function showChat(app: string, windowId: number): Promise<void> {
   browser.tabs.onRemoved.addListener((closed) => {
     selections.delete(closed);
     views.delete(closed);
+    sentWords.delete(closed);
     if (owned.delete(closed))
       void browser.storage.session.set({ [ownedKey(windowId)]: [...owned] });
   });
   browser.runtime.onMessage.addListener((message, sender) => {
     const from = sender.tab;
     if (from?.id === undefined || from.windowId !== windowId) return;
-    const sent = message as { type?: unknown; selection?: unknown; visible?: unknown };
+    const sent = message as {
+      type?: unknown;
+      selection?: unknown;
+      visible?: unknown;
+      video?: unknown;
+    };
     if (sent.type !== "omp-app-view" || typeof sent.visible !== "string") return;
     if (typeof sent.selection === "string") selections.set(from.id, sent.selection.trim());
-    views.set(from.id, { visible: sent.visible.slice(0, VISIBLE_MAX + 100) });
-    if (from.id === front?.id) panel.setContext(contextNow());
+    views.set(from.id, {
+      visible: sent.visible.slice(0, VISIBLE_MAX + 100),
+      video: typeof sent.video === "string" ? sent.video.slice(0, 1_000) : "",
+    });
+    if (from.id === front?.id) give();
   });
   // A switch between the first look and the listeners above was not heard: look once more.
   const [now] = await browser.tabs.query({ active: true, windowId });

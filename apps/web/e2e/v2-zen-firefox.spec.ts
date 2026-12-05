@@ -236,21 +236,46 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         await send(firefox, 'call_tool click {"text":"Add to cart"}');
         await firefox.waitForText("Clicked button “Add to cart”");
 
-        // Each message carries the text the tab shows on screen, how far down it is, math as its source.
+        // Each message carries the text the tab shows on screen, how far down it is, math as its source. A screen that
+        // changed goes in full; the same screen once more goes as one line (the page stays a read_page away).
+        await firefox.frame(null);
+        await firefox.switchToWindow(shopTab);
+        await firefox.run<void>(
+          'document.querySelector("h1").insertAdjacentHTML("afterend", "<p>New arrivals today.</p>"); scrollTo(0, 2);',
+        );
+        await firefox.switchToWindow(panelTab);
+        await intoApp(firefox);
+        // The page says what it shows a moment after the scroll (300 ms).
+        await new Promise((done) => setTimeout(done, 1_500));
         await send(firefox, "count_reply onscreen");
         await expect
           .poll(
             async () => (await sentWith(realApp.agentDir, "count_reply onscreen")).at(-1) ?? "",
-            {
-              timeout: 60_000,
-            },
+            { timeout: 60_000 },
           )
-          .toContain("On screen now, 0% down the page:");
+          .toContain("New arrivals today.");
         const shopSent = (await sentWith(realApp.agentDir, "count_reply onscreen")).at(-1) ?? "";
+        expect(shopSent).toContain("On screen now, 0% down the page:");
         expect(shopSent).toContain("Winter boots, size 44, in stock.");
         expect(shopSent).toContain("Mean size $\\bar{x} = 43.5$ this week.");
         expect(shopSent).not.toContain("x̄ drawn");
         expect(shopSent).not.toContain("Far below the window");
+        await firefox.waitFor(
+          "the reply to it",
+          async () => (/count-\d+ onscreen/.test(await firefox.bodyText()) ? true : null),
+          60_000,
+        );
+        await send(firefox, "count_reply again");
+        await expect
+          .poll(async () => (await sentWith(realApp.agentDir, "count_reply again")).at(-1) ?? "", {
+            timeout: 60_000,
+          })
+          .toContain(
+            "Same text on screen as the last message carried; read_page reads the whole page.",
+          );
+        expect((await sentWith(realApp.agentDir, "count_reply again")).at(-1)).not.toContain(
+          "Winter boots",
+        );
 
         // A page the panel cannot enter (the browser's own): the message says so, and what the chat can do instead.
         await firefox.frame(null);
