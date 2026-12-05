@@ -74,6 +74,35 @@ pub fn keep_preview_height(path: &Path, height: i64) {
 /// The window's kept state: `{zoom: n, widths: {list: px, panel: px, file: px}}`.
 pub const WINDOW: &str = "window.json";
 
+/// The look kept on this computer (`look.json`): whose look the app shows, `global` (every device's, kept by the server)
+/// or `device` (this computer's own), and this computer's own look, kept while the app shows every device's too, so
+/// This device brings it back (the web's `look/sync.ts`).
+pub const LOOK: &str = "look.json";
+
+/// Whose look the app shows: `device` when this computer keeps its own, else `global`.
+pub fn look_scope(path: &Path) -> &'static str {
+    if read(path)["scope"] == "device" { "device" } else { "global" }
+}
+
+/// This computer's own look; none before This device was first chosen.
+pub fn device_look(path: &Path) -> Option<Value> {
+    let look = read(path)["device"].clone();
+    look.is_object().then_some(look)
+}
+
+/// Keeps whose look the app shows, and this computer's own look when one is given (else the one kept stays).
+pub fn keep_look(path: &Path, scope: &str, device: Option<&Value>) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    kept["scope"] = json!(scope);
+    if let Some(look) = device {
+        kept["device"] = look.clone();
+    }
+    write(path, &kept);
+}
+
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
 pub fn zoom(path: &Path) -> Option<f64> {
     read(path)["zoom"].as_f64()
@@ -200,5 +229,22 @@ mod tests {
         assert_eq!((width(&path, "list"), width(&path, "panel")), (None, Some(420.0)));
         assert_eq!(zoom(&path), Some(1.1));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn this_devices_look_is_kept_while_every_devices_shows() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-look-{}", std::process::id()));
+        let path = dir.join(LOOK);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(look_scope(&path), "global");
+        assert_eq!(device_look(&path), None);
+        let own = json!({ "themeMode": "light", "style": "paper" });
+        keep_look(&path, "device", Some(&own));
+        assert_eq!(look_scope(&path), "device");
+        // Every device again: this computer's look is kept for the next This device.
+        keep_look(&path, "global", None);
+        assert_eq!(look_scope(&path), "global");
+        assert_eq!(device_look(&path), Some(own));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

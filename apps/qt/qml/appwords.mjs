@@ -102,3 +102,44 @@ export function seenWords(device, nowMs) {
     ? "Not connected yet"
     : "Last seen " + relTime(Date.parse(device.lastSeenAt), nowMs);
 }
+
+/** What Settings says of Bark (the web's `push/barkWords.ts`). */
+export const BARK_INTRO =
+  "For an iPhone app that cannot get notifications of its own (the omp RN app, signed with a free Apple ID): every notification the app sends also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp RN app. Bark's server and device key are in the Bark app.";
+
+/** The Bark server set, in words. */
+export function barkSetWords(settings) {
+  return (
+    "Notifications also go to " +
+    settings.server +
+    (settings.encrypted ? ", encrypted end to end" : "") +
+    "."
+  );
+}
+
+/** What a test sent to every device and Bark came to. */
+export function barkTestWords(result) {
+  return result.failed === 0
+    ? "Sent to " +
+        (result.sent === 1 ? "1 place" : result.sent + " places") +
+        ": it shows in a moment."
+    : "Sent to " +
+        result.sent +
+        "; " +
+        result.failed +
+        " did not take it. Check Bark's server and device key.";
+}
+
+/** Why a Bark server, device key and encryption key cannot be saved (the contract's `BarkSetArgs`), or null. */
+export function barkProblem(server, deviceKey, encryptionKey) {
+  if (server.length > 400 || !/^https?:\/\/[^\s/]+(\/\S*)?$/.test(server))
+    return "A Bark server is an http or https address.";
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceKey))
+    return "A Bark device key is 8 to 64 letters, digits, '-' or '_'.";
+  if (
+    encryptionKey !== "" &&
+    !/^[\x21-\x7e]{16}$|^[\x21-\x7e]{24}$|^[\x21-\x7e]{32}$/.test(encryptionKey)
+  )
+    return "A Bark encryption key is 16, 24 or 32 characters, as set in the Bark app.";
+  return null;
+}

@@ -124,13 +124,18 @@ The version given is the package's; the app compares it with a newer release's t
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
 - **Settings → App**, the first tab (the web's App page): **omp-app** (the server's release and this app's, a newer
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
-  release**, this app's own update), **omp** (the release the chats run on; where a job updates omp at night, its
-  switch, how often, the install hour on a clock, **Update now** and what the job did), **Search by meaning** (on or
-  off, the embedding service, **Test**, how far the index is), **Devices** (requests to Allow or Deny, the devices
-  paired with Rename and Remove, **Pair a new device** with its code and QR code), **Sharing** and **Debug log** (saved
-  to Downloads) (`AppVersionSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
-  `SharingSection.qml`, `DebugLogSection.qml`; their words in `qml/omp.mjs` and `qml/appwords.mjs`, held to the web's
-  by `tools/omp.test.ts` and `tools/appwords.test.ts`; the QR code from `core/src/qr.rs`).
+  release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
+  kept on this computer; light, dark or the system's; the style; Group tool calls; the themes as cards in their own
+  colours), **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one
+  it is connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where
+  a job updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
+  did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
+  (requests to Allow or Deny, the devices paired with Rename and Remove, **Pair a new device** with its code and QR
+  code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
+  `NotificationsSection.qml`, `ServerSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
+  `SharingSection.qml`, `DebugLogSection.qml`, `KeyList.qml`; their words in `qml/omp.mjs`, `qml/appwords.mjs` and
+  `qml/look.mjs`, held to the web's by `tools/omp.test.ts`, `tools/appwords.test.ts` and `tools/look.test.ts`; the
+  look kept here by `core/src/kept.rs`, the QR code from `core/src/qr.rs`).
 - **Models** (**Alt+M**, **Roles and models…** at the model menu's foot and in Settings → Model, or the palette):
   omp's model panel through the open chat, as the web's. **Roles**: every role (default, slow, smol, …, then the other
   kinds) with its model and thinking level; a picked role's models, its levels and **Clear role** (X), its model's

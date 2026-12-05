@@ -1,5 +1,7 @@
 // Settings → App's words in the Qt app (`qml/appwords.mjs`), as the web's `SearchSection.tsx` says them.
 import { describe, expect, test } from "bun:test";
+import { BarkSetArgs } from "../../../packages/contracts/src/ports/A0/push";
+import * as bark from "../../ui/src/push/barkWords";
 import * as qt from "../qml/appwords.mjs";
 
 const status = (patch: object) => ({
@@ -81,5 +83,44 @@ describe("the devices' words", () => {
       "https://omp.example.com/#pair=ABCD1234",
     );
     expect(qt.DEVICE_KIND_WORDS["desktop-window"]).toBe("desktop window");
+  });
+});
+
+describe("Bark's words and what it takes", () => {
+  test("the words, as the web's barkWords.ts", () => {
+    expect(qt.BARK_INTRO).toBe(bark.BARK_INTRO);
+    for (const settings of [
+      { server: "https://api.day.app", encrypted: false, since: "x" },
+      { server: "https://b.example", encrypted: true, since: "x" },
+    ])
+      expect(qt.barkSetWords(settings)).toBe(bark.barkSetWords(settings));
+    for (const result of [
+      { sent: 1, failed: 0 },
+      { sent: 3, failed: 0 },
+      { sent: 2, failed: 1 },
+    ])
+      expect(qt.barkTestWords(result)).toBe(bark.barkTestWords(result));
+  });
+
+  test("what the contract refuses, with its words", () => {
+    const cases: [string, string, string][] = [
+      ["https://api.day.app", "AbCd1234_-", ""],
+      ["http://bark.local:8080/push", "abcdefgh", "0123456789abcdef"],
+      ["ftp://api.day.app", "AbCd1234", ""],
+      ["https://api.day.app", "short", ""],
+      ["https://api.day.app", "AbCd1234", "too-short"],
+      ["https://api.day.app", "AbCd1234", "x".repeat(24)],
+      ["https://has space", "AbCd1234", ""],
+    ];
+    for (const [server, deviceKey, encryptionKey] of cases) {
+      const parsed = BarkSetArgs.safeParse({
+        server,
+        deviceKey,
+        ...(encryptionKey === "" ? {} : { encryptionKey }),
+      });
+      expect(qt.barkProblem(server, deviceKey, encryptionKey)).toBe(
+        parsed.success ? null : (parsed.error.issues[0]?.message ?? ""),
+      );
+    }
   });
 });

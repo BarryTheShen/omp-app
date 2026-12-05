@@ -1,14 +1,12 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "keys.mjs" as KeyTable
 
 // The keys sheet (Ctrl+/), as the web app's (`apps/ui/src/palette/Shortcuts.tsx`): every key this app has, by group in
 // two columns, each binding's words and a keycap per alternative. Keys that wait for another part of the app are not
 // listed (`keys.mjs` `sheet`). Esc or a click outside closes it.
 Popup {
     id: sheet
-    readonly property var groups: KeyTable.sheet()
 
     modal: true
     focus: true
@@ -38,71 +36,8 @@ Popup {
                 font.pixelSize: Theme.title
                 font.weight: Font.DemiBold
             }
-            GridLayout {
+            KeyList {
                 Layout.fillWidth: true
-                columns: sheet.width > 560 ? 2 : 1
-                columnSpacing: 32
-                rowSpacing: 20
-                Repeater {
-                    model: sheet.groups
-                    ColumnLayout {
-                        id: group
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: 1
-                        spacing: 6
-                        Accessible.role: Accessible.Grouping
-                        Accessible.name: modelData.group
-                        Label {
-                            text: group.modelData.group
-                            color: Theme.t3
-                            font.pixelSize: Theme.px(12)
-                            font.weight: Font.Medium
-                        }
-                        Repeater {
-                            model: group.modelData.rows
-                            RowLayout {
-                                id: binding
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 12
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignTop
-                                    text: binding.modelData.label
-                                    color: Theme.t2
-                                    font.pixelSize: Theme.px(13)
-                                    wrapMode: Text.Wrap
-                                }
-                                // A keycap per alternative, at the row's right.
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignTop
-                                    spacing: 4
-                                    Repeater {
-                                        model: binding.modelData.caps
-                                        Rectangle {
-                                            required property string modelData
-                                            implicitWidth: cap.implicitWidth + 8
-                                            implicitHeight: cap.implicitHeight + 4
-                                            radius: Theme.radius(3)
-                                            color: "transparent"
-                                            border.color: Theme.l2
-                                            Label {
-                                                id: cap
-                                                anchors.centerIn: parent
-                                                text: parent.modelData
-                                                color: Theme.t1
-                                                font.family: Theme.mono
-                                                font.pixelSize: Theme.px(11)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

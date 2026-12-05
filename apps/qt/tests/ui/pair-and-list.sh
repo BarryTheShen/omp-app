@@ -898,6 +898,9 @@ dbus-run-session -- bash -c '
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool click 5; done
   sleep 1
   shot 43-app-tab-4
+  for i in $(seq 1 120); do xdotool click 5; done
+  sleep 1
+  shot 43-app-tab-end
   xdotool mousemove 151 153 click 1
   sleep 1
   xdotool mousemove 384 66 click 1

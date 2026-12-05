@@ -46,7 +46,8 @@ Popup {
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", index: -1, tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" })
+                     { kind: "appVersion" }, { kind: "look" }, { kind: "notifications" }, { kind: "server" }, { kind: "omp" },
+                     { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
@@ -259,6 +260,10 @@ Popup {
                                            : modelData.kind === "roles" ? rolesLine
                                            : modelData.kind === "searchKeys" ? searchKeysLine
                                            : modelData.kind === "appVersion" ? appVersionLine
+                                           : modelData.kind === "look" ? lookLine
+                                           : modelData.kind === "notifications" ? notificationsLine
+                                           : modelData.kind === "server" ? serverLine
+                                           : modelData.kind === "keys" ? keysLine
                                            : modelData.kind === "omp" ? ompLine
                                            : modelData.kind === "meaning" ? meaningLine
                                            : modelData.kind === "devices" ? devicesLine
@@ -284,6 +289,34 @@ Popup {
                             Component {
                                 id: appVersionLine
                                 AppVersionSection {}
+                            }
+                            Component {
+                                id: lookLine
+                                LookSection {}
+                            }
+                            Component {
+                                id: notificationsLine
+                                NotificationsSection {}
+                            }
+                            Component {
+                                id: serverLine
+                                ServerSection {}
+                            }
+                            // The keys, as the keys sheet (Ctrl+/) lists them.
+                            Component {
+                                id: keysLine
+                                ColumnLayout {
+                                    spacing: 10
+                                    Label {
+                                        Layout.topMargin: 16
+                                        text: "Keys"
+                                        color: Theme.t3
+                                        font.pixelSize: Theme.small
+                                        font.weight: Font.Medium
+                                        Accessible.role: Accessible.Heading
+                                    }
+                                    KeyList { Layout.fillWidth: true }
+                                }
                             }
                             Component {
                                 id: ompLine

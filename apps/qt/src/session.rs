@@ -145,6 +145,8 @@ pub mod qobject {
         /// The look every device shares (JSON, `A1.appLookStore`'s `look`: theme mode, light and dark themes, style,
         /// whether tool runs group); empty until read, and on a server without it.
         #[qproperty(QString, look)]
+        /// Whose look `look` is: `global` (every device's, kept by the server) or `device` (this computer's own).
+        #[qproperty(QString, look_scope, cxx_name = "lookScope")]
         /// This desktop app's version; the newer release it can update to (empty for none), and why an update failed.
         #[qproperty(QString, app_version, cxx_name = "appVersion")]
         #[qproperty(QString, app_update, cxx_name = "appUpdate")]
@@ -736,6 +738,19 @@ pub mod qobject {
         /// Writes `text` into this computer's Downloads folder as `name`, or the first `name (n).ext` free there (a
         /// download the server made, such as the debug log). Answers JSON `{path}` (where it went) or `{error}`.
         #[qinvokable]
+        #[cxx_name = "chooseLookScope"]
+        /// Shows every device's look (`global`, the server's) or this computer's own (`device`: the one kept before,
+        /// else the look shown now), and keeps the choice on this computer.
+        fn choose_look_scope(self: Pin<&mut Session>, scope: &QString);
+
+        /// Changes the look shown (JSON, the whole look): this computer's own while it keeps one, else every device's,
+        /// written to the server against the revision read (read again and written once more after another device's
+        /// change).
+        #[qinvokable]
+        #[cxx_name = "changeLook"]
+        fn change_look(self: Pin<&mut Session>, look: &QString);
+
+        #[qinvokable]
         #[cxx_name = "saveDownload"]
         fn save_download(self: &Session, name: &QString, text: &QString) -> QString;
 
@@ -1157,6 +1172,8 @@ struct Shared {
     draft_generation: AtomicU64,
     /// The look's "Group tool calls" is off (its default, as the web's, is on).
     ungrouped: AtomicBool,
+    /// Every device's look and its revision, as the server said last (`A1.appLookStore`).
+    server_look: Mutex<(Value, Value)>,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1243,6 +1260,7 @@ pub struct SessionRust {
     machines: QString,
     machines_problem: QString,
     look: QString,
+    look_scope: QString,
     app_version: QString,
     app_update: QString,
     update_problem: QString,
@@ -1305,6 +1323,7 @@ enum Change {
     Machines(String),
     MachinesProblem(String),
     Look(String),
+    LookScope(&'static str),
     Activity(String),
     /// An agent access call's answer or refusal, with its tag.
     AccessAnswered(String, String),
@@ -1383,6 +1402,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::Machines(list) => session.as_mut().set_machines(QString::from(list.as_str())),
                 Change::MachinesProblem(words) => session.as_mut().set_machines_problem(QString::from(words.as_str())),
                 Change::Look(look) => session.as_mut().set_look(QString::from(look.as_str())),
+                Change::LookScope(scope) => session.as_mut().set_look_scope(QString::from(scope)),
                 Change::Activity(activity) => session.as_mut().access_activity(QString::from(activity.as_str())),
                 Change::AccessAnswered(tag, result) => {
                     session.as_mut().access_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
@@ -3331,6 +3351,62 @@ impl qobject::Session {
         QString::from(files::file_url(&home).unwrap_or_default().as_str())
     }
 
+    /// The look shown now in this window: the theme, the style, and whether tool runs group (redrawing the open chat
+    /// when that changes).
+    fn show_look_here(mut self: Pin<&mut Self>, look: &Value) {
+        let shared = Arc::clone(&self.rust().shared);
+        let ungrouped = look["groupTools"] == false;
+        if shared.ungrouped.swap(ungrouped, Ordering::SeqCst) != ungrouped {
+            if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
+                let _ = chat.commands.send(Command::Regroup);
+            }
+        }
+        self.as_mut().set_look(QString::from(look.to_string().as_str()));
+    }
+
+    pub fn choose_look_scope(mut self: Pin<&mut Self>, scope: &QString) {
+        let Some(path) = omp_core::kept::state_file(omp_core::kept::LOOK) else { return };
+        let scope = if scope.to_string() == "device" { "device" } else { "global" };
+        let shown = if scope == "device" {
+            omp_core::kept::device_look(&path)
+                .unwrap_or_else(|| serde_json::from_str(&self.look().to_string()).unwrap_or_else(|_| json!({})))
+        } else {
+            self.rust().shared.server_look.lock().unwrap().0.clone()
+        };
+        omp_core::kept::keep_look(&path, scope, (scope == "device").then_some(&shown));
+        self.as_mut().set_look_scope(QString::from(scope));
+        let shown = if shown.is_object() { shown } else { json!({}) };
+        self.show_look_here(&shown);
+    }
+
+    pub fn change_look(mut self: Pin<&mut Self>, look: &QString) {
+        let Ok(look) = serde_json::from_str::<Value>(&look.to_string()) else { return };
+        if !look.is_object() {
+            return;
+        }
+        self.as_mut().show_look_here(&look);
+        let Some(path) = omp_core::kept::state_file(omp_core::kept::LOOK) else { return };
+        if omp_core::kept::look_scope(&path) == "device" {
+            omp_core::kept::keep_look(&path, "device", Some(&look));
+            return;
+        }
+        let shared = Arc::clone(&self.rust().shared);
+        let Some(connection) = shared.connection() else { return };
+        runtime().spawn(async move {
+            let revision = shared.server_look.lock().unwrap().1.clone();
+            let mut written = connection.call(LOOK_PORT, "set", json!({ "look": look, "expectedRevision": revision })).await;
+            // Another device changed the look since it was read: read it again and write once more, as the web does.
+            if matches!(&written, Err(CallError::App(error)) if error.code == "conflict") {
+                if let Ok(read) = connection.call(LOOK_PORT, "read", json!({})).await {
+                    written = connection.call(LOOK_PORT, "set", json!({ "look": look, "expectedRevision": read["revision"] })).await;
+                }
+            }
+            if let Ok(answer) = written {
+                *shared.server_look.lock().unwrap() = (answer["look"].clone(), answer["revision"].clone());
+            }
+        });
+    }
+
     pub fn qr_rows(&self, text: &QString) -> QString {
         let rows = omp_core::qr::rows(&text.to_string()).unwrap_or_default();
         QString::from(json!(rows).to_string().as_str())
@@ -4239,18 +4315,35 @@ async fn follow_secrets(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
 
 /// The look every device shares over one connection: read, then kept current by `changed`; none on an older server.
 async fn follow_look(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    // This computer's own look, when it keeps one, shows from the start; every device's is followed all the same.
+    let kept = omp_core::kept::state_file(omp_core::kept::LOOK);
+    let scope = kept.as_deref().map_or("global", omp_core::kept::look_scope);
+    apply(&qt, &generation, mine, vec![Change::LookScope(scope)]);
+    if let Some(own) = kept.as_deref().filter(|_| scope == "device").and_then(omp_core::kept::device_look) {
+        show_look(&qt, &shared, &generation, mine, &own);
+    }
     let stream = format!("{LOOK_PORT}/changed");
     let Ok(mut events) = connection.subscribe(&stream, None) else { return };
-    if let Ok(look) = connection.call(LOOK_PORT, "read", json!({})).await {
-        show_look(&qt, &shared, &generation, mine, &look["look"]);
+    if let Ok(read) = connection.call(LOOK_PORT, "read", json!({})).await {
+        server_look_came(&qt, &shared, &generation, mine, &read);
     }
     while let Some(event) = events.recv().await {
         if generation.load(Ordering::SeqCst) != mine {
             break;
         }
-        show_look(&qt, &shared, &generation, mine, &event.payload["look"]);
+        server_look_came(&qt, &shared, &generation, mine, &event.payload);
     }
     connection.unsubscribe(&stream);
+}
+
+/// Every device's look read or changed (`{look, revision}`): kept for a change from here, and shown unless this
+/// computer shows its own.
+fn server_look_came(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, read: &Value) {
+    *shared.server_look.lock().unwrap() = (read["look"].clone(), read["revision"].clone());
+    let own = omp_core::kept::state_file(omp_core::kept::LOOK).is_some_and(|path| omp_core::kept::look_scope(&path) == "device");
+    if !own {
+        show_look(qt, shared, generation, mine, &read["look"]);
+    }
 }
 
 /// A look read or changed: the window gets it (the theme), and a change of "Group tool calls" redraws the open chat.

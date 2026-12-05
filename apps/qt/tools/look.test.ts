@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import * as qt from "../qml/look.mjs";
+import { PALETTES } from "../../ui/src/theme/palettes";
 import * as webStyle from "../../ui/src/theme/style";
 import * as web from "../../ui/src/theme/theme";
 import { THEMES } from "../../ui/src/theme/themes";
+import * as qt from "../qml/look.mjs";
 
 // The web's theme.ts and style.ts run here as they do in a browser that keeps no look of its own: its storage, the
 // system's scheme and the page's root are stand-ins, there only while they run (the other test files share these
@@ -21,13 +22,20 @@ const browser = {
 };
 const themes = Object.fromEntries(THEMES.map((theme) => [theme.id, { mode: theme.mode }]));
 
-type Look = { themeMode?: "system" | "light" | "dark"; themeLight?: string; themeDark?: string; style?: string };
+type Look = {
+  themeMode?: "system" | "light" | "dark";
+  themeLight?: string;
+  themeDark?: string;
+  style?: string;
+};
 
 /** Runs `act` on a fresh device: nothing kept, nothing on the root. */
 function inBrowser(act: () => void): void {
   kept.clear();
   root.dataset = {};
-  const before = Object.fromEntries(Object.keys(browser).map((name) => [name, Reflect.get(globalThis, name)]));
+  const before = Object.fromEntries(
+    Object.keys(browser).map((name) => [name, Reflect.get(globalThis, name)]),
+  );
   Object.assign(globalThis, browser);
   try {
     act();
@@ -60,9 +68,11 @@ function webStyleOf(look: Look): string {
 
 // The styles Theme.qml draws, by id: the keys of its `styles` table.
 const qtStyles = Object.fromEntries(
-  [...readFileSync(new URL("../qml/Theme.qml", import.meta.url), "utf8").matchAll(/^\s+(\w+): \{ text:/gm)].map(
-    (match) => [match[1], {}],
-  ),
+  [
+    ...readFileSync(new URL("../qml/Theme.qml", import.meta.url), "utf8").matchAll(
+      /^\s+(\w+): \{ text:/gm,
+    ),
+  ].map((match) => [match[1], {}]),
 );
 
 const light = THEMES.filter((theme) => theme.mode === "light").map((theme) => theme.id);
@@ -98,7 +108,10 @@ describe("the shared look as the theme and style shown, held to the web's theme.
   }
 
   test("the session's JSON: a look, or the defaults for none or a broken one", () => {
-    expect(qt.readLook('{"themeMode":"light","style":"paper"}')).toEqual({ themeMode: "light", style: "paper" });
+    expect(qt.readLook('{"themeMode":"light","style":"paper"}')).toEqual({
+      themeMode: "light",
+      style: "paper",
+    });
     expect(qt.readLook("")).toEqual({});
     expect(qt.readLook("null")).toEqual({});
     expect(qt.readLook("[1]")).toEqual({});
@@ -115,4 +128,38 @@ describe("the shared look as the theme and style shown, held to the web's theme.
       expect(qt.styleOf(look, qtStyles)).toBe(webStyleOf(look));
     });
   }
+});
+
+describe("the look's gallery, styles and a pick", () => {
+  test("the gallery lists the web's themes in its order, and the styles its cards", () => {
+    // theme.ts' THEMES: Tern's two, then the palettes.
+    expect(qt.GALLERY).toEqual([
+      "tern-dark",
+      "tern-light",
+      ...PALETTES.map((palette) => palette.id),
+    ]);
+    expect(qt.STYLE_CARDS).toEqual(
+      webStyle.STYLES.map(({ id, name, words }) => ({ id, name, words })),
+    );
+  });
+
+  test("a pick keeps the theme for its mode, and shows it at once unless the look follows the system", () => {
+    expect(qt.pickedLook({ themeMode: "dark", themeDark: "tern-dark" }, "nord", "dark")).toEqual({
+      themeMode: "dark",
+      themeDark: "nord",
+    });
+    expect(qt.pickedLook({ themeMode: "dark" }, "github-light", "light")).toEqual({
+      themeMode: "light",
+      themeLight: "github-light",
+    });
+    expect(qt.pickedLook({}, "github-light", "light")).toEqual({
+      themeMode: "light",
+      themeLight: "github-light",
+    });
+    expect(qt.pickedLook({ themeMode: "system", style: "paper" }, "dracula", "dark")).toEqual({
+      themeMode: "system",
+      style: "paper",
+      themeDark: "dracula",
+    });
+  });
 });
