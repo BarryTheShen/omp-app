@@ -8,7 +8,7 @@ import "folder.mjs" as Folder
 ColumnLayout {
     id: picker
     spacing: 4
-    readonly property var home: session.homeFolder === "" ? null : session.homeFolder
+    readonly property var home: session.serverHome === "" ? null : session.serverHome
     readonly property PortCalls calls: PortCalls {}
     property var folders: []
     property int listRequest: 0

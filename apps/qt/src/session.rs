@@ -169,7 +169,7 @@ pub mod qobject {
         #[qproperty(QString, commands)]
         #[qproperty(QString, found_files, cxx_name = "foundFiles")]
         // Folder menu: the server's home when known, the fallback notice, and the open chat's own folder.
-        #[qproperty(QString, home_folder, cxx_name = "homeFolder")]
+        #[qproperty(QString, server_home, cxx_name = "serverHome")]
         #[qproperty(QString, folder_notice, cxx_name = "folderNotice")]
         #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
         type Session = super::SessionRust;
@@ -1340,7 +1340,7 @@ pub struct SessionRust {
     config: QString,
     config_said: QString,
     // Folder menu.
-    home_folder: QString,
+    server_home: QString,
     folder_notice: QString,
     chat_folder: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
@@ -1360,7 +1360,7 @@ enum Change {
     Server(String),
     Problem(String),
     Folder(String),
-    HomeFolder(String),
+    ServerHome(String),
     FolderNotice(String),
     ChatList { folder: String, sections: String, chats: Option<String> },
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
@@ -1438,7 +1438,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::Server(origin) => session.as_mut().set_server(QString::from(origin.as_str())),
                 Change::Problem(words) => session.as_mut().set_problem(QString::from(words.as_str())),
                 Change::Folder(folder) => session.as_mut().show_folder(&folder),
-                Change::HomeFolder(home) => session.as_mut().set_home_folder(QString::from(home.as_str())),
+                Change::ServerHome(home) => session.as_mut().set_server_home(QString::from(home.as_str())),
                 Change::FolderNotice(notice) => session.as_mut().set_folder_notice(QString::from(notice.as_str())),
                 Change::ChatList { folder, sections, chats } => {
                     let current = session.rust().shared.folder.borrow().as_str() == folder;
@@ -1689,14 +1689,14 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         match next {
             Ok((folder, home, notice)) => {
                 shared.folder.send_replace(folder.clone());
-                changes.extend([Change::HomeFolder(home), Change::Folder(folder)]);
+                changes.extend([Change::ServerHome(home), Change::Folder(folder)]);
                 if !started || !notice.is_empty() {
                     changes.push(Change::FolderNotice(notice));
                 }
                 started = true;
             }
             Err(words) => {
-                changes.extend([Change::HomeFolder(String::new()), Change::Problem(words)]);
+                changes.extend([Change::ServerHome(String::new()), Change::Problem(words)]);
             }
         }
         changes.push(Change::State("connected"));
@@ -1790,7 +1790,7 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
             Change::Server(String::new()),
             Change::Problem("The server no longer knows this computer: pair it again.".into()),
             Change::Folder(String::new()),
-            Change::HomeFolder(String::new()),
+            Change::ServerHome(String::new()),
             Change::FolderNotice(String::new()),
             Change::Threads(String::new()),
             Change::Thread(String::new()),
@@ -2356,7 +2356,7 @@ impl qobject::Session {
                 Change::State("unpaired"),
                 Change::Server(String::new()),
                 Change::Folder(String::new()),
-                Change::HomeFolder(String::new()),
+                Change::ServerHome(String::new()),
                 Change::FolderNotice(String::new()),
                 Change::Threads(String::new()),
                 Change::Thread(String::new()),
@@ -4761,7 +4761,6 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
         Change::ChatList { folder: folder.to_owned(), sections, chats: Some(chats) },
     ]);
     restatus(shared);
-    running.ok()
 }
 
 /// The open chat's continue time or usage pause changed (the list follows them): its window's status is drawn again.
