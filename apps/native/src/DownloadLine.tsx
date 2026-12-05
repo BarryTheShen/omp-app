@@ -57,7 +57,10 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
   return { downloading, start, cancel };
 }
 
-/** "Downloading name: 40.0 MB of 120.0 MB (33 %)" with Cancel, while a file comes to the phone. */
+/**
+ * "Downloading name", then "40.0 MB of 120.0 MB (33 %)" and a bar, with Cancel, while a file comes to the phone. The
+ * amounts have their own line, so a long name never cuts them off.
+ */
 export function DownloadLine({
   downloading,
   onCancel,
@@ -68,12 +71,26 @@ export function DownloadLine({
   if (downloading === null) return null;
   const { name, got, size } = downloading;
   const percent = size === 0 ? null : Math.round((100 * got) / size);
+  const amounts =
+    percent === null ? "Starting…" : `${sizeText(got)} of ${sizeText(size)} (${percent} %)`;
   return (
-    <View style={styles.row} accessibilityLiveRegion="polite">
-      <Text style={styles.text} numberOfLines={1}>
-        Downloading {name}
-        {percent === null ? "…" : `: ${sizeText(got)} of ${sizeText(size)} (${percent} %)`}
-      </Text>
+    <View style={styles.row}>
+      <View
+        style={styles.body}
+        accessible
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`Downloading ${name}: ${amounts}`}
+      >
+        <Text style={styles.text} numberOfLines={1}>
+          Downloading {name}
+        </Text>
+        <Text style={styles.text} numberOfLines={1}>
+          {amounts}
+        </Text>
+        <View style={styles.track}>
+          <View style={[styles.fill, { width: `${percent ?? 0}%` }]} />
+        </View>
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Cancel downloading ${name}`}
@@ -87,7 +104,22 @@ export function DownloadLine({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 4 },
-  text: { flex: 1, color: colors.muted, fontSize: 13 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  body: { flex: 1, gap: 2 },
+  text: { color: colors.muted, fontSize: 13 },
+  track: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    overflow: "hidden",
+    marginTop: 2,
+  },
+  fill: { height: 3, backgroundColor: colors.accent },
   cancel: { color: colors.accent, fontSize: 13, fontWeight: "600" },
 });
