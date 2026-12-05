@@ -2,21 +2,91 @@ import { expect, test } from "bun:test";
 import {
   dashboardLabel,
   dollars,
+  durationWords,
   dueIn,
   listMarkdown,
   openQuestionsIn,
   partWords,
   percent,
+  percentOf,
+  reorderBefore,
   requestWords,
   runningSummary,
+  showsTodo,
   STATE_WORDS,
   spendWords,
   targetWords,
+  taskChoices,
   taskStatusWords,
   taskWords,
   todoWords,
+  usageCacheWords,
+  usageHoldWords,
+  usageReasonWords,
+  usageWhenWords,
+  usageActivityWords,
+  usageConditionWords,
+  usagePaceWords,
+  usageScopeWords,
   whenWords,
 } from "../qml/dashboard.mjs";
+
+test("task choices match the web: running chats followed by unique new-chat folders", () => {
+  expect(
+    taskChoices([
+      { threadId: "one", title: "First", folder: "/work/project" },
+      { threadId: "two", title: null, folder: "/work/project" },
+      { threadId: "three", title: "Third", folder: "/school" },
+    ]),
+  ).toEqual([
+    { value: "chat:one", label: "First", target: { kind: "chat", threadId: "one" }, name: "First" },
+    { value: "chat:two", label: "New chat", target: { kind: "chat", threadId: "two" }, name: "New chat" },
+    { value: "chat:three", label: "Third", target: { kind: "chat", threadId: "three" }, name: "Third" },
+    { value: "new:/work/project", label: "A new chat in project", target: { kind: "new", folder: "/work/project" }, name: "project" },
+    { value: "new:/school", label: "A new chat in school", target: { kind: "new", folder: "/school" }, name: "school" },
+  ]);
+});
+
+test("todo filters and reorder preserve the visible server ordering", () => {
+  expect(showsTodo("open", "doing")).toBe(true);
+  expect(showsTodo("open", "done")).toBe(false);
+  expect(showsTodo("done", "done")).toBe(true);
+  expect(showsTodo("all", "dropped")).toBe(true);
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  expect(reorderBefore(items, "c", "a").map((item) => item.id)).toEqual(["c", "a", "b"]);
+  expect(reorderBefore(items, "a", null).map((item) => item.id)).toEqual(["b", "c", "a"]);
+  expect(reorderBefore(items, "missing", "a")).toEqual(items);
+});
+
+test("usage helper words keep the web's rule and pace semantics", () => {
+  expect(percentOf("85")).toBe(85);
+  expect(percentOf("0")).toBeNull();
+  expect(percentOf("101")).toBeNull();
+  expect(percentOf("8.5")).toBeNull();
+  expect(
+    usageConditionWords({
+      fiveHourAt: 85,
+      weeklyAt: null,
+      paceAt: 95,
+      hours: { from: "08:00", to: "23:00" },
+    }),
+  ).toBe("5-hour window at 85% · pace past 95% at the reset · 08:00 to 23:00");
+  expect(usageScopeWords({ chats: ["a", "b"] }, { everyChat: false, provider: null })).toBe("2 chats");
+  expect(usageScopeWords({ chats: [] }, { everyChat: true, provider: "anthropic" })).toBe("Every chat on anthropic");
+  expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, out of its turn");
+  expect(usagePaceWords({ perHour: 4.26, fullAt: null, atReset: null })).toBe("4.3% an hour");
+  expect(usagePaceWords({ perHour: null, fullAt: null, atReset: null })).toBe("not enough readings in the last hour for a pace yet");
+  const now = new Date(2026, 11, 5, 9, 0).getTime();
+  expect(usageWhenWords(now, now)).toBe("09:00 AM");
+  expect(usageCacheWords(now, now)).toBe("Paused just now: its prompt cache is likely still warm.");
+  expect(
+    usageHoldWords({ reason: "weekly", rule: "r", until: null }, [{ id: "r", name: "Night" }], now),
+  ).toBe("Night: the weekly window is at its limit");
+  expect(usageReasonWords("hours")).toBe("inside its hours");
+  expect(durationWords(null)).toBe("none");
+  expect(durationWords(850)).toBe("850 ms");
+  expect(durationWords(1450)).toBe("1.4 s");
+});
 
 test("dashboard waiting counts only due open items and OMP questions, across every chat", () => {
   const questions = {

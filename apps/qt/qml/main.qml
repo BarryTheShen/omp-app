@@ -342,6 +342,10 @@ ApplicationWindow {
         parent: Overlay.overlay
         appSession: session
         folder: root.chatFolder
+        onWorkbenchWanted: {
+            root.panel = "workbench"
+            close()
+        }
     }
     WhatsNewDialog {
         id: whatsNewDialog
