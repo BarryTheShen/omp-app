@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import {
   AppFailure,
   AppHealth,
@@ -8,6 +9,8 @@ import {
   type AppUpdatesArgs,
   CapabilityMap,
   type ClientErrorReport,
+  type ClientLogReport,
+  type ClientLogSaved,
   type ClientTraceReport,
   type DebugReport,
   OMP_UPDATE_HOURS,
@@ -20,6 +23,7 @@ import {
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
+import { saveClientLog } from "./client-logs";
 import type { A0PortContext } from "./context";
 import {
   type OmpUpdateFiles,
@@ -151,6 +155,26 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         }
         context.logger?.info("trace", fields);
         return null;
+      },
+      // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.
+      reportClientLog: async (args: unknown, call: PortHandlerContext): Promise<ClientLogSaved> => {
+        const logFile = context.serverInfo.logFile;
+        if (logFile === undefined) {
+          throw new AppFailure({
+            code: "unavailable",
+            message: "The server keeps no log in this run of the app.",
+            retryable: false,
+          });
+        }
+        const report = args as ClientLogReport;
+        const saved = await saveClientLog(dirname(logFile), report, new Date());
+        context.logger?.info("client.log", {
+          client: report.client,
+          version: report.version,
+          file: saved.fileName,
+          connection: call.connectionId,
+        });
+        return saved;
       },
       debugReport: async (_args: unknown, _call: PortHandlerContext): Promise<DebugReport> => {
         if (context.debugReport === undefined) {
