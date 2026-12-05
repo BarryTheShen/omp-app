@@ -9,7 +9,11 @@ ColumnLayout {
     required property string placement
     spacing: 2
     readonly property var shown: InChat.widgetsAt(widgets, placement, "")
-    visible: shown.length > 0
+    /** Hidden while something takes the box's place (a recording). */
+    property bool hidden: false
+    // A layout in a layout fills the height by default: these lines take only their own.
+    Layout.fillHeight: false
+    visible: !hidden && shown.length > 0
     Accessible.name: placement === "aboveEditor" ? "From extensions, above the message box" : "From extensions, below the message box"
     Repeater {
         model: area.shown

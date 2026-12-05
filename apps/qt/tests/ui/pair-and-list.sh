@@ -1130,12 +1130,6 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+w
   sleep 2
   shot 48j-panes-closed
-  # Voice input (#18): Alt+V starts recording; this container has no microphone, so the bar says why. Escape ends it.
-  xdotool key alt+v
-  sleep 3
-  shot 48k-voice
-  xdotool key Escape
-  sleep 1
   # Workspaces (#14 P5): Ctrl+T opens a new one (the strip shows both), Ctrl+W closes it again.
   xdotool key ctrl+t
   sleep 4

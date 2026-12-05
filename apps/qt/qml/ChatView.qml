@@ -1239,9 +1239,9 @@ Rectangle {
             }
             ExtensionWidgets {
                 Layout.fillWidth: true
-                visible: voiceRecorder.phase === "idle"
                 widgets: view.extensionWidgets
                 placement: "belowEditor"
+                hidden: voiceRecorder.phase !== "idle"
             }
         }
     }
