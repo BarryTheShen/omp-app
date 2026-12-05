@@ -24,6 +24,7 @@ import {
   ActionSheetIOS,
   Image,
   Keyboard,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -49,6 +50,7 @@ import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
 import { AddSecretSheet } from "./AddSecretSheet";
 import {
+  CameraRefused,
   markersFor,
   type PickedImage,
   pickFiles,
@@ -67,6 +69,7 @@ import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
 import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
+import { PhotoSheet } from "./PhotoSheet";
 import { QuickPanel } from "./QuickPanel";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
@@ -196,6 +199,8 @@ export function Composer({
   const caretNow = useRef(caret);
   caretNow.current = caret;
   const [secret, setSecret] = useState(false);
+  /** The app's own photo grid (`PhotoSheet`), opened from the ＋ sheet's Photos. */
+  const [photos, setPhotos] = useState(false);
   /** A saved secret's placeholder, in the box where the caret is. */
   function insertAtCaret(inserted: string) {
     const at = Math.min(caret, text.length);
@@ -226,6 +231,8 @@ export function Composer({
   latestText.current = text;
   const lastCaret = useRef<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** A problem only Settings can solve (the camera refused): while it is the one shown, it offers Open Settings. */
+  const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
   // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes. While the keyboard
   // comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move (`panelStyle`).
   const [quick, setQuick] = useState(false);
@@ -500,18 +507,22 @@ export function Composer({
    * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
    * does; each file starts uploading into the chat's folder at once.
    */
+  /** Pictures into the box, each named at the caret by its marker. */
+  function addImages(images: PickedImage[]) {
+    if (images.length === 0) return;
+    const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
+    setAttached((list) => [
+      ...list,
+      ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
+    ]);
+    insertAtCaret(markersFor(text.slice(0, Math.min(caret, text.length)), first, images));
+  }
+
   async function attach(from: "library" | "camera" | "files") {
     setProblem(null);
     try {
       if (from !== "files") {
-        const images = await pickImages(from);
-        if (images.length === 0) return;
-        const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
-        setAttached((list) => [
-          ...list,
-          ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
-        ]);
-        insertAtCaret(markersFor(text.slice(0, Math.min(caret, text.length)), first, images));
+        addImages(await pickImages(from));
         return;
       }
       const files = await pickFiles();
@@ -546,7 +557,9 @@ export function Composer({
         );
       }
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      const words = error instanceof Error ? error.message : String(error);
+      setProblem(words);
+      setSettingsProblem(error instanceof CameraRefused ? words : null);
     }
   }
 
@@ -663,7 +676,16 @@ export function Composer({
       )}
       {pills}
       <QueueRows queue={queue} onEdit={takeBack} />
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {problem === null ? null : (
+        <Text style={styles.problem}>
+          {problem}
+          {problem === settingsProblem ? (
+            <Text style={styles.problemAction} onPress={() => void Linking.openSettings()}>
+              {"  Open Settings"}
+            </Text>
+          ) : null}
+        </Text>
+      )}
       {menu.trigger === null ? null : (
         <BoxMenuPanel
           trigger={menu.trigger}
@@ -877,6 +899,22 @@ export function Composer({
           <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
         </Animated.View>
       ) : null}
+      <PhotoSheet
+        visible={photos}
+        onClose={() => setPhotos(false)}
+        onPicked={(pictures) => {
+          setPhotos(false);
+          addImages(pictures);
+        }}
+        onCamera={() => {
+          setPhotos(false);
+          setTimeout(() => void attach("camera"), 450);
+        }}
+        onSystemPicker={() => {
+          setPhotos(false);
+          setTimeout(() => void attach("library"), 450);
+        }}
+      />
       <ChatSheet
         chat={chat}
         visible={sheet}
@@ -887,8 +925,9 @@ export function Composer({
         startPicking={sheetPicking}
         onAttach={(from) => {
           setSheet(false);
-          // The picker shows once the sheet has gone (one presented screen at a time on iOS).
-          setTimeout(() => void attach(from), 450);
+          // The picker shows once the sheet has gone (one presented screen at a time on iOS). Photos open the app's
+          // own grid, which falls back to the iOS picker.
+          setTimeout(() => (from === "library" ? setPhotos(true) : void attach(from)), 450);
         }}
         onSecret={() => {
           setSheet(false);
@@ -918,6 +957,7 @@ export function Composer({
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 10, paddingTop: 6, gap: 4 },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
+  problemAction: { color: colors.accent, fontWeight: "600" },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,

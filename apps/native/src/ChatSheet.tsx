@@ -101,7 +101,7 @@ export function ChatSheet({
                 <Text style={styles.done}>Done</Text>
               </Pressable>
             </View>
-            <Row label="Photo library" value="" onPress={() => onAttach("library")} />
+            <Row label="Photos" value="" onPress={() => onAttach("library")} />
             <Row label="Take a photo" value="" onPress={() => onAttach("camera")} />
             <Row label="File" value="" onPress={() => onAttach("files")} />
             <Row label="Add a secret" value="" onPress={onSecret} />

@@ -36,7 +36,8 @@
       "bundleIdentifier": "app.ompapp.native",
       "supportsTablet": true,
       "infoPlist": {
-        "CADisableMinimumFrameDurationOnPhone": true
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "PHPhotoLibraryPreventAutomaticLimitedAccessAlert": true
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -52,6 +53,14 @@
           "photosPermission": "omp attaches the photos you pick to your message.",
           "cameraPermission": "omp attaches the photos you take to your message.",
           "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": false
         }
       ],
       "expo-background-task",

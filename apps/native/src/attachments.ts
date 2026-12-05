@@ -52,9 +52,21 @@ export function sizeText(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** The camera may not be used: iOS asks only once, after that only Settings can allow it. */
+export class CameraRefused extends Error {
+  constructor() {
+    super("omp may not use the camera. Allow it in Settings → omp → Camera.");
+  }
+}
+
 /** Pictures from the library (several) or one from the camera, each shrunk to a JPEG for the model; none if cancelled. */
 export async function pickImages(from: "library" | "camera"): Promise<PickedImage[]> {
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1 };
+  // iOS opens the camera only once the app may use it: expo-image-picker refuses outright otherwise, so ask first.
+  if (from === "camera") {
+    const allowed = await ImagePicker.requestCameraPermissionsAsync();
+    if (!allowed.granted) throw new CameraRefused();
+  }
   const result =
     from === "camera"
       ? await ImagePicker.launchCameraAsync(options)
@@ -62,23 +74,28 @@ export async function pickImages(from: "library" | "camera"): Promise<PickedImag
   if (result.canceled) return [];
   const picked: PickedImage[] = [];
   for (const asset of result.assets) {
-    const scale = Math.min(1, LONGEST_SIDE / Math.max(asset.width, asset.height));
-    const context = ImageManipulator.manipulate(asset.uri);
-    if (scale < 1) context.resize({ width: Math.round(asset.width * scale) });
-    const rendered = await context.renderAsync();
-    const saved = await rendered.saveAsync({
-      compress: 0.8,
-      format: SaveFormat.JPEG,
-      base64: true,
-    });
-    if (saved.base64 === undefined) continue;
-    picked.push({
-      image: { type: "image", data: saved.base64, mimeType: "image/jpeg" },
-      uri: saved.uri,
-      size: { width: saved.width, height: saved.height },
-    });
+    const one = await shrunk(asset.uri, asset.width, asset.height);
+    if (one !== null) picked.push(one);
   }
   return picked;
+}
+
+/**
+ * A picture made ready for the model: shrunk so its longest side is at most `LONGEST_SIDE`, as a JPEG (a HEIC from the
+ * library too); null when it could not be read.
+ */
+export async function shrunk(uri: string, width: number, height: number): Promise<PickedImage | null> {
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height, 1));
+  const context = ImageManipulator.manipulate(uri);
+  if (scale < 1) context.resize({ width: Math.round(width * scale) });
+  const rendered = await context.renderAsync();
+  const saved = await rendered.saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true });
+  if (saved.base64 === undefined) return null;
+  return {
+    image: { type: "image", data: saved.base64, mimeType: "image/jpeg" },
+    uri: saved.uri,
+    size: { width: saved.width, height: saved.height },
+  };
 }
 
 /** Files from Files (several); none if cancelled. */
