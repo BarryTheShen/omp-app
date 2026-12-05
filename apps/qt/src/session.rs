@@ -188,6 +188,10 @@ pub mod qobject {
         #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
         /// A watched browser page as a JPEG data URL, empty when no page is watched.
         #[qproperty(QString, browser_frame, cxx_name = "browserFrame")]
+        /// "starting" or "on" while this computer carries its browser relay to the shown server.
+        #[qproperty(QString, relay_carrying, cxx_name = "relayCarrying")]
+        /// Why carrying this computer's browser failed; empty otherwise.
+        #[qproperty(QString, relay_problem, cxx_name = "relayProblem")]
         type Session = super::SessionRust;
 
 
@@ -1213,6 +1217,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "unwatchBrowserTab"]
         fn unwatch_browser_tab(self: Pin<&mut Session>);
+        /// Carries this computer's browser to the shown server, pairing with a code when one is needed.
+        #[qinvokable]
+        #[cxx_name = "relayCarry"]
+        fn relay_carry(self: Pin<&mut Session>, code: &QString);
+
+        /// Stops carrying this computer's browser and forgets the chosen server.
+        #[qinvokable]
+        #[cxx_name = "relayStop"]
+        fn relay_stop(self: Pin<&mut Session>);
 
         #[qsignal]
         #[cxx_name = "browserChanged"]
@@ -1531,6 +1544,8 @@ pub struct SessionRust {
     server_home: QString,
     folder_notice: QString,
     chat_folder: QString,
+    relay_carrying: QString,
+    relay_problem: QString,
     // Browser panel stream state.
     browser_frame: QString,
     browser_changed_generation: Arc<AtomicU64>,
@@ -1544,6 +1559,59 @@ pub struct SessionRust {
     file_generation: Arc<AtomicU64>,
     shared: Arc<Shared>,
     close_after: u64,
+}
+static RELAY_CARRIER: Mutex<Option<omp_core::relay_carrier::RelayCarrier>> = Mutex::new(None);
+
+fn relay_choice_file() -> Option<PathBuf> {
+    kept::state_file("browser-relay")
+}
+
+async fn carry_relay(qt: Qt, server: String, code: Option<String>, remember: bool) {
+    let result = omp_core::relay_carrier::start(&server, code.as_deref(), &device_name()).await;
+    match result {
+        Ok(carrier) => {
+            if remember {
+                if let Some(path) = relay_choice_file() {
+                    kept::write(&path, &json!(server));
+                }
+            }
+            *RELAY_CARRIER.lock().unwrap() = Some(carrier);
+            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                session.as_mut().set_relay_carrying(QString::from("on"));
+                session.as_mut().set_relay_problem(QString::default());
+            });
+            let monitor_qt = qt.clone();
+            runtime().spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let status = RELAY_CARRIER.lock().unwrap().as_ref().map(omp_core::relay_carrier::RelayCarrier::status);
+                    let Some(status) = status else { break };
+                    if status.starts_with("This computer's browser relay is no longer paired") {
+                        if let Some(carrier) = RELAY_CARRIER.lock().unwrap().take() { carrier.stop(); }
+                        let _ = monitor_qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                            session.as_mut().set_relay_carrying(QString::default());
+                            session.as_mut().set_relay_problem(QString::from(status.as_str()));
+                        });
+                        break;
+                    }
+                }
+            });
+        }
+        Err(why) => {
+            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                session.as_mut().set_relay_carrying(QString::default());
+                session.as_mut().set_relay_problem(QString::from(why.as_str()));
+            });
+        }
+    }
+}
+
+fn start_kept_relay(server: String, qt: Qt) {
+    let chosen = relay_choice_file().and_then(|path| kept::read(&path).as_str().map(str::to_owned));
+    if chosen.as_deref() != Some(server.as_str()) {
+        return;
+    }
+    runtime().spawn(carry_relay(qt, server, None, false));
 }
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
@@ -2574,6 +2642,7 @@ impl qobject::Session {
                 }
             }
         });
+        let relay_qt = self.qt_thread();
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             // Whether this computer can serve the app itself: the pairing screen offers it then.
@@ -2590,6 +2659,7 @@ impl qobject::Session {
                         }
                     }
                     apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
+                    start_kept_relay(saved.origin.clone(), relay_qt.clone());
                     stay_connected(qt, shared, chats, generation, mine, saved).await;
                 }
                 Ok(Ok(None)) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
@@ -2628,6 +2698,53 @@ impl qobject::Session {
         });
     }
 
+    pub fn relay_carry(mut self: Pin<&mut Self>, code: &QString) {
+        let server = self.server().to_string();
+        let Some(server) = server_origin(&server) else {
+            self.as_mut().set_relay_problem(QString::from("Only a window showing a server at its address can carry this browser."));
+            return;
+        };
+        let code = code.to_string().trim().to_owned();
+        let Some(connection) = self.rust().shared.connection() else {
+            self.as_mut().set_relay_problem(QString::from("The app's server is not connected."));
+            return;
+        };
+        self.as_mut().set_relay_carrying(QString::from("starting"));
+        self.as_mut().set_relay_problem(QString::default());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let code = if code.is_empty() {
+                match connection.call("A0.devices", "newCode", json!({})).await {
+                    Ok(answer) => match answer["code"].as_str() {
+                        Some(code) => code.to_owned(),
+                        None => {
+                            let _ = qt.queue(|mut session: Pin<&mut qobject::Session>| {
+                                session.as_mut().set_relay_carrying(QString::default());
+                                session.as_mut().set_relay_problem(QString::from("The server did not return a pairing code."));
+                            });
+                            return;
+                        }
+                    },
+                    Err(error) => {
+                        let why = format!("Could not get a pairing code: {error}");
+                        let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                            session.as_mut().set_relay_carrying(QString::default());
+                            session.as_mut().set_relay_problem(QString::from(why.as_str()));
+                        });
+                        return;
+                    }
+                }
+            } else { code };
+            carry_relay(qt, server, Some(code), true).await;
+        });
+    }
+
+    pub fn relay_stop(mut self: Pin<&mut Self>) {
+        if let Some(carrier) = RELAY_CARRIER.lock().unwrap().take() { carrier.stop(); }
+        if let Some(path) = relay_choice_file() { let _ = std::fs::remove_file(path); }
+        self.as_mut().set_relay_carrying(QString::default());
+        self.as_mut().set_relay_problem(QString::default());
+    }
     /// Pairs with this computer's own server, started first when none runs: the launch token makes a one-time code
     /// on this computer, as `omp-app pair` does, and the app enters it itself.
     pub fn use_this_computer(mut self: Pin<&mut Self>) {

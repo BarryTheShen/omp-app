@@ -39,6 +39,7 @@ pub mod rows;
 pub mod inbox;
 pub mod qr;
 pub mod save;
+pub mod relay_carrier;
 pub mod tabs;
 pub mod threads;
 pub mod update;

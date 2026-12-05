@@ -72,6 +72,10 @@ ScrollView {
     function act(port, method, args) {
         calls.call(port, method, args, () => {}, (words) => problem = words)
     }
+    function isAppComputer() {
+        const server = panel.session.server
+        return server.indexOf("127.0.0.1") !== -1 || server.indexOf("localhost") !== -1 || server.indexOf("[::1]") !== -1
+    }
     function choose(target) {
         chosen = target
         calls.call("A0.browser", "setTarget", { target: target }, (answer) => {
@@ -253,7 +257,8 @@ ScrollView {
                     if (edge.connected) return "Connected: " + Browser.browserName(edge.browser)
                         + (edge.carried ? ", from another computer" : "") + ". Chats drive its tabs; the ones they open are grouped as \"omp\"."
                     if (!edge.running) return "No relay is running."
-                    return "Waiting for your browser. On this computer, open Chrome or Edge with omp's extension: it joins on its own (set it up once with omp browser-relay install)."
+                    if (panel.isAppComputer()) return "Waiting for your browser. On this computer, open Chrome or Edge with omp's extension: it joins on its own (set it up once with omp browser-relay install)."
+                    return ""
                 }
                 color: panel.statusValue !== null && panel.statusValue.edge.problem !== null ? Theme.bad : Theme.t2
                 font.pixelSize: Theme.px(12)
@@ -290,10 +295,41 @@ ScrollView {
                 font.pixelSize: Theme.px(11)
                 wrapMode: Text.WordWrap
             }
+            Label {
+                Layout.fillWidth: true
+                visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying !== "on"
+                text: "Waiting for your browser. Use the browser on this computer: this desktop app carries its relay extension to the app, as a paired device."
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.WordWrap
+            }
+            PanelButton {
+                visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying !== "on"
+                text: panel.session.relayCarrying === "starting" ? "Connecting…" : "Use this computer's browser"
+                enabled: panel.session.relayCarrying !== "starting"
+                onClicked: panel.session.relayCarry("")
+            }
+            Label {
+                visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying === "on"
+                text: "This desktop app carries your browser to the app: open the browser with omp's relay extension on this computer."
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                visible: panel.session.relayProblem !== "" && !panel.isAppComputer()
+                text: panel.session.relayProblem
+                color: Theme.bad
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.WordWrap
+            }
             PanelButton {
                 visible: panel.statusValue !== null && panel.chosen === "edge"
                 text: "Stop using your browser"
-                onClicked: panel.choose("off")
+                onClicked: {
+                    panel.choose("off")
+                    panel.session.relayStop()
+                }
             }
         }
         ColumnLayout {
