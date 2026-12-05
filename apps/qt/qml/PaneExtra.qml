@@ -71,7 +71,9 @@ Item {
                 onStateChanged: {
                     if (own.state !== "connected" || own.opened) return
                     own.opened = true
+                    // A blank pane starts a new chat, as New chat does, so its box names the model it will use.
                     if (pane.threadId !== "") own.openChat(pane.threadId, pane.sessionFile)
+                    else own.newChat()
                 }
                 onChatIdChanged: {
                     if (own.chatId !== pane.threadId) pane.windowSession.setPaneChat(pane.paneId, own.chatId, "")
