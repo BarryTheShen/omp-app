@@ -46,7 +46,6 @@ Rectangle {
         try { return JSON.parse(session.widgets || "[]") } catch (error) { return [] }
     }
     property string lastRole: ""
-    Component.onCompleted: lastRole = session.role
     Connections {
         target: view.session
         function onRoleChanged() {
@@ -545,7 +544,10 @@ Rectangle {
         }
     }
     // The message box takes the keys when a chat opens, as the web app's does.
-    Component.onCompleted: sync(session.transcript)
+    Component.onCompleted: {
+        lastRole = session.role
+        sync(session.transcript)
+    }
     function focusBox() { box.forceActiveFocus() }
 
     ColumnLayout {
