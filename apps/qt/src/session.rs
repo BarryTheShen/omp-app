@@ -715,6 +715,22 @@ pub mod qobject {
         #[cxx_name = "sendAppLog"]
         fn send_app_log(self: Pin<&mut Session>);
 
+        /// Voice input: a fresh writable WAV path, its bytes as base64 after MediaRecorder stops, and cleanup.
+        #[qinvokable]
+        #[cxx_name = "voiceFileUrl"]
+        fn voice_file_url(self: &Session) -> QString;
+        #[qinvokable]
+        #[cxx_name = "voiceFileBase64"]
+        fn voice_file_base64(self: &Session, path: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "removeVoiceFile"]
+        fn remove_voice_file(self: &Session, path: &QString);
+        #[qinvokable]
+        #[cxx_name = "writeVoiceFileBase64"]
+        fn write_voice_file_base64(self: &Session, path: &QString, data: &QString, append: bool) -> bool;
+        #[qinvokable]
+        #[cxx_name = "copyText"]
+        fn copy_text(self: &Session, text: &QString);
         /// Calls one method of one of the server's ports (`A0.…`, `A1.…`) with `args` as JSON, for a page of Settings
         /// (omp's saved secrets, its MCP servers); it ends as `portAnswered` with `tag`.
         #[qinvokable]
@@ -726,6 +742,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chatPortCall"]
         fn chat_port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
+
 
         /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
         /// `tools/settings.test.ts` holds it to): `{omp, tabs, settings}`.
@@ -1171,6 +1188,8 @@ pub mod qobject {
     impl cxx_qt::Threading for Session {}
 }
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -1210,7 +1229,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "attachments.rs"]
 mod attachments;
@@ -3589,6 +3608,56 @@ impl qobject::Session {
             omp_core::kept::clear_setup_record(&path);
         }
     }
+
+    /// Voice input bridge for QtMultimedia's WAV output; the server receives the WAV as base64.
+    pub fn voice_file_url(&self) -> QString {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+        let path = std::env::temp_dir().join(format!("omp-voice-{}-{nonce}.wav", std::process::id()));
+        QString::from(format!("file://{}", path.to_string_lossy()))
+    }
+
+    pub fn voice_file_base64(&self, path: &QString) -> QString {
+        let value = path.to_string();
+        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
+        if path.parent() != Some(std::env::temp_dir().as_path())
+            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
+        {
+            return QString::default();
+        }
+        std::fs::read(path).map_or_else(|_| QString::default(), |bytes| QString::from(BASE64.encode(bytes)))
+    }
+
+    pub fn remove_voice_file(&self, path: &QString) {
+        let value = path.to_string();
+        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
+        if path.parent() == Some(std::env::temp_dir().as_path())
+            && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    pub fn write_voice_file_base64(&self, path: &QString, data: &QString, append: bool) -> bool {
+        let value = path.to_string();
+        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
+        if path.parent() != Some(std::env::temp_dir().as_path())
+            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
+        {
+            return false;
+        }
+        let Ok(bytes) = BASE64.decode(data.to_string().as_bytes()) else { return false };
+        if append {
+            let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return false };
+            std::io::Write::write_all(&mut file, &bytes).is_ok()
+        } else {
+            std::fs::write(path, bytes).is_ok()
+        }
+    }
+
+    pub fn copy_text(&self, text: &QString) {
+        let text = text.to_string();
+        crate::clipboard::ffi::clipboard_set_text(text.as_str());
+    }
+
 
     pub fn port_call(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString) {
         self.call_port(tag, port, method, args, false);

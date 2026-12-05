@@ -69,7 +69,7 @@ const AVAILABLE = [
     "splitRight", "splitDown", "focusPane", "cyclePane", "resizePane", "equalize", "swapPane", "closePane",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
-    "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "retry", "takeBack",
+    "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "voice", "retry", "takeBack",
     "starModel", "hideModel", "askHide",
 ];
 

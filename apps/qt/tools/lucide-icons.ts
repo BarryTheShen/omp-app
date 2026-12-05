@@ -46,6 +46,7 @@ export const ICONS = [
   "list-filter",
   "map",
   "message-circle-question-mark",
+  "mic",
   "monitor-cog",
   "network",
   "newspaper",

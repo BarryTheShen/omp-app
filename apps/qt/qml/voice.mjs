@@ -1,0 +1,46 @@
+// Voice input's state and elapsed-time wording, shared by the recording bar and its tests.
+export function clock(ms) {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function status(phase, unsent) {
+  if (phase === "starting") return "Starting the microphone…";
+  if (phase === "sending")
+    return unsent > 0
+      ? `Sending the last ${unsent === 1 ? "part" : `${unsent} parts`}… they are saved on this device`
+      : "Writing out the last part…";
+  if (phase === "recording") return "Listening… the text comes in as you pause.";
+  if (phase === "error") return "The microphone could not start.";
+  return "";
+}
+
+export function canFinish(phase) {
+  return phase === "recording" || phase === "review";
+}
+
+export function byteLength(base64) {
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  return (base64.length / 4) * 3 - padding;
+}
+
+export function recordingLength(ms) {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+export function microphoneError(message) {
+  const detail = String(message);
+  const lower = detail.toLowerCase();
+  if (lower.includes("permission") || lower.includes("not allowed") || lower.includes("denied"))
+    return "The microphone is blocked for this app. Allow it in the browser's settings for this site.";
+  if (
+    lower.includes("no microphone") ||
+    lower.includes("no audio input") ||
+    lower.includes("not found")
+  )
+    return "No microphone was found.";
+  if (lower.includes("busy") || lower.includes("in use"))
+    return "Another app is using the microphone.";
+  return `The microphone could not start: ${detail}`;
+}

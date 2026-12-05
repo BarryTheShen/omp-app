@@ -889,7 +889,7 @@ Rectangle {
 
                 // The `/` and `@` menu, over the box.
                 ComposerMenu {
-                    visible: view.menuOpen
+                    visible: voiceRecorder.phase === "idle" && view.menuOpen
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.top
@@ -907,6 +907,7 @@ Rectangle {
                 // Files dropped on the box are attached, as the web box takes them.
                 DropArea {
                     id: dropArea
+                    enabled: voiceRecorder.phase === "idle"
                     anchors.fill: parent
                     onEntered: (drag) => { drag.accepted = drag.hasUrls }
                     onDropped: (drop) => {
@@ -934,7 +935,7 @@ Rectangle {
                         Layout.rightMargin: 6
                         Layout.topMargin: 4
                         Layout.bottomMargin: 2
-                        visible: view.holding
+                        visible: view.holding && voiceRecorder.phase === "idle"
                         spacing: 8
                         Accessible.name: "Attachments"
                         Repeater {
@@ -1017,7 +1018,15 @@ Rectangle {
                         }
                     }
 
+                    VoiceRecorder {
+                        id: voiceRecorder
+                        Layout.fillWidth: true
+                        session: view.session
+                        chatView: view
+                        box: box
+                    }
                     ScrollView {
+                        visible: voiceRecorder.phase === "idle"
                         Layout.fillWidth: true
                         Layout.leftMargin: 8
                         Layout.rightMargin: 4
@@ -1128,6 +1137,7 @@ Rectangle {
                     }
 
                     RowLayout {
+                        visible: voiceRecorder.phase === "idle"
                         Layout.fillWidth: true
                         spacing: 4
                         BoxButton {
@@ -1229,6 +1239,7 @@ Rectangle {
             }
             ExtensionWidgets {
                 Layout.fillWidth: true
+                visible: voiceRecorder.phase === "idle"
                 widgets: view.extensionWidgets
                 placement: "belowEditor"
             }

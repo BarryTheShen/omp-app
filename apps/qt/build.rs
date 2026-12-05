@@ -22,6 +22,9 @@ fn main() {
         QmlFile::from("qml/dashboard.mjs"),
         QmlFile::from("qml/SettingsSheet.qml"),
         QmlFile::from("qml/SetupDialog.qml"),
+        QmlFile::from("qml/voice.mjs"),
+        QmlFile::from("qml/VoiceRecorder.qml"),
+        QmlFile::from("qml/VoiceSettings.qml"),
         QmlFile::from("qml/SetupSection.qml"),
         QmlFile::from("qml/ConnectionBanner.qml"),
         QmlFile::from("qml/connection.mjs"),
@@ -167,6 +170,7 @@ fn main() {
         "qml/icons/list-filter.svg",
         "qml/icons/map.svg",
         "qml/icons/message-circle-question-mark.svg",
+        "qml/icons/mic.svg",
         "qml/icons/monitor-cog.svg",
         "qml/icons/network.svg",
         "qml/icons/newspaper.svg",
@@ -189,6 +193,8 @@ fn main() {
     .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
+    // Voice input records with Qt Multimedia (`qml/VoiceRecorder.qml`).
+    .qt_module("Multimedia")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
     // Links in Markdown text in the theme's accent (`src/palette.rs`).

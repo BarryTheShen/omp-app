@@ -16,5 +16,7 @@ pub mod ffi {
 
         /// The copied text, empty for none.
         fn clipboard_text() -> String;
+        /// Sets the clipboard's text for Recent recordings' Copy action.
+        fn clipboard_set_text(text: &str);
     }
 }

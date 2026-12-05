@@ -47,7 +47,7 @@ Popup {
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", index: -1, tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "look" }, { kind: "notifications" }, { kind: "server" }, { kind: "omp" },
+                     { kind: "appVersion" }, { kind: "look" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" }, { kind: "omp" },
                      { kind: "setup" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
@@ -267,6 +267,7 @@ Popup {
                                            : modelData.kind === "searchKeys" ? searchKeysLine
                                            : modelData.kind === "appVersion" ? appVersionLine
                                            : modelData.kind === "look" ? lookLine
+                                           : modelData.kind === "voice" ? voiceLine
                                            : modelData.kind === "notifications" ? notificationsLine
                                            : modelData.kind === "server" ? serverLine
                                            : modelData.kind === "keys" ? keysLine
@@ -304,6 +305,10 @@ Popup {
                             Component {
                                 id: notificationsLine
                                 NotificationsSection {}
+                            }
+                            Component {
+                                id: voiceLine
+                                VoiceSettings { session: sheet.session }
                             }
                             Component {
                                 id: serverLine

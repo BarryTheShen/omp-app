@@ -66,3 +66,8 @@ rust::String clipboard_text() {
     const QMimeData *data = copied();
     return data == nullptr ? rust::String() : text_of(data->text().toUtf8());
 }
+void clipboard_set_text(rust::Str text) {
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    if (clipboard != nullptr)
+        clipboard->setText(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+}

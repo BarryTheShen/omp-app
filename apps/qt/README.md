@@ -49,6 +49,12 @@ The version given is the package's; the app compares it with a newer release's t
 - **The message box:** `/` lists omp's commands and `@` the folder's files and folders, Up and Down go through what
   was sent, Shift+Tab steps the thinking level, Alt+R runs omp's `/retry`, and a message starting `!` or `$` runs as
   omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
+
+- **Voice input:** the mic in the message box or **Alt+V** starts recording; **Pause** and **Resume** keep the same
+  recording. Every 30 seconds a 16 kHz mono PCM WAV part goes to the server's speech-to-text port, and the words come
+  back into the box as they are transcribed. **Done** puts the words in the box, **Send now** sends them, and **Cancel**
+  keeps the audio in **Recent recordings**. Settings → App → Voice input holds transcription servers, language, words
+  to recognise and how long the server keeps recordings. `VoiceRecorder.qml` and `VoiceSettings.qml` use Qt Multimedia.
 - **The queue:** while omp works, Enter steers the reply and Ctrl+Enter queues the message behind it as a follow-up.
   The queued messages show above the box as Steer or Follow-up, each with ✎ to take it back into the box (Alt+Up takes
   the last one). Esc never stops omp; the Stop button does.
@@ -130,9 +136,10 @@ The version given is the package's; the app compares it with a newer release's t
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
   release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
   kept on this computer; light, dark or the system's; the style; Group tool calls; the themes as cards in their own
-  colours), **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one
-  it is connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where
-  a job updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
+  colours), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
+  **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one it is
+  connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
+  updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
   (requests to Allow or Deny, the devices paired with Rename and Remove, **Pair a new device** with its code and QR
   code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,

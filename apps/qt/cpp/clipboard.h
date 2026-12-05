@@ -7,3 +7,4 @@
 rust::Vec<std::uint8_t> clipboard_picture(rust::String &mime);
 rust::String clipboard_uri_list();
 rust::String clipboard_text();
+void clipboard_set_text(rust::Str text);
