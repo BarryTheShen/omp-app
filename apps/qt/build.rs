@@ -14,6 +14,7 @@ fn main() {
         QmlFile::from("qml/SettingRow.qml"),
         QmlFile::from("qml/SignInSection.qml"),
         QmlFile::from("qml/SavedSecrets.qml"),
+        QmlFile::from("qml/AddSecretDialog.qml"),
         QmlFile::from("qml/SignInProgress.qml"),
         QmlFile::from("qml/PortCalls.qml"),
         QmlFile::from("qml/McpServers.qml"),

@@ -64,6 +64,16 @@ Rectangle {
         box.forceActiveFocus()
     }
 
+    AddSecretDialog {
+        id: addSecret
+        intro: "Its placeholder goes into your message where the cursor is."
+        property bool insertHere: false
+        onSavingStarted: insertHere = true
+        onSaved: (secret) => {
+            if (insertHere && secret.placeholder !== null) view.insertText(secret.placeholder)
+        }
+    }
+
     radius: Theme.radius(10)
     color: Theme.panel
     border.color: Theme.l1
@@ -477,7 +487,11 @@ Rectangle {
         }
         // The box is a chat's own: it empties when another chat opens, then takes that chat's kept text, unless something
         // was typed first; a text another window saved, sent or cleared comes in while the box still shows the old one.
-        function onChatSwitched() { view.setBox("") }
+        function onChatSwitched() {
+            addSecret.insertHere = false
+            addSecret.close()
+            view.setBox("")
+        }
         function onDraftLoaded(text) {
             if (box.text === "") view.setBox(text)
         }
@@ -973,6 +987,7 @@ Rectangle {
                                 // Typing leaves the history where it is.
                                 if (!view.browsingSets) view.browsing = null
                             }
+                            persistentSelection: addSecret.visible
                             Accessible.name: "Message"
                             wrapMode: TextEdit.Wrap
                             color: Theme.t1
@@ -1070,7 +1085,19 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        AttachButton { onClicked: picker.open() }
+                        BoxButton {
+                            shape: "paperclip"
+                            label: "Attach files"
+                            tip: "Attach files, or drop them on the box"
+                            onClicked: picker.open()
+                        }
+                        BoxButton {
+                            shape: "key-round"
+                            label: "Add a secret"
+                            tip: "Add a secret: the AI sees only its placeholder"
+                            focusPolicy: Qt.TabFocus
+                            onClicked: addSecret.open()
+                        }
                         ModelChip { id: modelChip; session: view.session; onHubWanted: (role) => view.hubWanted(role) }
                         ThinkingChip { session: view.session }
                         PlanChip { id: planChip; session: view.session }
@@ -1836,18 +1863,20 @@ Rectangle {
         }
         background: Rectangle { radius: Theme.radius(6); color: action.hovered ? Theme.l1 : "transparent" }
     }
-    // The box's paperclip: attach files (a picker), as the web box's; files dropped on the box are attached too.
-    component AttachButton: ToolButton {
-        id: attach
+    component BoxButton: ToolButton {
+        id: button
+        required property string shape
+        required property string label
+        required property string tip
         implicitWidth: 28
         implicitHeight: 28
-        Accessible.name: "Attach files"
+        Accessible.name: label
         ToolTip.visible: hovered
-        ToolTip.text: "Attach files, or drop them on the box"
+        ToolTip.text: tip
         contentItem: Item {
-            Icon { anchors.centerIn: parent; shape: "paperclip"; color: attach.hovered ? Theme.t1 : Theme.t3 }
+            Icon { anchors.centerIn: parent; shape: button.shape; color: button.hovered ? Theme.t1 : Theme.t3 }
         }
-        background: Rectangle { radius: Theme.radius(6); color: attach.hovered ? Theme.l1 : "transparent" }
+        background: Rectangle { radius: Theme.radius(6); color: button.hovered ? Theme.l1 : "transparent" }
     }
     // × on an attachment's chip: takes it out of the box.
     component RemoveButton: ToolButton {

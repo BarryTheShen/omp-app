@@ -215,102 +215,16 @@ ColumnLayout {
         Accessible.role: Accessible.AlertMessage
     }
 
-    // Add a secret: its name and its value, typed or pasted into a hidden field. A value left unsaved is not kept.
-    Popup {
+    AddSecretDialog {
         id: addPopup
-        property bool saving: false
-        property string problem: ""
-        modal: true
-        focus: true
-        parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
-        width: 420
-        padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
-        onOpened: nameField.forceActiveFocus()
-        onClosed: {
-            nameField.text = ""
-            valueField.text = ""
-            problem = ""
+        intro: "Its placeholder is listed here."
+        settingsEntry: true
+        onSavingStarted: {
+            secrets.done = ""
+            secrets.problem = ""
         }
-        function save() {
-            const name = nameField.text.trim()
-            const wrong = S.secretProblem(nameField.text, valueField.text)
-            if (wrong !== "") {
-                problem = wrong
-                return
-            }
-            saving = true
-            problem = ""
-            secrets.act("add", { name: name, value: valueField.text }, (saved) => {
-                addPopup.saving = false
-                addPopup.close()
-                return saved.name + " saved. A chat's AI sees it as " + saved.placeholder + "."
-            }, (why) => {
-                // A refused save stays in the dialog, with omp's words.
-                addPopup.saving = false
-                addPopup.problem = why
-            })
-        }
-        contentItem: ColumnLayout {
-            spacing: 10
-            Label { text: "Add a secret"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
-            Label {
-                Layout.fillWidth: true
-                text: "The AI is shown its placeholder, not the value, and omp puts the value in a command that uses it. Its placeholder is listed here."
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
-            }
-            Label { text: "Name"; color: Theme.t3; font.pixelSize: Theme.small }
-            SettingRow.Field {
-                id: nameField
-                Layout.fillWidth: true
-                placeholderText: "API_KEY"
-                Accessible.name: "Name"
-                onAccepted: addPopup.save()
-            }
-            Label { text: "Value"; color: Theme.t3; font.pixelSize: Theme.small }
-            SettingRow.Field {
-                id: valueField
-                Layout.fillWidth: true
-                echoMode: TextInput.Password
-                placeholderText: "Paste it here"
-                Accessible.name: "Value"
-                onAccepted: addPopup.save()
-            }
-            Label {
-                Layout.fillWidth: true
-                text: "Kept in omp's secrets file on this server, readable by you only. One line: save a file's contents with omp-app secret add NAME < file."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-            Label {
-                visible: addPopup.problem !== ""
-                Layout.fillWidth: true
-                text: addPopup.problem
-                color: Theme.bad
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-                Accessible.role: Accessible.AlertMessage
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    text: "Cancel"
-                    outlined: true
-                    onClicked: addPopup.close()
-                }
-                PanelButton {
-                    text: addPopup.saving ? "Saving…" : "Save"
-                    primary: true
-                    enabled: !addPopup.saving && nameField.text.trim() !== "" && valueField.text.trim() !== ""
-                    onClicked: addPopup.save()
-                }
-            }
+        onSaved: (secret) => {
+            secrets.done = secret.name + " saved. A chat's AI sees it as " + secret.placeholder + "."
         }
     }
 
