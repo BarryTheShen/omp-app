@@ -905,6 +905,21 @@ dbus-run-session -- bash -c '
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool click 4; done
   sleep 1
   shot 43-app-tab-foot
+  # Sharing: off, then on again as it was (the switch at the right of Share services that chats start).
+  xdotool mousemove 1018 293 click 1
+  sleep 2
+  shot 43b-sharing-off
+  xdotool mousemove 1018 293 click 1
+  sleep 2
+  # Save debug log: written into Downloads, the line says where.
+  xdotool mousemove 401 432 click 1
+  sleep 3
+  shot 43c-debug-log-saved
+  echo "debug logs: $(ls $HOME/Downloads 2>/dev/null | grep -c omp-app)"
+  # Pair a new device: its one-time code and QR code, shown under the button.
+  xdotool mousemove 407 223 click 1
+  sleep 3
+  shot 43d-pair-new-device
   xdotool mousemove 151 153 click 1
   sleep 1
   xdotool mousemove 384 66 click 1
