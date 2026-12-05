@@ -901,6 +901,10 @@ dbus-run-session -- bash -c '
   for i in $(seq 1 120); do xdotool click 5; done
   sleep 1
   shot 43-app-tab-end
+  # The App tab parts above Keys (Sharing, Debug log, Devices): ten wheel clicks up from the end.
+  for i in 1 2 3 4 5 6 7 8 9 10; do xdotool click 4; done
+  sleep 1
+  shot 43-app-tab-foot
   xdotool mousemove 151 153 click 1
   sleep 1
   xdotool mousemove 384 66 click 1
@@ -1063,6 +1067,18 @@ dbus-run-session -- bash -c '
   shot 47d-engine-tested
   xdotool key Escape
   sleep 1
+  xdotool key Escape
+  sleep 1
+  # The inbox (#13): the bell left of the gear in the sidebar foot, its popover above it; Escape closes it.
+  xdotool mousemove 170 779 click 1
+  sleep 1
+  shot 48a-inbox
+  xdotool key Escape
+  sleep 1
+  # Add a secret in the box (#17): the key button right of the paperclip opens the dialog; Escape closes it.
+  xdotool mousemove 316 752 click 1
+  sleep 1
+  shot 48b-add-secret
   xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
