@@ -1112,6 +1112,12 @@ dbus-run-session -- bash -c '
   shot 48e-dashboard
   xdotool key Escape
   sleep 1
+  # The list of updates (#21): the sparkles button left of the bell; Escape closes it.
+  xdotool mousemove 139 779 click 1
+  sleep 2
+  shot 48f-whats-new
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1
