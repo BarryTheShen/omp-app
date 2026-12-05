@@ -151,6 +151,8 @@ pub mod qobject {
         /// The window's panes (#14) as QML draws them: `{focused, panes: [{id, x, y, width, height, threadId,
         /// sessionFile}]}` on a unit square, in reading order (`omp_core::panes`).
         #[qproperty(QString, panes)]
+        /// How long unused workspaces stay open in hours; 0 means Never.
+        #[qproperty(u64, close_after, cxx_name = "closeAfter")]
         /// The window's workspaces (#14 P5) for the tab strip: `[{id, active, firstThreadId}]`.
         #[qproperty(QString, workspaces)]
         /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
@@ -1069,6 +1071,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openFileBeside"]
         fn open_file_beside(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// Keeps the close-after choice on this computer; 0 means Never.
+        #[qinvokable]
+        #[cxx_name = "chooseCloseAfter"]
+        fn choose_close_after(self: Pin<&mut Session>, hours: u64);
         /// The chat a pane shows (empty thread id for none).
         #[qinvokable]
         #[cxx_name = "setPaneChat"]
@@ -1385,6 +1392,8 @@ struct Shared {
     pane_only: AtomicBool,
     /// The window's workspaces, each with its panes (#14).
     tabs: Mutex<omp_core::tabs::WorkspaceTabs>,
+    /// Close-after hours, 0 for Never.
+    close_after: AtomicU64,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1529,6 +1538,7 @@ pub struct SessionRust {
     /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
     file_generation: Arc<AtomicU64>,
     shared: Arc<Shared>,
+    close_after: u64,
 }
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
@@ -2505,7 +2515,60 @@ impl qobject::Session {
                 });
             }
         }
+        let close_after = omp_core::kept::state_file(omp_core::kept::CLOSE_AFTER)
+            .map(|path| omp_core::kept::close_after(&path))
+            .unwrap_or(Some(12))
+            .unwrap_or(0);
         let (shared, chats) = self.handles();
+        shared.close_after.store(close_after, Ordering::SeqCst);
+        self.as_mut().set_close_after(close_after);
+        let timer_qt = self.qt_thread();
+        let timer_shared = Arc::clone(&shared);
+        runtime().spawn(async move {
+            let mut tick = tokio::time::interval_at(
+                tokio::time::Instant::now() + Duration::from_secs(60),
+                Duration::from_secs(60),
+            );
+            loop {
+                tick.tick().await;
+                let hours = timer_shared.close_after.load(Ordering::SeqCst);
+                if hours == 0 {
+                    continue;
+                }
+                let ids = {
+                    let tabs = timer_shared.tabs.lock().unwrap();
+                    let running = timer_shared.running.lock().unwrap();
+                    let busy = |id: &str| {
+                        tabs.tabs
+                            .iter()
+                            .find(|tab| tab.id == id)
+                            .and_then(|tab| tab.layout.as_ref())
+                            .is_some_and(|layout| {
+                                layout.panes().iter().filter_map(|pane| layout.chat_of(pane)).any(|chat| {
+                                    running.as_deref().is_some_and(|runs| {
+                                        runs.iter().any(|run| {
+                                            run.chat.thread_id == chat.thread_id
+                                                && (run.state == "working" || run.state == "waiting")
+                                        })
+                                    })
+                                })
+                            })
+                    };
+                    tabs.idle(now().max(0) as u64, hours.saturating_mul(3_600_000), busy)
+                };
+                if !ids.is_empty()
+                    && timer_qt
+                        .queue(move |mut session: Pin<&mut qobject::Session>| {
+                            session.as_mut().change_workspaces(|tabs| {
+                                ids.iter().fold(tabs.clone(), |next, id| next.close(id, None))
+                            });
+                        })
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        });
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             // Whether this computer can serve the app itself: the pairing screen offers it then.
@@ -4539,7 +4602,13 @@ impl qobject::Session {
         let shared = self.handles().0;
         let (panes, strip) = {
             let mut tabs = shared.tabs.lock().unwrap();
+            let before = tabs.active.clone();
             *tabs = change(&tabs);
+            let now = now().max(0) as u64;
+            let mut front = vec![before, tabs.active.clone()];
+            front.sort();
+            front.dedup();
+            *tabs = tabs.touch(&front, now);
             // A workspace without its own layout yet gets one now, so its pane ids stay.
             let active = tabs.active.clone();
             if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
@@ -4587,6 +4656,15 @@ impl qobject::Session {
 
     pub fn reopen_workspace(self: Pin<&mut Self>) {
         self.change_workspaces(omp_core::tabs::WorkspaceTabs::reopen);
+    }
+    pub fn choose_close_after(self: Pin<&mut Self>, hours: u64) {
+        let hours = if [1, 12, 24, 168].contains(&hours) { hours } else { 0 };
+        let shared = self.handles().0;
+        shared.close_after.store(hours, Ordering::SeqCst);
+        self.set_close_after(hours);
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::CLOSE_AFTER) {
+            omp_core::kept::keep_close_after(&path, (hours != 0).then_some(hours));
+        }
     }
 
     pub fn restore_panes(self: Pin<&mut Self>) {

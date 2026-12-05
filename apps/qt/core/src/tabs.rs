@@ -574,6 +574,13 @@ mod tests {
         assert_eq!(stamped.idle(now, 12, |id| id == "c"), vec!["a"]);
     }
     #[test]
+    fn idle_workspaces_close_only_after_the_full_limit() {
+        let mut tabs = three();
+        tabs.tabs[0].used_at = Some(988);
+        tabs.tabs[2].used_at = Some(987);
+        assert_eq!(tabs.idle(1000, 12, |_| false), vec!["c"]);
+    }
+    #[test]
     fn the_main_desktop_window_uses_persistent_storage_and_other_windows_use_their_own() {
         assert_eq!(layout_storage(true, ""), LayoutStorage::Persistent);
         assert_eq!(

@@ -43,6 +43,7 @@ fn main() {
         QmlFile::from("qml/EngineDot.qml"),
         QmlFile::from("qml/AppVersionSection.qml"),
         QmlFile::from("qml/SharingSection.qml"),
+        QmlFile::from("qml/WorkspacesSection.qml"),
         QmlFile::from("qml/OmpSection.qml"),
         QmlFile::from("qml/MeaningSection.qml"),
         QmlFile::from("qml/DevicesSection.qml"),
