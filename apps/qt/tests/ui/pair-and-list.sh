@@ -1130,6 +1130,12 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+w
   sleep 2
   shot 48j-panes-closed
+  # Voice input (#18): Alt+V starts recording; this container has no microphone, so the bar says why. Escape ends it.
+  xdotool key alt+v
+  sleep 3
+  shot 48k-voice
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   # The Browser panel (#19, the rail button under Ports): the server has no browser running here, so it says so.
