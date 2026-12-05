@@ -916,6 +916,31 @@ dbus-run-session -- bash -c '
   xdotool mousemove 164 393 click 1
   sleep 3
   shot 43g-settings-providers
+  # Saved secrets under sign-in (12b2): Add a secret opens its dialog (the name field focused); a name, Tab, a value,
+  # Enter saves it, and the list shows it with the placeholder a chat sees.
+  xdotool mousemove 1005 287 click 1
+  sleep 1
+  shot 43h-secret-adding
+  xdotool type --delay 20 "SCENARIO_KEY"
+  xdotool key Tab
+  xdotool type --delay 20 "scenario-secret-value-12b2"
+  xdotool key Return
+  sleep 3
+  shot 43i-secret-added
+  # MCP servers at the top of the Tools tab (12c): Add a server opens its editor, the name field focused; a name, Tab,
+  # the command, Enter adds it, and the list shows it, kept for every folder, with its command.
+  xdotool mousemove 151 333 click 1
+  sleep 3
+  shot 43j-settings-tools
+  xdotool mousemove 1005 190 click 1
+  sleep 1
+  shot 43k-mcp-adding
+  xdotool type --delay 20 "scenario-time"
+  xdotool key Tab
+  xdotool type --delay 20 "uvx"
+  xdotool key Return
+  sleep 4
+  shot 43l-mcp-added
   xdotool key Escape
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity

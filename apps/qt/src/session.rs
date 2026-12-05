@@ -67,6 +67,9 @@ pub mod qobject {
         /// The accounts' usage limits, followed from connect time, as JSON: `{result: UsageLimitsResult}` or
         /// `{problem}`; empty before the first read.
         #[qproperty(QString, usage_limits, cxx_name = "usageLimits")]
+        /// omp's saved secrets (`A1.secretStore`), followed from connect time, as JSON: `{result: SecretsList}` or
+        /// `{problem}`; empty before the first read. Never a value: those come one at a time (`portCall` `reveal`).
+        #[qproperty(QString, secrets)]
         /// The chat's part of its provider's 5-hour window and its budget (`readUsageParts`), as JSON: `{shares,
         /// budget}` (`budget` a percent or null) or `{problem}`; empty before a read.
         #[qproperty(QString, usage_parts, cxx_name = "usageParts")]
@@ -288,6 +291,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "appLogSent"]
         fn app_log_sent(self: Pin<&mut Session>, file_name: QString, problem: QString);
+
+        /// A call of `portCall` ended: `answer` is the port's result as JSON, or why it failed.
+        #[qsignal]
+        #[cxx_name = "portAnswered"]
+        fn port_answered(self: Pin<&mut Session>, tag: QString, failed: bool, answer: QString);
 
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
@@ -623,6 +631,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "sendAppLog"]
         fn send_app_log(self: Pin<&mut Session>);
+
+        /// Calls one method of one of the server's ports (`A0.…`, `A1.…`) with `args` as JSON, for a page of Settings
+        /// (omp's saved secrets, its MCP servers); it ends as `portAnswered` with `tag`.
+        #[qinvokable]
+        #[cxx_name = "portCall"]
+        fn port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
+
+        /// As `portCall`, for the chat open in the window: its `threadId` goes in `args` (omp's MCP commands run in a
+        /// chat); without an open chat it fails at once.
+        #[qinvokable]
+        #[cxx_name = "chatPortCall"]
+        fn chat_port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
 
         /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
         /// `tools/settings.test.ts` holds it to): `{omp, tabs, settings}`.
@@ -1231,6 +1251,7 @@ pub struct SessionRust {
     chat_usage: QString,
     whole_chat: QString,
     usage_limits: QString,
+    secrets: QString,
     usage_parts: QString,
     usage_said: QString,
     side_questions: QString,
@@ -1285,6 +1306,8 @@ enum Change {
     ServerUpdateProgress(String),
     /// The accounts' usage limits (JSON, `usageLimits`).
     UsageLimits(String),
+    /// omp's saved secrets (JSON, `secrets`).
+    Secrets(String),
 }
 
 /// One change to the open chat's properties.
@@ -1363,6 +1386,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().set_server_update_progress(QString::from(json.as_str()))
                 }
                 Change::UsageLimits(json) => session.as_mut().set_usage_limits(QString::from(json.as_str())),
+                Change::Secrets(json) => session.as_mut().set_secrets(QString::from(json.as_str())),
             }
         }
     });
@@ -1535,6 +1559,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
@@ -3077,6 +3102,57 @@ impl qobject::Session {
         }
     }
 
+    pub fn port_call(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString) {
+        self.call_port(tag, port, method, args, false);
+    }
+
+    pub fn chat_port_call(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString) {
+        self.call_port(tag, port, method, args, true);
+    }
+
+    /// One call of a port for a page, answered as `portAnswered`; `for_chat` adds the open chat's `threadId`.
+    fn call_port(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString, for_chat: bool) {
+        let qt = self.qt_thread();
+        let (tag, port, method) = (tag.to_string(), port.to_string(), method.to_string());
+        let said = move |failed: bool, answer: String| {
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
+            });
+        };
+        if !(port.starts_with("A0.") || port.starts_with("A1.")) || method.is_empty() {
+            said(true, format!("No such call: {port} {method}."));
+            return;
+        }
+        let Ok(mut args) = serde_json::from_str::<Value>(&args.to_string()) else {
+            said(true, "The call's arguments are not JSON.".to_owned());
+            return;
+        };
+        if !args.is_object() {
+            said(true, "The call's arguments are not an object.".to_owned());
+            return;
+        }
+        let connection = if for_chat {
+            let Some((thread_id, connection)) = self.chat_link() else {
+                said(true, "Open a chat first: omp runs MCP servers inside a chat.".to_owned());
+                return;
+            };
+            args["threadId"] = json!(thread_id);
+            connection
+        } else {
+            let Some(connection) = self.rust().shared.connection() else {
+                said(true, "The app is not connected to its server.".to_owned());
+                return;
+            };
+            connection
+        };
+        runtime().spawn(async move {
+            match connection.call(&port, &method, args).await {
+                Ok(result) => said(false, result.to_string()),
+                Err(failure) => said(true, failure.to_string()),
+            }
+        });
+    }
+
     pub fn send_app_log(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let said = move |file: String, problem: String| {
@@ -3993,6 +4069,8 @@ const ACCESS_PORT: &str = "A0.deviceAccess";
 /// The port keeping the look every device shares.
 const LOOK_PORT: &str = "A1.appLookStore";
 const USAGE_LIMITS: &str = "A1.usageLimitStore";
+/// omp's saved secrets: their names and placeholders, a value only on request.
+const SECRETS: &str = "A1.secretStore";
 /// The services listening on the server's machine and the pages shared from it.
 const SHARES: &str = "A0.shares";
 
@@ -4111,6 +4189,25 @@ async fn follow_usage_limits(qt: Qt, generation: Arc<AtomicU64>, mine: u64, conn
             break;
         }
         apply(&qt, &generation, mine, vec![Change::UsageLimits(json!({ "result": event.payload }).to_string())]);
+    }
+    connection.unsubscribe(&stream);
+}
+
+/// omp's saved secrets (`A1.secretStore`): read once, then each change from anywhere (Settings, a chat's command, the
+/// file by hand), as the web's `useSecrets`. Settings → Providers lists them.
+async fn follow_secrets(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let stream = format!("{SECRETS}/changed");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    let shown = match connection.call(SECRETS, "list", json!({})).await {
+        Ok(list) => json!({ "result": list }),
+        Err(error) => json!({ "problem": format!("omp's secrets could not be read: {error}") }),
+    };
+    apply(&qt, &generation, mine, vec![Change::Secrets(shown.to_string())]);
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        apply(&qt, &generation, mine, vec![Change::Secrets(json!({ "result": event.payload["list"] }).to_string())]);
     }
     connection.unsubscribe(&stream);
 }

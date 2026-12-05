@@ -45,8 +45,10 @@ Popup {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
             out.push({ kind: "head", tab: tab, index: Math.max(0, index) })
-            // The Providers tab opens with sign-in, before omp's settings (the web's).
-            if (tab.id === "providers") out.push({ kind: "signIn" })
+            // The Providers tab opens with sign-in and omp's saved secrets, the Tools tab with omp's MCP servers,
+            // before omp's settings (the web's).
+            if (tab.id === "providers") out.push({ kind: "signIn" }, { kind: "secrets" })
+            if (tab.id === "tools") out.push({ kind: "mcp" })
             for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
                 if (section.group !== null) out.push({ kind: "group", text: section.group })
                 for (const def of section.defs) out.push({ kind: "row", def: def })
@@ -243,10 +245,21 @@ Popup {
                             width: page.width - 48
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
-                                           : modelData.kind === "signIn" ? signInLine : rowLine
+                                           : modelData.kind === "signIn" ? signInLine
+                                           : modelData.kind === "secrets" ? secretsLine
+                                           : modelData.kind === "mcp" ? mcpLine : rowLine
                             Component {
                                 id: signInLine
                                 SignInSection {}
+                            }
+                            Component {
+                                id: secretsLine
+                                SavedSecrets {}
+                            }
+                            Component {
+                                id: mcpLine
+                                // The open chat's folder, else the server's: a folder's own MCP file is listed with yours.
+                                McpServers { folder: sheet.folder !== "" ? sheet.folder : session.folder }
                             }
                             Component {
                                 id: headLine

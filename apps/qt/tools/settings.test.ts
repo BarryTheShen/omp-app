@@ -3,6 +3,11 @@
 
 import { describe, expect, test } from "bun:test";
 import type { ConfigEntry } from "@omp-app/contracts";
+import {
+	SECRET_MAX_LENGTH,
+	SECRET_MIN_LENGTH,
+	SecretAddArgs,
+} from "../../../packages/contracts/src/ports/A1/secret-store";
 import type { SettingDef, SettingsData } from "../../ui/src/settings/data";
 import * as web from "../../ui/src/settings/model";
 import data from "../../ui/src/settings/omp-settings.json";
@@ -167,5 +172,31 @@ describe("the Settings page's model", () => {
 		const question = { id: "q", method: "ui.input", params: { signIn: { url: "u", name: "A" } } };
 		expect(qt.signInQuestion([{ id: "x", method: "ui.confirm", params: {} }, question])).toBe(question);
 		expect(qt.signInQuestion([{ id: "x", method: "ui.input", params: {} }])).toBeUndefined();
+	});
+
+	test("a new secret is refused for what the contract refuses, in its words, and the list's other entries are counted", () => {
+		expect([qt.SECRET_MIN_LENGTH, qt.SECRET_MAX_LENGTH]).toEqual([SECRET_MIN_LENGTH, SECRET_MAX_LENGTH]);
+		const cases: [string, string][] = [
+			["API_KEY", "abcdefgh"],
+			["  api.key-2  ", "x".repeat(SECRET_MAX_LENGTH)],
+			["_KEY", "abcdefgh"],
+			["MY KEY", "abcdefgh"],
+			["K".repeat(qt.SECRET_NAME_MAX + 1), "abcdefgh"],
+			["API_KEY", "short"],
+			["API_KEY", "x".repeat(SECRET_MAX_LENGTH + 1)],
+		];
+		for (const [name, value] of cases) {
+			const contract = SecretAddArgs.safeParse({ name: name.trim(), value });
+			const said = qt.secretProblem(name, value);
+			expect(said === "").toBe(contract.success);
+			// Where the contract has words of its own, the dialog says the same.
+			const words = contract.success ? "" : (contract.error.issues[0]?.message ?? "");
+			if (!contract.success && !/^Too (big|small)/.test(words)) expect(said).toBe(words);
+		}
+		expect(qt.otherSecretsWords({ others: 0, path: "/a/secrets.yml" })).toBe("");
+		expect(qt.otherSecretsWords({ others: 1, path: "/a/secrets.yml" })).toBe(
+			"1 more entry of /a/secrets.yml is not listed: patterns, or secrets written there without a name.",
+		);
+		expect(qt.otherSecretsWords({ others: 3, path: "/a/secrets.yml" })).toContain("3 more entries of /a/secrets.yml are not listed");
 	});
 });

@@ -240,3 +240,30 @@ export function accountNotes(accounts) {
 export function signInQuestion(requests) {
     return requests.find((request) => request.method === "ui.input" && request.params && request.params.signIn !== undefined);
 }
+
+/** omp's limits on a saved secret (`SecretName`, `SECRET_MIN_LENGTH`, `SECRET_MAX_LENGTH` in the contracts). */
+export const SECRET_NAME_MAX = 64;
+export const SECRET_MIN_LENGTH = 8;
+export const SECRET_MAX_LENGTH = 16384;
+
+/**
+ * Why omp would refuse a secret with this name (trimmed) and value, in the contract's words, or "" when it takes it:
+ * the dialog says so before it sends, as the web's does (`SecretAddArgs`).
+ */
+export function secretProblem(name, value) {
+    const trimmed = name.trim();
+    if (trimmed === "") return "Give the secret a name.";
+    if (trimmed.length > SECRET_NAME_MAX) return "A name can be up to " + SECRET_NAME_MAX + " characters.";
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(trimmed))
+        return "Use letters, digits, '_', '.' and '-', starting with a letter or digit.";
+    if (value.length < SECRET_MIN_LENGTH) return "omp hides secrets of " + SECRET_MIN_LENGTH + " characters or more.";
+    if (value.length > SECRET_MAX_LENGTH) return "A secret can be up to " + SECRET_MAX_LENGTH + " characters.";
+    return "";
+}
+
+/** The line under the list for entries of omp's secrets file it does not list (`others`), or "" for none. */
+export function otherSecretsWords(list) {
+    if (list.others === 0) return "";
+    return (list.others === 1 ? "1 more entry" : list.others + " more entries") + " of " + list.path + " " +
+        (list.others === 1 ? "is" : "are") + " not listed: patterns, or secrets written there without a name.";
+}

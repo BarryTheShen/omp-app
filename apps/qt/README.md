@@ -112,7 +112,14 @@ The version given is the package's; the app compares it with a newer release's t
   this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
   folder** for where changes go. Each row's control follows its type (switch, choice, menu, number, text, secret, list,
   JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,
-  `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The settings list is
+  `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
+  omp's providers (through the open chat, `SignInSection.qml`) and omp's saved secrets: each by name with the
+  placeholder a chat sees, **Copy**, **Show**, **Copy placeholder**, **Remove**, and **Add a secret** (`SavedSecrets.qml`;
+  a value comes from the server only when asked, one at a time). The Tools tab opens with omp's MCP servers: yours
+  and the folder's, each with how omp reaches it, its state in the open chat, an on/off switch, **Test**, **Sign in
+  again**, **Edit** and **Remove**, servers omp found in other apps' settings (on/off only), and **Add a server** with a
+  form or JSON as MCP pages publish it (`McpServers.qml`, `McpEditor.qml`, `qml/mcp.mjs`, held to the web's
+  `mcpForm.ts` cases by `tools/mcp.test.ts`). The settings list is
   `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
 - **The app's log:** every message of Qt and QML goes to `~/.local/state/omp-desktop/app.log` as well as stderr

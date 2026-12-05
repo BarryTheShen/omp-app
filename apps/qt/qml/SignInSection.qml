@@ -20,9 +20,6 @@ ColumnLayout {
     // Counts the sign-ins and sign-outs, so each signed-in provider reads its accounts again after one.
     property int changes: 0
     readonly property var lists: S.signInLists(providers || [])
-    readonly property var status: session.chatStatus === "" ? ({}) : JSON.parse(session.chatStatus)
-    readonly property var page: status.signIn || null
-    readonly property var question: S.signInQuestion(session.asks === "" ? [] : JSON.parse(session.asks))
 
     function read() {
         session.hostRequest("signin:list", "get_login_providers", "{}")
@@ -125,108 +122,12 @@ ColumnLayout {
         }
     }
     // A sign-in while it runs: its page, omp's question, and Cancel.
-    Rectangle {
+    SignInProgress {
         visible: signIn.busy !== null
         Layout.fillWidth: true
         Layout.topMargin: 6
-        implicitHeight: progress.implicitHeight + 20
-        radius: Theme.radius(8)
-        color: "transparent"
-        border.color: Theme.l2
-        Accessible.role: Accessible.Grouping
-        Accessible.name: signIn.busy !== null ? "Signing in to " + signIn.busy.name : ""
-        ColumnLayout {
-            id: progress
-            x: 10
-            y: 10
-            width: parent.width - 20
-            spacing: 6
-            Label {
-                visible: signIn.page === null
-                text: signIn.busy !== null ? "Starting the sign-in to " + signIn.busy.name + "…" : ""
-                color: Theme.t2
-                font.pixelSize: Theme.body
-            }
-            Label {
-                visible: signIn.page !== null
-                Layout.fillWidth: true
-                text: signIn.busy !== null ? "Sign in to " + signIn.busy.name + " on its page." : ""
-                color: Theme.t1
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
-            }
-            Label {
-                visible: signIn.page !== null && signIn.page.instructions !== undefined
-                Layout.fillWidth: true
-                text: signIn.page !== null && signIn.page.instructions ? signIn.page.instructions : ""
-                color: Theme.t2
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-            RowLayout {
-                visible: signIn.page !== null
-                spacing: 6
-                SettingRow.Plain {
-                    filled: true
-                    text: "Open the page"
-                    onClicked: Qt.openUrlExternally(signIn.page.url)
-                }
-                SettingRow.Plain {
-                    outlined: true
-                    text: copied.running ? "Copied" : "Copy link"
-                    onClicked: {
-                        linkCopy.text = signIn.page.url
-                        linkCopy.selectAll()
-                        linkCopy.copy()
-                        copied.restart()
-                    }
-                    Timer { id: copied; interval: 1500 }
-                    TextEdit { id: linkCopy; visible: false }
-                }
-            }
-            // omp's question (a code, an address), as the chat shows it.
-            ColumnLayout {
-                visible: signIn.question !== undefined
-                Layout.fillWidth: true
-                spacing: 4
-                Label {
-                    Layout.fillWidth: true
-                    text: signIn.question !== undefined ? signIn.question.params.title || "" : ""
-                    color: Theme.t1
-                    font.pixelSize: Theme.body
-                    wrapMode: Text.Wrap
-                }
-                RowLayout {
-                    spacing: 6
-                    SettingRow.Field {
-                        id: code
-                        Layout.preferredWidth: 260
-                        placeholderText: signIn.question !== undefined ? signIn.question.params.placeholder || "" : ""
-                        Accessible.name: signIn.question !== undefined ? signIn.question.params.title || "Answer" : "Answer"
-                        onAccepted: finish.clicked()
-                    }
-                    SettingRow.Plain {
-                        id: finish
-                        filled: true
-                        text: "Finish sign-in"
-                        enabled: code.text.trim() !== ""
-                        onClicked: {
-                            if (signIn.question === undefined) return
-                            session.answer(signIn.question.id, JSON.stringify({ value: code.text.trim() }))
-                            code.text = ""
-                        }
-                    }
-                }
-            }
-            SettingRow.Plain {
-                outlined: true
-                text: "Cancel sign-in"
-                onClicked: {
-                    signIn.problem = ""
-                    session.hostRequest("signin:cancel", "cancel_sign_in", "{}")
-                }
-            }
-        }
+        subject: signIn.busy !== null ? signIn.busy.name : ""
+        onCancelling: signIn.problem = ""
     }
     Label {
         visible: signIn.ended !== "" && signIn.busy === null
