@@ -1192,6 +1192,11 @@ ApplicationWindow {
                     paneArea.syncHandles()
                 }
                 function onChatIdChanged() { paneArea.keepWindowChat() }
+                // The look's idle close (another device's choice, or this computer's own look): kept here too.
+                function onLookChanged() {
+                    const hours = Look.closeAfterOf(Look.readLook(session.look))
+                    if (hours !== null && hours !== session.closeAfter) session.chooseCloseAfter(hours)
+                }
                 function onTranscriptChanged() { paneArea.keepWindowChat() }
             }
             Component.onCompleted: session.restorePanes()

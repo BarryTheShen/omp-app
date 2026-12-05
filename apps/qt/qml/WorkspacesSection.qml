@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "look.mjs" as Look
 
 // Settings → App → Workspaces, as the web's `WorkspacesSection.tsx`: how long an unused workspace stays open.
 ColumnLayout {
@@ -34,7 +35,13 @@ ColumnLayout {
             Accessible.name: "Close workspaces not used for"
             model: ["1 hour", "12 hours", "1 day", "1 week", "Never"]
             currentIndex: session.closeAfter === 1 ? 0 : session.closeAfter === 12 ? 1 : session.closeAfter === 24 ? 2 : session.closeAfter === 168 ? 3 : 4
-            onActivated: (index) => session.chooseCloseAfter([1, 12, 24, 168, 0][index])
+            // Kept here at once, and in the look, which other devices showing the same look follow (the web's `lookHere`).
+            onActivated: (index) => {
+                const hours = [1, 12, 24, 168, 0][index]
+                session.chooseCloseAfter(hours)
+                const look = Look.readLook(session.look)
+                session.changeLook(JSON.stringify(Object.assign({}, look, { closeAfter: hours === 0 ? "never" : hours })))
+            }
         }
     }
 }

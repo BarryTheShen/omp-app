@@ -113,3 +113,13 @@ export function pickedLook(look, id, mode) {
   if (look.themeMode !== "system") next.themeMode = mode;
   return next;
 }
+
+/**
+ * The idle close a look holds, as hours (0 for "never"), or null when it holds none (a look written before it had one:
+ * this computer's choice stays).
+ */
+export function closeAfterOf(look) {
+    const value = look === null || typeof look !== "object" ? undefined : look.closeAfter;
+    if (value === "never") return 0;
+    return [1, 12, 24, 168].indexOf(value) >= 0 ? value : null;
+}

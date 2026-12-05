@@ -163,3 +163,12 @@ describe("the look's gallery, styles and a pick", () => {
     });
   });
 });
+
+describe("closeAfterOf", () => {
+  test("reads the look's idle close as the web writes it, and leaves this computer's choice when the look has none", () => {
+    expect(qt.closeAfterOf({ closeAfter: "never" })).toBe(0);
+    expect(qt.closeAfterOf({ closeAfter: 24 })).toBe(24);
+    expect(qt.closeAfterOf({})).toBeNull();
+    expect(qt.closeAfterOf({ closeAfter: 5 })).toBeNull();
+  });
+});
