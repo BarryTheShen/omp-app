@@ -12,7 +12,15 @@ type NativeWebSocket = new (
   options: { headers: Record<string, string> },
 ) => WebSocketLike;
 
+let connectedOrigin = "";
+
+/** The address of the server the app connected to last: where its download links are. */
+export function serverOrigin(): string {
+  return connectedOrigin;
+}
+
 export function connect(server: SavedServer): AppClient {
+  connectedOrigin = server.origin;
   const Socket = WebSocket as unknown as NativeWebSocket;
   return createAppClient({
     url: `${server.origin.replace(/^http/, "ws")}/ws`,

@@ -9,6 +9,7 @@ import {
   AppFailure,
   type FolderPath,
   MAX_FILE_CHUNK_BYTES,
+  type WorkspaceDownloadLink,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
@@ -146,6 +147,44 @@ export async function shareBytes(name: string, bytes: Uint8Array): Promise<void>
   if (file.exists) file.delete();
   file.create();
   file.write(bytes);
+  await Share.share({ url: file.uri });
+}
+
+/** Bytes on the phone so far, of the file's size. */
+export type DownloadProgress = (got: number, size: number) => void;
+
+/**
+ * A file of the chat's folder downloaded to the phone, then offered in the share sheet. The server streams it at a link
+ * (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any size never sits in the app's
+ * memory; `signal` cancels it. A server older than links sends it in pieces, as before.
+ */
+export async function downloadToShare(
+  client: AppClient,
+  origin: string,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  progress: DownloadProgress,
+  signal: AbortSignal,
+): Promise<void> {
+  let link: WorkspaceDownloadLink;
+  try {
+    link = await client.port(WorkspaceFilesPort).downloadLink({ folder, path });
+  } catch (failure) {
+    if (!(failure instanceof AppFailure && failure.appError.message.startsWith("Unknown method ")))
+      throw failure;
+    const read = await readBytes(client, folder, path);
+    if (signal.aborted) return;
+    await shareBytes(path.split("/").at(-1) ?? path, read.bytes);
+    return;
+  }
+  const file = new File(Paths.cache, link.name);
+  if (file.exists) file.delete();
+  progress(0, link.size);
+  await File.downloadFileAsync(`${origin}${link.path}`, file, {
+    idempotent: true,
+    signal,
+    onProgress: ({ bytesWritten }) => progress(bytesWritten, link.size),
+  });
   await Share.share({ url: file.uri });
 }
 
