@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
-import { DOWNLOAD_LINK_MS, WorkspaceDownloads } from "./downloads";
+import { attachment, DOWNLOAD_LINK_MS, WorkspaceDownloads } from "./downloads";
 
 let scratch: string;
 let folder: FolderPath;
@@ -42,7 +42,8 @@ beforeAll(async () => {
   await mkdir(join(scratch, "outside"));
   await writeFile(join(scratch, "outside", "secret.txt"), "not yours");
   await writeFile(join(folder, "docs", "big.bin"), bytes);
-  await writeFile(join(folder, "docs", 'Résumé "final".pdf'), "pdf");
+  // A name every system takes (Windows has no '"' or '\' in names): '"' and '\' are checked on `attachment` alone.
+  await writeFile(join(folder, "docs", "Résumé (final) 'v2'.pdf"), "pdf");
   await symlink(join(scratch, "outside", "secret.txt"), join(folder, "link-out"));
 });
 
@@ -84,14 +85,21 @@ describe("download links", () => {
 
   test("a name outside plain ASCII keeps its name, with a plain stand-in for old readers", async () => {
     const { downloads: server } = downloads();
-    const link = await server.link({ folder, path: path('docs/Résumé "final".pdf') }, "laptop");
+    const link = await server.link(
+      { folder, path: path("docs/Résumé (final) 'v2'.pdf") },
+      "laptop",
+    );
     const answer = await get(server, link.path, {}, "HEAD");
     expect(answer.status).toBe(200);
     expect(answer.headers.get("content-disposition")).toBe(
-      "attachment; filename=\"R_sum_ _final_.pdf\"; filename*=UTF-8''R%C3%A9sum%C3%A9%20%22final%22.pdf",
+      "attachment; filename=\"R_sum_ (final) 'v2'.pdf\"; filename*=UTF-8''R%C3%A9sum%C3%A9%20%28final%29%20%27v2%27.pdf",
     );
     expect(answer.headers.get("content-type")).toBe("application/pdf");
     expect(await answer.text()).toBe("");
+    // A quote or a backslash would end or escape the plain name: both become '_' there, and are encoded in the other.
+    expect(attachment('a "b" \\c.pdf')).toBe(
+      "attachment; filename=\"a _b_ _c.pdf\"; filename*=UTF-8''a%20%22b%22%20%5Cc.pdf",
+    );
   });
 
   test("an unknown or expired link is refused, and a file gone since is said to be gone", async () => {
