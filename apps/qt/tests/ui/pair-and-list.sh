@@ -1120,7 +1120,11 @@ dbus-run-session -- bash -c '
   sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
+  # The Browser panel (#19, the rail button under Ports): the server has no browser running here, so it says so.
   xdotool mousemove 1180 312 click 1
+  sleep 3
+  shot 48g-browser-panel
+  xdotool mousemove 1180 348 click 1
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it
