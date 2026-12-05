@@ -15,6 +15,8 @@ fn main() {
         QmlFile::from("qml/inchat.mjs"),
         QmlFile::from("qml/Palette.qml"),
         QmlFile::from("qml/KeysSheet.qml"),
+        QmlFile::from("qml/DashboardPage.qml"),
+        QmlFile::from("qml/dashboard.mjs"),
         QmlFile::from("qml/SettingsSheet.qml"),
         QmlFile::from("qml/ConnectionBanner.qml"),
         QmlFile::from("qml/connection.mjs"),

@@ -283,6 +283,18 @@ ApplicationWindow {
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
     }
+    // Ctrl+Shift+D: the Dashboard, as the web app's full-page sheet.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("dashboard").hotkey)
+        enabled: root.paired
+        onActivated: dashboardPage.opened ? dashboardPage.close() : dashboardPage.open()
+    }
+    DashboardPage {
+        id: dashboardPage
+        parent: Overlay.overlay
+        appSession: session
+        folder: root.chatFolder
+    }
     // The link-loss banner stays out of brief network blips and offers the web app's recovery actions.
     ConnectionBanner {
         anchors.top: parent.top
@@ -368,6 +380,8 @@ ApplicationWindow {
         rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
         rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
                     run: () => settingsSheet.open() })
+        rows.push({ key: "app:dashboard", group: "Commands", label: KeyTable.binding("dashboard").label,
+                    keys: keycap("dashboard"), run: () => dashboardPage.open() })
         if (root.paired)
             rows.push({ key: "app:inbox", group: "Commands", label: "Inbox",
                         detail: "Chats waiting for you, and turns that ended while you were elsewhere", run: () => inboxButton.show() })
