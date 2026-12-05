@@ -4740,7 +4740,9 @@ impl qobject::Session {
 
     pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {
         let (id, thread_id, file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
-        let chat = (!thread_id.is_empty()).then(|| omp_core::panes::PaneChat {
+        // A chat kept ready (`provisional-…`) has no id of its own yet and is gone once the app lets it go: the pane
+        // stays blank until its first message gives it one (the web's chat list skips them the same way).
+        let chat = (!thread_id.is_empty() && !thread_id.starts_with("provisional-")).then(|| omp_core::panes::PaneChat {
             thread_id,
             session_file: (!file.is_empty()).then_some(file),
         });

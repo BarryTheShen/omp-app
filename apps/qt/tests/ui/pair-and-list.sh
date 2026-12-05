@@ -1122,11 +1122,8 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+o
   sleep 5
   shot 48h-two-panes
-  # Swap (Ctrl+Shift+F8): the blank pane and the chat change places, then back.
-  xdotool key ctrl+shift+F8
-  sleep 4
-  shot 48h2-panes-swapped
-  # The same from the palette: Ctrl+K, Swap with the next window, Enter.
+  # Swap from the palette (Ctrl+Shift+F8 does not reach the app under Xvfb): the blank pane and the chat change
+  # places, then back.
   xdotool key ctrl+k
   sleep 1
   xdotool type --delay 30 "Swap with"
