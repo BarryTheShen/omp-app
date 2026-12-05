@@ -1,4 +1,6 @@
 // Dashboard words and pure list calculations, kept in step with apps/ui/src/dashboard/{waiting,words}.ts.
+// Qt's engine has no `Intl`: numbers and times are written here as en-US writes them (usage.mjs does the same).
+import { count, short, spendWords as usageSpend } from "./usage.mjs";
 
 export const STATE_WORDS = {
   working: "Working",
@@ -14,29 +16,20 @@ export const STATE_SUMMARY = {
   idle: "idle",
 };
 
-export function requestWords(count) {
-  return count === 1 ? "1 request" : `${new Intl.NumberFormat("en-US").format(count)} requests`;
+export function requestWords(count_) {
+  return count_ === 1 ? "1 request" : `${count(count_)} requests`;
 }
 
 export function dollars(cost) {
-  if (cost > 0 && cost < 0.005) return "under $0.01";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(cost);
+  return usageSpend(cost);
 }
 
 export function compact(value) {
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(
-    value,
-  );
+  return short(value);
 }
 
 export function percent(value) {
-  return new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 }).format(
-    value,
-  );
+  return `${Math.round(value * 1000) / 10}%`;
 }
 
 export function openQuestionsIn(list) {
@@ -95,11 +88,15 @@ export function listMarkdown(items, lists) {
   return `${blocks.join("\n\n")}\n`;
 }
 
-const taskClock = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const two = (n) => String(n).padStart(2, "0");
+/** A task's time as the web's `Intl.DateTimeFormat({weekday: "short", hour, minute})` writes it: "Fri 09:30". */
+const taskClock = {
+  format(at) {
+    const day = new Date(at);
+    return `${WEEKDAYS[day.getDay()]} ${two(day.getHours())}:${two(day.getMinutes())}`;
+  },
+};
 
 export function whenWords(task) {
   if (task.when.kind === "free") return "As soon as its chat is free";
@@ -139,12 +136,5 @@ export function partWords(share) {
 }
 
 export function spendWords(cost) {
-  if (!Number.isFinite(cost) || cost <= 0) return "$0.00";
-  if (cost < 0.005) return "under $0.01";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(cost);
+  return usageSpend(cost);
 }
