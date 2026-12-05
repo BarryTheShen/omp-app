@@ -283,6 +283,20 @@ ApplicationWindow {
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
     }
+    // The link-loss banner stays out of brief network blips and offers the web app's recovery actions.
+    ConnectionBanner {
+        anchors.top: parent.top
+        anchors.topMargin: 12
+        anchors.horizontalCenter: parent.horizontalCenter
+        z: 1000
+        connectionState: session.state
+        windowActive: root.active
+        onReconnectRequested: session.reconnectNow()
+        onChangeServerRequested: {
+            settingsSheet.tabId = "app"
+            settingsSheet.open()
+        }
+    }
     // Alt+M: the Models dialog (`ModelsDialog.qml`), each role's model, as the web's; it takes the open chat.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("modelHub").hotkey)

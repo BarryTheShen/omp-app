@@ -11,6 +11,8 @@ fn main() {
         QmlFile::from("qml/Palette.qml"),
         QmlFile::from("qml/KeysSheet.qml"),
         QmlFile::from("qml/SettingsSheet.qml"),
+        QmlFile::from("qml/ConnectionBanner.qml"),
+        QmlFile::from("qml/connection.mjs"),
         QmlFile::from("qml/SettingRow.qml"),
         QmlFile::from("qml/SignInSection.qml"),
         QmlFile::from("qml/SavedSecrets.qml"),

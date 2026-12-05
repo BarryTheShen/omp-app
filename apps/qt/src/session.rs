@@ -174,6 +174,11 @@ pub mod qobject {
         #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
         type Session = super::SessionRust;
 
+        /// Makes the reconnect loop try at once, instead of waiting out its backoff.
+        #[qinvokable]
+        #[cxx_name = "reconnectNow"]
+        fn reconnect_now(self: Pin<&mut Session>);
+
         /// Reads the keyring and connects, or shows pairing.
         #[qinvokable]
         fn start(self: Pin<&mut Session>);
@@ -1181,6 +1186,8 @@ enum Command {
 #[derive(Default)]
 struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
+    /// Wakes the connection loop when its backoff should be skipped.
+    reconnect_now: tokio::sync::Notify,
     chat: Mutex<Option<OpenChat>>,
     folder: tokio::sync::watch::Sender<String>,
     /// The chat list as the sidebar draws it, kept current by `follow_chat_list`.
@@ -1643,8 +1650,12 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
     let current = || generation.load(Ordering::SeqCst) == mine;
     while current() {
         let wait = backoff.next_wait();
+
         if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {},
+                () = shared.reconnect_now.notified() => {},
+            }
         }
         if !current() {
             return;
@@ -2216,6 +2227,11 @@ impl qobject::Session {
 
     fn handles(&self) -> (Arc<Shared>, Arc<AtomicU64>) {
         (Arc::clone(&self.rust().shared), Arc::clone(&self.rust().chat_generation))
+    }
+
+    /// Wakes the connection loop to retry now.
+    pub fn reconnect_now(self: Pin<&mut Self>) {
+        self.rust().shared.reconnect_now.notify_one();
     }
 
     pub fn start(mut self: Pin<&mut Self>) {
