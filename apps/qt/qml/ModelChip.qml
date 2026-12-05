@@ -11,6 +11,8 @@ import QtQuick.Layouts
 ToolButton {
     id: chip
     required property var session
+    /** "Roles and models…" at the menu's foot: the Models dialog, at the chat's role. */
+    signal hubWanted(string role)
     readonly property var model: {
         try {
             return session.model === "" ? null : JSON.parse(session.model)
@@ -187,19 +189,36 @@ ToolButton {
                     property bool lit: chip.pickable[chip.cursorRow] === index
                 }
             }
-            // The foot: the keys for stars and hidden models, which are kept on every device.
+            // The foot: the keys for stars and hidden models, which are kept on every device, and "Roles and models…",
+            // omp's model panel at the chat's role.
             Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 6
-                implicitHeight: 28
+                implicitHeight: 30
                 color: "transparent"
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.l2 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     x: 12
+                    width: parent.width - rolesLink.width - 28
                     text: "Alt+S star · Alt+H hide · kept on every device"
                     color: Theme.t3
                     font.pixelSize: Theme.px(11)
+                    elide: Text.ElideRight
+                }
+                SettingRow.Plain {
+                    id: rolesLink
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    implicitHeight: 24
+                    leftPadding: 6
+                    rightPadding: 6
+                    text: "Roles and models…"
+                    onClicked: {
+                        popup.close()
+                        chip.hubWanted(chip.session.role === "" ? "default" : chip.session.role)
+                    }
                 }
             }
         }

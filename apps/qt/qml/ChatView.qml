@@ -20,6 +20,8 @@ Rectangle {
     signal openThread(string id)
     /** `/btw` asked for a side panel (the Questions panel): the window shows it. */
     signal panelWanted(string name)
+    /** The Models dialog, at a role (the model menu's "Roles and models…"). */
+    signal hubWanted(string role)
     /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threads)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
@@ -1069,7 +1071,7 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: 4
                         AttachButton { onClicked: picker.open() }
-                        ModelChip { id: modelChip; session: view.session }
+                        ModelChip { id: modelChip; session: view.session; onHubWanted: (role) => view.hubWanted(role) }
                         ThinkingChip { session: view.session }
                         PlanChip { id: planChip; session: view.session }
                         // The `!`/`$` mode the text is in, as the web box's badge.

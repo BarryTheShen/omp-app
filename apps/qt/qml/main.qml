@@ -278,6 +278,16 @@ ApplicationWindow {
         id: settingsSheet
         parent: Overlay.overlay
         folder: root.chatFolder
+        onHubWanted: (role) => modelsDialog.show(role)
+    }
+    // Alt+M: the Models dialog (`ModelsDialog.qml`), each role's model, as the web's; it takes the open chat.
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("modelHub").hotkey)
+        enabled: root.paired && session.chatId !== ""
+        onActivated: modelsDialog.opened ? modelsDialog.close() : modelsDialog.show("")
+    }
+    ModelsDialog {
+        id: modelsDialog
     }
     Palette {
         id: commandPalette
@@ -341,6 +351,9 @@ ApplicationWindow {
         rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
         rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
                     run: () => settingsSheet.open() })
+        if (root.paired && session.chatId !== "")
+            rows.push({ key: "app:modelHub", group: "Commands", label: KeyTable.binding("modelHub").label, keys: keycap("modelHub"),
+                        run: () => modelsDialog.show(session.role === "" ? "default" : session.role) })
         rows.push({ key: "app:sidePanel", group: "Commands", label: root.panel === "" ? "Show the side panel" : "Hide the side panel",
                     keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
         rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
@@ -949,6 +962,7 @@ ApplicationWindow {
                 root.panel = "workbench"
                 workbench.openThread(id)
             }
+            onHubWanted: (role) => modelsDialog.show(role)
             onPanelWanted: (name) => root.panel = name
         }
 

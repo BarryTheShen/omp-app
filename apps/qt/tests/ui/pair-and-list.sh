@@ -943,6 +943,91 @@ dbus-run-session -- bash -c '
   shot 43l-mcp-added
   xdotool key Escape
   sleep 1
+  # The Models dialog (Alt+M, 12d): each role with its model, the picked role its models. Down picks the next role,
+  # Right goes to its models and Enter gives it the first; Left goes back and X clears it again (omp picks again);
+  # Esc closes.
+  xdotool key alt+m
+  sleep 3
+  shot 44a-models
+  xdotool key Down
+  sleep 1
+  xdotool key Right
+  xdotool key Return
+  sleep 3
+  shot 44b-models-assigned
+  xdotool key Left
+  xdotool key x
+  sleep 3
+  shot 44c-models-cleared
+  # Presets: Save as… with a name saves the roles as they are (the picker shows it, with Delete), then Delete.
+  xdotool mousemove 416 129 click 1
+  sleep 1
+  xdotool type --delay 40 probe
+  xdotool key Return
+  sleep 3
+  shot 44d-preset-saved
+  xdotool mousemove 500 129 click 1
+  sleep 3
+  shot 44e-preset-deleted
+  # New role…: a name of your own, picked at once with the chat models (a model would create it).
+  xdotool mousemove 180 668 click 1
+  sleep 1
+  xdotool type --delay 40 probe-role
+  xdotool key Return
+  sleep 2
+  shot 44f-new-role
+  # The compaction limit (K on a role): its field with the line for what is typed, saved, then emptied (omp reads an
+  # empty limit as none, so the test server ends as it began).
+  xdotool mousemove 200 200 click 1
+  sleep 1
+  xdotool key k
+  sleep 1
+  xdotool type --delay 40 90k
+  sleep 2
+  shot 44g-compaction-typed
+  xdotool key Return
+  sleep 3
+  shot 44h-compaction-saved
+  xdotool key k
+  sleep 1
+  xdotool key ctrl+a BackSpace Return
+  sleep 3
+  shot 44i-compaction-reset
+  # Fallbacks: Add a fallback picks the first model the role takes, then its row is removed again.
+  xdotool mousemove 745 331 click 1
+  sleep 1
+  xdotool key Down Return
+  sleep 3
+  shot 44j-fallback-added
+  xdotool mousemove 1045 332 click 1
+  sleep 3
+  shot 44k-fallback-removed
+  # The Models view (the header toggle): the lists, the models of All models, and a picked model with its role chips.
+  xdotool mousemove 1035 82 click 1
+  sleep 2
+  shot 45a-models-view
+  xdotool mousemove 600 254 click 1
+  sleep 1
+  shot 45b-model-picked
+  xdotool mousemove 980 82 click 1
+  sleep 1
+  xdotool key Escape
+  sleep 1
+  # Settings, Model tab: its first part sends to the Models dialog; the model menu ends with the same link.
+  xdotool key ctrl+comma
+  sleep 2
+  xdotool mousemove 151 153 click 1
+  sleep 2
+  shot 46a-model-tab
+  xdotool key Escape
+  sleep 1
+  xdotool mousemove 350 752 click 1
+  sleep 2
+  shot 46b-model-menu
+  xdotool key Escape
+  sleep 1
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1

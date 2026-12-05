@@ -122,6 +122,14 @@ The version given is the package's; the app compares it with a newer release's t
   `mcpForm.ts` cases by `tools/mcp.test.ts`). The settings list is
   `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
+- **Models** (**Alt+M**, **Roles and models…** at the model menu's foot and in Settings → Model, or the palette):
+  omp's model panel through the open chat, as the web's. **Roles**: every role (default, slow, smol, …, then the other
+  kinds) with its model and thinking level; a picked role's models, its levels and **Clear role** (X), its model's
+  compaction limit (K) with omp's line for what is typed, and its fallbacks in order; presets (**Save as…**, a switch,
+  **Delete**), **New role…**, and **Project** / **Global** where omp keeps roles per project. **Models**: Recent, All
+  models and each provider (those not signed in sign in from here), by kind and search, and a picked model's role
+  chips, which give it the role or clear it (`ModelsDialog.qml`, `ModelBrowser.qml`, `qml/hub.mjs`, held to the web's
+  `hub.ts` by `tools/hub.test.ts`).
 - **The app's log:** every message of Qt and QML goes to `~/.local/state/omp-desktop/app.log` as well as stderr
   (`cpp/applog.cpp`, set first thing in `main`; the file before it kept as `app.log.1` from 1 MiB). Each new QML or
   JavaScript error goes to the server's log within seconds, once a run (`reportClientError`), and **Send the app's

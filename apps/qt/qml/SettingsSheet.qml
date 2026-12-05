@@ -11,6 +11,8 @@ Popup {
     id: sheet
     // The open chat's folder, for "This folder"; empty when no chat is open.
     property string folder: ""
+    /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
+    signal hubWanted(string role)
     property bool thisFolder: false
     property string tabId: ""
     property string query: ""
@@ -49,6 +51,7 @@ Popup {
             // before omp's settings (the web's).
             if (tab.id === "providers") out.push({ kind: "signIn" }, { kind: "secrets" })
             if (tab.id === "tools") out.push({ kind: "mcp" })
+            if (tab.id === "model") out.push({ kind: "roles" })
             for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
                 if (section.group !== null) out.push({ kind: "group", text: section.group })
                 for (const def of section.defs) out.push({ kind: "row", def: def })
@@ -247,7 +250,8 @@ Popup {
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
                                            : modelData.kind === "signIn" ? signInLine
                                            : modelData.kind === "secrets" ? secretsLine
-                                           : modelData.kind === "mcp" ? mcpLine : rowLine
+                                           : modelData.kind === "mcp" ? mcpLine
+                                           : modelData.kind === "roles" ? rolesLine : rowLine
                             Component {
                                 id: signInLine
                                 SignInSection {}
@@ -260,6 +264,46 @@ Popup {
                                 id: mcpLine
                                 // The open chat's folder, else the server's: a folder's own MCP file is listed with yours.
                                 McpServers { folder: sheet.folder !== "" ? sheet.folder : session.folder }
+                            }
+                            // The Model tab's first part: which model each of omp's roles uses is set in omp's model
+                            // panel (Alt+M), not in the rows below.
+                            Component {
+                                id: rolesLine
+                                ColumnLayout {
+                                    spacing: 6
+                                    Accessible.role: Accessible.Grouping
+                                    Accessible.name: "Roles and models"
+                                    Label {
+                                        Layout.topMargin: 16
+                                        text: "Roles and models"
+                                        color: Theme.t3
+                                        font.pixelSize: Theme.small
+                                        font.weight: Font.Medium
+                                        Accessible.role: Accessible.Heading
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: session.chatId === ""
+                                                  ? "Open a chat to set omp's roles: its model panel reads them in the chat's folder."
+                                                  : "Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."
+                                            color: Theme.t2
+                                            font.pixelSize: Theme.body
+                                            wrapMode: Text.Wrap
+                                        }
+                                        SettingRow.Plain {
+                                            outlined: true
+                                            enabled: session.chatId !== ""
+                                            text: "Roles and models…"
+                                            onClicked: {
+                                                sheet.close()
+                                                sheet.hubWanted(session.role === "" ? "default" : session.role)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Component {
                                 id: headLine
