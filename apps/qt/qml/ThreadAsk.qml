@@ -59,12 +59,16 @@ Rectangle {
         spacing: 10
 
         // Done: each question with what went to the chat, on a quiet card.
-        Label {
+        RowLayout {
             visible: card.folded !== null
-            text: "✓  " + (card.folded ? card.folded.heading : "")
-            color: Theme.t2
-            font.pixelSize: Theme.px(12)
-            font.weight: Font.Medium
+            spacing: 6
+            Icon { shape: "circle-check"; size: 14; color: Theme.t2 }
+            Label {
+                text: card.folded ? card.folded.heading : ""
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                font.weight: Font.Medium
+            }
         }
         Repeater {
             model: card.folded ? card.folded.lines : []
@@ -86,12 +90,16 @@ Rectangle {
         }
 
         // Waiting: said where you answer it.
-        Label {
+        RowLayout {
             visible: card.folded === null
-            text: "?  Waiting on you · " + card.open.length + " question" + (card.open.length === 1 ? "" : "s")
-            color: Theme.warn
-            font.pixelSize: Theme.px(12)
-            font.weight: Font.Medium
+            spacing: 6
+            Icon { shape: "message-circle-question-mark"; size: 14; color: Theme.warn }
+            Label {
+                text: "Waiting on you · " + card.open.length + " question" + (card.open.length === 1 ? "" : "s")
+                color: Theme.warn
+                font.pixelSize: Theme.px(12)
+                font.weight: Font.Medium
+            }
         }
         Repeater {
             model: card.folded === null ? card.open : []
@@ -318,12 +326,14 @@ Rectangle {
         radius: round ? 8 : 4
         color: on ? Theme.accentFill : "transparent"
         border.color: on ? Theme.accentFill : Theme.l4
-        Label {
+        Icon { anchors.centerIn: parent; visible: parent.on && !parent.round; shape: "check"; size: 14; color: "#ffffff" }
+        Rectangle {
             anchors.centerIn: parent
-            visible: parent.on
-            text: parent.round ? "●" : "✓"
+            visible: parent.on && parent.round
+            width: 7
+            height: 7
+            radius: 3.5
             color: "#ffffff"
-            font.pixelSize: parent.round ? 7 : 11
         }
     }
     component SmallButton: ToolButton {

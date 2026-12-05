@@ -103,10 +103,14 @@ Rectangle {
             readonly property var entry: parent ? parent.entry : ({})
             property bool open: false
             spacing: 4
-            Label {
-                text: (thought.open ? "▾ " : "▸ ") + "thinking" + (thought.entry.redacted ? " · redacted" : "")
-                color: Theme.t3
-                font.pixelSize: Theme.px(13)
+            RowLayout {
+                spacing: 6
+                Icon { shape: "chevron-right"; size: 11; rotation: thought.open ? 90 : 0; color: Theme.t3 }
+                Label {
+                    text: "thinking" + (thought.entry.redacted ? " · redacted" : "")
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(13)
+                }
                 TapHandler { onTapped: thought.open = !thought.open }
             }
             Label {

@@ -114,7 +114,8 @@ ScrollView {
             Layout.fillWidth: true
             spacing: 6
             PanelButton {
-                text: "↗ Open"
+                shape: "external-link"
+                text: "Open"
                 outlined: true
                 enabled: sharedRow.url !== ""
                 onClicked: {
@@ -246,7 +247,9 @@ ScrollView {
                 visible: panel.groups.others.length > 0
                 Layout.leftMargin: 10
                 Layout.topMargin: 10
-                text: (panel.showOthers ? "▾ " : "▸ ") + "Other services on this machine (" + panel.groups.others.length + ")"
+                shape: "chevron-right"
+                shapeTurn: panel.showOthers ? 90 : 0
+                text: "Other services on this machine (" + panel.groups.others.length + ")"
                 Accessible.checked: panel.showOthers
                 onClicked: panel.showOthers = !panel.showOthers
             }

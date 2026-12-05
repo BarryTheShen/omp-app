@@ -203,7 +203,7 @@ Item {
             readonly property var info: panel.detail !== null && panel.detail.job ? panel.detail.job : null
             readonly property var said: job !== null ? (D.JOB_SAID[job.status] || null) : null
             id: jobView
-            PanelButton { text: "‹ All jobs"; onClicked: panel.openId = "" }
+            PanelButton { shape: "chevron-left"; text: "All jobs"; onClicked: panel.openId = "" }
             Label {
                 visible: jobView.job === null
                 text: "omp no longer keeps this job."

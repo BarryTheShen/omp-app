@@ -67,21 +67,28 @@ Rectangle {
             TapHandler { onTapped: strip.whole = !strip.whole }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
-        Label {
+        RowLayout {
             visible: strip.continuing
-            text: strip.continuing
-                ? "◷ Continues by itself at " + W.continueTime(strip.continuesAt, Date.now(), strip.clock, strip.weekday)
-                  + ", after the usage limit resets."
-                : ""
-            color: Theme.t2
-            font.pixelSize: Theme.px(12)
+            spacing: 6
+            Icon { shape: "clock"; size: 14; color: Theme.t2 }
+            Label {
+                Layout.fillWidth: true
+                text: strip.continuing
+                    ? "Continues by itself at " + W.continueTime(strip.continuesAt, Date.now(), strip.clock, strip.weekday)
+                      + ", after the usage limit resets."
+                    : ""
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.Wrap
+            }
         }
         Flow {
             Layout.fillWidth: true
             spacing: 8
             StripButton {
                 visible: strip.latest
-                text: "↻ " + (strip.continuing ? "Continue now" : "Retry")
+                shape: "rotate-ccw"
+                text: strip.continuing ? "Continue now" : "Retry"
                 strong: true
                 onClicked: strip.retry()
             }
@@ -112,19 +119,25 @@ Rectangle {
     component StripButton: Button {
         id: stripButton
         property bool strong: false
+        /** An icon before the text (`Icon.qml`). */
+        property string shape: ""
         implicitHeight: 28
         // A click leaves the keys with the message box; Tab still reaches it.
         focusPolicy: Qt.TabFocus
         leftPadding: 10
         rightPadding: 10
         Accessible.name: text
-        contentItem: Label {
-            text: stripButton.text
-            color: stripButton.strong || stripButton.hovered ? Theme.t1 : Theme.t2
-            font.pixelSize: Theme.px(12)
-            font.weight: 500
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Row {
+            spacing: 6
+            readonly property color ink: stripButton.strong || stripButton.hovered ? Theme.t1 : Theme.t2
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: stripButton.shape !== ""; shape: stripButton.shape; size: 14; color: parent.ink }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                text: stripButton.text
+                color: parent.ink
+                font.pixelSize: Theme.px(12)
+                font.weight: 500
+            }
         }
         background: Rectangle {
             radius: Theme.radius(6)

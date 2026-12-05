@@ -330,14 +330,14 @@ Item {
                     }
                     Plain {
                         visible: row.def.ordered === true && modelData.on
-                        text: "↑"
+                        shape: "arrow-up"
                         enabled: row.variable === "" && index > 0
                         Accessible.name: "Move " + modelData.label + " up"
                         onClicked: row.save(S.moved(row.value, index, -1))
                     }
                     Plain {
                         visible: row.def.ordered === true && modelData.on
-                        text: "↓"
+                        shape: "arrow-down"
                         enabled: row.variable === "" && index < (Array.isArray(row.value) ? row.value.length : 0) - 1
                         Accessible.name: "Move " + modelData.label + " down"
                         onClicked: row.save(S.moved(row.value, index, 1))
@@ -439,18 +439,25 @@ Item {
         property bool filled: false
         // The web's destructive button: the bad colour as a light tint under its readable shade.
         property bool danger: false
+        /** An icon instead of words, or before them (`Icon.qml`). */
+        property string shape: ""
         implicitHeight: 28
         leftPadding: 10
         rightPadding: 10
         opacity: enabled ? 1 : 0.5
         Accessible.name: text
-        contentItem: Label {
-            text: plain.text
-            color: plain.danger ? Theme.bad : plain.filled ? "#ffffff" : plain.hovered ? Theme.t1 : Theme.t2
-            font.pixelSize: Theme.small
-            font.weight: Font.Medium
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Row {
+            spacing: 6
+            readonly property color ink: plain.danger ? Theme.bad : plain.filled ? "#ffffff" : plain.hovered ? Theme.t1 : Theme.t2
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: plain.shape !== ""; shape: plain.shape; size: 14; color: parent.ink }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: plain.text !== ""
+                text: plain.text
+                color: parent.ink
+                font.pixelSize: Theme.small
+                font.weight: Font.Medium
+            }
         }
         background: Rectangle {
             radius: Theme.radius(6)
@@ -496,12 +503,11 @@ Item {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
         }
-        indicator: Label {
+        indicator: Icon {
             x: picker.width - width - 10
             y: (picker.height - height) / 2
-            text: "▾"
+            shape: "chevron-down"
             color: Theme.t3
-            font.pixelSize: Theme.small
         }
         background: Rectangle {
             radius: Theme.radius(6)

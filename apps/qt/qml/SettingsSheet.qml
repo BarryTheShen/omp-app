@@ -148,7 +148,7 @@ Popup {
                 }
             }
             SettingRow.Plain {
-                text: "×"
+                shape: "x"
                 Accessible.name: "Close"
                 onClicked: sheet.close()
             }

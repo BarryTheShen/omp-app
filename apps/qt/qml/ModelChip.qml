@@ -70,12 +70,16 @@ ToolButton {
     Accessible.name: "Model: " + (model ? model.name : "none") + (named === "" ? "" : " (" + named + ")")
     ToolTip.visible: hovered && !popup.visible
     ToolTip.text: "Model  Alt+P"
-    contentItem: Label {
-        text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model") + "  ▾"
-        color: chip.hovered ? Theme.t1 : Theme.t2
-        font.pixelSize: Theme.px(12)
-        elide: Text.ElideRight
-        verticalAlignment: Text.AlignVCenter
+    contentItem: RowLayout {
+        spacing: 4
+        Label {
+            Layout.fillWidth: true
+            text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
+            color: chip.hovered ? Theme.t1 : Theme.t2
+            font.pixelSize: Theme.px(12)
+            elide: Text.ElideRight
+        }
+        Icon { shape: "chevron-down"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
@@ -225,12 +229,17 @@ ToolButton {
             Accessible.role: Accessible.MenuItem
             HoverHandler { id: foldHover }
             TapHandler { onTapped: chip.pick(row) }
-            Label {
+            Row {
                 anchors.verticalCenter: parent.verticalCenter
                 x: 8
-                text: (chip.showHidden ? "▾  Fold them away" : "▸  Show " + row.count + " hidden " + (row.count === 1 ? "model" : "models"))
-                color: Theme.t3
-                font.pixelSize: Theme.px(12)
+                spacing: 6
+                Icon { anchors.verticalCenter: parent.verticalCenter; shape: "chevron-right"; rotation: chip.showHidden ? 90 : 0; color: Theme.t3 }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: chip.showHidden ? "Fold them away" : "Show " + row.count + " hidden " + (row.count === 1 ? "model" : "models")
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(12)
+                }
             }
         }
     }
@@ -254,7 +263,11 @@ ToolButton {
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
                 spacing: 6
-                Label { Layout.preferredWidth: 12; text: roleItem.role.role === chip.session.role ? "✓" : ""; color: Theme.accent; font.pixelSize: Theme.px(12) }
+                Item {
+                    implicitWidth: Theme.px(16)
+                    implicitHeight: Theme.px(16)
+                    Icon { anchors.centerIn: parent; visible: roleItem.role.role === chip.session.role; shape: "check"; color: Theme.accent }
+                }
                 Label { Layout.preferredWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
                 Label { Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
                 Label { visible: roleItem.role.thinkingLevel !== null; text: roleItem.role.thinkingLevel || ""; color: Theme.t3; font.pixelSize: Theme.px(11) }
@@ -281,7 +294,11 @@ ToolButton {
                 anchors.leftMargin: 8
                 anchors.rightMargin: 4
                 spacing: 6
-                Label { Layout.preferredWidth: 12; text: item.current ? "✓" : ""; color: Theme.accent; font.pixelSize: Theme.px(12) }
+                Item {
+                    implicitWidth: Theme.px(16)
+                    implicitHeight: Theme.px(16)
+                    Icon { anchors.centerIn: parent; visible: item.current; shape: "check"; color: Theme.accent }
+                }
                 Label {
                     Layout.fillWidth: true
                     text: item.entry.name || item.entry.id
@@ -296,12 +313,13 @@ ToolButton {
                     implicitWidth: 24
                     implicitHeight: 24
                     Accessible.name: item.entry.starred ? "Unstar" : "Star"
-                    contentItem: Label {
-                        text: item.entry.starred ? "★" : "☆"
-                        color: item.entry.starred ? Theme.warn : Theme.t3
-                        font.pixelSize: Theme.px(13)
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            shape: item.entry.starred ? "star-filled" : "star"
+                            size: 14
+                            color: item.entry.starred ? Theme.warn : Theme.t3
+                        }
                     }
                     background: null
                     onClicked: chip.session.starModel(item.entry.key)

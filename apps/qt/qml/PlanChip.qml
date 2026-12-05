@@ -21,11 +21,15 @@ ToolButton {
     Accessible.checked: true
     ToolTip.visible: hovered
     ToolTip.text: "Plan mode is on: omp plans and changes nothing until you approve.  Alt+Shift+P"
-    contentItem: Label {
-        text: "◈  Plan"
-        color: Theme.t1
-        font.pixelSize: Theme.px(12)
-        verticalAlignment: Text.AlignVCenter
+    contentItem: Row {
+        spacing: 6
+        Icon { anchors.verticalCenter: parent.verticalCenter; shape: "map"; size: 14 }
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Plan"
+            color: Theme.t1
+            font.pixelSize: Theme.px(12)
+        }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered ? Theme.l3 : Theme.l2 }
     onClicked: session.setPlanMode(false)

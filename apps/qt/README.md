@@ -102,7 +102,10 @@ The version given is the package's; the app compares it with a newer release's t
   chats and the models (`Palette.qml`, `qml/palette.mjs`); **Ctrl+/** the keys sheet (`KeysSheet.qml`);
   **Ctrl+=**, **Ctrl+-** and **Ctrl+0** zoom the whole window through the web desktop's levels, kept for the next start
   (`qml/zoom.mjs`).
-- **Settings** (**Ctrl+,**, the ⚙ by the server's row, or the palette): omp's settings by its tabs, each with how many
+- **Icons:** the web app's (lucide, as `apps/ui` draws them), at its sizes and in the theme's colours (`Icon.qml`):
+  `qml/icons/*.svg`, made from `apps/ui`'s lucide-react by `bun tools/lucide-icons.ts`, which `tools/icons.test.ts` holds
+  to it; run it again after lucide-react changes, or to add one (its list, then `build.rs`).
+- **Settings** (**Ctrl+,**, the gear by the server's row, or the palette): omp's settings by its tabs, each with how many
   this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
   folder** for where changes go. Each row's control follows its type (switch, choice, menu, number, text, secret, list,
   JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,

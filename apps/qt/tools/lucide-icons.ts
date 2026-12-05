@@ -1,0 +1,107 @@
+// The web app's icons (lucide, as `apps/ui` draws them) as SVG files for the Qt app: `qml/icons/<name>.svg`, drawn by
+// `Icon.qml`, which colours them from the theme. Made from the web app's own lucide-react, so the shapes are the web's;
+// run again after lucide-react changes: `bun tools/lucide-icons.ts` (needs `bun install` in the repository's root).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** The icons the Qt app draws (`.data/docs/native-desktop/ICONS-MAP.md`), by lucide's file name. */
+export const ICONS = [
+  "arrow-down",
+  "arrow-left",
+  "arrow-up",
+  "at-sign",
+  "bot",
+  "brain",
+  "bug",
+  "check",
+  "chevron-down",
+  "chevron-left",
+  "chevron-right",
+  "circle",
+  "circle-check",
+  "circle-dashed",
+  "circle-dot",
+  "circle-minus",
+  "clock",
+  "copy",
+  "corner-down-left",
+  "ellipsis",
+  "external-link",
+  "eye",
+  "file",
+  "file-text",
+  "folder",
+  "folder-tree",
+  "gauge",
+  "hammer",
+  "layers",
+  "link-2",
+  "list-checks",
+  "list-filter",
+  "map",
+  "message-circle-question-mark",
+  "monitor-cog",
+  "network",
+  "newspaper",
+  "paperclip",
+  "pencil",
+  "pin",
+  "rotate-ccw",
+  "search",
+  "send-horizontal",
+  "settings",
+  "sparkles",
+  "square",
+  "star",
+  "tag",
+  "x",
+] as const;
+
+/** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */
+export const FILLED = ["star"] as const;
+
+/** Every file this writes, by name: each icon, and the filled ones. */
+export const FILES: readonly string[] = [...ICONS, ...FILLED.map((name) => `${name}-filled`)];
+
+type IconNode = readonly (readonly [string, Readonly<Record<string, string | number>>])[];
+
+/** One icon as lucide draws it: 24 by 24, stroked 2 wide with round ends, in black (`Icon.qml` colours it); `filled`, its
+ * shapes filled as well. */
+export function svgOf(node: IconNode, filled = false): string {
+  const parts = node.map(([tag, attributes]) => {
+    const said = Object.entries(attributes)
+      .filter(([name]) => name !== "key")
+      .map(([name, value]) => `${name}="${String(value)}"`)
+      .join(" ");
+    return `  <${tag} ${said}/>`;
+  });
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="${filled ? "#000000" : "none"}" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`,
+    ...parts,
+    "</svg>",
+    "",
+  ].join("\n");
+}
+
+/** The web app's lucide-react icon modules. */
+export const LUCIDE = join(import.meta.dir, "../../ui/node_modules/lucide-react/dist/esm/icons");
+export const OUT = join(import.meta.dir, "../qml/icons");
+
+export async function nodeOf(name: string): Promise<IconNode> {
+  const icon = (await import(join(LUCIDE, `${name}.mjs`))) as { __iconData: { node: IconNode } };
+  return icon.__iconData.node;
+}
+
+/** What `<file>.svg` holds: lucide's icon, or its filled variant for a `-filled` name. */
+export async function svgFor(file: string): Promise<string> {
+  const filled = file.endsWith("-filled");
+  return svgOf(await nodeOf(filled ? file.slice(0, -"-filled".length) : file), filled);
+}
+
+if (import.meta.main) {
+  for (const file of FILES) writeFileSync(join(OUT, `${file}.svg`), await svgFor(file));
+  // build.rs lists them too: say which are missing there.
+  const build = readFileSync(join(import.meta.dir, "../build.rs"), "utf8");
+  const missing = FILES.filter((file) => !build.includes(`qml/icons/${file}.svg`));
+  console.log(`${FILES.length} icons written; not in build.rs: ${missing.length === 0 ? "none" : missing.join(", ")}`);
+}

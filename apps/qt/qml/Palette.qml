@@ -192,14 +192,15 @@ Popup {
             font.pixelSize: Theme.px(13)
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
-        Label {
-            Layout.fillWidth: true
+        // The web's keys line: arrows as text, Enter as its icon.
+        Row {
             Layout.leftMargin: 12
             Layout.topMargin: 6
             Layout.bottomMargin: 6
-            text: "↑↓ navigate · ↵ run · esc close"
-            color: Theme.t3
-            font.pixelSize: Theme.px(12)
+            spacing: 4
+            Label { anchors.verticalCenter: parent.verticalCenter; text: "↑↓ navigate ·"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+            Icon { anchors.verticalCenter: parent.verticalCenter; shape: "corner-down-left"; size: 12; color: Theme.t3 }
+            Label { anchors.verticalCenter: parent.verticalCenter; text: "run · esc close"; color: Theme.t3; font.pixelSize: Theme.px(12) }
         }
     }
 }

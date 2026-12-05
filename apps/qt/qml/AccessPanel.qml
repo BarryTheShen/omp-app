@@ -406,12 +406,11 @@ ScrollView {
                                 elide: Text.ElideRight
                                 verticalAlignment: Text.AlignVCenter
                             }
-                            indicator: Label {
+                            indicator: Icon {
                                 x: chatPick.width - width - 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "▾"
+                                shape: "chevron-down"
                                 color: Theme.t3
-                                font.pixelSize: Theme.px(12)
                             }
                             background: Rectangle {
                                 implicitHeight: 28
@@ -666,7 +665,7 @@ ScrollView {
                             onClicked: panel.toggle(row.modelData.id)
                             contentItem: RowLayout {
                                 spacing: 6
-                                Label { text: row.shown ? "▾" : "▸"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                                Icon { shape: "chevron-right"; size: 14; rotation: row.shown ? 90 : 0; color: Theme.t3 }
                                 Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: row.modelData.state.on ? Theme.badBase : Theme.l2 }
                                 Label {
                                     Layout.fillWidth: true

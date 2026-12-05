@@ -380,7 +380,7 @@ Rectangle {
                         delegate: Rectangle {
                             required property string modelData
                             required property int index
-                            implicitWidth: tabLabel.implicitWidth + 16
+                            implicitWidth: tabRow.implicitWidth + 16
                             implicitHeight: 26
                             radius: Theme.radius(6)
                             color: index === ask.tab ? Theme.l2 : tabHover.hovered ? Theme.l1 : "transparent"
@@ -388,12 +388,23 @@ Rectangle {
                             Accessible.name: modelData
                             HoverHandler { id: tabHover }
                             TapHandler { onTapped: ask.tab = index }
-                            Label {
-                                id: tabLabel
+                            Row {
+                                id: tabRow
                                 anchors.centerIn: parent
-                                text: (index < ask.count && Asks.isAnswered(ask.chosen[index]) ? "✓ " : "") + modelData
-                                color: index === ask.tab ? Theme.t1 : Theme.t2
-                                font.pixelSize: Theme.px(12)
+                                spacing: 4
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: index < ask.count && Asks.isAnswered(ask.chosen[index])
+                                    shape: "check"
+                                    size: 12
+                                    color: tabLabel.color
+                                }
+                                Label {
+                                    id: tabLabel
+                                    text: modelData
+                                    color: index === ask.tab ? Theme.t1 : Theme.t2
+                                    font.pixelSize: Theme.px(12)
+                                }
                             }
                         }
                     }
@@ -471,7 +482,7 @@ Rectangle {
                             onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: text }))
                         }
                         CardButton {
-                            text: "×"
+                            shape: "x"
                             variant: "ghost"
                             Accessible.name: "Remove the note"
                             onClicked: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: undefined }))
@@ -871,11 +882,25 @@ Rectangle {
             anchors.leftMargin: 6
             anchors.rightMargin: 6
             spacing: 8
-            Label {
+            // The web's checkbox (a box, its check when on) or radio (a ring, its dot when on).
+            Rectangle {
                 Layout.alignment: Qt.AlignTop
-                text: row.multi ? (row.on ? "☑" : "☐") : (row.on ? "◉" : "○")
-                color: row.on ? Theme.accent : Theme.t3
-                font.pixelSize: Theme.px(14)
+                Layout.topMargin: 1
+                implicitWidth: Theme.px(16)
+                implicitHeight: Theme.px(16)
+                radius: row.multi ? Theme.px(4) : width / 2
+                color: row.multi && row.on ? Theme.accentFill : "transparent"
+                border.color: row.on ? Theme.accent : Theme.t3
+                border.width: 1
+                Icon { anchors.centerIn: parent; visible: row.multi && row.on; shape: "check"; size: 14; color: "#ffffff" }
+                Rectangle {
+                    anchors.centerIn: parent
+                    visible: !row.multi && row.on
+                    width: Theme.px(8)
+                    height: width
+                    radius: width / 2
+                    color: Theme.accent
+                }
             }
             ColumnLayout {
                 id: rowColumn
@@ -898,16 +923,23 @@ Rectangle {
     component CardButton: Button {
         id: button
         property string variant: "secondary"
+        /** An icon before the text, or alone (`Icon.qml`). */
+        property string shape: ""
         implicitHeight: 28
         leftPadding: 12
         rightPadding: 12
-        contentItem: Label {
-            text: button.text
-            color: button.variant === "primary" ? "#ffffff" : Theme.t1
+        contentItem: Row {
+            spacing: 6
+            readonly property color ink: button.variant === "primary" ? "#ffffff" : Theme.t1
             opacity: button.enabled ? 1 : 0.5
-            font.pixelSize: Theme.px(13)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: button.shape !== ""; shape: button.shape; color: parent.ink }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: button.text !== ""
+                text: button.text
+                color: parent.ink
+                font.pixelSize: Theme.px(13)
+            }
         }
         background: Rectangle {
             radius: Theme.radius(6)

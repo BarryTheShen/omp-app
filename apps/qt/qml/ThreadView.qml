@@ -106,7 +106,7 @@ FocusScope {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                PanelButton { text: "←  Threads"; tip: "Threads"; onClicked: view.bench.back() }
+                PanelButton { shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
                     visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
@@ -117,7 +117,8 @@ FocusScope {
                     visible: view.summary !== null
                     outlined: true
                     enabled: !view.busy
-                    text: view.summary && view.summary.state === "open" ? "✓  Close thread" : "◉  Reopen"
+                    shape: view.summary && view.summary.state === "open" ? "check" : "circle-dot"
+                    text: view.summary && view.summary.state === "open" ? "Close thread" : "Reopen"
                     tip: (view.summary && view.summary.state === "open" ? "Close thread" : "Reopen") + "  Alt+C"
                     onClicked: view.toggleState()
                 }
@@ -183,18 +184,27 @@ FocusScope {
                 Layout.leftMargin: 4
                 visible: view.summary !== null
                 spacing: 8
-                Label {
-                    text: view.summary && view.summary.state === "open" ? "◉ Open" : "✓ Closed"
-                    color: view.summary && view.summary.state === "open" ? Theme.ok : Theme.t2
-                    font.pixelSize: Theme.px(11)
-                    font.weight: Font.Medium
-                    leftPadding: 8
-                    rightPadding: 8
-                    topPadding: 2
-                    bottomPadding: 2
-                    background: Rectangle {
-                        radius: height / 2
-                        color: view.summary && view.summary.state === "open" ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.15) : Theme.l2
+                // Open or closed, as the web's badge: its icon and word on a pill.
+                Rectangle {
+                    id: stateBadge
+                    readonly property bool open: view.summary !== null && view.summary.state === "open"
+                    readonly property color ink: open ? Theme.ok : Theme.t2
+                    implicitWidth: badgeRow.implicitWidth + 16
+                    implicitHeight: badgeRow.implicitHeight + 4
+                    radius: height / 2
+                    color: open ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.15) : Theme.l2
+                    Row {
+                        id: badgeRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Icon { anchors.verticalCenter: parent.verticalCenter; shape: stateBadge.open ? "circle-dot" : "circle-check"; size: 12; color: stateBadge.ink }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: stateBadge.open ? "Open" : "Closed"
+                            color: stateBadge.ink
+                            font.pixelSize: Theme.px(11)
+                            font.weight: Font.Medium
+                        }
                     }
                 }
                 Label {
@@ -214,7 +224,9 @@ FocusScope {
                     id: kindButton
                     implicitHeight: 20
                     enabled: !view.busy && view.summary !== null && view.summary.kind !== "briefing"
-                    text: view.summary ? view.bench.kindMark(view.summary.kind) + " " + T.kindLabel(view.summary.kind) + (enabled ? "  ▾" : "") : ""
+                    shape: view.summary ? view.bench.kindIcon(view.summary.kind) : ""
+                    text: view.summary ? T.kindLabel(view.summary.kind) : ""
+                    trailing: enabled ? "chevron-down" : ""
                     tip: "Kind"
                     onClicked: kindMenu.popup()
                     Menu {
@@ -223,7 +235,9 @@ FocusScope {
                             model: T.SORTED_KINDS
                             MenuItem {
                                 required property string modelData
-                                text: view.bench.kindMark(modelData) + "  " + T.kindLabel(modelData)
+                                text: T.kindLabel(modelData)
+                                icon.source: "icons/" + view.bench.kindIcon(modelData) + ".svg"
+                                icon.color: Theme.t2
                                 checkable: true
                                 checked: view.summary !== null && view.summary.kind === modelData
                                 onTriggered: if (modelData !== view.summary.kind) view.bench.threadEdit("setKind", { id: view.threadId, kind: modelData })
@@ -243,7 +257,8 @@ FocusScope {
                     PanelButton {
                         required property string modelData
                         implicitHeight: 20
-                        text: "#" + modelData + "  ×"
+                        text: "#" + modelData
+                        trailing: "x"
                         tip: "Remove tag " + modelData
                         enabled: !view.busy
                         onClicked: view.bench.threadEdit("setTags", { id: view.threadId, tags: (view.summary.tags ?? []).filter((tag) => tag !== modelData) })
@@ -315,11 +330,12 @@ FocusScope {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    Label {
+                    Icon {
                         visible: view.summary && view.summary.progress && view.summary.progress.steps !== undefined
-                        text: view.stepsOpen ? "▾" : "▸"
+                        shape: "chevron-right"
+                        size: 14
+                        rotation: view.stepsOpen ? 90 : 0
                         color: Theme.t3
-                        font.pixelSize: Theme.px(11)
                     }
                     Label { text: parent.parent.line ? parent.parent.line.count : ""; color: Theme.t2; font.pixelSize: Theme.px(11) }
                     Label {
@@ -354,10 +370,21 @@ FocusScope {
                         readonly property int done: view.summary.progress.done
                         Layout.fillWidth: true
                         spacing: 6
-                        Label {
-                            text: index < done ? "✓" : index === done ? "◉" : "○"
-                            color: index < done ? Theme.ok : index === done ? Theme.accentInk : Theme.t4
-                            font.pixelSize: Theme.px(11)
+                        // The web's marks: a check done; a ring now (tinted) and to come.
+                        Item {
+                            Layout.alignment: Qt.AlignTop
+                            implicitWidth: Theme.px(14)
+                            implicitHeight: Theme.px(14)
+                            Icon { anchors.centerIn: parent; visible: index < done; shape: "check"; size: 14; color: Theme.ok }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: index >= done
+                                width: Theme.px(10)
+                                height: width
+                                radius: width / 2
+                                color: index === done ? Qt.rgba(Theme.accentInk.r, Theme.accentInk.g, Theme.accentInk.b, 0.3) : "transparent"
+                                border.color: index === done ? Theme.accentInk : Theme.l4
+                            }
                         }
                         Label {
                             Layout.fillWidth: true
@@ -455,7 +482,12 @@ FocusScope {
                     x: 12
                     width: parent.width - 24
                     spacing: 6
-                    Label { text: view.bench.eventMark(entryItem.event ? entryItem.event.icon : ""); color: Theme.t3; font.pixelSize: Theme.px(11) }
+                    Icon {
+                        visible: shape !== ""
+                        shape: view.bench.eventIcon(entryItem.event ? entryItem.event.icon : "")
+                        size: 14
+                        color: Theme.t3
+                    }
                     Label {
                         Layout.fillWidth: true
                         textFormat: Text.StyledText

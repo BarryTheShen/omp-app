@@ -270,12 +270,15 @@ FocusScope {
     }
     onQueryChanged: if (query.words !== foundFor) searchTimer.restart()
 
-    // Each kind's mark, as the list and the head show it.
-    function kindMark(kind) {
-        return ({ "new": "◌", bug: "✖", feature: "✦", task: "☑", question: "?", briefing: "▤" })[kind] ?? "•"
+    // Each kind's icon and each event's, the web's (`KIND_ICONS` and the timeline's in `WorkbenchPanel.tsx`): `Icon.qml`
+    // names; none for one the web does not know either.
+    function kindIcon(kind) {
+        return ({ "new": "circle-dashed", bug: "bug", feature: "sparkles", task: "list-checks",
+                  question: "message-circle-question-mark", briefing: "newspaper" })[kind] ?? ""
     }
-    function eventMark(icon) {
-        return ({ open: "◉", closed: "✓", steps: "☰", link: "›", tag: "#", title: "✎" })[icon] ?? "•"
+    function eventIcon(icon) {
+        return ({ open: "circle-dot", closed: "circle-check", steps: "list-checks", link: "chevron-right", tag: "tag",
+                  title: "pencil" })[icon] ?? ""
     }
 
     /** What stops the chat until you answer, as above its message box and answered in either place. */
@@ -380,18 +383,21 @@ FocusScope {
                             wb.searchText = ""
                         }
                         ToolButton {
+                            id: clearSearch
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             visible: wb.searchText !== ""
                             implicitWidth: 22
                             implicitHeight: 22
-                            text: "×"
                             Accessible.name: "Clear the search"
                             onClicked: wb.searchText = ""
+                            contentItem: Item {
+                                Icon { anchors.centerIn: parent; shape: "x"; size: 14; color: clearSearch.hovered ? Theme.t1 : Theme.t3 }
+                            }
                         }
                     }
                     PanelButton {
-                        text: "Filter ▾"
+                        shape: "list-filter"
                         tip: "Filter"
                         outlined: true
                         onClicked: filterMenu.popup()
@@ -575,7 +581,7 @@ FocusScope {
                 anchors.fill: parent
                 anchors.margins: 12
                 spacing: 12
-                PanelButton { text: "←  Threads"; onClicked: wb.back() }
+                PanelButton { shape: "arrow-left"; text: "Threads"; onClicked: wb.back() }
                 Label { text: "New thread"; color: Theme.t1; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
                 TextField {
                     id: newTitle
@@ -609,11 +615,20 @@ FocusScope {
                             Accessible.name: modelData.label
                             Accessible.checked: on
                             onClicked: wb.changeForm({ kind: modelData.kind })
-                            contentItem: Label {
-                                text: wb.kindMark(kindChip.modelData.kind) + "  " + kindChip.modelData.label
-                                color: kindChip.on ? Theme.t1 : Theme.t2
-                                font.pixelSize: Theme.px(12)
-                                verticalAlignment: Text.AlignVCenter
+                            contentItem: Row {
+                                spacing: 6
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    shape: wb.kindIcon(kindChip.modelData.kind)
+                                    size: 14
+                                    color: kindChip.on ? Theme.t1 : Theme.t2
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: kindChip.modelData.label
+                                    color: kindChip.on ? Theme.t1 : Theme.t2
+                                    font.pixelSize: Theme.px(12)
+                                }
                             }
                             background: Rectangle {
                                 radius: height / 2

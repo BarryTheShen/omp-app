@@ -613,7 +613,7 @@ ApplicationWindow {
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         spacing: 8
-                        Label { text: "⌕"; color: Theme.t3; font.pixelSize: Theme.px(14) }
+                        Icon { shape: "search"; size: 14; color: Theme.t3 }
                         TextField {
                             id: search
                             Layout.fillWidth: true
@@ -671,15 +671,27 @@ ApplicationWindow {
                                     enabled: entry.modelData.foldable
                                     onTapped: session.foldSection(entry.modelData.label)
                                 }
-                                Label {
+                                Row {
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 4
-                                    text: entry.modelData.label + (entry.modelData.foldable ? (entry.modelData.folded ? "  ›" : "  ⌄") : "")
-                                    color: headHover.hovered ? Theme.t2 : Theme.t3
-                                    font.pixelSize: Theme.px(12)
-                                    font.weight: Font.Medium
+                                    spacing: 4
+                                    Label {
+                                        text: entry.modelData.label
+                                        color: headHover.hovered ? Theme.t2 : Theme.t3
+                                        font.pixelSize: Theme.px(12)
+                                        font.weight: Font.Medium
+                                    }
+                                    // The web's chevron: right while folded, turned down while open.
+                                    Icon {
+                                        visible: entry.modelData.foldable
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        shape: "chevron-right"
+                                        size: 12
+                                        rotation: entry.modelData.folded ? 0 : 90
+                                        color: headHover.hovered ? Theme.t2 : Theme.t3
+                                    }
                                 }
                             }
                         }
@@ -812,7 +824,6 @@ ApplicationWindow {
                     }
                     ToolButton {
                         id: settingsButton
-                        text: "⚙"
                         enabled: root.paired
                         Accessible.name: "Settings"
                         ToolTip.visible: hovered
@@ -820,11 +831,12 @@ ApplicationWindow {
                         onClicked: settingsSheet.open()
                         implicitWidth: 24
                         implicitHeight: 24
-                        contentItem: Label {
-                            text: settingsButton.text
-                            color: settingsButton.hovered ? Theme.t1 : Theme.t3
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        contentItem: Item {
+                            Icon {
+                                anchors.centerIn: parent
+                                shape: "settings"
+                                color: settingsButton.hovered ? Theme.t1 : Theme.t3
+                            }
                         }
                         background: Rectangle {
                             radius: Theme.radius(4)
@@ -833,17 +845,18 @@ ApplicationWindow {
                     }
                     ToolButton {
                         id: serverButton
-                        text: "⋯"
                         Accessible.name: "Server menu"
                         onClicked: serverMenu.open()
                         implicitWidth: 24
                         implicitHeight: 24
                         // The web app's small icon button: no fill until hovered (`hover:bg-l1`), its mark in t3.
-                        contentItem: Label {
-                            text: serverButton.text
-                            color: serverButton.hovered ? Theme.t1 : Theme.t3
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        contentItem: Item {
+                            Icon {
+                                anchors.centerIn: parent
+                                shape: "ellipsis"
+                                size: 14
+                                color: serverButton.hovered ? Theme.t1 : Theme.t3
+                            }
                         }
                         background: Rectangle {
                             radius: Theme.radius(4)
@@ -992,16 +1005,16 @@ ApplicationWindow {
             spacing: 4
             Repeater {
                 model: [
-                    { name: "usage", title: "Usage", glyph: "◔" },
-                    { name: "agents", title: "Agents", glyph: "◎" },
-                    { name: "progress", title: "Progress", glyph: "☑" },
-                    { name: "jobs", title: "Jobs", glyph: "▤" },
+                    { name: "usage", title: "Usage", icon: "gauge" },
+                    { name: "agents", title: "Agents", icon: "bot" },
+                    { name: "progress", title: "Progress", icon: "list-checks" },
+                    { name: "jobs", title: "Jobs", icon: "layers" },
                 ]
                 delegate: RailButton {
                     required property var modelData
                     panelName: modelData.name
                     title: modelData.title
-                    glyph: modelData.glyph
+                    iconName: modelData.icon
                     shown: root.panel
                     onToggle: (name) => root.togglePanel(name)
                 }
@@ -1018,13 +1031,13 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name + "  Ctrl+Alt+B"
                 onClicked: root.togglePanel("workbench")
-                contentItem: Label {
-                    text: "☷"
-                    color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
-                         : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
-                    font.pixelSize: Theme.px(17)
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        shape: "hammer"
+                        color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
+                             : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
+                    }
                 }
                 background: Rectangle { radius: Theme.radius(8); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
@@ -1049,21 +1062,21 @@ ApplicationWindow {
             RailButton {
                 panelName: "questions"
                 title: "Questions"
-                glyph: "?"
+                iconName: "message-circle-question-mark"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }
             RailButton {
                 panelName: "files"
                 title: "Files"
-                glyph: "▦"
+                iconName: "folder-tree"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }
             RailButton {
                 panelName: "ports"
                 title: "Ports"
-                glyph: "⇄"
+                iconName: "network"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }
@@ -1078,12 +1091,12 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: session.accessTray !== "" ? session.accessTray : "Agent access"
                 onClicked: root.togglePanel("access")
-                contentItem: Label {
-                    text: "⚙"
-                    color: root.panel === "access" || accessButton.hovered ? Theme.t1 : Theme.t3
-                    font.pixelSize: Theme.px(17)
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        shape: "monitor-cog"
+                        color: root.panel === "access" || accessButton.hovered ? Theme.t1 : Theme.t3
+                    }
                 }
                 background: Rectangle { radius: Theme.radius(8); color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {

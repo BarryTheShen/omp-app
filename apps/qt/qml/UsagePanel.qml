@@ -417,7 +417,9 @@ ScrollView {
                         Label { Layout.fillWidth: true; text: providerBox.modelData.providerId; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium; elide: Text.ElideRight }
                         PanelButton {
                             visible: providerBox.accountsList.length > 1
-                            text: (providerBox.eachOpen ? "▾ " : "▸ ") + "Each account"
+                            shape: "chevron-right"
+                            shapeTurn: providerBox.eachOpen ? 90 : 0
+                            text: "Each account"
                             onClicked: providerBox.eachOpen = !providerBox.eachOpen
                         }
                     }

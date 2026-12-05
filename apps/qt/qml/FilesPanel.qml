@@ -384,13 +384,7 @@ Item {
                     radius: Theme.radius(4)
                     color: ignoredBox.checked ? Theme.accentFill : "transparent"
                     border.color: ignoredBox.checked ? Theme.accentFill : Theme.l3
-                    Label {
-                        anchors.centerIn: parent
-                        visible: ignoredBox.checked
-                        text: "✓"
-                        color: "#ffffff"
-                        font.pixelSize: 10
-                    }
+                    Icon { anchors.centerIn: parent; visible: ignoredBox.checked; shape: "check"; size: 12; color: "#ffffff" }
                 }
                 contentItem: Label {
                     leftPadding: ignoredBox.indicator.width + 6
@@ -645,18 +639,22 @@ Item {
                 anchors.leftMargin: 8 + rowBox.info.depth * 14
                 anchors.rightMargin: 6
                 spacing: 4
-                Label {
-                    Layout.preferredWidth: 12
-                    text: rowBox.directory ? (rowBox.expandedNow ? "▾" : "▸") : ""
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(11)
+                Item {
+                    implicitWidth: 14
+                    implicitHeight: 14
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: rowBox.directory
+                        shape: "chevron-right"
+                        size: 14
+                        rotation: rowBox.expandedNow ? 90 : 0
+                        color: Theme.t3
+                    }
                 }
-                Label {
-                    Layout.preferredWidth: 14
-                    text: rowBox.info.entry.kind === "symlink" ? "↪" : rowBox.directory ? "▤" : "·"
+                Icon {
+                    shape: rowBox.info.entry.kind === "symlink" ? "link-2" : rowBox.directory ? "folder" : "file"
+                    size: 14
                     color: Theme.t3
-                    font.pixelSize: Theme.px(11)
-                    horizontalAlignment: Text.AlignHCenter
                 }
                 Label {
                     Layout.fillWidth: true
@@ -683,7 +681,9 @@ Item {
                     implicitHeight: 22
                     focusPolicy: Qt.NoFocus
                     Accessible.name: "More for " + rowBox.info.entry.name
-                    contentItem: Label { text: "⋯"; color: moreButton.hovered ? Theme.t1 : Theme.t3; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Item {
+                        Icon { anchors.centerIn: parent; shape: "ellipsis"; size: 14; color: moreButton.hovered ? Theme.t1 : Theme.t3 }
+                    }
                     background: Rectangle { radius: Theme.radius(4); color: moreButton.hovered ? Theme.l2 : "transparent" }
                     onClicked: rowMenu.popup(moreButton, 0, moreButton.height)
                 }

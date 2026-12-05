@@ -55,10 +55,10 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            Label {
-                text: row.bench.kindMark(row.thread.kind)
+            Icon {
+                shape: row.bench.kindIcon(row.thread.kind)
+                size: 14
                 color: row.lit === "waits" ? Theme.warn : row.lit === "news" ? Theme.accentInk : Theme.t3
-                font.pixelSize: Theme.px(12)
                 ToolTip.visible: markHover.hovered
                 ToolTip.text: T.kindLabel(row.thread.kind) + (row.lit === "waits" ? ", waiting on you" : row.lit === "news" ? ", new since you read it" : "")
                 HoverHandler { id: markHover }
@@ -95,7 +95,7 @@ Rectangle {
                 Keys.onEscapePressed: finish(null)
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
             }
-            Label { visible: row.pinned && !row.renaming; text: "⚑"; font.pixelSize: Theme.px(11); color: Theme.t3 }
+            Icon { visible: row.pinned && !row.renaming; shape: "pin"; size: 12; color: Theme.t3 }
             Label {
                 visible: !row.renaming
                 opacity: row.showActions ? 0 : 1
@@ -198,7 +198,7 @@ Rectangle {
         RowAction {
             id: kindButton
             visible: row.canEdit
-            text: row.bench.kindMark(row.thread.kind)
+            shape: row.bench.kindIcon(row.thread.kind)
             tip: "Kind"
             onClicked: kindMenu.popup()
             Menu {
@@ -207,7 +207,9 @@ Rectangle {
                     model: T.SORTED_KINDS
                     MenuItem {
                         required property string modelData
-                        text: row.bench.kindMark(modelData) + "  " + T.kindLabel(modelData)
+                        text: T.kindLabel(modelData)
+                        icon.source: "icons/" + row.bench.kindIcon(modelData) + ".svg"
+                        icon.color: Theme.t2
                         checkable: true
                         checked: row.thread.kind === modelData
                         onTriggered: if (modelData !== row.thread.kind) row.bench.edit("setKind", { id: row.thread.id, kind: modelData })
@@ -223,7 +225,10 @@ Rectangle {
     }
 
     component RowAction: ToolButton {
+        id: action
         property string tip: ""
+        /** An icon instead of the text (`Icon.qml`). */
+        property string shape: ""
         implicitHeight: 22
         leftPadding: 5
         rightPadding: 5
@@ -231,7 +236,19 @@ Rectangle {
         Accessible.name: tip
         ToolTip.visible: hovered
         ToolTip.text: tip
-        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t3; font.pixelSize: Theme.px(11); verticalAlignment: Text.AlignVCenter }
+        contentItem: Item {
+            implicitWidth: action.shape !== "" ? glyph.implicitWidth : words.implicitWidth
+            implicitHeight: words.implicitHeight
+            Icon { id: glyph; anchors.centerIn: parent; visible: action.shape !== ""; shape: action.shape; size: 14; color: action.hovered ? Theme.t1 : Theme.t3 }
+            Label {
+                id: words
+                anchors.verticalCenter: parent.verticalCenter
+                visible: action.shape === ""
+                text: action.text
+                color: action.hovered ? Theme.t1 : Theme.t3
+                font.pixelSize: Theme.px(11)
+            }
+        }
         background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l2 : Theme.panel }
     }
 }

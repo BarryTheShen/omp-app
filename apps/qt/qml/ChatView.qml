@@ -689,14 +689,17 @@ Rectangle {
                 implicitHeight: 30
                 leftPadding: 12
                 rightPadding: 12
-                text: "↓ Jump to latest"
+                text: "Jump to latest"
                 Accessible.name: "Jump to latest"
-                contentItem: Label {
-                    text: jumpToLatest.text
-                    color: Theme.t1
-                    font.pixelSize: Theme.px(13)
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                contentItem: Row {
+                    spacing: 6
+                    Icon { anchors.verticalCenter: parent.verticalCenter; shape: "arrow-down"; size: 14 }
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: jumpToLatest.text
+                        color: Theme.t1
+                        font.pixelSize: Theme.px(13)
+                    }
                 }
                 background: Rectangle {
                     radius: height / 2
@@ -801,11 +804,14 @@ Rectangle {
                                 font.pixelSize: Theme.px(13)
                             }
                             ToolButton {
-                                text: "✎"
+                                id: takeQueued
                                 Accessible.name: "Edit queued message"
                                 ToolTip.visible: hovered
                                 ToolTip.text: "Back into the box"
                                 onClicked: view.session.takeQueued(queuedRow.modelData.text, queuedRow.modelData.queue, box.text)
+                                contentItem: Item {
+                                    Icon { anchors.centerIn: parent; shape: "pencil"; size: 12; color: takeQueued.hovered ? Theme.t1 : Theme.t3 }
+                                }
                             }
                         }
                     }
@@ -926,7 +932,7 @@ Rectangle {
                                         Layout.preferredHeight: 28
                                         radius: Theme.radius(4)
                                         color: Theme.l2
-                                        FileIcon { anchors.centerIn: parent; width: 16; height: 16; ink: Theme.t2 }
+                                        Icon { anchors.centerIn: parent; shape: "file-text"; size: 16; color: Theme.t2 }
                                     }
                                     Label {
                                         Layout.maximumWidth: 160
@@ -1116,13 +1122,22 @@ Rectangle {
                                 }
                                 view.sendMessage()
                             }
-                            contentItem: Label {
-                                text: sendButton.stops ? "■" : "↑"
-                                color: sendButton.enabled ? "#ffffff" : Theme.t3
-                                font.pixelSize: sendButton.stops ? 12 : 16
-                                font.weight: Font.DemiBold
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                            // The web's arrow-up to send; a filled square to stop (lucide's square, filled).
+                            contentItem: Item {
+                                Icon {
+                                    anchors.centerIn: parent
+                                    visible: !sendButton.stops
+                                    shape: "arrow-up"
+                                    color: sendButton.enabled ? "#ffffff" : Theme.t3
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    visible: sendButton.stops
+                                    width: Theme.px(11)
+                                    height: width
+                                    radius: Theme.px(1.5)
+                                    color: sendButton.enabled ? "#ffffff" : Theme.t3
+                                }
                             }
                             background: Rectangle {
                                 radius: 16
@@ -1185,7 +1200,7 @@ Rectangle {
                 opacity: messageHover.hovered || copyButton.activeFocus || editButton.activeFocus ? 1 : 0
                 MessageButton {
                     id: copyButton
-                    glyph: r.copied ? "✓" : "copy"
+                    shape: r.copied ? "check" : "copy"
                     label: r.copied ? "Copied" : "Copy this message"
                     onClicked: {
                         view.copyText(r.sent.text)
@@ -1196,7 +1211,7 @@ Rectangle {
                 MessageButton {
                     id: editButton
                     visible: r.canEdit
-                    glyph: "✎"
+                    shape: "pencil"
                     label: "Edit this message"
                     onClicked: {
                         view.editing = true
@@ -1226,14 +1241,11 @@ Rectangle {
                             ToolTip.visible: tagHover.hovered
                             ToolTip.text: modelData.tip
                             HoverHandler { id: tagHover }
-                            Glyph {
-                                width: 13
-                                height: 13
+                            Icon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                ink: Theme.t3
-                                path: tag.modelData.icon === "eye"
-                                    ? "M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6"
-                                    : "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8 M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"
+                                shape: tag.modelData.icon === "eye" ? "eye" : "at-sign"
+                                size: 12
+                                color: Theme.t3
                             }
                             Label {
                                 text: tag.modelData.words
@@ -1337,7 +1349,7 @@ Rectangle {
                                         anchors.leftMargin: 10
                                         anchors.rightMargin: 10
                                         spacing: 6
-                                        FileIcon { Layout.preferredWidth: 14; Layout.preferredHeight: 14; ink: Theme.t3 }
+                                        Icon { shape: "file-text"; size: 14; color: Theme.t3 }
                                         Label {
                                             Layout.fillWidth: true
                                             text: sentFile.modelData.name
@@ -1421,12 +1433,18 @@ Rectangle {
             RowLayout {
                 visible: r.row.thinking !== ""
                 spacing: 6
+                Icon {
+                    shape: "chevron-right"
+                    size: 11
+                    rotation: r.thinkingOpen ? 90 : 0
+                    color: Theme.t3
+                }
                 Label {
-                    text: (r.thinkingOpen ? "▾ " : "▸ ") + "Thinking"
+                    text: "Thinking"
                     color: Theme.t3
                     font.pixelSize: Theme.px(13)
-                    TapHandler { onTapped: view.toggleThinking(r.row.key) }
                 }
+                TapHandler { onTapped: view.toggleThinking(r.row.key) }
             }
             Label {
                 Layout.fillWidth: true
@@ -1635,22 +1653,18 @@ Rectangle {
                     selectionColor: Theme.accentFill
                 }
                 ToolButton {
+                    id: dismissNotice
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: 4
                     width: 24
                     height: 24
-                    text: "×"
                     Accessible.name: "Dismiss"
                     onClicked: view.session.dismissNotice(r.row.id)
-                    contentItem: Label {
-                        text: "×"
-                        color: parent.hovered ? Theme.t1 : Theme.t3
-                        font.pixelSize: Theme.px(15)
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    contentItem: Item {
+                        Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: dismissNotice.hovered ? Theme.t1 : Theme.t3 }
                     }
-                    background: Rectangle { radius: Theme.radius(5); color: parent.hovered ? Theme.l1 : "transparent" }
+                    background: Rectangle { radius: Theme.radius(5); color: dismissNotice.hovered ? Theme.l1 : "transparent" }
                 }
             }
         }
@@ -1682,7 +1696,7 @@ Rectangle {
                     rightPadding: 5
                     background: Rectangle { radius: 3; color: Theme.l2 }
                 }
-                Label { visible: r.row.folds; text: r.open ? "▾" : "▸"; color: Theme.t3; font.pixelSize: Theme.px(11) }
+                Icon { visible: r.row.folds; shape: "chevron-right"; size: 11; rotation: r.open ? 90 : 0; color: Theme.t3 }
                 Label {
                     visible: !r.job && (r.row.folds || r.row.chip === "")
                     text: r.row.heading ?? ""
@@ -1705,14 +1719,20 @@ Rectangle {
                     spacing: 2
                     Repeater {
                         model: r.job ? r.row.jobs : []
-                        Label {
+                        RowLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            text: (modelData.tone === "err" ? "✕ " : "✓ ") + modelData.text + "  [" + modelData.type + "]  " + modelData.jobId
-                                  + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
-                            color: modelData.tone === "err" ? Theme.bad : modelData.tone === "muted" ? Theme.t3 : Theme.t2
-                            font.pixelSize: Theme.px(12)
-                            elide: Text.ElideRight
+                            spacing: 4
+                            readonly property color tone: modelData.tone === "err" ? Theme.bad : modelData.tone === "muted" ? Theme.t3 : Theme.t2
+                            Icon { shape: modelData.tone === "err" ? "x" : "check"; size: 12; color: parent.tone }
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.text + "  [" + modelData.type + "]  " + modelData.jobId
+                                      + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
+                                color: parent.tone
+                                font.pixelSize: Theme.px(12)
+                                elide: Text.ElideRight
+                            }
                         }
                     }
                 }
@@ -1721,14 +1741,20 @@ Rectangle {
             }
             Repeater {
                 model: r.row.rows ?? []
-                Label {
+                RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    text: (modelData.tone === "err" ? "✕ " : "✓ ") + modelData.text + "  " + modelData.name
-                          + (modelData.exit !== undefined ? "  (exit " + modelData.exit + ")" : "")
-                          + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
-                    color: modelData.tone === "err" ? Theme.bad : Theme.t2
-                    font.pixelSize: Theme.px(12)
+                    spacing: 4
+                    readonly property color tone: modelData.tone === "err" ? Theme.bad : Theme.t2
+                    Icon { shape: modelData.tone === "err" ? "x" : "check"; size: 12; color: parent.tone }
+                    Label {
+                        Layout.fillWidth: true
+                        text: modelData.text + "  " + modelData.name
+                              + (modelData.exit !== undefined ? "  (exit " + modelData.exit + ")" : "")
+                              + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
+                        color: parent.tone
+                        font.pixelSize: Theme.px(12)
+                    }
                 }
             }
             MarkdownText {
@@ -1795,56 +1821,18 @@ Rectangle {
     // overlapping sheets, the web app's icon): no font on a plain desktop has a sign for it.
     component MessageButton: ToolButton {
         id: action
-        property string glyph: ""
+        /** The web's icon (`Icon.qml`): "copy", "check", "pencil". */
+        property string shape: ""
         property string label: ""
-        readonly property color ink: action.hovered ? Theme.t1 : Theme.t3
         implicitWidth: 28
         implicitHeight: 26
         Accessible.name: label
         ToolTip.visible: hovered
         ToolTip.text: label
         contentItem: Item {
-            Label {
-                anchors.centerIn: parent
-                visible: action.glyph !== "copy"
-                text: action.glyph
-                color: action.ink
-                font.pixelSize: Theme.px(14)
-            }
-            Item {
-                anchors.centerIn: parent
-                visible: action.glyph === "copy"
-                width: 13
-                height: 13
-                Rectangle { x: 4; y: 0; width: 9; height: 9; radius: 2; color: "transparent"; border.color: action.ink; border.width: 1.5 }
-                Rectangle { x: 0; y: 4; width: 9; height: 9; radius: 2; color: Theme.panel; border.color: action.ink; border.width: 1.5 }
-            }
+            Icon { anchors.centerIn: parent; shape: action.shape; size: 12; color: action.hovered ? Theme.t1 : Theme.t3 }
         }
         background: Rectangle { radius: Theme.radius(6); color: action.hovered ? Theme.l1 : "transparent" }
-    }
-
-    // A line drawing from the web app's icons (lucide, 24 units square), in `ink`.
-    component Glyph: Canvas {
-        id: glyph
-        property color ink: Theme.t3
-        property string path: ""
-        onInkChanged: requestPaint()
-        onPathChanged: requestPaint()
-        onPaint: {
-            const context = getContext("2d")
-            context.reset()
-            context.scale(width / 24, height / 24)
-            context.lineWidth = 2
-            context.lineCap = "round"
-            context.lineJoin = "round"
-            context.strokeStyle = glyph.ink
-            context.path = glyph.path
-            context.stroke()
-        }
-    }
-    // A file (lucide's file-text), on a file's chip.
-    component FileIcon: Glyph {
-        path: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8"
     }
     // The box's paperclip: attach files (a picker), as the web box's; files dropped on the box are attached too.
     component AttachButton: ToolButton {
@@ -1855,13 +1843,7 @@ Rectangle {
         ToolTip.visible: hovered
         ToolTip.text: "Attach files, or drop them on the box"
         contentItem: Item {
-            Glyph {
-                anchors.centerIn: parent
-                width: 16
-                height: 16
-                ink: attach.hovered ? Theme.t1 : Theme.t3
-                path: "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
-            }
+            Icon { anchors.centerIn: parent; shape: "paperclip"; color: attach.hovered ? Theme.t1 : Theme.t3 }
         }
         background: Rectangle { radius: Theme.radius(6); color: attach.hovered ? Theme.l1 : "transparent" }
     }
@@ -1874,12 +1856,8 @@ Rectangle {
         Accessible.name: label
         ToolTip.visible: hovered
         ToolTip.text: label
-        contentItem: Label {
-            text: "×"
-            color: remove.hovered ? Theme.t1 : Theme.t3
-            font.pixelSize: Theme.px(15)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Item {
+            Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: remove.hovered ? Theme.t1 : Theme.t3 }
         }
         background: Rectangle { radius: Theme.radius(4); color: remove.hovered ? Theme.l2 : "transparent" }
     }

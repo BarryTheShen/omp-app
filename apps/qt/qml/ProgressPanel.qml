@@ -164,39 +164,13 @@ ScrollView {
                             spacing: 8
                             Accessible.role: Accessible.ListItem
                             Accessible.name: said.said + ": " + modelData.content
-                            // The task's mark: a ring to do, a dot in it now, a tick done, a bar dropped.
-                            Rectangle {
+                            // The task's mark, the web's: a ring to do, a dot in it now, a tick done, a bar dropped.
+                            Icon {
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: 2
-                                implicitWidth: 14
-                                implicitHeight: 14
-                                radius: 7
-                                color: said.mark === "done" ? Theme.ok : "transparent"
-                                border.width: said.mark === "done" ? 0 : 1.5
-                                border.color: said.mark === "now" ? Theme.accentInk : Theme.t3
-                                Rectangle {
-                                    visible: said.mark === "now"
-                                    anchors.centerIn: parent
-                                    width: 6
-                                    height: 6
-                                    radius: 3
-                                    color: Theme.accentInk
-                                }
-                                Rectangle {
-                                    visible: said.mark === "dropped"
-                                    anchors.centerIn: parent
-                                    width: 7
-                                    height: 1.5
-                                    color: Theme.t3
-                                }
-                                Label {
-                                    visible: said.mark === "done"
-                                    anchors.centerIn: parent
-                                    text: "✓"
-                                    color: Theme.page
-                                    font.pixelSize: Theme.px(10)
-                                    font.weight: Font.Bold
-                                }
+                                shape: said.mark === "now" ? "circle-dot" : said.mark === "done" ? "circle-check"
+                                     : said.mark === "dropped" ? "circle-minus" : "circle"
+                                color: said.mark === "now" ? Theme.accentInk : said.mark === "done" ? Theme.ok : Theme.t3
                             }
                             Label {
                                 Layout.fillWidth: true

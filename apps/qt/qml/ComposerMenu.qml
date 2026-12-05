@@ -65,11 +65,10 @@ Rectangle {
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
                     spacing: 10
-                    Label {
-                        text: row.modelData.kind === "directory" ? "▸" : row.modelData.kind === "file" ? "·" : ""
-                        visible: text !== ""
+                    Icon {
+                        visible: row.modelData.kind === "directory" || row.modelData.kind === "file"
+                        shape: row.modelData.kind === "directory" ? "folder" : "file"
                         color: Theme.t3
-                        font.pixelSize: Theme.px(12)
                     }
                     Label {
                         text: row.modelData.label

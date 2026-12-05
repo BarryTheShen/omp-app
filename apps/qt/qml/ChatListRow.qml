@@ -83,12 +83,12 @@ Rectangle {
                     Rectangle { width: 3; height: 9; radius: 1; color: Theme.warn }
                 }
             }
-            Label {
+            Icon {
                 anchors.centerIn: parent
                 visible: row.item.mark === "continuing"
-                text: "◷"
+                shape: "clock"
+                size: 12
                 color: Theme.t2
-                font.pixelSize: Theme.px(10)
             }
             Rectangle {
                 anchors.centerIn: parent
@@ -147,7 +147,7 @@ Rectangle {
         RowButton {
             id: more
             visible: row.entries.length > 0 && !row.renaming && (hover.hovered || menu.opened)
-            text: "⋯"
+            shape: "ellipsis"
             tip: "More"
             onClicked: menu.popup(more, 0, more.height)
         }
@@ -183,17 +183,26 @@ Rectangle {
     component RowButton: ToolButton {
         id: button
         property string tip: text
+        /** An icon instead of the text (`Icon.qml`). */
+        property string shape: ""
         implicitHeight: 22
         leftPadding: 5
         rightPadding: 5
         Accessible.name: tip
         ToolTip.visible: hovered && tip !== text
         ToolTip.text: tip
-        contentItem: Label {
-            text: button.text
-            color: button.hovered ? Theme.t1 : Theme.t3
-            font.pixelSize: Theme.px(11)
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Item {
+            implicitWidth: button.shape !== "" ? glyph.implicitWidth : words.implicitWidth
+            implicitHeight: words.implicitHeight
+            Icon { id: glyph; anchors.centerIn: parent; visible: button.shape !== ""; shape: button.shape; size: 14; color: button.hovered ? Theme.t1 : Theme.t3 }
+            Label {
+                id: words
+                anchors.verticalCenter: parent.verticalCenter
+                visible: button.shape === ""
+                text: button.text
+                color: button.hovered ? Theme.t1 : Theme.t3
+                font.pixelSize: Theme.px(11)
+            }
         }
         background: Rectangle { radius: Theme.radius(4); color: button.hovered ? Theme.l2 : "transparent" }
     }

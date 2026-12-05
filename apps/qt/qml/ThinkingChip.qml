@@ -21,11 +21,16 @@ ToolButton {
     Accessible.name: "Thinking: " + session.thinking
     ToolTip.visible: hovered && !popup.visible
     ToolTip.text: "Thinking"
-    contentItem: Label {
-        text: chip.session.thinking + "  ▾"
-        color: chip.hovered ? Theme.t1 : Theme.t2
-        font.pixelSize: Theme.px(12)
-        verticalAlignment: Text.AlignVCenter
+    // The web's chip: a brain, then the level.
+    contentItem: Row {
+        spacing: 6
+        Icon { anchors.verticalCenter: parent.verticalCenter; shape: "brain"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            text: chip.session.thinking
+            color: chip.hovered ? Theme.t1 : Theme.t2
+            font.pixelSize: Theme.px(12)
+        }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
@@ -75,11 +80,10 @@ ToolButton {
                         anchors.fill: parent
                         anchors.leftMargin: 6
                         spacing: 6
-                        Label {
-                            Layout.preferredWidth: 12
-                            text: modelData === chip.session.thinking ? "✓" : ""
-                            color: Theme.accent
-                            font.pixelSize: Theme.px(12)
+                        Item {
+                            implicitWidth: Theme.px(16)
+                            implicitHeight: Theme.px(16)
+                            Icon { anchors.centerIn: parent; visible: modelData === chip.session.thinking; shape: "check"; color: Theme.accent }
                         }
                         Label {
                             Layout.fillWidth: true

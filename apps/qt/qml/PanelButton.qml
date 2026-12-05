@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 // A small text button of the side panels, as the web app's ghost, outline, default and destructive buttons
 // (`size="sm"`).
@@ -12,6 +13,11 @@ ToolButton {
     property bool primary: false
     /** The web's destructive button: the bad colour on its light tint. */
     property bool danger: false
+    /** An icon before the text (`Icon.qml`), and how far it is turned (a chevron turned down while open). */
+    property string shape: ""
+    property real shapeTurn: 0
+    /** An icon after the text: a menu's chevron, a removal's x. */
+    property string trailing: ""
     implicitHeight: 28
     leftPadding: 8
     rightPadding: 8
@@ -19,14 +25,21 @@ ToolButton {
     Accessible.name: tip !== "" ? tip : text
     ToolTip.visible: hovered && tip !== "" && tip !== text
     ToolTip.text: tip
-    contentItem: Label {
-        text: button.text
-        color: button.primary ? "#ffffff" : button.danger ? Theme.bad : button.hovered || button.pressedLook ? Theme.t1 : Theme.t2
-        font.pixelSize: button.font.pixelSize
-        font.weight: button.pressedLook || button.primary ? Font.Medium : Font.Normal
-        verticalAlignment: Text.AlignVCenter
+    contentItem: RowLayout {
+        spacing: 6
+        readonly property color ink: button.primary ? "#ffffff" : button.danger ? Theme.bad : button.hovered || button.pressedLook ? Theme.t1 : Theme.t2
         opacity: button.enabled ? 1 : 0.5
-        elide: Text.ElideRight
+        Icon { visible: button.shape !== ""; shape: button.shape; size: 14; rotation: button.shapeTurn; color: parent.ink }
+        Label {
+            Layout.fillWidth: true
+            visible: button.text !== ""
+            text: button.text
+            color: parent.ink
+            font.pixelSize: button.font.pixelSize
+            font.weight: button.pressedLook || button.primary ? Font.Medium : Font.Normal
+            elide: Text.ElideRight
+        }
+        Icon { visible: button.trailing !== ""; shape: button.trailing; size: 12; color: parent.ink }
     }
     background: Rectangle {
         radius: Theme.radius(6)
