@@ -1,8 +1,8 @@
 /**
  * Updates over the air: the app looks at launch and again when it comes back to the front, at most every ten minutes.
  * What it finds is offered (`UpdateBanner`: Download or Later) unless Settings → App → This app has updates download by
- * themselves (`updatePrefs.ts`); either way it runs from the next start, or at once with Restart. At launch
- * `expo-updates` itself still downloads what it finds (`checkAutomatically: ON_LOAD`, native: a new `.ipa` changes it).
+ * themselves (`updatePrefs.ts`); either way it runs from the next start, or at once with Restart. `expo-updates` never
+ * looks by itself (`checkAutomatically: NEVER` in `app.json`), so nothing downloads at launch without this look.
  *
  * A look that fails (iOS froze the app mid-download when the phone was locked; a slow relayed connection) is tried
  * again on the next return after a minute, and every failure reaches the server's debug log: this look's own, and

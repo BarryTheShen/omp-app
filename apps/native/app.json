@@ -9,7 +9,7 @@
     },
     "updates": {
       "url": "https://updates.invalid/app-updates/manifest",
-      "checkAutomatically": "ON_LOAD",
+      "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,
       "codeSigningCertificate": "./certs/certificate.pem",
       "codeSigningMetadata": {
