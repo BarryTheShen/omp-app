@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
 import "keys.mjs" as KeyTable
+import "voice.mjs" as Voice
 
 // Microphone recording in the composer. Qt records a 16 kHz mono PCM WAV, the exact format accepted by A1.speechToText.
 Item {
