@@ -279,6 +279,11 @@ pub mod qobject {
         #[cxx_name = "uploadSent"]
         fn upload_sent(self: Pin<&mut Session>, id: i32, sent: f64, total: f64);
 
+        /// A download has `got` of its `total` bytes on this computer.
+        #[qsignal]
+        #[cxx_name = "downloadGot"]
+        fn download_got(self: Pin<&mut Session>, id: i32, got: f64, total: f64);
+
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
         #[qsignal]
@@ -659,21 +664,23 @@ pub mod qobject {
         #[cxx_name = "restoreFile"]
         fn restore_file(self: Pin<&mut Session>, trash_id: &QString);
 
-        /// Writes the whole of `path` of `folder` to `dest` on this computer; it ends as `filesActed("download")`.
+        /// Saves `path` of `folder` to `dest` on this computer, streamed from the server's download link (in pieces from a
+        /// server older than links). Its id, for `downloadGot`, `cancelTransfer` and the `filesActed("download")` it
+        /// ends with.
         #[qinvokable]
         #[cxx_name = "downloadFile"]
-        fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString);
+        fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString) -> i32;
 
         /// Uploads the file at `local` on this computer to `path` of `folder`: over one there with `overwrite`, else
-        /// never. Its id, for `uploadSent`, `cancelUpload` and the `filesActed("upload")` it ends with.
+        /// never. Its id, for `uploadSent`, `cancelTransfer` and the `filesActed("upload")` it ends with.
         #[qinvokable]
         #[cxx_name = "uploadFile"]
         fn upload_file(self: Pin<&mut Session>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32;
 
-        /// Stops an upload before its next chunk; nothing is written.
+        /// Stops an upload or a download before its next piece; an upload writes nothing, a download leaves no file.
         #[qinvokable]
-        #[cxx_name = "cancelUpload"]
-        fn cancel_upload(self: &Session, id: i32);
+        #[cxx_name = "cancelTransfer"]
+        fn cancel_transfer(self: &Session, id: i32);
 
         /// The size of the file at `local` on this computer; -1 when it cannot be read.
         #[qinvokable]
@@ -955,6 +962,7 @@ use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
 use omp_core::config::{self, ConfigView, ConfigWrite};
+use omp_core::download;
 use omp_core::files;
 use omp_core::save::{self, Saved};
 use omp_core::upload;
@@ -1086,9 +1094,9 @@ struct Shared {
     files_follow: Mutex<Option<FilesFollow>>,
     /// The Settings page's scope: its settings in force, kept current by the store's changes.
     config_follow: Mutex<Option<ConfigFollow>>,
-    /// The Files panel's uploads: whether each was cancelled, by id.
-    uploads: Mutex<HashMap<i32, Arc<AtomicBool>>>,
-    next_upload: std::sync::atomic::AtomicI32,
+    /// The Files panel's uploads and downloads: whether each was cancelled, by id.
+    transfers: Mutex<HashMap<i32, Arc<AtomicBool>>>,
+    next_transfer: std::sync::atomic::AtomicI32,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
@@ -3097,25 +3105,49 @@ impl qobject::Session {
         });
     }
 
-    pub fn download_file(self: Pin<&mut Self>, folder: &QString, path: &QString, dest: &QString) {
+    pub fn download_file(self: Pin<&mut Self>, folder: &QString, path: &QString, dest: &QString) -> i32 {
+        let shared = Arc::clone(&self.rust().shared);
+        let id = shared.next_transfer.fetch_add(1, Ordering::SeqCst) + 1;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        shared.transfers.lock().unwrap().insert(id, Arc::clone(&cancelled));
         let (folder, path, dest) = (folder.to_string(), path.to_string(), PathBuf::from(dest.to_string()));
         let (at, name) = (folder.clone(), path.clone());
+        let origin = self.server().to_string();
+        let qt = self.qt_thread();
         self.files_act("download", folder, path, move |connection| async move {
-            files::download(&at, &name, &dest, |method, args| {
+            let call = |method: &'static str, args: Value| {
                 let connection = Arc::clone(&connection);
                 async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
-            })
-            .await
-            .map(|()| dest.display().to_string())
-            .map_err(|message| (String::new(), message))
+            };
+            let stop = || cancelled.load(Ordering::SeqCst);
+            let saved = async {
+                match download::link(&origin, &at, &name, &call).await? {
+                    Some(link) => {
+                        let size = link.size;
+                        let got = |bytes: u64| {
+                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                session.download_got(id, bytes as f64, size as f64)
+                            });
+                        };
+                        download::fetch(&link.url, &dest, got, &stop).await
+                    }
+                    None => files::download(&at, &name, &dest, &call).await,
+                }
+            }
+            .await;
+            shared.transfers.lock().unwrap().remove(&id);
+            saved
+                .map(|()| dest.display().to_string())
+                .map_err(|message| (if stop() { "cancelled".to_owned() } else { String::new() }, message))
         });
+        id
     }
 
     pub fn upload_file(self: Pin<&mut Self>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32 {
         let shared = Arc::clone(&self.rust().shared);
-        let id = shared.next_upload.fetch_add(1, Ordering::SeqCst) + 1;
+        let id = shared.next_transfer.fetch_add(1, Ordering::SeqCst) + 1;
         let cancelled = Arc::new(AtomicBool::new(false));
-        shared.uploads.lock().unwrap().insert(id, Arc::clone(&cancelled));
+        shared.transfers.lock().unwrap().insert(id, Arc::clone(&cancelled));
         let (folder, path, local) = (folder.to_string(), path.to_string(), PathBuf::from(local.to_string()));
         let (at, name) = (folder.clone(), path.clone());
         let qt = self.qt_thread();
@@ -3133,14 +3165,14 @@ impl qobject::Session {
                     .map_err(|failure| (if stop() { "cancelled".to_owned() } else { failure.code }, failure.message))
             }
             .await;
-            shared.uploads.lock().unwrap().remove(&id);
+            shared.transfers.lock().unwrap().remove(&id);
             written.map(|_| id.to_string())
         });
         id
     }
 
-    pub fn cancel_upload(&self, id: i32) {
-        if let Some(cancelled) = self.rust().shared.uploads.lock().unwrap().get(&id) {
+    pub fn cancel_transfer(&self, id: i32) {
+        if let Some(cancelled) = self.rust().shared.transfers.lock().unwrap().get(&id) {
             cancelled.store(true, Ordering::SeqCst);
         }
     }

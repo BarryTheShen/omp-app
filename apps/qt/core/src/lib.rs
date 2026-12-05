@@ -15,6 +15,7 @@ pub mod chat_link;
 pub mod client;
 pub mod config;
 pub mod details;
+pub mod download;
 pub mod drafts;
 pub mod files;
 pub mod follow;

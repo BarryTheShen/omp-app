@@ -296,7 +296,8 @@ where
     file_url(&kept).ok_or_else(|| "it could not be kept on this computer".to_owned())
 }
 
-/// Download: the whole file written to `dest` on this computer (the web's row Download reads it whole, with no limit).
+/// Download from a server older than download links (`download.rs` streams from one): the whole file read in pieces,
+/// then written to `dest` on this computer.
 pub async fn download<C, Fut>(folder: &str, path: &str, dest: &Path, call: C) -> Result<(), String>
 where
     C: Fn(&'static str, Value) -> Fut,

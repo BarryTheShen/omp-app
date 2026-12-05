@@ -683,7 +683,7 @@ dbus-run-session -- bash -c '
   xdotool mousemove 1095 776 click 1
   sleep 3
   shot 37d-files-undone
-  # The row menu of README.md (its row, then the dots at its end): Mention in chat puts @README.md into the box.
+  # The row menu of qt-picture.png (its row, then the dots at its end): Mention in chat puts @qt-picture.png into the box.
   xdotool mousemove 900 200 click 1
   sleep 2
   xdotool mousemove 1131 200 click 1
@@ -712,6 +712,19 @@ dbus-run-session -- bash -c '
   xdotool mousemove 659 426 click 1
   sleep 3
   shot 37j-files-kept-both
+  # Download (#110): the row menu of qt-picture.png (its row, its dots), Download, then the save dialog (the dialog of
+  # Qt itself) in the home folder with the name filled in: Save writes it there, and the panel says where.
+  xdotool mousemove 900 200 click 1
+  sleep 1
+  xdotool mousemove 1131 200 click 1
+  sleep 1
+  xdotool mousemove 1050 414 click 1
+  sleep 2
+  shot 37k-files-download-dialog
+  xdotool mousemove 718 681 click 1
+  sleep 4
+  shot 37l-files-downloaded
+  echo "downloaded: $(wc -c < "$HOME/qt-picture.png" 2>/dev/null || echo none) bytes"
   # Editing (10d3): notes.txt (one, two, three; written fresh by the runner) opened, Edit, typed, Ctrl+S saves.
   xdotool mousemove 900 116 click 1
   sleep 3

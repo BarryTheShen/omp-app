@@ -37,6 +37,8 @@ Item {
     /** The uploads going now (`{id, name, directory, sent, total}`), and the files still to go, one after another. */
     property var uploads: []
     property var uploadQueue: []
+    /** The downloads going now (`{id, name, path, kind: "download", sent, total}`: `sent`, the bytes here so far). */
+    property var downloads: []
     property string uploadInto: ""
     /** The naming dialog's errand: `{kind: "file"|"folder", directory}` or `{kind: "rename", path}`. */
     property var naming: null
@@ -187,6 +189,9 @@ Item {
         function onUploadSent(id, sent, total) {
             panel.uploads = panel.uploads.map((row) => row.id === id ? Object.assign({}, row, { sent: sent, total: total }) : row)
         }
+        function onDownloadGot(id, got, total) {
+            panel.downloads = panel.downloads.map((row) => row.id === id ? Object.assign({}, row, { sent: got, total: total }) : row)
+        }
         // How a change asked here ended: the directories it touched are listed again, and a failure says why.
         function onFilesActed(action, folder, path, detail, code, message) {
             if (action !== "restore" && folder !== panel.folder) return
@@ -232,7 +237,10 @@ Item {
                 panel.list(F.parentOf(detail))
                 panel.say("Put " + F.baseName(detail) + " back")
             } else if (action === "download") {
-                if (code !== "") panel.say("Could not download " + name + ": " + message)
+                panel.downloads = panel.downloads.filter((each) => each.path !== path)
+                if (code === "cancelled") panel.say("Download of " + name + " cancelled")
+                else if (code !== "" || message !== "") panel.say("Could not download " + name + ": " + message)
+                else panel.say("Saved to " + detail)
             } else if (action === "upload") {
                 const row = panel.uploads.filter((each) => each.path === path)[0]
                 panel.uploads = panel.uploads.filter((each) => each.path !== path)
@@ -265,7 +273,8 @@ Item {
     property string downloadPath: ""
     function download(path) {
         downloadPath = path
-        saveDialog.currentFile = session.homeFolder() + "/" + encodeURIComponent(F.baseName(path))
+        // The dialog opens with the name filled in (`selectedFile`; Qt 6 no longer takes `currentFile` for that).
+        saveDialog.selectedFile = session.homeFolder() + "/" + encodeURIComponent(F.baseName(path))
         saveDialog.open()
     }
     function startNaming(next) {
@@ -494,9 +503,9 @@ Item {
             }
         }
 
-        // The uploads going now, each with its share sent and Cancel.
+        // The uploads and downloads going now, each with its share done and Cancel.
         Repeater {
-            model: panel.uploads
+            model: panel.uploads.concat(panel.downloads)
             delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
@@ -510,7 +519,7 @@ Item {
                     radius: 3
                     color: Theme.l2
                     Accessible.role: Accessible.ProgressBar
-                    Accessible.name: "Uploading " + modelData.name
+                    Accessible.name: (modelData.kind === "download" ? "Downloading " : "Uploading ") + modelData.name
                     Rectangle {
                         width: parent.width * (modelData.total > 0 ? modelData.sent / modelData.total : 0)
                         height: parent.height
@@ -520,7 +529,7 @@ Item {
                 }
                 PanelButton {
                     text: "Cancel"
-                    onClicked: panel.session.cancelUpload(modelData.id)
+                    onClicked: panel.session.cancelTransfer(modelData.id)
                 }
             }
         }
@@ -825,7 +834,9 @@ Item {
         currentFolder: panel.session.homeFolder()
         onAccepted: {
             const local = Attach.copiedPaths(String(selectedFile), "")[0]
-            if (local !== undefined) panel.session.downloadFile(panel.folder, panel.downloadPath, local)
+            if (local === undefined) return
+            const id = panel.session.downloadFile(panel.folder, panel.downloadPath, local)
+            panel.downloads = panel.downloads.concat([{ id: id, name: F.baseName(panel.downloadPath), path: panel.downloadPath, kind: "download", sent: 0, total: 0 }])
         }
     }
 
