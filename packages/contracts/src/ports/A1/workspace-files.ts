@@ -5,9 +5,9 @@ import { WorkspaceRelativePath } from "./file-search";
 
 /**
  * The Files panel's port (#2782): a chat folder's files, listed, read, written and watched over the app's socket, so a
- * laptop or a phone sees the files its chats work in. No HTTP route serves them: both sign-in paths cover this, and
- * nothing is reachable without signing in. Every path is relative to the call's folder; the server keeps every one
- * inside it (`permission` otherwise).
+ * laptop or a phone sees the files its chats work in. Every path is relative to the call's folder; the server keeps
+ * every one inside it (`permission` otherwise). One HTTP route serves file bytes, `/download/<ticket>`, and only for a
+ * link a signed-in connection asked for (`downloadLink`): one file, for a few minutes.
  */
 
 /** One app frame is 1 MiB: file bytes cross in chunks of at most 512 KiB, base64. */
@@ -16,6 +16,8 @@ export const MAX_FILE_CHUNK_BYTES = 512 * 1024;
 export const MAX_LIST_ENTRIES = 5000;
 /** A connection watches at most this many paths: the expanded directories and the open file. */
 export const MAX_WATCHED_PATHS = 64;
+/** Where a download link's path starts: `/download/<ticket>`, on the address the app was opened at. */
+export const DOWNLOAD_PATH_PREFIX = "/download/";
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** At most one chunk's bytes, base64. */
@@ -157,6 +159,21 @@ export const WorkspaceFileChanged = z.strictObject({
 });
 export type WorkspaceFileChanged = z.infer<typeof WorkspaceFileChanged>;
 
+/**
+ * A file's download link: GET `path` on the app's own address while `expiresMs` is ahead, and the file streams, with its
+ * size, its name as an attachment and byte ranges, so a browser's, the desktop app's or the phone's own downloader shows
+ * progress and can stop and resume.
+ */
+export const WorkspaceDownloadLink = z.strictObject({
+  path: z.string().regex(/^\/download\/[A-Za-z0-9_-]{32}$/, "path must be a download path"),
+  name: z.string().min(1).max(255),
+  size: z.int().nonnegative(),
+  mediaType: z.string().min(1).max(255),
+  /** When the link stops working, in milliseconds since 1970. */
+  expiresMs: z.number().finite().nonnegative(),
+});
+export type WorkspaceDownloadLink = z.infer<typeof WorkspaceDownloadLink>;
+
 const EMPTY = z.strictObject({});
 const CAPABILITY = "host.workspace-files";
 
@@ -166,6 +183,7 @@ export const WorkspaceFilesPort = definePort({
     list: { args: WorkspaceListArgs, result: WorkspaceListResult, capability: CAPABILITY },
     stat: { args: PathArgs, result: WorkspaceStatResult, capability: CAPABILITY },
     read: { args: WorkspaceFileReadArgs, result: WorkspaceFileReadResult, capability: CAPABILITY },
+    downloadLink: { args: PathArgs, result: WorkspaceDownloadLink, capability: CAPABILITY },
     beginWrite: {
       args: WorkspaceBeginWriteArgs,
       result: z.strictObject({ uploadId: WorkspaceFilesId }),

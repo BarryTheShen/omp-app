@@ -4,6 +4,7 @@ import {
   APP_PAGES_PATH,
   APP_PROTOCOL,
   CapabilityMap,
+  DOWNLOAD_PATH_PREFIX,
   LINK_SILENCE_LIMIT_SECONDS,
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
@@ -91,6 +92,11 @@ export interface AppServerOptions {
    * devices. Off without it, or without pairing.
    */
   readonly appUpdates?: { readonly dir: string };
+  /**
+   * Files streamed at `/download/<ticket>` (`workspace-files/downloads.ts`), for links a signed-in connection asked
+   * for. Off without it.
+   */
+  readonly downloads?: { serve(request: Request, url: URL): Promise<Response | undefined> };
 }
 
 export interface AppServer {
@@ -458,6 +464,16 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             `${overHttps(each) ? "https" : "http"}://${each.headers.get("host") ?? `127.0.0.1:${bunServer.port ?? port}`}`,
         });
         if (answer !== undefined) return answer;
+      }
+      if (options.downloads !== undefined && url.pathname.startsWith(DOWNLOAD_PATH_PREFIX)) {
+        if (!hostAllowed(request, policy())) return new Response(null, { status: 403 });
+        const answer = await options.downloads.serve(request, url);
+        if (answer !== undefined) {
+          // The iPhone app's page is on its own origin: it reads the file with fetch, for its progress.
+          if (fromNativeApp(request, policy()))
+            answer.headers.set("Access-Control-Allow-Origin", request.headers.get("origin") ?? "");
+          return answer;
+        }
       }
       if (options.threadHook !== undefined && url.pathname === WORK_THREAD_HOOK_PATH) {
         const answer = (status: number, value: unknown): Response =>

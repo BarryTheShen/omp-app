@@ -1181,6 +1181,7 @@ export async function createCompositionServer(
     ...(frameAncestors.length === 0 ? {} : { frameAncestors }),
     devices,
     appUpdates: { dir: join(appDataDir, "app-updates") },
+    downloads: workspaceFiles.downloads,
     ...(deviceAccess === undefined ? {} : { deviceAccess }),
     // `omp-app thread`: a job ends and ticks its thread's step, posts to it or closes it.
     threadHook: (args) => workThreads.hook(args),

@@ -54,12 +54,13 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
+import { downloads } from "../../downloads/store";
 import { lastSeen } from "../../lastSeen";
 import { usePhone } from "../../phone";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
 import { baseName, childPath, keepBothName, parentOf } from "./names";
 import { PageShare } from "./PageShare";
-import { downloadBytes, failureCode, readFileBytes, uploadBytes } from "./transfer";
+import { failureCode, uploadBytes } from "./transfer";
 import { watchHub } from "./watchHub";
 
 /** Expanded directories per folder, kept in the browser (a database of its own, as the viewer's unsaved edits). */
@@ -434,15 +435,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     }
   };
 
-  const download = async (path: WorkspaceRelativePath) => {
-    try {
-      const { mediaType } = await files.stat({ folder, path });
-      const { bytes } = await readFileBytes(files, folder, path);
-      downloadBytes(bytes, baseName(path), mediaType);
-    } catch (error) {
-      setStatus({ text: `Could not download ${baseName(path)}: ${errorText(error)}` });
-    }
-  };
+  const download = (path: WorkspaceRelativePath) => downloads.start(files, folder, path);
 
   /** Asks Replace, Keep both or Skip for a name already in `directory`. */
   const askCollision = (file: File, directory: string) =>
