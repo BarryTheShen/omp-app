@@ -1126,6 +1126,7 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+F8
   sleep 4
   shot 48h2-panes-swapped
+  echo "panes after swap: $(cat ${XDG_STATE_HOME:-$HOME/.local/state}/omp-desktop/panes.json 2>/dev/null | head -c 600)"
   xdotool key ctrl+shift+F8
   sleep 3
   xdotool key ctrl+shift+e

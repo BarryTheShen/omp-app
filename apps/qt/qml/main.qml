@@ -297,7 +297,11 @@ ApplicationWindow {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey).concat(["Ctrl+F8"])
         enabled: paneArea.split
-        onActivated: session.swapPane()
+        onActivated: {
+            console.log("omp-desktop: swap panes")
+            session.swapPane()
+        }
+        onActivatedAmbiguously: console.log("omp-desktop: swap key is ambiguous")
     }
     Repeater {
         model: ["left", "right", "up", "down"]
