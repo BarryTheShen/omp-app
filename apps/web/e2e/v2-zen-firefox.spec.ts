@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { ENTER, FIREFOX, FirefoxDriver } from "./firefox";
 import { APP_ROOT, expect, realTest } from "./real-omp";
 
@@ -35,10 +36,14 @@ async function pages(): Promise<{ origin: string; server: Server }> {
       );
       return;
     }
+    // KaTeX's markup (its MathML copy with the source, then its drawing, hidden from readers) and a line far below the
+    // window: a message carries the math as its source, once, and only what is on screen.
     response.end(`<!doctype html><title>Test shop</title>
 <h1>Shoes</h1>
 <p>Winter boots, size 44, in stock.</p>
-<button onclick="window.bought = (window.bought ?? 0) + 1">Add to cart</button>`);
+<p>Mean size <span class="katex"><span class="katex-mathml"><math><semantics><mi>x</mi><annotation encoding="application/x-tex">\\bar{x} = 43.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x̄ drawn = 43.5</span></span> this week.</p>
+<button onclick="window.bought = (window.bought ?? 0) + 1">Add to cart</button>
+<p style="margin-top: 4000px">Far below the window</p>`);
   });
   const port = await new Promise<number>((done, fail) => {
     server.once("error", fail);
@@ -63,6 +68,29 @@ async function tabOf(
      });`,
     [path],
   );
+}
+
+/** What the chat was sent in the messages holding `words`, as omp keeps them (the session files), oldest first. */
+async function sentWith(agentDir: string, words: string): Promise<string[]> {
+  const root = join(agentDir, "sessions");
+  const names = (await readdir(root, { recursive: true }).catch(() => [])).map(String);
+  const found: string[] = [];
+  for (const name of names.filter((each) => each.endsWith(".jsonl"))) {
+    for (const line of (await readFile(join(root, name), "utf8")).split("\n")) {
+      if (!line.includes(words)) continue;
+      const entry = JSON.parse(line) as { message?: { role?: string; content?: unknown } };
+      if (entry.message?.role !== "user") continue;
+      const content = entry.message.content;
+      const text =
+        typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content.map((part) => (part as { text?: string }).text ?? "").join("")
+            : "";
+      if (text.includes(words)) found.push(text);
+    }
+  }
+  return found;
 }
 
 /** Inside the app's frame: waits until the chip above the box names the tab in front. */
@@ -207,6 +235,72 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         await firefox.waitForText("Title: Test shop");
         await send(firefox, 'call_tool click {"text":"Add to cart"}');
         await firefox.waitForText("Clicked button “Add to cart”");
+
+        // Each message carries the text the tab shows on screen, how far down it is, math as its source. A screen that
+        // changed goes in full; the same screen once more goes as one line (the page stays a read_page away).
+        await firefox.frame(null);
+        await firefox.switchToWindow(shopTab);
+        await firefox.run<void>(
+          'document.querySelector("h1").insertAdjacentHTML("afterend", "<p>New arrivals today.</p>"); scrollTo(0, 2);',
+        );
+        await firefox.switchToWindow(panelTab);
+        await intoApp(firefox);
+        // The page says what it shows a moment after the scroll (300 ms).
+        await new Promise((done) => setTimeout(done, 1_500));
+        await send(firefox, "count_reply onscreen");
+        await expect
+          .poll(
+            async () => (await sentWith(realApp.agentDir, "count_reply onscreen")).at(-1) ?? "",
+            { timeout: 60_000 },
+          )
+          .toContain("New arrivals today.");
+        const shopSent = (await sentWith(realApp.agentDir, "count_reply onscreen")).at(-1) ?? "";
+        expect(shopSent).toContain("On screen now, 0% down the page:");
+        expect(shopSent).toContain("Winter boots, size 44, in stock.");
+        expect(shopSent).toContain("Mean size $\\bar{x} = 43.5$ this week.");
+        expect(shopSent).not.toContain("x̄ drawn");
+        expect(shopSent).not.toContain("Far below the window");
+        await firefox.waitFor(
+          "the reply to it",
+          async () => (/count-\d+ onscreen/.test(await firefox.bodyText()) ? true : null),
+          60_000,
+        );
+        await send(firefox, "count_reply again");
+        await expect
+          .poll(async () => (await sentWith(realApp.agentDir, "count_reply again")).at(-1) ?? "", {
+            timeout: 60_000,
+          })
+          .toContain(
+            "Same text on screen as the last message carried; read_page reads the whole page.",
+          );
+        expect((await sentWith(realApp.agentDir, "count_reply again")).at(-1)).not.toContain(
+          "Winter boots",
+        );
+
+        // A page the panel cannot enter (the browser's own): the message says so, and what the chat can do instead.
+        await firefox.frame(null);
+        await firefox.switchToWindow(shopTab);
+        const robotsTab = await firefox.newTab();
+        await firefox.goto("about:robots");
+        await firefox.switchToWindow(panelTab);
+        await intoApp(firefox);
+        await send(firefox, "count_reply robots");
+        await expect
+          .poll(async () => (await sentWith(realApp.agentDir, "count_reply robots")).at(-1) ?? "", {
+            timeout: 60_000,
+          })
+          .toContain("The panel cannot read this page (");
+        expect((await sentWith(realApp.agentDir, "count_reply robots")).at(-1)).toContain(
+          "Its screenshot tool sees what is on screen.",
+        );
+        await firefox.frame(null);
+        await firefox.switchToWindow(robotsTab);
+        await firefox.command("DELETE", "/window");
+        // The closed tab's context is gone: straight to a live tab, the shop in front again.
+        await firefox.switchToWindow(shopTab);
+        await firefox.switchToWindow(panelTab);
+        await intoApp(firefox);
+        await chipNames(firefox, "Test shop");
 
         // Any other tab is refused; a tab it opened is its own.
         await send(firefox, `call_tool click {"tab":${other.id},"text":"Next"}`);

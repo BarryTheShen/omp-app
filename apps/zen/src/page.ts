@@ -242,19 +242,175 @@ export function refuseApp(blocked: readonly string[]): void {
     throw new Error("omp app's own pages are off limits to this panel.");
 }
 
+export interface TranscriptReading {
+  readonly title: string;
+  readonly url: string;
+  /** The video's length and where it is, in seconds; null without a video. */
+  readonly duration: number | null;
+  readonly at: number | null;
+  /** Where the lines came from ("YouTube's transcript", "the video's English track"); empty when none was found. */
+  readonly source: string;
+  /** `[m:ss] words`, one line each, in the range asked for. */
+  readonly lines: readonly string[];
+  /** All the lines the transcript has, and whether more were in the range than `maxChars` took. */
+  readonly total: number;
+  readonly truncated: boolean;
+}
+
 /**
- * Tells the panel what is selected, a moment after it changes, until the page is left: run once in the bound tab after
- * each load. Firefox gives the function its extension's `browser` in the page's content-script world. On omp app's own
- * pages it watches nothing, and it looks again at each change, since the app may draw itself after this was installed.
- * A page script can select text by itself, and the selection goes with the person's messages: a change counts only when
- * it follows the person's own pointer or key, which a script cannot fake but can react to.
+ * The transcript of the video on the page, with times: YouTube's own (its Show transcript panel, opened for the reading
+ * and shut again if it was shut), else the video's caption track (loaded hidden for the reading when it is off). Only
+ * the lines from `from` to `to` seconds (either left out: the start or the end), at most `maxChars` of them.
  */
-export function watchSelection(blocked: readonly string[]): void {
+export async function videoTranscript(
+  blocked: readonly string[],
+  from: number | null,
+  to: number | null,
+  maxChars: number,
+): Promise<TranscriptReading> {
+  if (
+    blocked.includes(location.origin) ||
+    document.querySelector("[data-app-root], [data-omp-app]") !== null
+  )
+    throw new Error("omp app's own pages are off limits to this panel.");
+  const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+  const clock = (seconds: number): string => {
+    const whole = Math.max(0, Math.floor(seconds));
+    const [hours, minutes, rest] = [
+      Math.floor(whole / 3600),
+      Math.floor((whole % 3600) / 60),
+      whole % 60,
+    ];
+    const two = (value: number): string => String(value).padStart(2, "0");
+    return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+  };
+  const video =
+    Array.from(document.querySelectorAll("video"))
+      .filter((each) => Number.isFinite(each.duration) && each.duration > 0)
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] ?? null;
+  let cues: { at: number; text: string }[] = [];
+  let source = "";
+
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    // Its panel's lines, in the look YouTube shows now and the one before it.
+    const segments = (): { at: number; text: string }[] =>
+      [
+        ...Array.from(document.querySelectorAll("transcript-segment-view-model")).map((segment) => [
+          segment.querySelector(".ytwTranscriptSegmentViewModelTimestamp")?.textContent ?? "",
+          segment.querySelector(".ytAttributedStringHost")?.textContent ?? "",
+        ]),
+        ...Array.from(document.querySelectorAll("ytd-transcript-segment-renderer")).map(
+          (segment) => [
+            segment.querySelector(".segment-timestamp")?.textContent ?? "",
+            segment.querySelector(".segment-text")?.textContent ?? "",
+          ],
+        ),
+      ].flatMap(([stamp = "", text = ""]) =>
+        /^\d+(:\d+)+$/.test(stamp.trim()) && text.trim() !== ""
+          ? [
+              {
+                at: stamp
+                  .trim()
+                  .split(":")
+                  .reduce((sum, part) => sum * 60 + Number(part), 0),
+                text: text.replace(/\s+/g, " ").trim(),
+              },
+            ]
+          : [],
+      );
+    cues = segments();
+    if (cues.length === 0) {
+      const show = Array.from(document.querySelectorAll("button")).find((button) =>
+        /^show transcript$/i.test(
+          (button.getAttribute("aria-label") ?? button.textContent ?? "").trim(),
+        ),
+      );
+      if (show !== undefined) {
+        show.click();
+        for (let waited = 0; waited < 10_000 && cues.length === 0; waited += 250) {
+          await pause(250);
+          cues = segments();
+        }
+        // Shut again, as it was: the panel's own close button.
+        const panel = document
+          .querySelector("transcript-segment-view-model, ytd-transcript-segment-renderer")
+          ?.closest("ytd-engagement-panel-section-list-renderer");
+        const close = panel?.querySelector<HTMLElement>('button[aria-label^="Close" i]');
+        close?.click();
+      }
+    }
+    if (cues.length > 0) source = "YouTube's transcript";
+  }
+
+  // The playing video's tracks, or those of a video still loading.
+  const captioned =
+    video ??
+    Array.from(document.querySelectorAll("video")).find((each) => each.textTracks.length > 0) ??
+    null;
+  if (cues.length === 0 && captioned !== null) {
+    const tracks = Array.from(captioned.textTracks).filter(
+      (track) => track.kind === "subtitles" || track.kind === "captions",
+    );
+    const track = tracks.find((each) => each.mode === "showing") ?? tracks[0];
+    if (track !== undefined) {
+      const was = track.mode;
+      if (was === "disabled") track.mode = "hidden";
+      for (let waited = 0; waited < 3_000 && (track.cues?.length ?? 0) === 0; waited += 150)
+        await pause(150);
+      cues = Array.from(track.cues ?? []).map((cue) => ({
+        at: cue.startTime,
+        text: ((cue as VTTCue).text ?? "")
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      }));
+      if (was === "disabled") track.mode = "disabled";
+      if (cues.length > 0)
+        source = `the video's ${track.label || track.language || "caption"} track`;
+    }
+  }
+
+  const lines: string[] = [];
+  let length = 0;
+  let truncated = false;
+  for (const cue of cues) {
+    if ((from !== null && cue.at < from) || (to !== null && cue.at > to) || cue.text === "")
+      continue;
+    const line = `[${clock(cue.at)}] ${cue.text}`;
+    if (length + line.length > maxChars) {
+      truncated = true;
+      break;
+    }
+    lines.push(line);
+    length += line.length + 1;
+  }
+  return {
+    title: document.title.slice(0, 2_000),
+    url: location.href.slice(0, 2_000),
+    duration: video === null ? null : video.duration,
+    at: video === null ? null : video.currentTime,
+    source,
+    lines,
+    total: cues.length,
+    truncated,
+  };
+}
+
+/**
+ * Tells the panel what the person sees of the page, until the page is left: run once in the bound tab after each load.
+ * Firefox gives the function its extension's `browser` in the page's content-script world. It sends the text on screen
+ * (`visible`, at most `maxChars`, headed by how far down the page it is) at once and a moment after each scroll, resize
+ * or selection, and what is selected; math the page draws with KaTeX goes as its TeX source, as the page was written. On
+ * omp app's own pages it watches nothing, and it looks again at each change, since the app may draw itself after this was
+ * installed. A page script can select text by itself, and the selection goes with the person's messages: a selection
+ * counts only when it follows the person's own pointer or key, which a script cannot fake but can react to.
+ */
+export function watchView(blocked: readonly string[], maxChars: number): void {
   const appPage = (): boolean =>
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null;
   if (appPage()) return;
-  const flag = "__ompAppWatchesSelection";
+  const flag = "__ompAppWatchesView";
   const scope = window as unknown as Record<string, unknown>;
   if (scope[flag] === true) return;
   scope[flag] = true;
@@ -272,14 +428,159 @@ export function watchSelection(blocked: readonly string[]): void {
     },
     true,
   );
+
+  const SKIPPED = new Set([
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "TEMPLATE",
+    "SVG",
+    "CANVAS",
+    "VIDEO",
+    "AUDIO",
+  ]);
+  const onScreen = (rects: DOMRectList): boolean => {
+    for (const rect of Array.from(rects))
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight)
+        return true;
+    return false;
+  };
+  const blockOf = (node: Node): Element | null => {
+    let element = node.parentElement;
+    while (element !== null && element !== document.body) {
+      const display = getComputedStyle(element).display;
+      if (display !== "inline" && display !== "contents") return element;
+      element = element.parentElement;
+    }
+    return element;
+  };
+  /** The text on screen: whole text nodes that show in the window, a line between blocks, KaTeX as `$…$`. */
+  const visibleText = (): string => {
+    if (document.body === null) return "";
+    const parts: string[] = [];
+    let length = 0;
+    let lastBlock: Element | null = null;
+    const add = (piece: string, block: Element | null): void => {
+      if (lastBlock !== null && block !== lastBlock) parts.push("\n");
+      lastBlock = block;
+      parts.push(piece);
+      length += piece.length;
+    };
+    // Drawn math is read as its source, once: the filter takes it and leaves out its drawing and MathML copy.
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      {
+        acceptNode: (node) => {
+          if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+          if (
+            SKIPPED.has(node.tagName.toUpperCase()) ||
+            node.getAttribute("aria-hidden") === "true"
+          )
+            return NodeFilter.FILTER_REJECT;
+          if (!node.classList.contains("katex")) return NodeFilter.FILTER_SKIP;
+          const tex =
+            node.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? "";
+          if (tex !== "" && onScreen(node.getClientRects()))
+            add(
+              node.closest(".katex-display") === null ? `$${tex}$` : `\n$$${tex}$$\n`,
+              blockOf(node),
+            );
+          return NodeFilter.FILTER_REJECT;
+        },
+      },
+    );
+    const range = document.createRange();
+    for (
+      let node = walker.nextNode();
+      node !== null && length < maxChars;
+      node = walker.nextNode()
+    ) {
+      const text = (node.textContent ?? "").replace(/\s+/g, " ");
+      if (text.trim() === "") continue;
+      range.selectNodeContents(node);
+      if (onScreen(range.getClientRects())) add(text, blockOf(node));
+    }
+    return parts
+      .join("")
+      .replace(/[ \t]*\n[ \t]*/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, maxChars);
+  };
+  const clock = (seconds: number): string => {
+    const whole = Math.max(0, Math.floor(seconds));
+    const [hours, minutes, rest] = [
+      Math.floor(whole / 3600),
+      Math.floor((whole % 3600) / 60),
+      whole % 60,
+    ];
+    const two = (value: number): string => String(value).padStart(2, "0");
+    return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+  };
+  /** The largest playable video on screen: where it is, whether it plays, and its captions now (when they show). */
+  const shownVideo = (): HTMLVideoElement | null =>
+    Array.from(document.querySelectorAll("video"))
+      .filter(
+        (each) =>
+          Number.isFinite(each.duration) && each.duration > 0 && onScreen(each.getClientRects()),
+      )
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] ?? null;
+  const videoLine = (): string => {
+    const video = shownVideo();
+    if (video === null) return "";
+    let captions = Array.from(document.querySelectorAll(".ytp-caption-segment"))
+      .map((segment) => segment.textContent ?? "")
+      .join(" ");
+    if (captions.trim() === "")
+      for (const track of Array.from(video.textTracks))
+        if (track.mode !== "disabled")
+          for (const cue of Array.from(track.activeCues ?? []))
+            captions += ` ${(cue as VTTCue).text ?? ""}`;
+    captions = captions
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 400);
+    return [
+      `Video: ${clock(video.currentTime)} of ${clock(video.duration)}, ${video.paused ? "paused" : "playing"}.`,
+      captions === "" ? "" : ` Captions now: ${captions}`,
+      " Its transcript, with times: the video_transcript tool.",
+    ].join("");
+  };
+  const send = (): void => {
+    if (appPage()) return;
+    const selected =
+      Date.now() - lastTrusted <= 1_000 ? String(getSelection() ?? "").slice(0, 8_000) : null;
+    const height = document.documentElement.scrollHeight;
+    const down = height <= innerHeight ? 0 : Math.round((scrollY / (height - innerHeight)) * 100);
+    const shown = visibleText();
+    const visible = shown === "" ? "" : `On screen now, ${down}% down the page:\n${shown}`;
+    browser.runtime
+      .sendMessage({
+        type: "omp-app-view",
+        visible,
+        video: videoLine(),
+        ...(selected === null ? {} : { selection: selected }),
+      })
+      .catch(() => undefined);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  document.addEventListener("selectionchange", () => {
-    if (Date.now() - lastTrusted > 1_000 || appPage()) return;
+  const soon = (): void => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (appPage()) return;
-      const selection = String(getSelection() ?? "").slice(0, 8_000);
-      browser.runtime.sendMessage({ type: "omp-app-selection", selection }).catch(() => undefined);
-    }, 300);
+    timer = setTimeout(send, 300);
+  };
+  addEventListener("scroll", soon, { capture: true, passive: true });
+  addEventListener("resize", soon, { passive: true });
+  document.addEventListener("selectionchange", () => {
+    if (Date.now() - lastTrusted <= 1_000) soon();
   });
+  // A video's events do not bubble: heard on the way down. While one plays, where it is goes again every 5 seconds.
+  for (const type of ["play", "pause", "seeked", "loadedmetadata"])
+    document.addEventListener(type, soon, true);
+  setInterval(() => {
+    const video = shownVideo();
+    if (video !== null && !video.paused) soon();
+  }, 5_000);
+  send();
 }

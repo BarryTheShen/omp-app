@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderPath, RequestId } from "@omp-app/contracts";
@@ -104,6 +104,65 @@ describe("AppPort", () => {
     }
     // 30 a minute at most (the first report counts): the rest are dropped.
     expect(events.filter((event) => event.event === "client.error")).toHaveLength(30);
+  });
+
+  test("an app's own log is kept as a file beside the server's log, the newest 20 only; without a log it is said", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omp-app-client-logs-"));
+    try {
+      const { logger, events } = keepingLogger();
+      const app = appHandlers({
+        logger,
+        serverInfo: {
+          instanceId: "instance-a0-7",
+          serverVersion: "test",
+          launchFolder: FolderPath.parse("/workspace"),
+          omp: null,
+          logFile: join(dir, "omp-app.log"),
+        },
+      });
+      const send = handler(app, "reportClientLog");
+      const saved = (await send(
+        { client: "omp-desktop", version: "0.0.64", text: "qrc:/Icon.qml: oops\n" },
+        call(),
+      )) as {
+        fileName: string;
+      };
+      expect(saved.fileName).toMatch(/^omp-desktop-\d{4}-\d{2}-\d{2}T[\d-]+Z\.log$/);
+      const text = await readFile(join(dir, "client-logs", saved.fileName), "utf8");
+      expect(text).toMatch(/^omp-desktop 0\.0\.64, handed in \d{4}-/);
+      expect(text.endsWith("qrc:/Icon.qml: oops\n")).toBe(true);
+      expect(events.find((event) => event.event === "client.log")?.fields).toMatchObject({
+        client: "omp-desktop",
+        file: saved.fileName,
+      });
+
+      for (let index = 0; index < 24; index += 1) {
+        await send({ client: "omp-desktop", version: "0.0.64", text: `log ${index}` }, call());
+        await Bun.sleep(2);
+      }
+      const kept = (await readdir(join(dir, "client-logs"))).sort();
+      expect(kept).toHaveLength(20);
+      // The oldest went: the first one sent is no longer there, the last one is.
+      expect(kept).not.toContain(saved.fileName);
+      expect(await readFile(join(dir, "client-logs", kept.at(-1) ?? ""), "utf8")).toEndWith(
+        "log 23",
+      );
+
+      const unkept = Promise.resolve(
+        handler(appHandlers(), "reportClientLog")(
+          { client: "omp-desktop", version: "1", text: "" },
+          call(),
+        ),
+      );
+      expect(
+        await unkept.then(
+          () => "kept",
+          (failure: { appError?: { code?: string } }) => failure.appError?.code,
+        ),
+      ).toBe("unavailable");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("browser performance traces reach the log with names and numbers only", () => {
