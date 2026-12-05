@@ -177,6 +177,8 @@ pub mod qobject {
         #[qproperty(QString, found_files, cxx_name = "foundFiles")]
         // Folder menu: the server's home when known, the fallback notice, and the open chat's own folder.
         #[qproperty(QString, server_home, cxx_name = "serverHome")]
+        #[qproperty(QString, folder_notice, cxx_name = "folderNotice")]
+        #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
         /// A watched browser page as a JPEG data URL, empty when no page is watched.
         #[qproperty(QString, browser_frame, cxx_name = "browserFrame")]
         type Session = super::SessionRust;
@@ -1417,6 +1419,10 @@ pub struct SessionRust {
     shares_said: QString,
     config: QString,
     config_said: QString,
+    // Folder menu.
+    server_home: QString,
+    folder_notice: QString,
+    chat_folder: QString,
     // Browser panel stream state.
     browser_frame: QString,
     browser_changed_generation: Arc<AtomicU64>,
@@ -4594,7 +4600,7 @@ impl qobject::Session {
         });
     }
 
-    pub fn watch_browser_tab(self: Pin<&mut Self>, id: &QString) {
+    pub fn watch_browser_tab(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         if id.is_empty() { return; }
         let Some(connection) = self.rust().shared.connection() else { return };
@@ -4606,7 +4612,7 @@ impl qobject::Session {
         if let Some(previous) = previous {
             connection.unsubscribe(&format!("A0.browser/frame/{previous}"));
         }
-        let _ = self.set_browser_frame(QString::default());
+        self.as_mut().set_browser_frame(QString::default());
         let Ok(mut events) = connection.subscribe(&stream, None) else { return };
         let qt = self.qt_thread();
         runtime().spawn(async move {

@@ -1178,7 +1178,7 @@ ApplicationWindow {
                     { name: "agents", title: "Agents", icon: "bot" },
                     { name: "progress", title: "Progress", icon: "list-checks" },
                     { name: "jobs", title: "Jobs", icon: "layers" },
-                    { name: "browser", title: "Browser", icon: "globe" },
+                ]
                 delegate: RailButton {
                     required property var modelData
                     panelName: modelData.name
