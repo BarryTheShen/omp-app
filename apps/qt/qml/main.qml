@@ -292,7 +292,7 @@ ApplicationWindow {
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitDown").hotkey); enabled: root.paired; onActivated: session.splitPane("down") }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: paneArea.split; onActivated: session.closePane(paneArea.focusedId) }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("equalize").hotkey); enabled: paneArea.split; onActivated: session.equalizePanes() }
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: session.swapPane() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: { console.log("omp-desktop: swap panes"); session.swapPane() } }
     Repeater {
         model: ["left", "right", "up", "down"]
         // A Shortcut is no Item: `parent` inside it is not the delegate, so the delegate's id names it.

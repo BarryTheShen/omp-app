@@ -1122,6 +1122,12 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+o
   sleep 5
   shot 48h-two-panes
+  # Swap (Ctrl+Shift+F8): the blank pane and the chat change places, then back.
+  xdotool key ctrl+shift+F8
+  sleep 4
+  shot 48h2-panes-swapped
+  xdotool key ctrl+shift+F8
+  sleep 3
   xdotool key ctrl+shift+e
   sleep 5
   shot 48i-three-panes
