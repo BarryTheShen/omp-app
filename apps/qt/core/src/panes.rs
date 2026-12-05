@@ -34,6 +34,15 @@ pub enum Node {
 pub struct Layout {
     pub root: Node,
     pub focused: String,
+    /// The panes that show a file instead of a chat (the file viewer's Open as tab), by pane id.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub files: std::collections::BTreeMap<String, PaneFile>,
+}
+/// A file of a chat's folder that a pane shows.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct PaneFile {
+    pub folder: String,
+    pub path: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -61,6 +70,7 @@ impl Layout {
                 chat: None,
             },
             focused: id,
+            files: Default::default(),
         }
     }
     pub fn split(&self, focused: &str, direction: Direction) -> (Self, String) {
@@ -87,6 +97,7 @@ impl Layout {
         }
         remove_leaf(&mut out.root, id);
         normalize(&mut out.root);
+        out.files.remove(id);
         if !contains(&out.root, &out.focused) {
             out.focused = first_id(&out.root).unwrap_or_default();
         }
@@ -210,6 +221,13 @@ impl Layout {
         }
         out
     }
+    /// A new pane beside the focused one (right) showing a file: the file viewer's Open as tab. Gives its id.
+    pub fn open_file_beside(&self, file: PaneFile) -> (Self, String) {
+        let focused = self.focused.clone();
+        let (mut out, id) = self.split(&focused, Direction::Right);
+        out.files.insert(id.clone(), file);
+        (out, id)
+    }
     /// The chat a pane shows, if any.
     pub fn chat_of(&self, id: &str) -> Option<PaneChat> {
         fn find(n: &Node, id: &str) -> Option<Option<PaneChat>> {
@@ -229,7 +247,10 @@ impl Layout {
             .into_iter()
             .map(|(id, r)| {
                 let chat = self.chat_of(&id);
+                let file = self.files.get(&id);
                 serde_json::json!({
+                    "fileFolder": file.map(|f| f.folder.clone()),
+                    "filePath": file.map(|f| f.path.clone()),
                     "id": id,
                     "x": r.x, "y": r.y, "width": r.width, "height": r.height,
                     "threadId": chat.as_ref().map(|c| c.thread_id.clone()),
@@ -480,6 +501,20 @@ fn resize_node(n: &mut Node, id: &str, axis: Axis, delta: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_opens_in_a_pane_beside_and_goes_with_it() {
+        let layout = Layout::blank();
+        let (beside, id) = layout.open_file_beside(PaneFile { folder: "/f".into(), path: "notes.md".into() });
+        let view = beside.view();
+        assert_eq!(view["panes"].as_array().unwrap().len(), 2);
+        assert_eq!(view["panes"][1]["filePath"], "notes.md");
+        assert_eq!(view["panes"][0]["filePath"], serde_json::Value::Null);
+        assert_eq!(beside.focused, id);
+        let kept = Layout::from_json(&beside.to_json());
+        assert_eq!(kept.files.get(&id).map(|f| f.path.as_str()), Some("notes.md"));
+        assert!(beside.close(&id).files.is_empty());
+    }
+
     #[test]
     fn a_restored_layout_gives_new_panes_fresh_ids_and_shows_its_chats() {
         let raw = r#"{"root":{"type":"split","axis":"Row","children":[[{"type":"leaf","id":"pane-90","chat":{"thread_id":"t1","session_file":"/s/t1.jsonl"}},0.5],[{"type":"leaf","id":"pane-91","chat":null},0.5]]},"focused":"pane-91"}"#;

@@ -1065,6 +1065,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "reopenWorkspace"]
         fn reopen_workspace(self: Pin<&mut Session>);
+        /// The file viewer's Open as tab (#14 P6): a new pane beside the focused one shows the file.
+        #[qinvokable]
+        #[cxx_name = "openFileBeside"]
+        fn open_file_beside(self: Pin<&mut Session>, folder: &QString, path: &QString);
         /// The chat a pane shows (empty thread id for none).
         #[qinvokable]
         #[cxx_name = "setPaneChat"]
@@ -4638,6 +4642,11 @@ impl qobject::Session {
 
     pub fn swap_pane(self: Pin<&mut Self>) {
         self.change_panes(|layout| layout.swap_with_next().unwrap_or_else(|| layout.clone()));
+    }
+
+    pub fn open_file_beside(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        let file = omp_core::panes::PaneFile { folder: folder.to_string(), path: path.to_string() };
+        self.change_panes(|layout| layout.open_file_beside(file).0);
     }
 
     pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {

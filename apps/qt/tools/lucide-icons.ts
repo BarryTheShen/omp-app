@@ -50,6 +50,7 @@ export const ICONS = [
   "monitor-cog",
   "network",
   "newspaper",
+  "panel-top",
   "paperclip",
   "pencil",
   "pin",

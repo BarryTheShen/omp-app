@@ -175,6 +175,7 @@ fn main() {
         "qml/icons/monitor-cog.svg",
         "qml/icons/network.svg",
         "qml/icons/newspaper.svg",
+        "qml/icons/panel-top.svg",
         "qml/icons/paperclip.svg",
         "qml/icons/pencil.svg",
         "qml/icons/pin.svg",

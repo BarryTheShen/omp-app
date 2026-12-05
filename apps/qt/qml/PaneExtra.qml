@@ -14,6 +14,9 @@ Item {
     required property bool framed
     required property string threadId
     required property string sessionFile
+    /** A file this pane shows instead of a chat (the file viewer's Open as tab); empty for a chat. */
+    required property string fileFolder
+    required property string filePath
     required property string chatFolder
     /** The window's session: it keeps the layout. */
     required property var windowSession
@@ -31,7 +34,35 @@ Item {
         anchors.fill: parent
         anchors.margins: pane.framed ? 2 : 0
         active: !pane.first
-        sourceComponent: Item {
+        sourceComponent: pane.filePath !== "" ? fileContent : chatContent
+    }
+    // A file in a pane of its own: a session of its own reads it into a viewer; Close closes the pane.
+    Component {
+        id: fileContent
+        Item {
+            readonly property alias session: fileSession
+            Session {
+                id: fileSession
+                property bool opened: false
+                Component.onCompleted: fileSession.startPane()
+                onStateChanged: {
+                    if (fileSession.state !== "connected" || fileSession.opened) return
+                    fileSession.opened = true
+                    fileSession.openFile(pane.fileFolder, pane.filePath)
+                }
+            }
+            FileViewer {
+                anchors.fill: parent
+                session: fileSession
+                tabbed: true
+                onCloseTab: pane.windowSession.closePane(pane.paneId)
+                onOpenThread: (id) => pane.openThread(id)
+            }
+        }
+    }
+    Component {
+        id: chatContent
+        Item {
             readonly property alias session: own
             Session {
                 id: own

@@ -20,6 +20,12 @@ Rectangle {
     property var knownIds: null
     signal openThread(string id)
     signal said(string text)
+    /** Offers Open as tab (#14 P6): the side panel's viewer does; a viewer in a pane of its own does not. */
+    property bool tabbable: false
+    /** Shown in a pane of its own: Close closes the pane. */
+    property bool tabbed: false
+    signal openAsTab(string folder, string path)
+    signal closeTab()
     color: "transparent"
 
     readonly property var file: {
@@ -293,9 +299,16 @@ Rectangle {
                 }
             }
             PanelButton {
+                visible: viewer.tabbable && viewer.file !== null
+                shape: "panel-top"
+                tip: "Open as tab"
+                Accessible.name: "Open as tab"
+                onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
+            }
+            PanelButton {
                 text: "Close"
                 Accessible.name: "Close the file"
-                onClicked: viewer.session.closeFile()
+                onClicked: viewer.tabbed ? viewer.closeTab() : viewer.session.closeFile()
             }
         }
         // The file's actions, on as many rows as the panel's width needs.

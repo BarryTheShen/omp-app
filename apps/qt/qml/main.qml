@@ -1115,6 +1115,7 @@ ApplicationWindow {
                 wanted.forEach((each, index) => {
                     const values = { paneId: each.id, first: index === 0, focused: each.id === focusedId,
                                      threadId: each.threadId || "", sessionFile: each.sessionFile || "",
+                    fileFolder: each.fileFolder || "", filePath: each.filePath || "",
                                      px: each.x, py: each.y, pw: each.width, ph: each.height }
                     let at = -1
                     for (let i = 0; i < paneModel.count; ++i) if (paneModel.get(i).paneId === each.id) at = i
@@ -1322,6 +1323,11 @@ ApplicationWindow {
                 anchors.fill: parent
                 session: root.chatSession
                 knownIds: workbench.knownIds
+                tabbable: true
+                onOpenAsTab: (folder, path) => {
+                    session.openFileBeside(folder, path)
+                    root.chatSession.closeFile()
+                }
                 onOpenThread: (id) => {
                     root.panel = "workbench"
                     workbench.openThread(id)
