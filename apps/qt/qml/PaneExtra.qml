@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import app.omp.desktop
+import "panekeep.mjs" as PaneKeep
 
 // A pane after the window's first (#14): a chat view with a session of its own (`startPane`: its own link to the
 // server, following this pane's chat only). The window's first pane is the window's own chat view and session. A pane
@@ -75,9 +76,14 @@ Item {
                     if (pane.threadId !== "") own.openChat(pane.threadId, pane.sessionFile)
                     else own.newChat()
                 }
-                onChatIdChanged: {
-                    if (own.chatId !== pane.threadId) pane.windowSession.setPaneChat(pane.paneId, own.chatId, "")
+                // The pane keeps its chat once the chat has something in it: a new chat has no file until its first
+                // message, and is gone once this pane's session lets it go.
+                function keep() {
+                    const wanted = PaneKeep.keptChat(own.chatId, own.transcript)
+                    if (wanted !== null && wanted !== pane.threadId) pane.windowSession.setPaneChat(pane.paneId, wanted, "")
                 }
+                onChatIdChanged: keep()
+                onTranscriptChanged: keep()
             }
             ChatView {
                 anchors.fill: parent

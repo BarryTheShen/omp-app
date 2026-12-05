@@ -6,6 +6,7 @@ import "meaning.mjs" as Meaning
 import "look.mjs" as Look
 import "chatlist.mjs" as ChatList
 import "keys.mjs" as KeyTable
+import "panekeep.mjs" as PaneKeep
 import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
 
@@ -1163,6 +1164,12 @@ ApplicationWindow {
             }
             ListModel { id: paneModel }
             ListModel { id: handleModel }
+            // The first pane keeps the window's chat once it has something in it (`PaneKeep.keptChat`).
+            function keepWindowChat() {
+                if (firstPane === null) return
+                const wanted = PaneKeep.keptChat(session.chatId, session.transcript)
+                if (wanted !== null && wanted !== (firstPane.threadId || "")) session.setPaneChat(firstPane.id, wanted, "")
+            }
             function syncHandles() {
                 const wanted = (layoutView === null ? [] : layoutView.handles).map((each) => ({
                     key: JSON.stringify(each.path) + "/" + each.index, pathJson: JSON.stringify(each.path),
@@ -1183,10 +1190,8 @@ ApplicationWindow {
                     paneArea.sync()
                     paneArea.syncHandles()
                 }
-                function onChatIdChanged() {
-                    if (paneArea.firstPane !== null && session.chatId !== (paneArea.firstPane.threadId || ""))
-                        session.setPaneChat(paneArea.firstPane.id, session.chatId, "")
-                }
+                function onChatIdChanged() { paneArea.keepWindowChat() }
+                function onTranscriptChanged() { paneArea.keepWindowChat() }
             }
             Component.onCompleted: session.restorePanes()
 

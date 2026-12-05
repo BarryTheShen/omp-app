@@ -92,6 +92,7 @@ fn main() {
         QmlFile::from("qml/threads.mjs"),
         QmlFile::from("qml/meaning.mjs"),
         QmlFile::from("qml/keys.mjs"),
+        QmlFile::from("qml/panekeep.mjs"),
         QmlFile::from("qml/inbox.mjs"),
         QmlFile::from("qml/wbkeys.mjs"),
         QmlFile::from("qml/palette.mjs"),
