@@ -5,7 +5,7 @@ import "inchat.mjs" as InChat
 
 Item {
     id: track
-    Accessible.role: Accessible.Status
+    Accessible.role: Accessible.StaticText
     Accessible.name: "Roles"
     required property var roles
     required property string current

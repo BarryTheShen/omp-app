@@ -814,7 +814,7 @@ Rectangle {
             RoleTrack {
                 id: roleTrack
                 Layout.fillWidth: true
-                roles: view.modelChip.roles
+                roles: modelChip.roles
                 current: view.session.role
             }
 

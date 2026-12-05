@@ -43,11 +43,11 @@ export function planName(title) {
 }
 
 export function roleTrack(roles, current) {
-  return { order: roles.map((role) => role.role), current: current };
+  return { order: (roles || []).map((role) => role.role), current: current };
 }
 
 export function cycleRole(roles, current, direction) {
-  const available = roles.filter(
+  const available = (roles || []).filter(
     (role) => typeof role.provider === "string" && typeof (role.modelId || role.id) === "string",
   );
   if (available.length < 2) return null;
