@@ -295,30 +295,33 @@ ApplicationWindow {
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: session.swapPane() }
     Repeater {
         model: ["left", "right", "up", "down"]
+        // A Shortcut is no Item: `parent` inside it is not the delegate, so the delegate's id names it.
         delegate: Item {
+            id: paneKey
             required property string modelData
             required property int index
             Shortcut {
-                sequence: KeyTable.qtSequences(KeyTable.binding("focusPane").hotkey)[parent.index] || ""
+                sequence: KeyTable.qtSequences(KeyTable.binding("focusPane").hotkey)[paneKey.index] || ""
                 enabled: paneArea.split
-                onActivated: session.focusPaneToward(parent.modelData)
+                onActivated: session.focusPaneToward(paneKey.modelData)
             }
             Shortcut {
-                sequence: KeyTable.qtSequences(KeyTable.binding("resizePane").hotkey)[parent.index] || ""
+                sequence: KeyTable.qtSequences(KeyTable.binding("resizePane").hotkey)[paneKey.index] || ""
                 enabled: paneArea.split
-                onActivated: session.resizePane(parent.modelData)
+                onActivated: session.resizePane(paneKey.modelData)
             }
         }
     }
     Repeater {
         model: [-1, 1]
         delegate: Item {
+            id: cycleKey
             required property int modelData
             required property int index
             Shortcut {
-                sequence: KeyTable.qtSequences(KeyTable.binding("cyclePane").hotkey)[parent.index] || ""
+                sequence: KeyTable.qtSequences(KeyTable.binding("cyclePane").hotkey)[cycleKey.index] || ""
                 enabled: paneArea.split
-                onActivated: session.cyclePane(parent.modelData)
+                onActivated: session.cyclePane(cycleKey.modelData)
             }
         }
     }
@@ -1135,9 +1138,27 @@ ApplicationWindow {
                 sessionsChanged++
             }
             ListModel { id: paneModel }
+            ListModel { id: handleModel }
+            function syncHandles() {
+                const wanted = (layoutView === null ? [] : layoutView.handles).map((each) => ({
+                    key: JSON.stringify(each.path) + "/" + each.index, pathJson: JSON.stringify(each.path),
+                    boundary: each.index, row: each.row, at: each.at, from: each.from, to: each.to }))
+                for (let i = handleModel.count - 1; i >= 0; --i) {
+                    if (!wanted.some((each) => each.key === handleModel.get(i).key)) handleModel.remove(i)
+                }
+                wanted.forEach((each) => {
+                    let found = -1
+                    for (let i = 0; i < handleModel.count; ++i) if (handleModel.get(i).key === each.key) found = i
+                    if (found < 0) handleModel.append(each)
+                    else for (const field in each) handleModel.setProperty(found, field, each[field])
+                })
+            }
             Connections {
                 target: session
-                function onPanesChanged() { paneArea.sync() }
+                function onPanesChanged() {
+                    paneArea.sync()
+                    paneArea.syncHandles()
+                }
                 function onChatIdChanged() {
                     if (paneArea.firstPane !== null && session.chatId !== (paneArea.firstPane.threadId || ""))
                         session.setPaneChat(paneArea.firstPane.id, session.chatId, "")
@@ -1183,6 +1204,42 @@ ApplicationWindow {
                     if (paneArea.firstPane !== null && paneArea.focusedId !== paneArea.firstPane.id)
                         session.focusPane(paneArea.firstPane.id)
                     mouse.accepted = false
+                }
+            }
+            // The dividers between panes (#14): drag one to share its two panes' room differently.
+            Repeater {
+                // A model kept by key, so the divider being dragged stays the same item while the layout changes.
+                model: handleModel
+                delegate: MouseArea {
+                    id: divider
+                    required property string key
+                    required property string pathJson
+                    required property int boundary
+                    required property bool row
+                    required property real at
+                    required property real from
+                    required property real to
+                    z: 2
+                    x: row ? at * paneArea.width - 4 : from * paneArea.width
+                    y: row ? from * paneArea.height : at * paneArea.height - 4
+                    width: row ? 8 : (to - from) * paneArea.width
+                    height: row ? (to - from) * paneArea.height : 8
+                    cursorShape: row ? Qt.SplitHCursor : Qt.SplitVCursor
+                    hoverEnabled: true
+                    Accessible.role: Accessible.Separator
+                    Accessible.name: "Drag to resize the windows"
+                    onPositionChanged: (mouse) => {
+                        if (!pressed) return
+                        const here = mapToItem(paneArea, mouse.x, mouse.y)
+                        const where = row ? here.x / paneArea.width : here.y / paneArea.height
+                        session.dragPaneDivider(pathJson, boundary, where)
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: divider.row ? 2 : parent.width
+                        height: divider.row ? parent.height : 2
+                        color: divider.containsMouse || divider.pressed ? Theme.accent : "transparent"
+                    }
                 }
             }
             Repeater {

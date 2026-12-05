@@ -221,6 +221,37 @@ impl Layout {
         }
         out
     }
+    /// The dividers between neighbouring panes, for dragging: each split's boundaries with where they are on the
+    /// unit square (`at` along the split's axis) and the line they span.
+    pub fn handles(&self) -> Vec<Handle> {
+        let mut out = Vec::new();
+        collect_handles(&self.root, Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }, &mut Vec::new(), &mut out);
+        out
+    }
+    /// A divider dragged to `to` (a unit-square coordinate along its split's axis): only its two neighbours change,
+    /// each kept at least a tenth of the split.
+    pub fn drag(&self, path: &[usize], index: usize, to: f64) -> Self {
+        let mut out = self.clone();
+        let Some(handle) = self.handles().into_iter().find(|h| h.path == path && h.index == index) else { return out };
+        let Some(Node::Split { children, .. }) = node_at_mut(&mut out.root, path) else { return out };
+        if index + 1 >= children.len() {
+            return out;
+        }
+        let total: f64 = children.iter().map(|(_, s)| *s).sum();
+        if total <= 0.0 {
+            return out;
+        }
+        for (_, share) in children.iter_mut() {
+            *share /= total;
+        }
+        let (start, length) = (handle.start, handle.length);
+        let before: f64 = children[..index].iter().map(|(_, s)| *s).sum();
+        let combined = children[index].1 + children[index + 1].1;
+        let wanted = ((to - start) / length - before).clamp(0.1_f64.min(combined / 2.0), (combined - 0.1).max(combined / 2.0));
+        children[index].1 = wanted;
+        children[index + 1].1 = combined - wanted;
+        out
+    }
     /// A new pane beside the focused one (right) showing a file: the file viewer's Open as tab. Gives its id.
     pub fn open_file_beside(&self, file: PaneFile) -> (Self, String) {
         let focused = self.focused.clone();
@@ -258,7 +289,17 @@ impl Layout {
                 })
             })
             .collect();
-        serde_json::json!({ "focused": self.focused, "panes": panes })
+        let handles: Vec<serde_json::Value> = self
+            .handles()
+            .into_iter()
+            .map(|h| {
+                serde_json::json!({
+                    "path": h.path, "index": h.index, "row": h.axis == Axis::Row,
+                    "at": h.at, "from": h.from, "to": h.to,
+                })
+            })
+            .collect();
+        serde_json::json!({ "focused": self.focused, "panes": panes, "handles": handles })
     }
 }
 fn valid_layout(l: &Layout) -> bool {
@@ -352,6 +393,56 @@ fn collect_ids(n: &Node, v: &mut Vec<String>) {
                 collect_ids(c, v)
             }
         }
+    }
+}
+/// A divider between two neighbours of a split: the split's path from the root (child indexes), the boundary after
+/// child `index`, the split's axis, where the divider is (`at`, along the axis) and the line it spans (`from`..`to`
+/// across), and the split's own start and length along the axis.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Handle {
+    pub path: Vec<usize>,
+    pub index: usize,
+    pub axis: Axis,
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
+    pub start: f64,
+    pub length: f64,
+}
+fn collect_handles(n: &Node, r: Rect, path: &mut Vec<usize>, v: &mut Vec<Handle>) {
+    let Node::Split { axis, children } = n else { return };
+    let total: f64 = children.iter().map(|(_, s)| *s).sum();
+    let (start, length) = match axis {
+        Axis::Row => (r.x, r.width),
+        Axis::Column => (r.y, r.height),
+    };
+    let mut pos = 0.0;
+    for (i, (c, s)) in children.iter().enumerate() {
+        let share = if total > 0.0 { *s / total } else { 1.0 / children.len() as f64 };
+        let next = match axis {
+            Axis::Row => Rect { x: r.x + r.width * pos, y: r.y, width: r.width * share, height: r.height },
+            Axis::Column => Rect { x: r.x, y: r.y + r.height * pos, width: r.width, height: r.height * share },
+        };
+        path.push(i);
+        collect_handles(c, next, path, v);
+        path.pop();
+        pos += share;
+        if i + 1 < children.len() {
+            let (from, to) = match axis {
+                Axis::Row => (r.y, r.y + r.height),
+                Axis::Column => (r.x, r.x + r.width),
+            };
+            v.push(Handle { path: path.clone(), index: i, axis: *axis, at: start + length * pos, from, to, start, length });
+        }
+    }
+}
+fn node_at_mut<'a>(n: &'a mut Node, path: &[usize]) -> Option<&'a mut Node> {
+    match path.split_first() {
+        None => Some(n),
+        Some((first, rest)) => match n {
+            Node::Split { children, .. } => children.get_mut(*first).and_then(|(c, _)| node_at_mut(c, rest)),
+            Node::Leaf { .. } => None,
+        },
     }
 }
 fn collect_rects(n: &Node, r: Rect, v: &mut Vec<(String, Rect)>) {
@@ -501,6 +592,28 @@ fn resize_node(n: &mut Node, id: &str, axis: Axis, delta: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_divider_drags_its_two_neighbours_and_keeps_each_a_tenth() {
+        let l = Layout::blank();
+        let left = l.focused.clone();
+        let (l, _) = l.split(&left, Direction::Right);
+        let handles = l.handles();
+        assert_eq!(handles.len(), 1);
+        assert!((handles[0].at - 0.5).abs() < 1e-9 && handles[0].from == 0.0 && handles[0].to == 1.0);
+        let dragged = l.drag(&handles[0].path, 0, 0.7);
+        let rects = dragged.rects();
+        assert!((rects[0].1.width - 0.7).abs() < 1e-9 && (rects[1].1.width - 0.3).abs() < 1e-9);
+        let squeezed = l.drag(&handles[0].path, 0, 0.99);
+        assert!((squeezed.rects()[1].1.width - 0.1).abs() < 1e-9);
+        // A split inside a split: its divider spans only its own half, and drags within it.
+        let right = l.panes()[1].clone();
+        let (l2, _) = l.split(&right, Direction::Down);
+        let inner = l2.handles().into_iter().find(|h| h.axis == Axis::Column).unwrap();
+        assert!((inner.from - 0.5).abs() < 1e-9 && (inner.at - 0.5).abs() < 1e-9);
+        let moved = l2.drag(&inner.path, inner.index, 0.25);
+        assert!((moved.rects()[1].1.height - 0.25).abs() < 1e-9);
+    }
+
     #[test]
     fn a_file_opens_in_a_pane_beside_and_goes_with_it() {
         let layout = Layout::blank();

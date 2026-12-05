@@ -34,7 +34,7 @@ Rectangle {
     implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28)
     clip: true
     Accessible.role: Accessible.Dialog
-    Accessible.name: method === "ui.ask" ? "Questions from omp" : request.title
+    Accessible.name: method === "ui.ask" ? "Questions from omp" : (request.title || "")
 
     // omp's own countdown: it closes the dialog when it runs out.
     property int secondsLeft: params.timeout ? Math.ceil(params.timeout / 1000) : -1
@@ -84,7 +84,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 visible: card.method !== "ui.ask" && card.method !== "ui.form"
-                text: card.request.title
+                text: card.request.title || ""
                 color: Theme.t1
                 font.pixelSize: Theme.body
                 font.weight: Font.Medium

@@ -1067,6 +1067,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "reopenWorkspace"]
         fn reopen_workspace(self: Pin<&mut Session>);
+        /// A divider between panes dragged (#14): the split's path (JSON list of child indexes), the boundary after child
+        /// `index`, and where it goes (0 to 1 across the window's panes, along the split's axis).
+        #[qinvokable]
+        #[cxx_name = "dragPaneDivider"]
+        fn drag_pane_divider(self: Pin<&mut Session>, path: &QString, index: i32, to: f64);
         /// The file viewer's Open as tab (#14 P6): a new pane beside the focused one shows the file.
         #[qinvokable]
         #[cxx_name = "openFileBeside"]
@@ -4720,6 +4725,12 @@ impl qobject::Session {
 
     pub fn swap_pane(self: Pin<&mut Self>) {
         self.change_panes(|layout| layout.swap_with_next().unwrap_or_else(|| layout.clone()));
+    }
+
+    pub fn drag_pane_divider(self: Pin<&mut Self>, path: &QString, index: i32, to: f64) {
+        let Ok(path) = serde_json::from_str::<Vec<usize>>(&path.to_string()) else { return };
+        let Ok(index) = usize::try_from(index) else { return };
+        self.change_panes(|layout| layout.drag(&path, index, to));
     }
 
     pub fn open_file_beside(self: Pin<&mut Self>, folder: &QString, path: &QString) {

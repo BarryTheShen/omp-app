@@ -11,6 +11,22 @@ GridLayout {
     columns: width > 520 ? 2 : 1
     columnSpacing: 32
     rowSpacing: 20
+    component KeyCap: Rectangle {
+        required property string modelData
+        implicitWidth: capText.implicitWidth + 8
+        implicitHeight: capText.implicitHeight + 4
+        radius: Theme.radius(3)
+        color: "transparent"
+        border.color: Theme.l2
+        Label {
+            id: capText
+            anchors.centerIn: parent
+            text: parent.modelData
+            color: Theme.t1
+            font.family: Theme.mono
+            font.pixelSize: Theme.px(11)
+        }
+    }
     Repeater {
         model: keyList.groups
         ColumnLayout {
@@ -43,28 +59,27 @@ GridLayout {
                         font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
-                    // A keycap per alternative, at the row's right.
-                    RowLayout {
+                    // A keycap per alternative, at the row's right; many or wide ones wrap within half the column, so
+                    // they never run over the words (the Windows group's four-way chords).
+                    Flow {
                         Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: Math.min(natural.implicitWidth, group.width * 0.5)
+                        Layout.maximumWidth: group.width * 0.5
+                        spacing: 4
+                        layoutDirection: Qt.RightToLeft
+                        Repeater {
+                            model: binding.modelData.caps
+                            KeyCap {}
+                        }
+                    }
+                    // The caps' width on one line, for the Flow above (a hidden item takes no room in a layout).
+                    Row {
+                        id: natural
+                        visible: false
                         spacing: 4
                         Repeater {
                             model: binding.modelData.caps
-                            Rectangle {
-                                required property string modelData
-                                implicitWidth: cap.implicitWidth + 8
-                                implicitHeight: cap.implicitHeight + 4
-                                radius: Theme.radius(3)
-                                color: "transparent"
-                                border.color: Theme.l2
-                                Label {
-                                    id: cap
-                                    anchors.centerIn: parent
-                                    text: parent.modelData
-                                    color: Theme.t1
-                                    font.family: Theme.mono
-                                    font.pixelSize: Theme.px(11)
-                                }
-                            }
+                            KeyCap {}
                         }
                     }
                 }
