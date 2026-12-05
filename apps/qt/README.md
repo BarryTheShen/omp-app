@@ -97,6 +97,9 @@ The version given is the package's; the app compares it with a newer release's t
   `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
   `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
   `PortsPanel.qml`).
+- **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
+  the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths (the file
+  viewer's apart) are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
 - **Keys, palette and zoom:** the web app's key table (`qml/keys.mjs`, held to `apps/ui`'s by `tools/keys.test.ts`),
   bound wherever this app has the target; **Ctrl+K** opens the palette over its commands, the folder's files, the
   chats and the models (`Palette.qml`, `qml/palette.mjs`); **Ctrl+/** the keys sheet (`KeysSheet.qml`);

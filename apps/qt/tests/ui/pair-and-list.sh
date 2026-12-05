@@ -725,6 +725,23 @@ dbus-run-session -- bash -c '
   sleep 4
   shot 37l-files-downloaded
   echo "downloaded: $(wc -c < "$HOME/qt-picture.png" 2>/dev/null || echo none) bytes"
+  # Resizing (#112): the side panel dragged wider at its left edge, and the chat list at its right edge; both are kept in
+  # the window state file. A double click on each gives the layout its own widths back (the steps below count on them),
+  # and the file forgets them.
+  xdotool mousemove 799 300 mousedown 1 mousemove 780 300 mousemove 740 300 mousemove 700 300
+  sleep 0.3
+  xdotool mouseup 1
+  xdotool mousemove 244 300 mousedown 1 mousemove 260 300 mousemove 290 300 mousemove 300 300
+  sleep 0.3
+  xdotool mouseup 1
+  sleep 1
+  shot 37m-resized
+  echo "kept widths: $(cat "$HOME/.local/state/omp-desktop/window.json" 2>/dev/null)"
+  xdotool mousemove 699 300 click --repeat 2 --delay 80 1
+  xdotool mousemove 300 300 click --repeat 2 --delay 80 1
+  sleep 1
+  shot 37n-resize-undone
+  echo "after double clicks: $(cat "$HOME/.local/state/omp-desktop/window.json" 2>/dev/null)"
   # Editing (10d3): notes.txt (one, two, three; written fresh by the runner) opened, Edit, typed, Ctrl+S saves.
   xdotool mousemove 900 116 click 1
   sleep 3

@@ -71,7 +71,7 @@ pub fn keep_preview_height(path: &Path, height: i64) {
     write(path, &kept);
 }
 
-/// The window's kept state: `{zoom: n}`.
+/// The window's kept state: `{zoom: n, widths: {list: px, panel: px, file: px}}`.
 pub const WINDOW: &str = "window.json";
 
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
@@ -86,6 +86,32 @@ pub fn keep_zoom(path: &Path, level: f64) {
         kept = json!({});
     }
     kept["zoom"] = json!(level);
+    write(path, &kept);
+}
+
+/// A column's width kept last time (`list`, the chat list; `panel`, the side panel; `file`, the file viewer); none before
+/// the first drag, or once a double click gave it back its own.
+pub fn width(path: &Path, column: &str) -> Option<f64> {
+    read(path)["widths"][column].as_f64()
+}
+
+/// Keeps a column's width; none forgets it, so the layout's own comes back.
+pub fn keep_width(path: &Path, column: &str, px: Option<f64>) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    if !kept["widths"].is_object() {
+        kept["widths"] = json!({});
+    }
+    match px {
+        Some(px) => kept["widths"][column] = json!(px),
+        None => {
+            if let Some(widths) = kept["widths"].as_object_mut() {
+                widths.remove(column);
+            }
+        }
+    }
     write(path, &kept);
 }
 
@@ -158,6 +184,21 @@ mod tests {
         assert_eq!(zoom(&path), None);
         keep_zoom(&path, 0.9);
         assert_eq!(zoom(&path), Some(0.9));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_column_keeps_its_width_beside_the_zoom_and_a_double_click_forgets_it() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-widths-{}", std::process::id()));
+        let path = dir.join(WINDOW);
+        keep_zoom(&path, 1.1);
+        assert_eq!(width(&path, "list"), None);
+        keep_width(&path, "list", Some(300.0));
+        keep_width(&path, "panel", Some(420.0));
+        assert_eq!((width(&path, "list"), width(&path, "panel"), width(&path, "file")), (Some(300.0), Some(420.0), None));
+        keep_width(&path, "list", None);
+        assert_eq!((width(&path, "list"), width(&path, "panel")), (None, Some(420.0)));
+        assert_eq!(zoom(&path), Some(1.1));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

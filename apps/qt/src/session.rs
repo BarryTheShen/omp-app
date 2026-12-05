@@ -603,6 +603,16 @@ pub mod qobject {
         #[cxx_name = "keepZoom"]
         fn keep_zoom(self: &Session, level: f64);
 
+        /// A column's width kept on this computer (`list`, `panel`, `file`); 0 when it has the layout's own.
+        #[qinvokable]
+        #[cxx_name = "keptWidth"]
+        fn kept_width(self: &Session, column: &QString) -> f64;
+
+        /// Keeps a column's width on this computer; 0 or less forgets it (the layout's own again).
+        #[qinvokable]
+        #[cxx_name = "keepWidth"]
+        fn keep_width(self: &Session, column: &QString, px: f64);
+
         /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
         /// `tools/settings.test.ts` holds it to): `{omp, tabs, settings}`.
         #[qinvokable]
@@ -3040,6 +3050,18 @@ impl qobject::Session {
     pub fn keep_zoom(&self, level: f64) {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
             omp_core::kept::keep_zoom(&path, level);
+        }
+    }
+
+    pub fn kept_width(&self, column: &QString) -> f64 {
+        omp_core::kept::state_file(omp_core::kept::WINDOW)
+            .and_then(|path| omp_core::kept::width(&path, &column.to_string()))
+            .unwrap_or(0.0)
+    }
+
+    pub fn keep_width(&self, column: &QString, px: f64) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
+            omp_core::kept::keep_width(&path, &column.to_string(), (px > 0.0).then_some(px));
         }
     }
 

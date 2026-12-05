@@ -207,6 +207,21 @@ ApplicationWindow {
         if (!overlay || !overlay.parent) return
         const width = root.width / root.zoom
         const height = root.height / root.zoom
+    // The chat list's width and the side panel's (the file viewer's apart), dragged at their edges (`Edge.qml`) and kept
+    // for the next start; the layout's own until one is dragged, and again after a double click.
+    readonly property real listOwn: 244
+    readonly property real panelOwn: 360
+    readonly property real fileOwn: 560
+    property real listWidth: keptWidth("list", listOwn)
+    property real panelWidth: keptWidth("panel", panelOwn)
+    property real fileWidth: keptWidth("file", fileOwn)
+    function keptWidth(column, own) {
+        const px = session.keptWidth(column)
+        return px > 0 ? px : own
+    }
+    /** The least room the chat keeps beside the list and the panel (the web's 360), and the rail's width. */
+    readonly property real chatLeast: 360
+    readonly property real railWidth: 40
         overlay.parent.transformOrigin = Item.TopLeft
         overlay.parent.scale = root.zoom
         root.contentItem.width = width
@@ -549,8 +564,9 @@ ApplicationWindow {
         Rectangle {
             id: sidebar
             visible: root.listShown
+        id: columns
             Layout.fillHeight: true
-            Layout.preferredWidth: 244
+            Layout.preferredWidth: root.listWidth
             color: Theme.page
 
             ColumnLayout {
@@ -559,6 +575,24 @@ ApplicationWindow {
                 spacing: 4
 
                 Label {
+            Edge {
+                anchors.right: parent.right
+                anchors.rightMargin: -4
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                z: 10
+                label: "Resize the chat list"
+                current: root.listWidth
+                minimum: 180
+                maximum: Math.max(180, Math.min(480, columns.width - root.railWidth - root.chatLeast
+                                                     - (sidePanel.visible ? sidePanel.width : 0)))
+                onResized: (px) => root.listWidth = px
+                onSettled: (px) => session.keepWidth("list", px)
+                onReset: {
+                    root.listWidth = root.listOwn
+                    session.keepWidth("list", 0)
+                }
+            }
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.topMargin: 4
@@ -909,7 +943,7 @@ ApplicationWindow {
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: root.panel === "file" ? 560 : 360
+            Layout.preferredWidth: root.panel === "file" ? root.fileWidth : root.panelWidth
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             visible: root.panel !== ""
@@ -920,6 +954,8 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
+            id: sidePanel
+            readonly property string column: root.panel === "file" ? "file" : "panel"
                             : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
                             : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
                 Workbench {
@@ -928,6 +964,28 @@ ApplicationWindow {
                     folder: root.chatFolder
                     onSaid: (text) => chatView.say(text)
                 }
+            Edge {
+                anchors.left: parent.left
+                anchors.leftMargin: -6
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                z: 10
+                growsLeft: true
+                label: "Resize the side panel"
+                current: sidePanel.width
+                minimum: 240
+                maximum: Math.max(240, columns.width - root.railWidth - root.chatLeast - (sidebar.visible ? sidebar.width : 0))
+                onResized: (px) => {
+                    if (sidePanel.column === "file") root.fileWidth = px
+                    else root.panelWidth = px
+                }
+                onSettled: (px) => session.keepWidth(sidePanel.column, px)
+                onReset: {
+                    if (sidePanel.column === "file") root.fileWidth = root.fileOwn
+                    else root.panelWidth = root.panelOwn
+                    session.keepWidth(sidePanel.column, 0)
+                }
+            }
                 AccessPanel {
                     session: root.appSession
                     chats: root.chats
