@@ -34,6 +34,7 @@ pub mod pairing;
 pub mod pictures;
 pub mod protocol;
 pub mod rows;
+pub mod inbox;
 pub mod qr;
 pub mod save;
 pub mod threads;

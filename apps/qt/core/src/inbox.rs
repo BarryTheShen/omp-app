@@ -1,0 +1,270 @@
+//! The attention inbox, as the web's (`apps/ui/src/inbox/inbox.ts`, held to its `inbox.test.ts` cases below): one row
+//! per chat. A chat waiting for you shows for as long as it waits; what a run settled with (done, failed, omp gone) is
+//! added while you were elsewhere, replaces the chat's earlier row, and goes when you look at the chat or clear the
+//! inbox. Waiting rows come first, then the newest. The web's rows come from the chats its page has open; this app shows
+//! one chat, so its rows also come from the server's running chats (`transitions`).
+
+use crate::attention::Attention;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// A chat the inbox names: its title, and where it lives, to open it again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InboxChat {
+    pub thread_id: String,
+    pub session_file: String,
+    pub title: String,
+}
+
+/// One row: a chat waiting for you, or what its run settled with while you were elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub chat: InboxChat,
+    /// `waiting`, `done`, `error`, `crashed` or `unstarted`.
+    pub state: &'static str,
+    /// omp's reason, for a turn or an omp that failed; empty otherwise.
+    pub reason: String,
+    /// When it happened (ms since the epoch).
+    pub at: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct Inbox {
+    waiting: BTreeMap<String, Entry>,
+    settled: BTreeMap<String, Entry>,
+}
+
+impl Inbox {
+    /// The chat waits for you, or no longer does; true when the rows changed. A chat that starts waiting is in a turn:
+    /// what it settled with before goes; its row keeps the time it started waiting while its title changes.
+    pub fn set_waiting(&mut self, chat: &InboxChat, waiting: bool, at: i64) -> bool {
+        let known = self.waiting.get(&chat.thread_id);
+        if !waiting {
+            return self.waiting.remove(&chat.thread_id).is_some();
+        }
+        if known.is_some_and(|row| row.chat.title == chat.title && row.chat.session_file == chat.session_file) {
+            return false;
+        }
+        let at = known.map_or(at, |row| row.at);
+        self.waiting.insert(chat.thread_id.clone(), Entry { chat: chat.clone(), state: "waiting", reason: String::new(), at });
+        self.settled.remove(&chat.thread_id);
+        true
+    }
+
+    /// The chat's run settled with this while you were elsewhere: it replaces the chat's earlier row.
+    pub fn add(&mut self, chat: &InboxChat, attention: &Attention, at: i64) {
+        let (state, reason) = match attention {
+            Attention::Done => ("done", String::new()),
+            Attention::Error(reason) => ("error", reason.clone()),
+            Attention::Crashed(reason) => ("crashed", reason.clone()),
+            Attention::Unstarted(reason) => ("unstarted", reason.clone()),
+        };
+        self.settled.insert(chat.thread_id.clone(), Entry { chat: chat.clone(), state, reason, at });
+    }
+
+    /// You looked at the chat: what it settled with goes; a chat waiting for you stays until it is answered.
+    pub fn seen(&mut self, thread_id: &str) -> bool {
+        self.settled.remove(thread_id).is_some()
+    }
+
+    /// Every settled row goes; the chats waiting for you stay.
+    pub fn clear(&mut self) -> bool {
+        let had = !self.settled.is_empty();
+        self.settled.clear();
+        had
+    }
+
+    /// The rows: those waiting first, then the settled ones, each newest first.
+    pub fn entries(&self) -> Vec<&Entry> {
+        fn newest_first(rows: &BTreeMap<String, Entry>) -> Vec<&Entry> {
+            let mut rows: Vec<&Entry> = rows.values().collect();
+            rows.sort_by(|a, b| b.at.cmp(&a.at));
+            rows
+        }
+        let mut rows = newest_first(&self.waiting);
+        rows.extend(newest_first(&self.settled));
+        rows
+    }
+
+    /// The rows as QML draws them: `[{threadId, sessionFile, title, state, reason, at}]`.
+    pub fn to_json(&self) -> Value {
+        Value::Array(
+            self.entries()
+                .into_iter()
+                .map(|row| {
+                    json!({
+                        "threadId": row.chat.thread_id,
+                        "sessionFile": row.chat.session_file,
+                        "title": row.chat.title,
+                        "state": row.state,
+                        "reason": row.reason,
+                        "at": row.at,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+/// A chat the server runs (`A0.runningChats` list): its chat and what it does (`working`, `waiting`, `paused`, `idle`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Running {
+    pub chat: InboxChat,
+    pub state: String,
+}
+
+/// The server's running chats from `A0.runningChats`' list: those with a session file, so a row can open them.
+pub fn running_of(listed: &Value) -> Vec<Running> {
+    listed["chats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chat| {
+            Some(Running {
+                chat: InboxChat {
+                    thread_id: chat["threadId"].as_str()?.to_owned(),
+                    session_file: chat["sessionFile"].as_str()?.to_owned(),
+                    title: chat["title"].as_str().unwrap_or("").to_owned(),
+                },
+                state: chat["state"].as_str().unwrap_or("").to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// What changed between two reads of the running chats, for the inbox.
+#[derive(Debug, Default, PartialEq)]
+pub struct Transitions {
+    /// Each chat that waits now, or waited and no longer does (`false`).
+    pub waiting: Vec<(InboxChat, bool)>,
+    /// The chats that were working and stopped (idle, or their process gone): their turn is done.
+    pub done: Vec<InboxChat>,
+}
+
+/// The changes from `before` to `after`. The open chat's own outcome comes from its events (`attention.rs`), so it is
+/// left out of `done`: `open` names it.
+pub fn transitions(before: &[Running], after: &[Running], open: Option<&str>) -> Transitions {
+    let state_in = |list: &[Running], id: &str| list.iter().find(|chat| chat.chat.thread_id == id).map(|chat| chat.state.clone());
+    let mut changes = Transitions::default();
+    for chat in after {
+        if chat.state == "waiting" {
+            changes.waiting.push((chat.chat.clone(), true));
+        }
+    }
+    for chat in before {
+        let now = state_in(after, &chat.chat.thread_id);
+        if chat.state == "waiting" && now.as_deref() != Some("waiting") {
+            changes.waiting.push((chat.chat.clone(), false));
+        }
+        let stopped = matches!(now.as_deref(), None | Some("idle"));
+        if chat.state == "working" && stopped && open != Some(chat.chat.thread_id.as_str()) {
+            let latest = after.iter().find(|later| later.chat.thread_id == chat.chat.thread_id);
+            changes.done.push(latest.map_or_else(|| chat.chat.clone(), |later| later.chat.clone()));
+        }
+    }
+    changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chat(id: &str, title: &str) -> InboxChat {
+        InboxChat { thread_id: id.into(), session_file: format!("/home/me/.omp/sessions/{id}.jsonl"), title: title.into() }
+    }
+
+    fn rows(inbox: &Inbox) -> Vec<String> {
+        inbox
+            .entries()
+            .into_iter()
+            .map(|row| {
+                let reason = if row.reason.is_empty() { String::new() } else { format!(" ({})", row.reason) };
+                format!("{}: {}{reason}", row.chat.title, row.state)
+            })
+            .collect()
+    }
+
+    // The web's inbox.test.ts, case by case.
+    #[test]
+    fn one_row_per_chat_a_newer_outcome_replaces_the_older_waiting_first_then_newest() {
+        let mut inbox = Inbox::default();
+        inbox.add(&chat("a", "a"), &Attention::Done, 1);
+        inbox.add(&chat("b", "b"), &Attention::Error("Invalid API key".into()), 2);
+        inbox.set_waiting(&chat("c", "c"), true, 3);
+        inbox.add(&chat("a", "a"), &Attention::Crashed("omp exited with code 1".into()), 4);
+        assert_eq!(rows(&inbox), ["c: waiting", "a: crashed (omp exited with code 1)", "b: error (Invalid API key)"]);
+    }
+
+    #[test]
+    fn looking_at_a_chat_removes_what_it_settled_with_but_not_that_it_waits() {
+        let mut inbox = Inbox::default();
+        inbox.add(&chat("a", "a"), &Attention::Done, 1);
+        inbox.set_waiting(&chat("b", "b"), true, 2);
+        inbox.seen("a");
+        inbox.seen("b");
+        assert_eq!(rows(&inbox), ["b: waiting"]);
+        inbox.set_waiting(&chat("b", "b"), false, 3);
+        assert!(rows(&inbox).is_empty());
+    }
+
+    #[test]
+    fn clear_removes_every_settled_row_and_keeps_the_chats_waiting() {
+        let mut inbox = Inbox::default();
+        inbox.add(&chat("a", "a"), &Attention::Done, 1);
+        inbox.add(&chat("b", "b"), &Attention::Unstarted("omp was not found".into()), 2);
+        inbox.set_waiting(&chat("c", "c"), true, 3);
+        assert!(inbox.clear());
+        assert_eq!(rows(&inbox), ["c: waiting"]);
+        assert!(!inbox.clear());
+    }
+
+    #[test]
+    fn a_chat_that_starts_waiting_loses_its_outcome_and_its_row_keeps_its_time() {
+        let mut inbox = Inbox::default();
+        inbox.add(&chat("a", "a"), &Attention::Done, 1);
+        inbox.set_waiting(&chat("a", "a"), true, 5);
+        assert_eq!(rows(&inbox), ["a: waiting"]);
+        inbox.set_waiting(&chat("a", "fix the build"), true, 9);
+        let row = inbox.entries()[0];
+        assert_eq!((row.chat.title.as_str(), row.state, row.at), ("fix the build", "waiting", 5));
+    }
+
+    #[test]
+    fn a_change_says_so_and_one_that_changes_nothing_does_not() {
+        let mut inbox = Inbox::default();
+        assert!(inbox.set_waiting(&chat("a", "a"), true, 1));
+        assert!(!inbox.set_waiting(&chat("a", "a"), true, 2));
+        assert!(!inbox.set_waiting(&chat("b", "b"), false, 3));
+        assert!(!inbox.seen("a"));
+        assert!(!inbox.clear());
+    }
+
+    fn running(id: &str, state: &str) -> Running {
+        Running { chat: chat(id, id), state: state.into() }
+    }
+
+    #[test]
+    fn the_running_chats_say_who_waits_and_whose_turn_ended_out_of_view() {
+        let before = [running("a", "working"), running("b", "waiting"), running("c", "working"), running("o", "working")];
+        let after = [running("a", "idle"), running("d", "waiting"), running("o", "idle")];
+        let changes = transitions(&before, &after, Some("o"));
+        assert_eq!(changes.waiting, vec![(chat("d", "d"), true), (chat("b", "b"), false)]);
+        // a went idle, c's process ended; o is the open chat, whose outcome its events tell.
+        assert_eq!(changes.done, vec![chat("a", "a"), chat("c", "c")]);
+        // Nothing changed: no rows, apart from those still waiting.
+        let same = transitions(&after, &after, None);
+        assert_eq!(same.waiting, vec![(chat("d", "d"), true)]);
+        assert!(same.done.is_empty());
+    }
+
+    #[test]
+    fn a_running_chat_without_a_session_file_is_left_out() {
+        let listed = json!({ "chats": [
+            { "threadId": "a", "folder": "/f", "title": "fix", "sessionFile": "/s/a.jsonl", "state": "working" },
+            { "threadId": "b", "folder": "/f", "title": null, "sessionFile": null, "state": "working" },
+        ]});
+        let chats = running_of(&listed);
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].chat.title, "fix");
+    }
+}
