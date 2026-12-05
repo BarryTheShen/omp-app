@@ -193,6 +193,12 @@ pub mod qobject {
         #[qinvokable]
         fn start(self: Pin<&mut Session>);
 
+        /// A pane's own session (#14): reads the keyring and connects for one chat only: none of the window's lists,
+        /// Workbench, devices or update checks, which the window's first session follows. Never shows pairing.
+        #[qinvokable]
+        #[cxx_name = "startPane"]
+        fn start_pane(self: Pin<&mut Session>);
+
         /// Pairs with the server at `address` with a one-time `code`.
         #[qinvokable]
         #[cxx_name = "pairWithCode"]
@@ -1293,6 +1299,8 @@ struct Shared {
     running: Mutex<Option<Vec<Running>>>,
     /// The window is in front: the open chat's outcomes are seen, not put in the inbox.
     window_active: AtomicBool,
+    /// A pane's session (#14): it follows its chat only; the window's first session follows the rest.
+    pane_only: AtomicBool,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1765,15 +1773,19 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         };
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
-        runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
+        // A pane's session follows its chat only; the window's first session follows the rest (#14).
+        let pane_only = shared.pane_only.load(Ordering::SeqCst);
+        if !pane_only {
+            runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
+        }
         let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
         if !current() {
             connection.close();
@@ -1795,7 +1807,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         }
         changes.push(Change::State("connected"));
         apply(&qt, &generation, mine, changes);
-        if started {
+        if started && !pane_only {
             runtime().spawn(follow_chat_list(
                 qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
             ));
@@ -2434,6 +2446,30 @@ impl qobject::Session {
                     vec![Change::State("unpaired"), Change::Problem(error.to_string())],
                 ),
                 Err(_) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
+            }
+        });
+    }
+
+    pub fn start_pane(mut self: Pin<&mut Self>) {
+        self.as_mut().set_state(QString::from("starting"));
+        self.as_mut().set_app_version(QString::from(VERSION));
+        self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().set_transcript(QString::from("[]"));
+        let (shared, chats) = self.handles();
+        shared.pane_only.store(true, Ordering::SeqCst);
+        let (qt, generation, mine) = self.take_over();
+        runtime().spawn(async move {
+            match tokio::task::spawn_blocking(keystore::load).await {
+                Ok(Ok(Some(mut saved))) => {
+                    if local::is_local_origin(&saved.origin) {
+                        if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
+                            saved.origin = server.origin;
+                        }
+                    }
+                    apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
+                    stay_connected(qt, shared, chats, generation, mine, saved).await;
+                }
+                _ => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
             }
         });
     }
