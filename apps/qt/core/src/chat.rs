@@ -126,6 +126,55 @@ fn is_job_frame(partial_result: &Value) -> bool {
     partial_result.get("details").and_then(|details| details.get("async")).is_some_and(Value::is_object)
 }
 
+fn approval_payload(value: &Value) -> Option<Value> {
+    let path = value["planFilePath"].as_str()?;
+    let title = value["title"]
+        .as_str()
+        .filter(|title| !title.trim().is_empty())
+        .map(|title| title.trim().to_owned())
+        .unwrap_or_else(|| {
+            let local = path.strip_prefix("local://").unwrap_or(path);
+            local.strip_suffix("-plan.md").or_else(|| local.strip_suffix(".md")).unwrap_or(local).to_owned()
+        });
+    Some(json!({ "planFilePath": path, "title": title }))
+}
+
+fn proposal_of(tool: &str, details: &Value, failed: bool, args: &Value) -> Option<Value> {
+    if tool == "propose" {
+        return (!failed).then(|| approval_payload(details)).flatten();
+    }
+    if tool == "bash" {
+        return details["toolCommands"].as_array()?.iter().rev().find_map(|run| {
+            (run["tool"] == "propose" && run["mode"] == "execute" && run["exitCode"] == 0)
+                .then(|| approval_payload(&run["inner"]))
+                .flatten()
+        });
+    }
+    if tool == "write" && !failed && details["xdev"]["tool"] == "propose" {
+        return approval_payload(&json!({
+            "planFilePath": details["xdev"]["inner"]["planFilePath"],
+            "title": args["content"],
+        }));
+    }
+    None
+}
+
+fn call_arguments(entries: &[Value], before: usize, id: &str) -> Value {
+    entries[..before]
+        .iter()
+        .rev()
+        .find_map(|entry| {
+            if !is_message(entry) || str_of(&entry["message"], "role") != Some("assistant") {
+                return None;
+            }
+            entry["message"]["content"].as_array()?.iter().find_map(|block| {
+                (str_of(block, "type") == Some("toolCall") && str_of(block, "id") == Some(id))
+                    .then(|| block["arguments"].clone())
+            })
+        })
+        .unwrap_or(Value::Null)
+}
+
 impl ChatState {
     pub fn new(now: impl Fn() -> i64 + Send + 'static) -> Self {
         ChatState {
@@ -165,6 +214,33 @@ impl ChatState {
             notices: self.notices.clone(),
             has_older: self.has_older,
         }
+    }
+
+    /// The last plan still waiting for review in the session-file window, as the web chat store restores it.
+    pub fn waiting_proposal(&self) -> Option<Value> {
+        for (index, entry) in self.entries.iter().enumerate().rev() {
+            if !is_message(entry) {
+                continue;
+            }
+            let message = &entry["message"];
+            match str_of(message, "role") {
+                Some("user") => return None,
+                Some("toolResult") => {
+                    let id = str_of(message, "toolCallId").unwrap_or_default();
+                    let args = call_arguments(&self.entries, index, id);
+                    if let Some(proposal) = proposal_of(
+                        str_of(message, "toolName").unwrap_or_default(),
+                        &message["details"],
+                        message["isError"] == true,
+                        &args,
+                    ) {
+                        return Some(proposal);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// The oldest entry shown, to read the next older window from.

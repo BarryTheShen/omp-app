@@ -39,6 +39,21 @@ Rectangle {
     readonly property var planStatus: planChip.status
     /** Messages sent while the chat is paused: they wait, and the paused line counts them. */
     property var heldMessages: []
+    readonly property var inChatProposal: {
+        try { return session.proposal === "" ? null : JSON.parse(session.proposal) } catch (error) { return null }
+    }
+    readonly property var extensionWidgets: {
+        try { return JSON.parse(session.widgets || "[]") } catch (error) { return [] }
+    }
+    property string lastRole: ""
+    Component.onCompleted: lastRole = session.role
+    Connections {
+        target: view.session
+        function onRoleChanged() {
+            if (view.lastRole !== "" && view.session.role !== view.lastRole) roleTrack.switched()
+            view.lastRole = view.session.role
+        }
+    }
     onPausedChanged: if (!paused) heldMessages = []
 
     // A `#section` link: the transcript lets go of the end and brings that heading to the top.
@@ -132,6 +147,16 @@ Rectangle {
         sequences: KeyTable.qtSequences(KeyTable.binding("askHide").hotkey)
         enabled: askCard.visible && askCard.canHide
         onActivated: askCard.toggleHidden()
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("nextRole").hotkey)
+        enabled: view.session.chatId !== ""
+        onActivated: view.session.cycleRole("forward")
+    }
+    Shortcut {
+        sequences: KeyTable.qtSequences(KeyTable.binding("previousRole").hotkey)
+        enabled: view.session.chatId !== ""
+        onActivated: view.session.cycleRole("backward")
     }
     // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
     readonly property var asks: {
@@ -768,6 +793,11 @@ Rectangle {
                     view.session.answer(request.id, JSON.stringify(answer))
                 }
             }
+            PlanProposal {
+                visible: view.inChatProposal !== null && view.planStatus !== null && view.planStatus.enabled === true
+                session: view.session
+                proposal: view.inChatProposal || ({ planFilePath: "", title: "" })
+            }
 
             // What omp is doing and for how long, or that the chat is paused (the web's working and paused lines); its
             // room stays while nothing runs.
@@ -778,6 +808,12 @@ Rectangle {
                 held: view.heldMessages
                 onPause: view.session.pauseChat()
                 onResume: view.session.resumeChat()
+            }
+            RoleTrack {
+                id: roleTrack
+                Layout.fillWidth: true
+                roles: view.modelChip.roles
+                current: view.session.role
             }
 
             // What omp has queued: each message as "Steer" or "Follow-up" with its text, and ✎ to take it back into the
@@ -832,6 +868,11 @@ Rectangle {
                         }
                     }
                 }
+            }
+            ExtensionWidgets {
+                Layout.fillWidth: true
+                widgets: view.extensionWidgets
+                placement: "aboveEditor"
             }
 
             // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
@@ -1101,6 +1142,12 @@ Rectangle {
                         ModelChip { id: modelChip; session: view.session; onHubWanted: (role) => view.hubWanted(role) }
                         ThinkingChip { session: view.session }
                         PlanChip { id: planChip; session: view.session }
+                        GoalChip {
+                            session: view.session
+                            goal: {
+                                try { return JSON.parse(view.session.chatDetails || "{}").goal || null } catch (error) { return null }
+                            }
+                        }
                         // The `!`/`$` mode the text is in, as the web box's badge.
                         Rectangle {
                             visible: view.shell !== null
@@ -1175,6 +1222,11 @@ Rectangle {
                         }
                     }
                 }
+            }
+            ExtensionWidgets {
+                Layout.fillWidth: true
+                widgets: view.extensionWidgets
+                placement: "belowEditor"
             }
         }
     }

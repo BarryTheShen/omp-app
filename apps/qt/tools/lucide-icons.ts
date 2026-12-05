@@ -55,6 +55,7 @@ export const ICONS = [
   "rotate-ccw",
   "search",
   "send-horizontal",
+  "target",
   "settings",
   "sparkles",
   "square",

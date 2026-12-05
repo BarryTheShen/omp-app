@@ -89,3 +89,43 @@ fn a_sign_in_page_shows_until_the_sign_in_ends() {
     state.clear_sign_in();
     assert_eq!(state.sign_in(), Value::Null);
 }
+
+#[test]
+fn restores_the_last_plan_proposal_until_a_user_message() {
+    let entry = |role: &str, content: Value| serde_json::json!({
+        "type": "message",
+        "message": { "role": role, "content": content },
+    });
+    let assistant = entry("assistant", serde_json::json!([{
+        "type": "toolCall",
+        "id": "call-1",
+        "arguments": { "command": "propose" },
+    }]));
+    let result = serde_json::json!({
+        "type": "message",
+        "message": {
+            "role": "toolResult",
+            "toolName": "bash",
+            "toolCallId": "call-1",
+            "details": {
+                "toolCommands": [{
+                    "tool": "propose",
+                    "mode": "execute",
+                    "exitCode": 0,
+                    "inner": { "planFilePath": "local://plans/fix-the-login-plan.md" },
+                }],
+            },
+        },
+    });
+    let expected = serde_json::json!({
+        "planFilePath": "local://plans/fix-the-login-plan.md",
+        "title": "plans/fix-the-login",
+    });
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![assistant.clone(), result.clone()], false, false);
+    assert_eq!(state.waiting_proposal(), Some(expected));
+
+    let user = entry("user", serde_json::json!([]));
+    state.set_window(vec![assistant, result, user], false, false);
+    assert_eq!(state.waiting_proposal(), None);
+}

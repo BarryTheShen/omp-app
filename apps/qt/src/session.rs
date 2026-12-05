@@ -120,6 +120,13 @@ pub mod qobject {
         #[qproperty(QString, roles)]
         /// omp's plan mode in the chat (JSON `{enabled, available}`), empty before it is read.
         #[qproperty(QString, plan)]
+        /// The plan waiting for review, as `{planFilePath, title}`, empty when none is waiting.
+        #[qproperty(QString, proposal)]
+        /// The plan being reviewed and why reading it failed.
+        #[qproperty(QString, plan_content, cxx_name = "planContent")]
+        #[qproperty(QString, plan_problem, cxx_name = "planProblem")]
+        /// The extension widgets next to the message box, as JSON in the order they were set.
+        #[qproperty(QString, widgets)]
         /// The messages omp has queued in the open chat (JSON `{steering, followUp}` of texts), empty with none.
         #[qproperty(QString, queue)]
         /// Workbench's list (`WorkThreadList` JSON), empty until read.
@@ -470,6 +477,24 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "createGoal"]
         fn create_goal(self: Pin<&mut Session>, objective: &QString, budget: i64);
+        /// Reads a proposed plan (`get_plan`) into the review card.
+        #[qinvokable]
+        #[cxx_name = "readPlan"]
+        fn read_plan(self: Pin<&mut Session>, path: &QString);
+
+        /// Approves omp's plan (`approve_plan`) or keeps planning by clearing the review card.
+        #[qinvokable]
+        #[cxx_name = "approvePlan"]
+        fn approve_plan(self: Pin<&mut Session>, path: &QString, title: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "clearProposal"]
+        fn clear_proposal(self: Pin<&mut Session>);
+
+        /// Switches to the next or previous role model, as Ctrl+P and Shift+Ctrl+P do.
+        #[qinvokable]
+        #[cxx_name = "cycleRole"]
+        fn cycle_role(self: Pin<&mut Session>, direction: &QString);
 
         /// Reads the open chat's background jobs into `chatJobs` (omp emits no event for a job: the panel asks again
         /// every second while it shows).
@@ -1297,6 +1322,10 @@ pub struct SessionRust {
     levels: QString,
     role: QString,
     roles: QString,
+    proposal: QString,
+    plan_content: QString,
+    plan_problem: QString,
+    widgets: QString,
     plan: QString,
     threads: QString,
     thread: QString,
@@ -1412,7 +1441,12 @@ enum ChatChange {
     Model(String, String),
     /// The live model's role and the roles (JSON), from `get_role_models`.
     Roles(String, String),
-    /// Plan mode (JSON).
+    /// The plan awaiting review (JSON), its text, or why the read failed.
+    Proposal(String),
+    PlanContent(String),
+    PlanProblem(String),
+    /// Extension widgets (JSON), as omp reports them.
+    Widgets(String),
     Plan(String),
     /// omp's queue (JSON `{steering, followUp}`).
     Queue(String),
@@ -1517,6 +1551,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     session.as_mut().set_roles(QString::from(roles.as_str()));
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
+                ChatChange::Proposal(proposal) => session.as_mut().set_proposal(QString::from(proposal.as_str())),
+                ChatChange::PlanContent(content) => session.as_mut().set_plan_content(QString::from(content.as_str())),
+                ChatChange::PlanProblem(problem) => session.as_mut().set_plan_problem(QString::from(problem.as_str())),
+                ChatChange::Widgets(widgets) => session.as_mut().set_widgets(QString::from(widgets.as_str())),
                 ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
                 ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
                 ChatChange::Details(details) => session.as_mut().set_chat_details(QString::from(details.as_str())),
@@ -1871,11 +1909,37 @@ fn follow_chat(
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
+        let mut proposal = state.waiting_proposal().unwrap_or(Value::Null);
+        let mut widgets = Vec::<Value>::new();
+        let mut tool_args = HashMap::<String, Value>::new();
         while let Ok(event) = events.try_recv() {
             state.apply(&event.payload);
             asks.apply(&event.payload, false);
             details.apply(&event.payload);
             btw.apply(&event.payload);
+            let payload = &event.payload;
+            let event_data = &payload["event"];
+            match event_data["type"].as_str() {
+                Some("tool_execution_start") => {
+                    if let (Some(id), Some(args)) = (event_data["toolCallId"].as_str(), event_data.get("args")) {
+                        tool_args.insert(id.to_owned(), args.clone());
+                    }
+                }
+                Some("tool_execution_end") => {
+                    let id = event_data["toolCallId"].as_str().unwrap_or_default();
+                    let args = tool_args.remove(id).unwrap_or(Value::Null);
+                    if let Some(found) = in_chat_proposal(
+                        event_data["toolName"].as_str().unwrap_or_default(),
+                        &event_data["result"],
+                        event_data["isError"] == true,
+                        &args,
+                    ) {
+                        proposal = found;
+                    }
+                }
+                Some("ui_widget") => apply_widget_event(&mut widgets, event_data),
+                _ => {}
+            }
         }
         if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
             asks.restore(&listed);
@@ -1925,6 +1989,8 @@ fn follow_chat(
                 ChatChange::Status(status_json(&state, &shared, &thread_id)),
                 ChatChange::Details(details.view().to_string()),
                 ChatChange::SideQuestions(btw_view(&btw, &None)),
+                ChatChange::Proposal(if proposal.is_null() { String::new() } else { proposal.to_string() }),
+                ChatChange::Widgets(json!(widgets).to_string()),
             ],
         );
         if let Some((text, images)) = first {
@@ -1949,6 +2015,33 @@ fn follow_chat(
                     asks.apply(&event.payload, true);
                     details_dirty |= details.apply(&event.payload);
                     btw_dirty |= btw.apply(&event.payload);
+                    let payload = &event.payload;
+                    let event_data = &payload["event"];
+                    match event_data["type"].as_str() {
+                        Some("tool_execution_start") => {
+                            if let (Some(id), Some(args)) = (event_data["toolCallId"].as_str(), event_data.get("args")) {
+                                tool_args.insert(id.to_owned(), args.clone());
+                            }
+                        }
+                        Some("tool_execution_end") => {
+                            let id = event_data["toolCallId"].as_str().unwrap_or_default();
+                            let args = tool_args.remove(id).unwrap_or(Value::Null);
+                            if let Some(found) = in_chat_proposal(
+                                event_data["toolName"].as_str().unwrap_or_default(),
+                                &event_data["result"],
+                                event_data["isError"] == true,
+                                &args,
+                            ) {
+                                proposal = found;
+                                apply_chat(&qt, &chats, mine, vec![ChatChange::Proposal(proposal.to_string())]);
+                            }
+                        }
+                        Some("ui_widget") => {
+                            apply_widget_event(&mut widgets, event_data);
+                            apply_chat(&qt, &chats, mine, vec![ChatChange::Widgets(json!(widgets).to_string())]);
+                        }
+                        _ => {}
+                    }
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
                         if !shared.window_active.load(Ordering::SeqCst) {
@@ -2348,6 +2441,7 @@ impl qobject::Session {
         self.as_mut().set_chat_folder(QString::default());
         self.as_mut().set_transcript(QString::from("[]"));
         self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().clear_inchat();
         let (qt, generation, mine) = self.as_mut().take_over();
         shared.folder.send_replace(String::new());
         runtime().spawn(async move {
@@ -2384,6 +2478,7 @@ impl qobject::Session {
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().set_chat_status(QString::default());
+        self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
         let (shared, chats) = self.handles();
@@ -2413,6 +2508,7 @@ impl qobject::Session {
         self.as_mut().set_loading_older(false);
         self.as_mut().set_asks(QString::from("[]"));
         self.as_mut().set_chat_status(QString::default());
+        self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
         // What the box holds belongs to the chat it was for; with none open, it goes with the new chat's first message.
@@ -2911,6 +3007,80 @@ impl qobject::Session {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::ClearSignIn);
         }
+    }
+    /// Clears the plan review, its loaded text and extension widgets when the chat changes.
+    fn clear_inchat(mut self: Pin<&mut Self>) {
+        self.as_mut().set_proposal(QString::default());
+        self.as_mut().set_plan_content(QString::default());
+        self.as_mut().set_plan_problem(QString::default());
+        self.as_mut().set_widgets(QString::from("[]"));
+    }
+
+    // In-chat plan review and role cycling.
+    pub fn read_plan(self: Pin<&mut Self>, path: &QString) {
+        let path = path.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            match models::request(&connection, &thread_id, "get_plan", json!({ "planFilePath": path })).await {
+                Ok(plan) => apply_chat(&qt, &chats, mine, vec![
+                    ChatChange::PlanContent(plan["content"].as_str().unwrap_or_default().to_owned()),
+                    ChatChange::PlanProblem(String::new()),
+                ]),
+                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::PlanProblem(format!("Could not read the plan: {error}"))]),
+            }
+        });
+    }
+
+    pub fn approve_plan(self: Pin<&mut Self>, path: &QString, title: &QString) {
+        let path = path.to_string();
+        let title = title.to_string();
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            match models::request(&connection, &thread_id, "approve_plan", json!({ "planFilePath": path, "title": title })).await {
+                Ok(_) => {
+                    let plan = models::plan_mode(&connection, &thread_id).await.ok();
+                    apply_chat(&qt, &chats, mine, vec![
+                        ChatChange::Proposal(String::new()),
+                        ChatChange::PlanContent(String::new()),
+                        plan_change(plan),
+                    ]);
+                }
+                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::PlanProblem(format!("Could not approve it: {error}"))]),
+            }
+        });
+    }
+
+    pub fn clear_proposal(mut self: Pin<&mut Self>) {
+        self.as_mut().set_proposal(QString::default());
+        self.as_mut().set_plan_content(QString::default());
+        self.as_mut().set_plan_problem(QString::default());
+    }
+
+    pub fn cycle_role(self: Pin<&mut Self>, direction: &QString) {
+        let direction = direction.to_string();
+        if !matches!(direction.as_str(), "forward" | "backward") { return; }
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            match models::request(&connection, &thread_id, "cycle_role_models", json!({ "direction": direction })).await {
+                Ok(switched) if switched.is_null() => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem("Only one role model available".into())]),
+                Ok(_) => {
+                    let (state, roles) = tokio::join!(
+                        models::chat_state(&connection, &thread_id),
+                        models::role_models(&connection, &thread_id),
+                    );
+                    let mut changes = vec![roles_change(roles.ok().flatten())];
+                    if let Ok(state) = state { changes.push(model_change(&state)); }
+                    apply_chat(&qt, &chats, mine, changes);
+                }
+                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not switch the model: {error}"))]),
+            }
+        });
     }
 
     pub fn host_request(mut self: Pin<&mut Self>, tag: &QString, method: &QString, params: &QString) {
@@ -5098,6 +5268,65 @@ fn roles_change(roles: Option<Value>) -> ChatChange {
 /// Plan mode as QML reads it; empty when it could not be read.
 fn plan_change(plan: Option<Value>) -> ChatChange {
     ChatChange::Plan(plan.map(|plan| plan.to_string()).unwrap_or_default())
+}
+
+// In-chat proposals and extension widgets mirror the web store's event rules.
+fn in_chat_proposal(tool: &str, result: &Value, failed: bool, args: &Value) -> Option<Value> {
+    let details = &result["details"];
+    let payload = if tool == "propose" && !failed {
+        details.clone()
+    } else if tool == "bash" {
+        details["toolCommands"].as_array()?.iter().rev().find_map(|run| {
+            (run["tool"] == "propose" && run["mode"] == "execute" && run["exitCode"] == 0)
+                .then(|| run["inner"].clone())
+        })?
+    } else if tool == "write" && !failed && details["xdev"]["tool"] == "propose" {
+        json!({ "planFilePath": details["xdev"]["inner"]["planFilePath"], "title": args["content"] })
+    } else {
+        return None;
+    };
+    let path = payload["planFilePath"].as_str()?;
+    let title = payload["title"]
+        .as_str()
+        .filter(|title| !title.trim().is_empty())
+        .map(|title| title.trim().to_owned())
+        .unwrap_or_else(|| {
+            let local = path.strip_prefix("local://").unwrap_or(path);
+            local.strip_suffix("-plan.md").or_else(|| local.strip_suffix(".md")).unwrap_or(local).to_owned()
+        });
+    Some(json!({ "planFilePath": path, "title": title }))
+}
+
+fn strip_widget_ansi(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for end in chars.by_ref() {
+                if ('@'..='~').contains(&end) { break; }
+            }
+        } else {
+            clean.push(ch);
+        }
+    }
+    clean
+}
+
+fn apply_widget_event(widgets: &mut Vec<Value>, event: &Value) {
+    let key = event["widgetKey"].as_str().unwrap_or_default();
+    widgets.retain(|widget| widget["key"].as_str() != Some(key));
+    let Some(lines) = event["widgetLines"].as_array().filter(|lines| !lines.is_empty()) else { return };
+    let lines: Vec<String> = lines.iter().filter_map(Value::as_str).map(strip_widget_ansi).collect();
+    let mut widget = json!({
+        "key": key,
+        "lines": lines,
+        "placement": event["widgetPlacement"].as_str().unwrap_or("aboveEditor"),
+    });
+    if let Some(host) = event["widgetHost"].as_str() {
+        widget["host"] = json!(host);
+    }
+    widgets.push(widget);
 }
 
 #[cfg(test)]
