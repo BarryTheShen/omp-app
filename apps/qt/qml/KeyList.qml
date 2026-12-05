@@ -9,6 +9,7 @@ GridLayout {
     id: keyList
     readonly property var groups: KeyTable.sheet()
     columns: width > 520 ? 2 : 1
+    readonly property real columnWidth: (width - (columns - 1) * columnSpacing) / columns
     columnSpacing: 32
     rowSpacing: 20
     component KeyCap: Rectangle {
@@ -63,8 +64,9 @@ GridLayout {
                     // they never run over the words (the Windows group's four-way chords).
                     Flow {
                         Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: Math.min(natural.implicitWidth, group.width * 0.5)
-                        Layout.maximumWidth: group.width * 0.5
+                        // Half a column, from the list's own width: a group's width is still being laid out here.
+                        Layout.preferredWidth: Math.min(natural.implicitWidth, keyList.columnWidth * 0.5)
+                        Layout.maximumWidth: keyList.columnWidth * 0.5
                         spacing: 4
                         layoutDirection: Qt.RightToLeft
                         Repeater {
