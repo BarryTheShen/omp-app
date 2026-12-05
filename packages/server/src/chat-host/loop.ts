@@ -60,6 +60,7 @@ import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-comman
 import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "@oh-my-pi/pi-coding-agent/tools/todo";
 import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
+import { withAppNotice } from "@omp-app/contracts/app-notice";
 import {
   CHAT_HOST_FEATURES,
   CHAT_HOST_METHODS,
@@ -269,6 +270,15 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   // `work-threads.ts`).
   chat.sharedTodos.attach(requests);
   chat.workThreads.attach(requests);
+  // A subagent the usage pause holds is reported to the main agent while it works (`provider-holds.ts`); an idle main
+  // agent is not woken for it.
+  chat.providerHolds.attach((subagent, reason) => {
+    if (!session.isStreaming) return;
+    const text = `Subagent ${subagent} is held at its next tool call: ${reason} It goes on by itself when the hold ends.`;
+    session
+      .steer(withAppNotice("usage-pause", text))
+      .catch((error: unknown) => log(`provider hold notice failed: ${String(error)}`));
+  });
   const ui = new HostUIContext(requests, emit, () => session.sessionManager.getCwd());
   const hostTools = new HostTools(requests, emit);
   const hostUris = new HostUriSchemes(requests, emit);
@@ -932,6 +942,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     }),
     steer_subagent: async ({ subagentId, message }) => {
       await steerSubagent(subagents, subagentId, message, log);
+      return {};
+    },
+    set_provider_holds: async ({ holds }) => {
+      chat.providerHolds.set(holds);
       return {};
     },
     get_jobs: async ({ recentLimit }) => ({ jobs: listJobs(session, recentLimit) }),

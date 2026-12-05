@@ -39,6 +39,7 @@ import {
 import { AddServer, ServerMenu } from "./desktop/ServerMenu";
 import { runUndoKeys } from "./desktop/undo";
 import { keptZoom, setDesktopZoom, stepZoom } from "./desktop/zoom";
+import { DownloadsTray } from "./downloads/DownloadsTray";
 import { FolderMenu } from "./folders/FolderMenu";
 import { keepLinkFolder } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
@@ -717,6 +718,7 @@ function Shell({
             <OpenImageContext value={openResultImage}>
               <ConnectionBanner client={client} onChangeServer={showServers} />
               <UpdatePopup client={client} />
+              <DownloadsTray />
               <RequestPrompt client={client} />
               <SecretNotice client={client} />
               <Sidebar

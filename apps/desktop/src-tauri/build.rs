@@ -41,6 +41,11 @@ fn main() {
             "relay_carry",
             "relay_state",
             "relay_stop",
+            // A file the web app downloads, saved in Downloads with its progress (file_downloads.rs).
+            "download_start",
+            "download_status",
+            "download_cancel",
+            "download_show",
         ]),
     ))
     .unwrap();

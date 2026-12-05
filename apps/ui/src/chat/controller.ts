@@ -66,6 +66,7 @@ import {
 import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
+import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
 import { lastSeen } from "../lastSeen";
@@ -74,7 +75,7 @@ import { pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
 import { type ModelPreferencesStore, modelPreferencesFor } from "../models/preferences";
 import { keepBothName } from "../panels/files/names";
-import { downloadBytes, readFileBytes, uploadBlob } from "../panels/files/transfer";
+import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
@@ -1153,16 +1154,14 @@ export class ChatController {
       .trash({ folder, path: WorkspaceRelativePath.parse(name) });
   }
 
-  /** Saves a file of the chat's folder (one a sent message names) to this device. */
+  /** Saves a file of the chat's folder (one a sent message names) to this device; its row shows how it goes. */
   async downloadAttachment(name: string): Promise<void> {
     const folder = await this.localFolder();
-    const files = this.client.port(WorkspaceFilesPort);
-    const path = WorkspaceRelativePath.parse(name);
-    const [{ mediaType }, read] = await Promise.all([
-      files.stat({ folder, path }),
-      readFileBytes(files, folder, path),
-    ]);
-    downloadBytes(read.bytes, name, mediaType);
+    await downloads.start(
+      this.client.port(WorkspaceFilesPort),
+      folder,
+      WorkspaceRelativePath.parse(name),
+    );
   }
 
   async models(): Promise<readonly ChatModel[]> {

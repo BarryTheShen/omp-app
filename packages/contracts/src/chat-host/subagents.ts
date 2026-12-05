@@ -45,6 +45,15 @@ export const SteerSubagentParams = z.object({
 });
 export type SteerSubagentParams = z.infer<typeof SteerSubagentParams>;
 
+/**
+ * The providers this chat's usage pause holds now (#108), each with the sentence the main agent reads when a subagent
+ * on it is refused. The whole set: an empty list lets every subagent start.
+ */
+export const SetProviderHoldsParams = z.object({
+  holds: z.array(z.object({ providerId: z.string().min(1), reason: z.string().min(1) })),
+});
+export type SetProviderHoldsParams = z.infer<typeof SetProviderHoldsParams>;
+
 /** One running subagent, as omp's roster keeps it (`RpcSubagentSnapshot`). */
 export interface SubagentSnapshot {
   readonly id: string;

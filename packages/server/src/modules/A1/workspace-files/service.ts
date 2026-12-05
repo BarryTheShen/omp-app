@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Logger } from "../../../logging";
 import type { FileWatchRegistry } from "../fs/file-watch-registry";
+import { WorkspaceDownloads } from "./downloads";
 import { WorkspaceTrash } from "./trash";
 import { WorkspaceWatches } from "./watch";
 import { WorkspaceWrites } from "./write";
@@ -9,11 +10,13 @@ import { WorkspaceWrites } from "./write";
 const UPLOAD_SWEEP_MS = 60_000;
 const TRASH_SWEEP_MS = 24 * 60 * 60_000;
 
-/** The Files panel's server side (#2782): writes, trash and watches, with their sweeps. */
+/** The Files panel's server side (#2782): writes, trash, watches and download links, with their sweeps. */
 export interface WorkspaceFilesService {
   readonly writes: WorkspaceWrites;
   readonly trash: WorkspaceTrash;
   readonly watches: WorkspaceWatches;
+  /** Download links, and the `/download/…` route the app's server hands them to. */
+  readonly downloads: WorkspaceDownloads;
   /** The device a connection belongs to, for the log; the connection itself when none is known. */
   deviceOf(connectionId: string): string;
   close(): void;
@@ -55,6 +58,7 @@ export function createWorkspaceFiles(options: WorkspaceFilesOptions): WorkspaceF
     writes,
     trash,
     watches,
+    downloads: new WorkspaceDownloads(deps),
     deviceOf: (connectionId) => options.deviceOf?.(connectionId) ?? connectionId,
     close() {
       clearInterval(uploadSweep);

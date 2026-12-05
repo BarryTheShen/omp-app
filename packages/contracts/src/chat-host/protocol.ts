@@ -38,6 +38,7 @@ import { type JobDetail, JobIdParams, type JobList, JobsParams } from "./jobs";
 import { type LiveEvent, LiveMuteParams, LiveStartParams } from "./live";
 import { CHAT_HOST_METHOD_NAMES, type ChatHostMethodName } from "./method-names";
 import {
+  SetProviderHoldsParams,
   SteerSubagentParams,
   type SubagentEvent,
   SubagentIdParams,
@@ -1295,6 +1296,11 @@ export interface ChatHostMethodMap {
   };
   /** Sends the app's message to a running subagent, answered once it is accepted; runs in the background. */
   readonly steer_subagent: { readonly params: SteerSubagentParams; readonly result: EmptyParams };
+  /** Refuses new subagents whose model is on a held provider, with the hold's sentence (#108); replaces the last set. */
+  readonly set_provider_holds: {
+    readonly params: SetProviderHoldsParams;
+    readonly result: EmptyParams;
+  };
   /**
    * The chat's background jobs (omp's `getAsyncJobTree`): running and recent, its subagents' too; null when the session
    * has no job manager.
@@ -1485,6 +1491,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   get_subagent_messages: SubagentMessagesParams,
   cancel_subagent: SubagentIdParams,
   steer_subagent: SteerSubagentParams,
+  set_provider_holds: SetProviderHoldsParams,
   get_jobs: JobsParams,
   inspect_job: JobIdParams,
   cancel_job: JobIdParams,

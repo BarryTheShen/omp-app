@@ -12,6 +12,7 @@ import {
   type WorkThreadImage,
   type WorkThreadImageUpload,
   type WorkThreadPost,
+  type WorkThreadProgress,
   type WorkThreadQuestion,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
@@ -178,6 +179,18 @@ const unansweredIn = (asks: ReadonlyMap<string, Ask>): number => {
   return count;
 };
 
+/**
+ * A progress that gives only its count keeps the step names the thread had, while they still name every step: an
+ * agent that named its steps once and then posts "3 of 7" would otherwise wipe the list the person reads.
+ */
+function withSteps(
+  next: WorkThreadProgress,
+  previous: WorkThreadProgress | null | undefined,
+): WorkThreadProgress {
+  if (next.steps !== undefined || previous?.steps?.length !== next.total) return next;
+  return { ...next, steps: previous.steps };
+}
+
 /** The thread after one more entry: its summary and asks follow; the entry is assumed checked (`#check`). */
 function fold(kept: Kept, entry: WorkThreadEntry): void {
   kept.entries.push(entry);
@@ -186,10 +199,11 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
     case "created":
       break;
     case "update":
-      if (entry.progress !== undefined) summary.progress = entry.progress;
+      if (entry.progress !== undefined)
+        summary.progress = withSteps(entry.progress, summary.progress);
       break;
     case "progress":
-      summary.progress = entry.progress;
+      summary.progress = withSteps(entry.progress, summary.progress);
       break;
     case "question":
       kept.asks.set(entry.id, {

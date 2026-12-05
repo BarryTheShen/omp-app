@@ -549,6 +549,34 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
+  test("a download link is answered by the downloads it was given, on this server's own address only, and the iPhone app's page may read it", async () => {
+    const asked: string[] = [];
+    const app = createAppServer({
+      port: 0,
+      uiRoot: `${import.meta.dir}/test-fixtures/ui`,
+      origins: ["http://allowed.test"],
+      downloads: {
+        serve: async (_request, url) => {
+          asked.push(url.pathname);
+          return new Response("file bytes");
+        },
+      },
+    });
+    try {
+      const at = `${app.url}/download/${"a".repeat(32)}`;
+      const plain = await fetch(at);
+      expect(await plain.text()).toBe("file bytes");
+      expect(plain.headers.get("access-control-allow-origin")).toBeNull();
+      const fromApp = await fetch(at, { headers: { origin: "capacitor://localhost" } });
+      expect(fromApp.headers.get("access-control-allow-origin")).toBe("capacitor://localhost");
+      // Another name for this computer (DNS rebinding): refused before the downloads are asked.
+      const elsewhere = await fetch(at, { headers: { host: "evil.example" } });
+      expect(elsewhere.status).toBe(403);
+      expect(asked).toEqual([`/download/${"a".repeat(32)}`, `/download/${"a".repeat(32)}`]);
+    } finally {
+      await app.stop();
+    }
+  });
   test("only the lite view may be framed: by the browser extensions' and VS Code's panels with no setting at all, and by the pages OMP_APP_FRAME_ANCESTORS names (#2843)", async () => {
     const fixtures = `${import.meta.dir}/test-fixtures`;
     const framing = async (url: string) => {
