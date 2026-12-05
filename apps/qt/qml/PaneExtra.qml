@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // A pane after the window's first (#14): a chat view with a session of its own (`startPane`: its own link to the
 // server, following this pane's chat only). The window's first pane is the window's own chat view and session. A pane
