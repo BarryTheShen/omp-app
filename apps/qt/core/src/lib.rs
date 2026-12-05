@@ -32,6 +32,7 @@ pub mod notify;
 pub mod origin;
 pub mod open_failure;
 pub mod pairing;
+pub mod panes;
 pub mod pictures;
 pub mod protocol;
 pub mod rows;

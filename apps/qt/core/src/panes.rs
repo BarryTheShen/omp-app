@@ -1,0 +1,482 @@
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Axis {
+    Row,
+    Column,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct PaneChat {
+    pub thread_id: String,
+    pub session_file: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Node {
+    Leaf {
+        id: String,
+        chat: Option<PaneChat>,
+    },
+    Split {
+        axis: Axis,
+        children: Vec<(Node, f64)>,
+    },
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Layout {
+    pub root: Node,
+    pub focused: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+fn new_id() -> String {
+    format!("pane-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed))
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self::blank()
+    }
+}
+impl Layout {
+    pub fn blank() -> Self {
+        let id = new_id();
+        Self {
+            root: Node::Leaf {
+                id: id.clone(),
+                chat: None,
+            },
+            focused: id,
+        }
+    }
+    pub fn split(&self, focused: &str, direction: Direction) -> (Self, String) {
+        let id = new_id();
+        let mut out = self.clone();
+        let axis = match direction {
+            Direction::Left | Direction::Right => Axis::Row,
+            Direction::Up | Direction::Down => Axis::Column,
+        };
+        let before = matches!(direction, Direction::Left | Direction::Up);
+        if !insert_split(&mut out.root, focused, &id, axis, before) {
+            return (self.clone(), String::new());
+        }
+        out.focused = id.clone();
+        (out, id)
+    }
+    pub fn close(&self, id: &str) -> Self {
+        let mut out = self.clone();
+        if !contains(&out.root, id) {
+            return self.clone();
+        }
+        if leaf_count(&out.root) <= 1 {
+            return Self::blank();
+        }
+        remove_leaf(&mut out.root, id);
+        normalize(&mut out.root);
+        if !contains(&out.root, &out.focused) {
+            out.focused = first_id(&out.root).unwrap_or_default();
+        }
+        out
+    }
+    pub fn focus_toward(&self, direction: Direction) -> Self {
+        let rects = self.rects();
+        let Some(from) = rects
+            .iter()
+            .find(|(id, _)| id == &self.focused)
+            .map(|(_, r)| *r)
+        else {
+            return self.clone();
+        };
+        let center = (from.x + from.width / 2.0, from.y + from.height / 2.0);
+        let candidate = rects
+            .iter()
+            .filter(|(id, _)| id != &self.focused)
+            .filter_map(|(id, r)| {
+                let c = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+                let (primary, secondary) = match direction {
+                    Direction::Left if c.0 < center.0 => (center.0 - c.0, (center.1 - c.1).abs()),
+                    Direction::Right if c.0 > center.0 => (c.0 - center.0, (center.1 - c.1).abs()),
+                    Direction::Up if c.1 < center.1 => (center.1 - c.1, (center.0 - c.0).abs()),
+                    Direction::Down if c.1 > center.1 => (c.1 - center.1, (center.0 - c.0).abs()),
+                    _ => return None,
+                };
+                Some((primary + secondary * 2.0, id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out = self.clone();
+        if let Some((_, id)) = candidate {
+            out.focused = id.clone();
+        }
+        out
+    }
+    pub fn cycle(&self, step: i8) -> Self {
+        let ids = self.panes();
+        if ids.is_empty() {
+            return self.clone();
+        }
+        let at = ids.iter().position(|id| id == &self.focused).unwrap_or(0) as isize;
+        let mut out = self.clone();
+        out.focused = ids[(at + step as isize).rem_euclid(ids.len() as isize) as usize].clone();
+        out
+    }
+    pub fn resize(&self, id: &str, direction: Direction, step: f64) -> Self {
+        let axis = match direction {
+            Direction::Left | Direction::Right => Axis::Row,
+            Direction::Up | Direction::Down => Axis::Column,
+        };
+        let grow = matches!(direction, Direction::Right | Direction::Up);
+        let mut out = self.clone();
+        resize_node(&mut out.root, id, axis, if grow { step } else { -step });
+        out
+    }
+    pub fn equalize(&self) -> Self {
+        let mut out = self.clone();
+        equalize_node(&mut out.root);
+        out
+    }
+    pub fn swap_with_next(&self) -> Option<Self> {
+        let ids = self.panes();
+        let at = ids.iter().position(|id| id == &self.focused)?;
+        if ids.len() < 2 {
+            return None;
+        }
+        let next = &ids[(at + 1) % ids.len()];
+        let mut out = self.clone();
+        swap_leaf(&mut out.root, &self.focused.clone(), next);
+        Some(out)
+    }
+    pub fn is_blank(&self) -> bool {
+        matches!(&self.root, Node::Leaf { chat: None, .. })
+    }
+    pub fn set_chat(&self, id: &str, chat: Option<PaneChat>) -> Self {
+        let mut out = self.clone();
+        set_chat_node(&mut out.root, id, chat);
+        out
+    }
+    pub fn panes(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        collect_ids(&self.root, &mut v);
+        v
+    }
+    pub fn rects(&self) -> Vec<(String, Rect)> {
+        let mut v = Vec::new();
+        collect_rects(
+            &self.root,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+            &mut v,
+        );
+        v
+    }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("layout serialization is infallible")
+    }
+    pub fn from_json(raw: &str) -> Self {
+        serde_json::from_str::<Self>(raw)
+            .ok()
+            .filter(valid_layout)
+            .unwrap_or_default()
+    }
+}
+fn valid_layout(l: &Layout) -> bool {
+    !l.panes().is_empty()
+        && contains(&l.root, &l.focused)
+        && l.rects().iter().all(|(_, r)| {
+            r.width.is_finite() && r.height.is_finite() && r.width > 0.0 && r.height > 0.0
+        })
+}
+fn insert_split(n: &mut Node, target: &str, id: &str, axis: Axis, before: bool) -> bool {
+    match n {
+        Node::Leaf { id: own, chat } if own == target => {
+            let old = Node::Leaf {
+                id: own.clone(),
+                chat: chat.clone(),
+            };
+            let fresh = Node::Leaf {
+                id: id.into(),
+                chat: None,
+            };
+            let children = if before {
+                vec![(fresh, 0.5), (old, 0.5)]
+            } else {
+                vec![(old, 0.5), (fresh, 0.5)]
+            };
+            *n = Node::Split { axis, children };
+            true
+        }
+        Node::Split { children, .. } => children
+            .iter_mut()
+            .any(|(child, _)| insert_split(child, target, id, axis, before)),
+        _ => false,
+    }
+}
+fn remove_leaf(n: &mut Node, id: &str) -> bool {
+    if let Node::Split { children, .. } = n {
+        let found = children
+            .iter()
+            .position(|(c, _)| matches!(c,Node::Leaf{id:leaf,..} if leaf==id));
+        if let Some(i) = found {
+            children.remove(i);
+            let total: f64 = children.iter().map(|(_, s)| *s).sum();
+            if total > 0.0 {
+                for (_, s) in children.iter_mut() {
+                    *s /= total;
+                }
+            }
+            return true;
+        }
+        for (c, _) in children.iter_mut() {
+            if remove_leaf(c, id) {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn normalize(n: &mut Node) {
+    if let Node::Split { children, .. } = n {
+        for (c, _) in children.iter_mut() {
+            normalize(c)
+        }
+        if children.len() == 1 {
+            *n = children.remove(0).0;
+        }
+    }
+}
+fn leaf_count(n: &Node) -> usize {
+    match n {
+        Node::Leaf { .. } => 1,
+        Node::Split { children, .. } => children.iter().map(|(c, _)| leaf_count(c)).sum(),
+    }
+}
+fn contains(n: &Node, id: &str) -> bool {
+    match n {
+        Node::Leaf { id: own, .. } => own == id,
+        Node::Split { children, .. } => children.iter().any(|(c, _)| contains(c, id)),
+    }
+}
+fn first_id(n: &Node) -> Option<String> {
+    match n {
+        Node::Leaf { id, .. } => Some(id.clone()),
+        Node::Split { children, .. } => children.first().and_then(|(c, _)| first_id(c)),
+    }
+}
+fn collect_ids(n: &Node, v: &mut Vec<String>) {
+    match n {
+        Node::Leaf { id, .. } => v.push(id.clone()),
+        Node::Split { children, .. } => {
+            for (c, _) in children {
+                collect_ids(c, v)
+            }
+        }
+    }
+}
+fn collect_rects(n: &Node, r: Rect, v: &mut Vec<(String, Rect)>) {
+    match n {
+        Node::Leaf { id, .. } => v.push((id.clone(), r)),
+        Node::Split { axis, children } => {
+            let total: f64 = children.iter().map(|(_, s)| *s).sum();
+            let mut pos = 0.0;
+            for (c, s) in children {
+                let share = if total > 0.0 {
+                    *s / total
+                } else {
+                    1.0 / children.len() as f64
+                };
+                let next = match axis {
+                    Axis::Row => Rect {
+                        x: r.x + r.width * pos,
+                        y: r.y,
+                        width: r.width * share,
+                        height: r.height,
+                    },
+                    Axis::Column => Rect {
+                        x: r.x,
+                        y: r.y + r.height * pos,
+                        width: r.width,
+                        height: r.height * share,
+                    },
+                };
+                collect_rects(c, next, v);
+                pos += share;
+            }
+        }
+    }
+}
+fn equalize_node(n: &mut Node) {
+    if let Node::Split { children, .. } = n {
+        let share = 1.0 / children.len() as f64;
+        for (c, s) in children {
+            *s = share;
+            equalize_node(c);
+        }
+    }
+}
+fn set_chat_node(n: &mut Node, id: &str, chat: Option<PaneChat>) {
+    match n {
+        Node::Leaf {
+            id: own,
+            chat: current,
+        } if own == id => *current = chat,
+        Node::Split { children, .. } => {
+            for (c, _) in children {
+                set_chat_node(c, id, chat.clone())
+            }
+        }
+        _ => {}
+    }
+}
+fn collect_payloads(n: &Node, v: &mut Vec<(String, Option<PaneChat>)>) {
+    match n {
+        Node::Leaf { id, chat } => v.push((id.clone(), chat.clone())),
+        Node::Split { children, .. } => {
+            for (c, _) in children {
+                collect_payloads(c, v)
+            }
+        }
+    }
+}
+fn swap_leaf(n: &mut Node, a: &str, b: &str) {
+    let mut payloads = Vec::new();
+    collect_payloads(n, &mut payloads);
+    let x = payloads.iter().find(|(id, _)| id == a).cloned();
+    let y = payloads.iter().find(|(id, _)| id == b).cloned();
+    if let (Some(x), Some(y)) = (x, y) {
+        let mut temporary = "__swap__".to_owned();
+        while contains(n, &temporary) {
+            temporary.push('_');
+        }
+        replace_payload(n, a, (temporary.clone(), None));
+        replace_payload(n, b, x);
+        replace_payload(n, &temporary, y);
+    }
+}
+fn replace_payload(n: &mut Node, id: &str, payload: (String, Option<PaneChat>)) {
+    match n {
+        Node::Leaf { id: own, chat } if own == id => {
+            *own = payload.0;
+            *chat = payload.1
+        }
+        Node::Split { children, .. } => {
+            for (c, _) in children {
+                if contains(c, id) {
+                    replace_payload(c, id, payload);
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+fn resize_node(n: &mut Node, id: &str, axis: Axis, delta: f64) {
+    if let Node::Split {
+        axis: own,
+        children,
+    } = n
+    {
+        if *own == axis {
+            if let Some(i) = children.iter().position(|(c, _)| contains(c, id)) {
+                let neighbor = if delta >= 0.0 {
+                    if i + 1 < children.len() {
+                        Some(i + 1)
+                    } else {
+                        i.checked_sub(1)
+                    }
+                } else {
+                    i.checked_sub(1).or_else(|| {
+                        if i + 1 < children.len() {
+                            Some(i + 1)
+                        } else {
+                            None
+                        }
+                    })
+                };
+                if let Some(j) = neighbor {
+                    let total = children[i].1 + children[j].1;
+                    if total < 0.2 {
+                        return;
+                    }
+                    let (mine, theirs) = if j > i {
+                        let (l, r) = children.split_at_mut(j);
+                        (&mut l[i].1, &mut r[0].1)
+                    } else {
+                        let (l, r) = children.split_at_mut(i);
+                        (&mut r[0].1, &mut l[j].1)
+                    };
+                    let proposed = (*mine + delta).clamp(0.1, total - 0.1);
+                    *mine = proposed;
+                    *theirs = total - proposed;
+                    return;
+                }
+            }
+        }
+        for (c, _) in children {
+            resize_node(c, id, axis, delta)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn two() -> Layout {
+        let (l, _) = Layout::blank().split("", Direction::Right);
+        let l = if l.panes().len() == 1 {
+            let id = l.focused.clone();
+            l.split(&id, Direction::Right).0
+        } else {
+            l
+        };
+        l
+    }
+    #[test]
+    fn split_creates_blank_and_focuses_it() {
+        let l = Layout::blank();
+        let old = l.focused.clone();
+        let (n, id) = l.split(&old, Direction::Right);
+        assert_eq!(n.focused, id);
+        assert_eq!(n.panes().len(), 2);
+        assert_eq!(n.rects()[0].1.width, 0.5);
+    }
+    #[test]
+    fn close_neighbor_inherits_room_and_last_closes_to_blank() {
+        let l = Layout::blank();
+        let (n, id) = l.split(&l.focused, Direction::Right);
+        assert_eq!(n.close(&id).panes().len(), 1);
+        let blank = Layout::blank();
+        assert_ne!(blank.close(&blank.focused).focused, blank.focused);
+    }
+    #[test]
+    fn focus_cycle_resize_equalize_swap_json_round_trip() {
+        let l = Layout::blank();
+        let (n, id) = l.split(&l.focused, Direction::Right);
+        assert_eq!(n.focus_toward(Direction::Right).focused, id);
+        assert_eq!(n.focus_toward(Direction::Left).focused, n.panes()[0]);
+        let r = n.resize(&n.panes()[0], Direction::Right, 0.5);
+        assert!(r.rects()[0].1.width >= 0.1);
+        assert_eq!(r.equalize().rects()[0].1.width, 0.5);
+        assert_eq!(n.cycle(-1).focused, n.panes()[0]);
+        let swapped = n.swap_with_next().unwrap();
+        assert_eq!(swapped.panes(), vec![id, n.panes()[0].clone()]);
+        assert_eq!(Layout::from_json(&n.to_json()).panes(), n.panes());
+        assert_eq!(Layout::from_json("junk").panes().len(), 1);
+    }
+}
