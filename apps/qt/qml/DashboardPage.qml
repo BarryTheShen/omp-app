@@ -476,37 +476,37 @@ Popup {
             }
         }
     }
-}
 
-component SectionTitle: ColumnLayout {
-    property string title
-    property string hint
-    Layout.fillWidth: true
-    Layout.topMargin: 10
-    Layout.leftMargin: 16
-    Layout.rightMargin: 16
-    spacing: 2
-    Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.Medium }
-    Label { Layout.fillWidth: true; text: parent.hint; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-    Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; implicitHeight: 1; color: Theme.l2 }
-}
-
-component DashboardTile: Rectangle {
-    property string title
-    property string value
-    property string note
-    Layout.fillWidth: true
-    implicitHeight: tileColumn.implicitHeight + 20
-    radius: Theme.radius(8)
-    color: Theme.panel
-    border.color: Theme.l2
-    ColumnLayout {
-        id: tileColumn
-        anchors.fill: parent
-        anchors.margins: 10
+    component SectionTitle: ColumnLayout {
+        property string title
+        property string hint
+        Layout.fillWidth: true
+        Layout.topMargin: 10
+        Layout.leftMargin: 16
+        Layout.rightMargin: 16
         spacing: 2
-        Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
-        Label { text: parent.parent.value; color: Theme.t1; font.pixelSize: Theme.px(20); font.weight: Font.Medium }
-        Label { visible: parent.parent.note !== ""; text: parent.parent.note; color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight }
+        Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.Medium }
+        Label { Layout.fillWidth: true; text: parent.hint; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; implicitHeight: 1; color: Theme.l2 }
+    }
+
+    component DashboardTile: Rectangle {
+        property string title
+        property string value
+        property string note
+        Layout.fillWidth: true
+        implicitHeight: tileColumn.implicitHeight + 20
+        radius: Theme.radius(8)
+        color: Theme.panel
+        border.color: Theme.l2
+        ColumnLayout {
+            id: tileColumn
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 2
+            Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
+            Label { text: parent.parent.value; color: Theme.t1; font.pixelSize: Theme.px(20); font.weight: Font.Medium }
+            Label { visible: parent.parent.note !== ""; text: parent.parent.note; color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight }
+        }
     }
 }
