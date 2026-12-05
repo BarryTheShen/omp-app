@@ -1081,6 +1081,18 @@ dbus-run-session -- bash -c '
   shot 48b-add-secret
   xdotool key Escape
   sleep 1
+  # The folder menu (#22): the folder at the top of the sidebar opens Folders with chats; its last row opens the
+  # Open a folder dialog; Escape closes each.
+  xdotool mousemove 110 22 click 1
+  sleep 2
+  shot 48c-folder-menu
+  xdotool key Up Return
+  sleep 1
+  shot 48d-open-folder
+  xdotool key Escape
+  sleep 1
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1
