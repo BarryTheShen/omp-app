@@ -416,7 +416,7 @@ ApplicationWindow {
                     run: () => session.sendAppLog() })
         for (const [name, title] of [["usage", "Usage"], ["agents", "Agents"], ["progress", "Progress"], ["jobs", "Jobs"],
                                      ["workbench", "Workbench"], ["questions", "Questions"], ["files", "Files"], ["ports", "Ports"],
-                                     ["access", "Agent access"]])
+                                     ["browser", "Browser"], ["access", "Agent access"]])
             rows.push({ key: "panel:" + name, group: "Commands", label: "Side panel: " + title, run: () => root.panel = name })
         // omp's commands, found by typing; each goes into the box.
         const commands = parsed(session.commands) || []
@@ -1079,7 +1079,8 @@ ApplicationWindow {
                 anchors.margins: 1
                 currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
                             : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
-                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
+                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9
+                            : root.panel === "browser" ? 10 : 0
                 Workbench {
                     id: workbench
                     objectName: "workbench-panel"
@@ -1143,6 +1144,9 @@ ApplicationWindow {
                     shown: root.panel === "files"
                     onMention: (text) => chatView.insertText(text)
                 }
+                BrowserPanel {
+                    session: root.appSession
+                }
             }
             // One viewer for the open file (`session.viewedFile`), so its unsaved edits stay one: in the Files panel's
             // preview while Files shows, else in the side panel's place for it.
@@ -1174,7 +1178,7 @@ ApplicationWindow {
                     { name: "agents", title: "Agents", icon: "bot" },
                     { name: "progress", title: "Progress", icon: "list-checks" },
                     { name: "jobs", title: "Jobs", icon: "layers" },
-                ]
+                    { name: "browser", title: "Browser", icon: "globe" },
                 delegate: RailButton {
                     required property var modelData
                     panelName: modelData.name
@@ -1242,6 +1246,13 @@ ApplicationWindow {
                 panelName: "ports"
                 title: "Ports"
                 iconName: "network"
+                shown: root.panel
+                onToggle: (name) => root.togglePanel(name)
+            }
+            RailButton {
+                panelName: "browser"
+                title: "Browser"
+                iconName: "globe"
                 shown: root.panel
                 onToggle: (name) => root.togglePanel(name)
             }

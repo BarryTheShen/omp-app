@@ -177,9 +177,10 @@ pub mod qobject {
         #[qproperty(QString, found_files, cxx_name = "foundFiles")]
         // Folder menu: the server's home when known, the fallback notice, and the open chat's own folder.
         #[qproperty(QString, server_home, cxx_name = "serverHome")]
-        #[qproperty(QString, folder_notice, cxx_name = "folderNotice")]
-        #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
+        /// A watched browser page as a JPEG data URL, empty when no page is watched.
+        #[qproperty(QString, browser_frame, cxx_name = "browserFrame")]
         type Session = super::SessionRust;
+
 
         /// Makes the reconnect loop try at once, instead of waiting out its backoff.
         #[qinvokable]
@@ -1100,6 +1101,22 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chooseFolder"]
         fn choose_folder(self: Pin<&mut Session>, folder: &QString);
+        // Browser panel subscriptions, paused while the panel or its shown page is hidden.
+        #[qinvokable]
+        #[cxx_name = "browserPanelVisible"]
+        fn browser_panel_visible(self: Pin<&mut Session>, shown: bool);
+
+        #[qinvokable]
+        #[cxx_name = "watchBrowserTab"]
+        fn watch_browser_tab(self: Pin<&mut Session>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "unwatchBrowserTab"]
+        fn unwatch_browser_tab(self: Pin<&mut Session>);
+
+        #[qsignal]
+        #[cxx_name = "browserChanged"]
+        fn browser_changed(self: Pin<&mut Session>);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -1400,10 +1417,11 @@ pub struct SessionRust {
     shares_said: QString,
     config: QString,
     config_said: QString,
-    // Folder menu.
-    server_home: QString,
-    folder_notice: QString,
-    chat_folder: QString,
+    // Browser panel stream state.
+    browser_frame: QString,
+    browser_changed_generation: Arc<AtomicU64>,
+    browser_frame_generation: Arc<AtomicU64>,
+    browser_tab: Mutex<Option<String>>,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -4556,6 +4574,64 @@ impl qobject::Session {
             self.as_mut().set_chat_list(QString::from("[]"));
             self.as_mut().set_chats(QString::default());
         }
+    }
+    // Browser panel: follow status while visible, and only the selected tab's live frame.
+    pub fn browser_panel_visible(self: Pin<&mut Self>, shown: bool) {
+        let generation = Arc::clone(&self.rust().browser_changed_generation);
+        let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let Some(connection) = self.rust().shared.connection() else { return };
+        if !shown {
+            connection.unsubscribe("A0.browser/changed");
+            return;
+        }
+        let Ok(mut events) = connection.subscribe("A0.browser/changed", None) else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            while events.recv().await.is_some() {
+                if generation.load(Ordering::SeqCst) != mine { break; }
+                let _ = qt.queue(|mut session: Pin<&mut qobject::Session>| session.as_mut().browser_changed());
+            }
+        });
+    }
+
+    pub fn watch_browser_tab(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        if id.is_empty() { return; }
+        let Some(connection) = self.rust().shared.connection() else { return };
+        let previous = self.rust().browser_tab.lock().unwrap().replace(id.clone());
+        if previous.as_deref() == Some(id.as_str()) { return; }
+        let generation = Arc::clone(&self.rust().browser_frame_generation);
+        let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let stream = format!("A0.browser/frame/{id}");
+        if let Some(previous) = previous {
+            connection.unsubscribe(&format!("A0.browser/frame/{previous}"));
+        }
+        let _ = self.set_browser_frame(QString::default());
+        let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            while let Some(event) = events.recv().await {
+                if generation.load(Ordering::SeqCst) != mine { break; }
+                let Some(encoded) = event.payload["data"].as_str().map(str::to_owned) else { continue };
+                let source = format!("data:image/jpeg;base64,{encoded}");
+                let current = Arc::clone(&generation);
+                let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                    if current.load(Ordering::SeqCst) == mine {
+                        session.as_mut().set_browser_frame(QString::from(source.as_str()));
+                    }
+                });
+            }
+        });
+    }
+
+    pub fn unwatch_browser_tab(self: Pin<&mut Self>) {
+        self.rust().browser_frame_generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(previous) = self.rust().browser_tab.lock().unwrap().take() {
+            if let Some(connection) = self.rust().shared.connection() {
+                connection.unsubscribe(&format!("A0.browser/frame/{previous}"));
+            }
+        }
+        self.set_browser_frame(QString::default());
     }
 }
 

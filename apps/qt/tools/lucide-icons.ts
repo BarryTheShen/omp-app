@@ -36,6 +36,7 @@ export const ICONS = [
   "folder",
   "folder-open",
   "folder-tree",
+  "globe",
   "gauge",
   "hammer",
   "key-round",
