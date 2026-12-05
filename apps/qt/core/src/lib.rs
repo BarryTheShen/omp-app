@@ -5,6 +5,7 @@
 //! app's own code by fixtures it writes.
 
 pub mod access;
+pub mod applog;
 pub mod asks;
 pub mod attention;
 pub mod backoff;

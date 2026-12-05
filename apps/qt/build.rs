@@ -131,12 +131,14 @@ fn main() {
         "qml/icons/tag.svg",
         "qml/icons/x.svg",
     ])
-    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
     // Links in Markdown text in the theme's accent (`src/palette.rs`).
     .cpp_file("cpp/palette.cpp")
+    // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).
+    .cpp_file("cpp/applog.cpp")
     .build();
 }

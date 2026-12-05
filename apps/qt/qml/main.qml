@@ -171,6 +171,11 @@ ApplicationWindow {
     property bool waitedBefore: false
     Connections {
         target: session
+        // Where the server kept the app's log, said where the person reads the chat's notes.
+        function onAppLogSent(fileName, problem) {
+            chatView.say(problem !== "" ? "The app's log was not sent: " + problem
+                                        : "Sent the app's log: the server keeps it as " + fileName + ".")
+        }
         function onAsksChanged() {
             let waiting = false
             try {
@@ -202,11 +207,6 @@ ApplicationWindow {
         zoom = level
         session.keepZoom(level)
     }
-    function applyZoom() {
-        const overlay = Overlay.overlay
-        if (!overlay || !overlay.parent) return
-        const width = root.width / root.zoom
-        const height = root.height / root.zoom
     // The chat list's width and the side panel's (the file viewer's apart), dragged at their edges (`Edge.qml`) and kept
     // for the next start; the layout's own until one is dragged, and again after a double click.
     readonly property real listOwn: 244
@@ -222,6 +222,11 @@ ApplicationWindow {
     /** The least room the chat keeps beside the list and the panel (the web's 360), and the rail's width. */
     readonly property real chatLeast: 360
     readonly property real railWidth: 40
+    function applyZoom() {
+        const overlay = Overlay.overlay
+        if (!overlay || !overlay.parent) return
+        const width = root.width / root.zoom
+        const height = root.height / root.zoom
         overlay.parent.transformOrigin = Item.TopLeft
         overlay.parent.scale = root.zoom
         root.contentItem.width = width
@@ -340,6 +345,8 @@ ApplicationWindow {
                     keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
         rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
                     run: () => Windows.make() })
+        rows.push({ key: "app:sendLog", group: "Commands", label: "Send the app's log to the server", keys: "",
+                    run: () => session.sendAppLog() })
         for (const [name, title] of [["usage", "Usage"], ["agents", "Agents"], ["progress", "Progress"], ["jobs", "Jobs"],
                                      ["workbench", "Workbench"], ["questions", "Questions"], ["files", "Files"], ["ports", "Ports"],
                                      ["access", "Agent access"]])
@@ -557,6 +564,7 @@ ApplicationWindow {
 
     // —— Chat list and chat ——
     RowLayout {
+        id: columns
         anchors.fill: parent
         visible: root.paired
         spacing: 0
@@ -564,17 +572,9 @@ ApplicationWindow {
         Rectangle {
             id: sidebar
             visible: root.listShown
-        id: columns
             Layout.fillHeight: true
             Layout.preferredWidth: root.listWidth
             color: Theme.page
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 4
-
-                Label {
             Edge {
                 anchors.right: parent.right
                 anchors.rightMargin: -4
@@ -593,6 +593,13 @@ ApplicationWindow {
                     session.keepWidth("list", 0)
                 }
             }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 4
+
+                Label {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.topMargin: 4
@@ -914,6 +921,11 @@ ApplicationWindow {
                                     session.updateApp()
                                 }
                             }
+                            // The app's own log, kept by the server beside its log (where problems are read).
+                            AppMenuItem {
+                                text: "Send the app's log"
+                                onTriggered: session.sendAppLog()
+                            }
                             AppMenuItem {
                                 text: "Forget this server"
                                 onTriggered: session.forget()
@@ -942,6 +954,8 @@ ApplicationWindow {
 
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
         Rectangle {
+            id: sidePanel
+            readonly property string column: root.panel === "file" ? "file" : "panel"
             Layout.fillHeight: true
             Layout.preferredWidth: root.panel === "file" ? root.fileWidth : root.panelWidth
             Layout.topMargin: 8
@@ -950,20 +964,6 @@ ApplicationWindow {
             radius: Theme.radius(10)
             color: Theme.panel
             border.color: Theme.l2
-            StackLayout {
-                anchors.fill: parent
-                anchors.margins: 1
-                currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
-            id: sidePanel
-            readonly property string column: root.panel === "file" ? "file" : "panel"
-                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
-                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
-                Workbench {
-                    id: workbench
-                    session: root.appSession
-                    folder: root.chatFolder
-                    onSaid: (text) => chatView.say(text)
-                }
             Edge {
                 anchors.left: parent.left
                 anchors.leftMargin: -6
@@ -986,6 +986,18 @@ ApplicationWindow {
                     session.keepWidth(sidePanel.column, 0)
                 }
             }
+            StackLayout {
+                anchors.fill: parent
+                anchors.margins: 1
+                currentIndex: root.panel === "access" ? 1 : root.panel === "file" ? 2 : root.panel === "agents" ? 3
+                            : root.panel === "progress" ? 4 : root.panel === "jobs" ? 5 : root.panel === "usage" ? 6
+                            : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
+                Workbench {
+                    id: workbench
+                    session: root.appSession
+                    folder: root.chatFolder
+                    onSaid: (text) => chatView.say(text)
+                }
                 AccessPanel {
                     session: root.appSession
                     chats: root.chats

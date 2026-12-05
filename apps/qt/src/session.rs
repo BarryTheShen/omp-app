@@ -284,6 +284,11 @@ pub mod qobject {
         #[cxx_name = "downloadGot"]
         fn download_got(self: Pin<&mut Session>, id: i32, got: f64, total: f64);
 
+        /// The app's log reached the server, which keeps it as `file_name` beside its own log; or `problem` says why not.
+        #[qsignal]
+        #[cxx_name = "appLogSent"]
+        fn app_log_sent(self: Pin<&mut Session>, file_name: QString, problem: QString);
+
         /// The box belongs to another chat now (the person opened one, or a new chat): it empties, and the chat's kept
         /// text comes as `draftLoaded`.
         #[qsignal]
@@ -612,6 +617,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "keepWidth"]
         fn keep_width(self: &Session, column: &QString, px: f64);
+
+        /// Sends the end of the app's own log to the server, which keeps it beside its log (`A0.app.reportClientLog`);
+        /// it ends as `appLogSent`.
+        #[qinvokable]
+        #[cxx_name = "sendAppLog"]
+        fn send_app_log(self: Pin<&mut Session>);
 
         /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
         /// `tools/settings.test.ts` holds it to): `{omp, tabs, settings}`.
@@ -1525,6 +1536,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
         match read_chats(&connection).await {
             Ok((folder, list)) => {
                 *shared.folder.lock().unwrap() = folder.clone();
@@ -3065,6 +3077,29 @@ impl qobject::Session {
         }
     }
 
+    pub fn send_app_log(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        let said = move |file: String, problem: String| {
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.app_log_sent(QString::from(file.as_str()), QString::from(problem.as_str()))
+            });
+        };
+        let Some(connection) = self.rust().shared.connection() else {
+            said(String::new(), "The app is not connected to its server.".to_owned());
+            return;
+        };
+        runtime().spawn(async move {
+            let text = omp_core::kept::state_file(omp_core::applog::FILE)
+                .map(|path| omp_core::applog::tail(&path, omp_core::applog::SEND_CHARS))
+                .unwrap_or_default();
+            let asked = json!({ "client": "omp-desktop", "version": VERSION, "text": text });
+            match connection.call("A0.app", "reportClientLog", asked).await {
+                Ok(saved) => said(saved["fileName"].as_str().unwrap_or_default().to_owned(), String::new()),
+                Err(failure) => said(String::new(), failure.to_string()),
+            }
+        });
+    }
+
     /// Runs a change on the files port and says how it ended (`filesActed`): `work` answers the detail, or the failure.
     fn files_act<F, Fut>(self: Pin<&mut Self>, action: &'static str, folder: String, path: String, work: F)
     where
@@ -4143,6 +4178,39 @@ async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
         tokio::time::sleep(LOOK_EVERY).await;
         if generation.load(Ordering::SeqCst) != mine {
             return;
+        }
+    }
+}
+
+/// How often the app's log is read for new errors while the app is connected.
+const ERRORS_EVERY: Duration = Duration::from_secs(5);
+/// At most this many errors a run go to the server (which writes at most 30 a minute itself).
+const ERRORS_TOLD: usize = 20;
+
+/// The QML and JavaScript errors this run adds to the app's own log (`omp_core::applog::errors`), each told once to the
+/// server's log (`A0.app.reportClientError`), so a problem shows there without anyone sending anything.
+async fn tell_errors(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) else { return };
+    loop {
+        tokio::time::sleep(ERRORS_EVERY).await;
+        if generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let (lines, next) = omp_core::applog::read_from(&path, crate::applog::READ_TO.load(Ordering::SeqCst));
+        crate::applog::READ_TO.store(next, Ordering::SeqCst);
+        for error in omp_core::applog::errors(&lines) {
+            let fresh = {
+                let mut told = crate::applog::TOLD.lock().unwrap();
+                told.len() < ERRORS_TOLD && told.insert(error.clone())
+            };
+            if !fresh {
+                continue;
+            }
+            let message: String = error.chars().take(2000).collect();
+            let report = json!({ "kind": "console", "message": message, "page": format!("omp-desktop {VERSION}") });
+            if connection.call("A0.app", "reportClientError", report).await.is_err() {
+                return;
+            }
         }
     }
 }

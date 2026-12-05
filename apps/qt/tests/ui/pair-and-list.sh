@@ -850,6 +850,18 @@ dbus-run-session -- bash -c '
   shot 42d-palette-chats-models
   xdotool key Escape
   sleep 1
+  # The log of the app (113): every Qt message lands in app.log too; a QML error line added to it reaches the log of
+  # the server within seconds by itself; the palette row Send the app log hands the log to the server, which names the file.
+  echo "app.log lines: $(wc -l < "$HOME/.local/state/omp-desktop/app.log" 2>/dev/null)"
+  echo "$(date +%Y-%m-%dT%H:%M:%S.000) warning [qml] qrc:/scenario/Probe.qml:1:1: scenario probe error 113" >> "$HOME/.local/state/omp-desktop/app.log"
+  sleep 7
+  xdotool key ctrl+k
+  sleep 1
+  xdotool type --delay 20 "send the app"
+  sleep 1
+  xdotool key Return
+  sleep 3
+  shot 42e-app-log-sent
   # The keys sheet (Ctrl+/): every key this app has, by group; Esc closes it.
   xdotool key ctrl+slash
   sleep 1

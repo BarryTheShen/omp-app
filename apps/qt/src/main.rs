@@ -5,6 +5,7 @@
 //! running, which brings its window forward, and ends. Quitting the app leaves this computer's server running.
 
 mod access_hub;
+mod applog;
 mod clipboard;
 mod palette;
 mod runtime;
@@ -29,6 +30,8 @@ fn main() {
             Err(_) => session::keep_launch(None, link),
         }
     }
+    // Qt's messages go to the app's own log as well, from before the window loads (`applog.rs`).
+    applog::install();
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {

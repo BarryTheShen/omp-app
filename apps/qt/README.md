@@ -115,6 +115,11 @@ The version given is the package's; the app compares it with a newer release's t
   `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The settings list is
   `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
+- **The app's log:** every message of Qt and QML goes to `~/.local/state/omp-desktop/app.log` as well as stderr
+  (`cpp/applog.cpp`, set first thing in `main`; the file before it kept as `app.log.1` from 1 MiB). Each new QML or
+  JavaScript error goes to the server's log within seconds, once a run (`reportClientError`), and **Send the app's
+  log** (the server's ⋯ menu, or the palette) hands the log's end to the server, which keeps it beside its own log
+  (`reportClientLog`) and says the file's name.
 
 ## Checks
 

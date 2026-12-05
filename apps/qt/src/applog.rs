@@ -1,0 +1,31 @@
+//! The app's own log (`cpp/applog.cpp`): every message Qt and QML give, QML's errors among them, kept in
+//! `app.log` in the app's state folder (`omp_core::applog`) besides stderr. Set first thing in `main`, so nothing said
+//! before it is lost. The session tells the server about this run's errors (`tell_errors` in `session.rs`) and sends the
+//! log's end when asked (`sendAppLog`).
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+#[cxx_qt::bridge]
+pub mod ffi {
+    unsafe extern "C++" {
+        include!("applog.h");
+
+        /// Sends Qt's messages to the file at `path` too (made with its folder when missing), one line each.
+        fn install_app_log(path: &str);
+    }
+}
+
+/// How far into the log this run's errors have been read: from where the log ended as the app started.
+pub static READ_TO: AtomicU64 = AtomicU64::new(0);
+/// The errors this run told the server, each once.
+pub static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Keeps the app's log in its state folder; nothing when there is no home to keep it in.
+pub fn install() {
+    if let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) {
+        READ_TO.store(std::fs::metadata(&path).map_or(0, |meta| meta.len()), Ordering::SeqCst);
+        ffi::install_app_log(&path.to_string_lossy());
+    }
+}
