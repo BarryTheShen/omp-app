@@ -322,7 +322,7 @@ ApplicationWindow {
         }
     }
     // Workspaces (#14 P5): new, close, reopen, next and previous, as the web's.
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: session.newWorkspace() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: { console.log("omp-desktop: new workspace"); session.newWorkspace() } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {
         const open = JSON.parse(session.workspaces || "[]").find((each) => each.active)
         if (open) session.closeWorkspace(open.id)

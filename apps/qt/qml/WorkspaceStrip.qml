@@ -15,6 +15,7 @@ RowLayout {
         try { return JSON.parse(appSession.workspaces || "[]") } catch (error) { return [] }
     }
     readonly property int count: tabs.length
+    onCountChanged: console.log("omp-desktop: workspaces " + count)
     spacing: 4
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Workspaces"
