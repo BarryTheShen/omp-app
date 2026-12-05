@@ -310,6 +310,7 @@ ScrollView {
                 onClicked: panel.session.relayCarry("")
             }
             Label {
+                Layout.fillWidth: true
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying === "on"
                 text: "This desktop app carries your browser to the app: open the browser with omp's relay extension on this computer."
                 color: Theme.t2
@@ -317,6 +318,7 @@ ScrollView {
                 wrapMode: Text.WordWrap
             }
             Label {
+                Layout.fillWidth: true
                 visible: panel.session.relayProblem !== "" && !panel.isAppComputer()
                 text: panel.session.relayProblem
                 color: Theme.bad

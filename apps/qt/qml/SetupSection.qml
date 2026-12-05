@@ -52,7 +52,9 @@ ColumnLayout {
         PanelButton { text: "Set up"; onClicked: setupSection.setupRequested() }
     }
     Connections {
-        target: setupSection.setupDialog
+        // The dialog comes from the sheet once it is built: no target until then.
+        target: setupSection.setupDialog || null
+        ignoreUnknownSignals: true
         function onSavedChanged() { setupSection.refreshRecord() }
     }
 }

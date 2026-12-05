@@ -1567,7 +1567,7 @@ fn relay_choice_file() -> Option<PathBuf> {
 }
 
 async fn carry_relay(qt: Qt, server: String, code: Option<String>, remember: bool) {
-    let result = omp_core::relay_carrier::start(&server, code.as_deref(), &device_name()).await;
+    let result = omp_core::relay_carrier::start(&server, code.as_deref(), &relay_name()).await;
     match result {
         Ok(carrier) => {
             if remember {
@@ -1804,6 +1804,12 @@ fn me() -> ClientInfo {
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+/// The name the browser relay pairs under, as `omp-app relay` names it: "Browser relay on <hostname>" (60 at most).
+fn relay_name() -> String {
+    let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    format!("Browser relay on {}", host.trim()).chars().take(60).collect()
 }
 
 /// The name the server lists this computer under: "omp desktop on <hostname>".
