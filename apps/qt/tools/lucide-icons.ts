@@ -10,6 +10,7 @@ export const ICONS = [
   "arrow-left",
   "arrow-up",
   "at-sign",
+  "bell",
   "bot",
   "brain",
   "bug",
@@ -106,5 +107,7 @@ if (import.meta.main) {
   // build.rs lists them too: say which are missing there.
   const build = readFileSync(join(import.meta.dir, "../build.rs"), "utf8");
   const missing = FILES.filter((file) => !build.includes(`qml/icons/${file}.svg`));
-  console.log(`${FILES.length} icons written; not in build.rs: ${missing.length === 0 ? "none" : missing.join(", ")}`);
+  console.log(
+    `${FILES.length} icons written; not in build.rs: ${missing.length === 0 ? "none" : missing.join(", ")}`,
+  );
 }

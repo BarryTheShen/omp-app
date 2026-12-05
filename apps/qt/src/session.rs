@@ -138,6 +138,9 @@ pub mod qobject {
         #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
         /// This computer's agent access as the tray says it ("Agent access on · 1 h 42 min left"), empty while off.
         #[qproperty(QString, access_tray, cxx_name = "accessTray")]
+        /// The attention inbox (JSON rows `{threadId, sessionFile, title, state, reason, at}`, `omp_core::inbox`): the
+        /// chats waiting for you, then what runs settled with while you were elsewhere; empty before the first read.
+        #[qproperty(QString, inbox)]
         /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
         /// not be read.
         #[qproperty(QString, machines)]
@@ -901,6 +904,12 @@ pub mod qobject {
         #[cxx_name = "turnSettled"]
         fn turn_settled(self: Pin<&mut Session>, body: QString);
 
+        /// Another chat started waiting for you (`Waiting for you`) or ended its turn with what omp notifies
+        /// (`Complete`), titled with its name: the window raises it while in the background.
+        #[qsignal]
+        #[cxx_name = "chatNotice"]
+        fn chat_notice(self: Pin<&mut Session>, summary: QString, body: QString);
+
         /// Allows or denies a device that asked to pair.
         #[qinvokable]
         #[cxx_name = "answerPairing"]
@@ -909,6 +918,16 @@ pub mod qobject {
         /// Raises a desktop notification.
         #[qinvokable]
         fn notify(self: Pin<&mut Session>, summary: &QString, body: &QString);
+
+        /// The inbox's Clear: every settled row goes; the chats waiting for you stay.
+        #[qinvokable]
+        #[cxx_name = "clearInbox"]
+        fn clear_inbox(self: Pin<&mut Session>);
+
+        /// The window came to the front (the open chat is seen) or went to the background (its outcomes go to the inbox).
+        #[qinvokable]
+        #[cxx_name = "noteWindowActive"]
+        fn note_window_active(self: Pin<&mut Session>, active: bool);
 
         /// One event of this computer's agent (JSON, as its `watch` stream tells it; a session's output as `text`).
         #[qsignal]
@@ -1024,6 +1043,7 @@ use omp_core::instance;
 use omp_core::access;
 use omp_core::asks::{given_back, Asks};
 use omp_core::attention::{Attention, AttentionTracker};
+use omp_core::inbox::{self, Inbox, InboxChat, Running};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::chat::ChatState;
@@ -1174,6 +1194,11 @@ struct Shared {
     ungrouped: AtomicBool,
     /// Every device's look and its revision, as the server said last (`A1.appLookStore`).
     server_look: Mutex<(Value, Value)>,
+    /// The attention inbox, and the running chats as last read (none before the first read: nothing is notified then).
+    inbox: Mutex<Inbox>,
+    running: Mutex<Option<Vec<Running>>>,
+    /// The window is in front: the open chat's outcomes are seen, not put in the inbox.
+    window_active: AtomicBool,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1257,6 +1282,7 @@ pub struct SessionRust {
     pairing_requests: QString,
     pairing_problem: QString,
     access_tray: QString,
+    inbox: QString,
     machines: QString,
     machines_problem: QString,
     look: QString,
@@ -1849,6 +1875,9 @@ fn follow_chat(
                     btw_dirty |= btw.apply(&event.payload);
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
+                        if !shared.window_active.load(Ordering::SeqCst) {
+                            open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
+                        }
                         runtime().spawn(settled_notice(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), attention));
                     }
                     if models::changes_model(&event.payload) {
@@ -2280,6 +2309,7 @@ impl qobject::Session {
         follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
         self.as_mut().chat_switched();
         self.as_mut().switch_draft(Some(&id));
+        self.as_mut().inbox_seen();
     }
 
     pub fn reopen(self: Pin<&mut Self>) {
@@ -3978,6 +4008,36 @@ impl qobject::Session {
         });
     }
 
+    pub fn clear_inbox(mut self: Pin<&mut Self>) {
+        let shared = self.handles().0;
+        if shared.inbox.lock().unwrap().clear() {
+            let rows = shared.inbox.lock().unwrap().to_json().to_string();
+            self.as_mut().set_inbox(QString::from(rows.as_str()));
+        }
+    }
+
+    pub fn note_window_active(mut self: Pin<&mut Self>, active: bool) {
+        let shared = self.handles().0;
+        shared.window_active.store(active, Ordering::SeqCst);
+        if active {
+            self.as_mut().inbox_seen();
+        }
+    }
+
+    /// The open chat is seen: what it settled with leaves the inbox (a chat waiting for you stays until answered).
+    fn inbox_seen(mut self: Pin<&mut Self>) {
+        let shared = self.handles().0;
+        let Some(open) = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone()) else { return };
+        let rows = {
+            let mut inbox = shared.inbox.lock().unwrap();
+            if !inbox.seen(&open) {
+                return;
+            }
+            inbox.to_json().to_string()
+        };
+        self.as_mut().set_inbox(QString::from(rows.as_str()));
+    }
+
     pub fn access_call(self: Pin<&mut Self>, tag: &QString, op: &QString, args: &QString) {
         let (tag, op) = (tag.to_string(), op.to_string());
         let args: Value = serde_json::from_str(&args.to_string()).unwrap_or(Value::Null);
@@ -4548,8 +4608,9 @@ const PINS: &str = "A1.sessionPinStore";
 const RUNNING: &str = "A0.runningChats";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
-/// (each a failure of its own: an older server without one of them still gives the rest).
-async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) {
+/// (each a failure of its own: an older server without one of them still gives the rest). Gives the running chats as
+/// read, for the inbox.
+async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) -> Option<Value> {
     let sessions = connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })).await;
     let paused = connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })).await;
     let continuing = connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })).await;
@@ -4576,14 +4637,15 @@ async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) 
     if let Ok(pins) = pins {
         list.read_pins(&pins);
     }
-    if let Ok(running) = running {
-        list.read_running(&running);
+    if let Ok(running) = &running {
+        list.read_running(running);
     }
     if let Ok(marked) = marked {
         list.read_usage(&marked, &queued.unwrap_or(Value::Null));
     }
     drop(list);
     restatus(shared);
+    running.ok()
 }
 
 /// The open chat's continue time or usage pause changed (the list follows them): its window's status is drawn again.
@@ -4625,8 +4687,11 @@ async fn follow_chat_list(
     }
     let [mut files, mut turns, mut pauses, mut continues, mut usage, mut pins, mut running]: [_; 7] =
         receivers.try_into().unwrap_or_else(|_| unreachable!());
-    read_chat_list(&shared, &connection, &folder).await;
+    let running_now = read_chat_list(&shared, &connection, &folder).await;
     publish_chat_list(&qt, &shared, &generation, mine);
+    if let Some(listed) = &running_now {
+        take_running(&qt, &shared, &connection, listed);
+    }
     // The folder's chats are read again this long after the last change that asks for it.
     const SETTLE: Duration = Duration::from_millis(300);
     let mut reread: Option<tokio::time::Instant> = None;
@@ -4685,6 +4750,7 @@ async fn follow_chat_list(
                 if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
                     shared.list.lock().unwrap().read_running(&listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
+                    take_running(&qt, &shared, &connection, &listed);
                 }
             }
             () = settle => {
@@ -4719,6 +4785,82 @@ async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
         apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&event.payload))]);
     }
     connection.unsubscribe(&format!("{DEVICES_PORT}/changed"));
+}
+
+/// The inbox as QML draws it, sent to the window.
+fn publish_inbox(qt: &Qt, shared: &Shared) {
+    let rows = shared.inbox.lock().unwrap().to_json().to_string();
+    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_inbox(QString::from(rows.as_str())));
+}
+
+/// The running chats read again: who waits for you now (and no longer), and whose turn ended out of view, go to the
+/// inbox. A chat other than the open one that starts waiting, or whose turn ends while `completion.notify` is on for
+/// its folder, raises its notification (the window shows it only while in the background). The first read after the
+/// app starts tells the inbox who waits and notifies nothing.
+fn take_running(qt: &Qt, shared: &Arc<Shared>, connection: &Arc<Connection>, listed: &Value) {
+    let after = inbox::running_of(listed);
+    let open = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone());
+    let before = shared.running.lock().unwrap().replace(after.clone());
+    let first = before.is_none();
+    let changes = inbox::transitions(before.as_deref().unwrap_or(&[]), &after, open.as_deref());
+    let at = now();
+    let mut waiting_notices = Vec::new();
+    let mut changed = false;
+    {
+        let mut rows = shared.inbox.lock().unwrap();
+        for (chat, waiting) in &changes.waiting {
+            let was = before.as_deref().unwrap_or(&[]).iter().any(|known| known.chat.thread_id == chat.thread_id && known.state == "waiting");
+            changed |= rows.set_waiting(chat, *waiting, at);
+            if *waiting && !was && !first && open.as_deref() != Some(chat.thread_id.as_str()) {
+                waiting_notices.push(if chat.title.is_empty() { "A chat".to_owned() } else { chat.title.clone() });
+            }
+        }
+        if !first {
+            for chat in &changes.done {
+                rows.add(&chat.chat, &Attention::Done, at);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        publish_inbox(qt, shared);
+    }
+    for summary in waiting_notices {
+        let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            session.chat_notice(QString::from(summary.as_str()), QString::from("Waiting for you"))
+        });
+    }
+    if !first {
+        for chat in changes.done {
+            runtime().spawn(done_notice(qt.clone(), Arc::clone(connection), chat));
+        }
+    }
+}
+
+/// Another chat's turn ended: omp's `Complete` for it when `completion.notify` (on unless "off") is on in its folder.
+async fn done_notice(qt: Qt, connection: Arc<Connection>, chat: Running) {
+    let read = connection.call("A1.configStore", "read", json!({ "key": "completion.notify", "folder": chat.folder })).await;
+    let value = read.ok().filter(|entry| entry["secret"] == false).map(|entry| entry["value"].clone());
+    if value.as_ref().and_then(Value::as_str) == Some("off") {
+        return;
+    }
+    let summary = if chat.chat.title.is_empty() { "omp".to_owned() } else { chat.chat.title };
+    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+        session.chat_notice(QString::from(summary.as_str()), QString::from("Complete"))
+    });
+}
+
+/// The open chat's run settled while the window was in the background: its outcome goes to the inbox, named as the
+/// running chats name it (else as the chat list does), until the chat is seen.
+fn open_outcome(qt: &Qt, shared: &Shared, thread_id: &str, session_file: Option<&str>, attention: &Attention) {
+    let known = shared.running.lock().unwrap().as_ref().and_then(|chats| chats.iter().find(|chat| chat.chat.thread_id == thread_id).map(|chat| chat.chat.clone()));
+    let chat = known.unwrap_or_else(|| InboxChat {
+        thread_id: thread_id.to_owned(),
+        session_file: session_file.unwrap_or("").to_owned(),
+        title: shared.list.lock().unwrap().title(thread_id).unwrap_or("").to_owned(),
+    });
+    shared.inbox.lock().unwrap().add(&chat, attention, now());
+    publish_inbox(qt, shared);
 }
 
 /// A run of the open chat settled: omp's notification for it when its setting is on (`completion.notify`, on unless

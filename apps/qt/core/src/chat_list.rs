@@ -245,6 +245,11 @@ impl ChatList {
         self.saved.iter().find(|saved| saved.id == id).map(|saved| (saved.session_file.as_str(), saved.cwd.as_str()))
     }
 
+    /// The saved chat's title as the list shows it, for the inbox.
+    pub fn title(&self, id: &str) -> Option<&str> {
+        self.saved.iter().find(|saved| saved.id == id).map(|saved| saved.title.as_str())
+    }
+
     fn waiting(&self, id: &str) -> bool {
         self.on_server.iter().any(|chat| chat.id == id && chat.state == "waiting")
     }

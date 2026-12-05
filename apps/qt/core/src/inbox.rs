@@ -110,6 +110,8 @@ impl Inbox {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Running {
     pub chat: InboxChat,
+    /// The folder it runs in, whose settings say what is notified.
+    pub folder: String,
     pub state: String,
 }
 
@@ -126,6 +128,7 @@ pub fn running_of(listed: &Value) -> Vec<Running> {
                     session_file: chat["sessionFile"].as_str()?.to_owned(),
                     title: chat["title"].as_str().unwrap_or("").to_owned(),
                 },
+                folder: chat["folder"].as_str().unwrap_or("").to_owned(),
                 state: chat["state"].as_str().unwrap_or("").to_owned(),
             })
         })
@@ -138,7 +141,7 @@ pub struct Transitions {
     /// Each chat that waits now, or waited and no longer does (`false`).
     pub waiting: Vec<(InboxChat, bool)>,
     /// The chats that were working and stopped (idle, or their process gone): their turn is done.
-    pub done: Vec<InboxChat>,
+    pub done: Vec<Running>,
 }
 
 /// The changes from `before` to `after`. The open chat's own outcome comes from its events (`attention.rs`), so it is
@@ -159,7 +162,7 @@ pub fn transitions(before: &[Running], after: &[Running], open: Option<&str>) ->
         let stopped = matches!(now.as_deref(), None | Some("idle"));
         if chat.state == "working" && stopped && open != Some(chat.chat.thread_id.as_str()) {
             let latest = after.iter().find(|later| later.chat.thread_id == chat.chat.thread_id);
-            changes.done.push(latest.map_or_else(|| chat.chat.clone(), |later| later.chat.clone()));
+            changes.done.push(latest.unwrap_or(chat).clone());
         }
     }
     changes
@@ -240,7 +243,7 @@ mod tests {
     }
 
     fn running(id: &str, state: &str) -> Running {
-        Running { chat: chat(id, id), state: state.into() }
+        Running { chat: chat(id, id), folder: "/f".into(), state: state.into() }
     }
 
     #[test]
@@ -250,7 +253,8 @@ mod tests {
         let changes = transitions(&before, &after, Some("o"));
         assert_eq!(changes.waiting, vec![(chat("d", "d"), true), (chat("b", "b"), false)]);
         // a went idle, c's process ended; o is the open chat, whose outcome its events tell.
-        assert_eq!(changes.done, vec![chat("a", "a"), chat("c", "c")]);
+        let done: Vec<&str> = changes.done.iter().map(|chat| chat.chat.thread_id.as_str()).collect();
+        assert_eq!(done, ["a", "c"]);
         // Nothing changed: no rows, apart from those still waiting.
         let same = transitions(&after, &after, None);
         assert_eq!(same.waiting, vec![(chat("d", "d"), true)]);
@@ -265,6 +269,6 @@ mod tests {
         ]});
         let chats = running_of(&listed);
         assert_eq!(chats.len(), 1);
-        assert_eq!(chats[0].chat.title, "fix");
+        assert_eq!((chats[0].chat.title.as_str(), chats[0].folder.as_str()), ("fix", "/f"));
     }
 }

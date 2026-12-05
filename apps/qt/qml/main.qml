@@ -190,6 +190,10 @@ ApplicationWindow {
         function onTurnSettled(body) {
             if (!root.active) session.notify(root.openTitle === "" ? "omp" : root.openTitle, body)
         }
+        // Another chat waits for you or ended its turn (the inbox's new rows), notified as the web's window does.
+        function onChatNotice(summary, body) {
+            if (!root.active) session.notify(summary, body)
+        }
     }
     PairingPrompt {
         session: root.appSession
@@ -239,7 +243,12 @@ ApplicationWindow {
     onZoomChanged: applyZoom()
     onWidthChanged: Qt.callLater(applyZoom)
     onHeightChanged: Qt.callLater(applyZoom)
-    Component.onCompleted: Qt.callLater(applyZoom)
+    Component.onCompleted: {
+        Qt.callLater(applyZoom)
+        session.noteWindowActive(root.active)
+    }
+    // In front, the open chat is seen; behind, what it settles with goes to the inbox.
+    onActiveChanged: session.noteWindowActive(root.active)
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("zoomIn").hotkey)
         onActivated: root.zoomTo(Zoom.stepZoom(root.zoom, 1))
@@ -351,6 +360,9 @@ ApplicationWindow {
         rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
         rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
                     run: () => settingsSheet.open() })
+        if (root.paired)
+            rows.push({ key: "app:inbox", group: "Commands", label: "Inbox",
+                        detail: "Chats waiting for you, and turns that ended while you were elsewhere", run: () => inboxButton.show() })
         if (root.paired && session.chatId !== "")
             rows.push({ key: "app:modelHub", group: "Commands", label: KeyTable.binding("modelHub").label, keys: keycap("modelHub"),
                         run: () => modelsDialog.show(session.role === "" ? "default" : session.role) })
@@ -875,6 +887,11 @@ ApplicationWindow {
                         ToolTip.visible: statusHover.hovered
                         ToolTip.text: session.problem !== "" ? session.problem : session.server
                         HoverHandler { id: statusHover }
+                    }
+                    InboxButton {
+                        id: inboxButton
+                        appSession: root.appSession
+                        enabled: root.paired
                     }
                     ToolButton {
                         id: settingsButton
