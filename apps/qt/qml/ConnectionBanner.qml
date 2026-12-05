@@ -6,6 +6,7 @@ import "connection.mjs" as Connection
 Item {
     id: banner
     property string connectionState: ""
+    property bool windowActive: false
     property bool initialized: false
     property bool recovering: false
     property double disconnectedAt: -1
