@@ -1106,6 +1106,12 @@ dbus-run-session -- bash -c '
   shot 48d-open-folder
   xdotool key Escape
   sleep 1
+  # The Dashboard (#15): Ctrl+Shift+D opens it over the window; Escape closes it.
+  xdotool key ctrl+shift+d
+  sleep 4
+  shot 48e-dashboard
+  xdotool key Escape
+  sleep 1
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   xdotool mousemove 1180 312 click 1
