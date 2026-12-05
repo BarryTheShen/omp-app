@@ -243,18 +243,20 @@ export function refuseApp(blocked: readonly string[]): void {
 }
 
 /**
- * Tells the panel what is selected, a moment after it changes, until the page is left: run once in the bound tab after
- * each load. Firefox gives the function its extension's `browser` in the page's content-script world. On omp app's own
- * pages it watches nothing, and it looks again at each change, since the app may draw itself after this was installed.
- * A page script can select text by itself, and the selection goes with the person's messages: a change counts only when
- * it follows the person's own pointer or key, which a script cannot fake but can react to.
+ * Tells the panel what the person sees of the page, until the page is left: run once in the bound tab after each load.
+ * Firefox gives the function its extension's `browser` in the page's content-script world. It sends the text on screen
+ * (`visible`, at most `maxChars`, headed by how far down the page it is) at once and a moment after each scroll, resize
+ * or selection, and what is selected; math the page draws with KaTeX goes as its TeX source, as the page was written. On
+ * omp app's own pages it watches nothing, and it looks again at each change, since the app may draw itself after this was
+ * installed. A page script can select text by itself, and the selection goes with the person's messages: a selection
+ * counts only when it follows the person's own pointer or key, which a script cannot fake but can react to.
  */
-export function watchSelection(blocked: readonly string[]): void {
+export function watchView(blocked: readonly string[], maxChars: number): void {
   const appPage = (): boolean =>
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null;
   if (appPage()) return;
-  const flag = "__ompAppWatchesSelection";
+  const flag = "__ompAppWatchesView";
   const scope = window as unknown as Record<string, unknown>;
   if (scope[flag] === true) return;
   scope[flag] = true;
@@ -272,14 +274,111 @@ export function watchSelection(blocked: readonly string[]): void {
     },
     true,
   );
+
+  const SKIPPED = new Set([
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "TEMPLATE",
+    "SVG",
+    "CANVAS",
+    "VIDEO",
+    "AUDIO",
+  ]);
+  const onScreen = (rects: DOMRectList): boolean => {
+    for (const rect of Array.from(rects))
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight)
+        return true;
+    return false;
+  };
+  const blockOf = (node: Node): Element | null => {
+    let element = node.parentElement;
+    while (element !== null && element !== document.body) {
+      const display = getComputedStyle(element).display;
+      if (display !== "inline" && display !== "contents") return element;
+      element = element.parentElement;
+    }
+    return element;
+  };
+  /** The text on screen: whole text nodes that show in the window, a line between blocks, KaTeX as `$…$`. */
+  const visibleText = (): string => {
+    if (document.body === null) return "";
+    const parts: string[] = [];
+    let length = 0;
+    let lastBlock: Element | null = null;
+    const add = (piece: string, block: Element | null): void => {
+      if (lastBlock !== null && block !== lastBlock) parts.push("\n");
+      lastBlock = block;
+      parts.push(piece);
+      length += piece.length;
+    };
+    // Drawn math is read as its source, once: the filter takes it and leaves out its drawing and MathML copy.
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      {
+        acceptNode: (node) => {
+          if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+          if (
+            SKIPPED.has(node.tagName.toUpperCase()) ||
+            node.getAttribute("aria-hidden") === "true"
+          )
+            return NodeFilter.FILTER_REJECT;
+          if (!node.classList.contains("katex")) return NodeFilter.FILTER_SKIP;
+          const tex =
+            node.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? "";
+          if (tex !== "" && onScreen(node.getClientRects()))
+            add(
+              node.closest(".katex-display") === null ? `$${tex}$` : `\n$$${tex}$$\n`,
+              blockOf(node),
+            );
+          return NodeFilter.FILTER_REJECT;
+        },
+      },
+    );
+    const range = document.createRange();
+    for (
+      let node = walker.nextNode();
+      node !== null && length < maxChars;
+      node = walker.nextNode()
+    ) {
+      const text = (node.textContent ?? "").replace(/\s+/g, " ");
+      if (text.trim() === "") continue;
+      range.selectNodeContents(node);
+      if (onScreen(range.getClientRects())) add(text, blockOf(node));
+    }
+    return parts
+      .join("")
+      .replace(/[ \t]*\n[ \t]*/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, maxChars);
+  };
+  const send = (): void => {
+    if (appPage()) return;
+    const selected =
+      Date.now() - lastTrusted <= 1_000 ? String(getSelection() ?? "").slice(0, 8_000) : null;
+    const height = document.documentElement.scrollHeight;
+    const down = height <= innerHeight ? 0 : Math.round((scrollY / (height - innerHeight)) * 100);
+    const shown = visibleText();
+    const visible = shown === "" ? "" : `On screen now, ${down}% down the page:\n${shown}`;
+    browser.runtime
+      .sendMessage({
+        type: "omp-app-view",
+        visible,
+        ...(selected === null ? {} : { selection: selected }),
+      })
+      .catch(() => undefined);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  document.addEventListener("selectionchange", () => {
-    if (Date.now() - lastTrusted > 1_000 || appPage()) return;
+  const soon = (): void => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (appPage()) return;
-      const selection = String(getSelection() ?? "").slice(0, 8_000);
-      browser.runtime.sendMessage({ type: "omp-app-selection", selection }).catch(() => undefined);
-    }, 300);
+    timer = setTimeout(send, 300);
+  };
+  addEventListener("scroll", soon, { capture: true, passive: true });
+  addEventListener("resize", soon, { passive: true });
+  document.addEventListener("selectionchange", () => {
+    if (Date.now() - lastTrusted <= 1_000) soon();
   });
+  send();
 }

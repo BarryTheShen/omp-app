@@ -2,15 +2,15 @@ import { appAddressOf, type HostContext, openPanel } from "@omp-app/embed";
 import { keepKeyFor, keyFor, STORED, saveAppAddress, storedAppAddress } from "./address";
 import { noAnswerText, whyNotShown } from "./check";
 import { Follower } from "./follow";
-import { watchSelection } from "./page";
+import { watchView } from "./page";
 import { pageOf, passageOf, showPassage } from "./passage";
 import { appOrigins, firefoxTabs, pageTools, type TabScope } from "./tools";
 
 /**
  * The sidebar's panel: one for the window, open and loaded while you go from tab to tab, with one chat (the window's,
  * kept while the browser runs), signed in with this browser's key. The chat is pointed at the tab in front: each
- * message carries that tab, and the page tools act on it (`Follower`: while a reply runs, on the tab in front when it
- * began) and on the tabs the chat opened.
+ * message carries that tab, with the text it shows on screen (`watchView`) or why it has none, and the page tools act
+ * on it (`Follower`: while a reply runs, on the tab in front when it began) and on the tabs the chat opened.
  */
 
 const root = document.getElementById("panel") as HTMLElement;
@@ -131,8 +131,27 @@ function bareAddress(url: string): string {
   }
 }
 
+/** The most of a page's text on screen a message carries (a message carries 8,000 at most; the rest is `read_page`'s). */
+const VISIBLE_MAX = 6_000;
+
+/**
+ * What a tab shows on screen, as `watchView` last said, or why it says nothing: `unreadable` when the panel cannot run
+ * in the tab (the browser's own pages, its PDF viewer), with the browser's words.
+ */
+type View = { readonly visible: string } | { readonly unreadable: string };
+
+/** The context's text for a view: the words on screen, or what the chat can do instead, so a message is never silent. */
+function viewText(view: View | undefined): string | undefined {
+  if (view === undefined) return undefined;
+  if ("unreadable" in view)
+    return `The panel cannot read this page (${view.unreadable}). Its screenshot tool sees what is on screen.`;
+  return view.visible !== ""
+    ? view.visible
+    : "No text shows on screen here (a picture, a canvas, a PDF or a video). The screenshot tool sees it; read_page reads the whole page.";
+}
+
 /** What the tab shows, as the chat's messages carry it. */
-function contextOf(tab: browser.tabs.Tab, selection: string): HostContext {
+function contextOf(tab: browser.tabs.Tab, selection: string, view: View | undefined): HostContext {
   let fallback = "Untitled page";
   try {
     if (tab.url !== undefined) fallback = new URL(tab.url).hostname || fallback;
@@ -140,11 +159,13 @@ function contextOf(tab: browser.tabs.Tab, selection: string): HostContext {
     // Not an address: the fallback stays.
   }
   const title = (tab.title ?? "").trim().slice(0, 300) || fallback;
+  const text = viewText(view);
   return {
     kind: "page",
     title,
     ...(tab.url === undefined ? {} : { uri: bareAddress(tab.url).slice(0, 2_000) }),
     ...(selection === "" ? {} : { selection: selection.slice(0, 8_000) }),
+    ...(text === undefined ? {} : { text: text.slice(0, 8_000) }),
   };
 }
 
@@ -169,11 +190,14 @@ async function showChat(app: string, windowId: number): Promise<void> {
       void browser.storage.session.set({ [ownedKey(windowId)]: [...owned] });
     },
   };
-  /** What each tab of the window has selected, by the person's own pointer or keys (`watchSelection`). */
+  /** What each tab of the window has selected, by the person's own pointer or keys, and shows on screen (`watchView`). */
   const selections = new Map<number, string>();
+  const views = new Map<number, View>();
   let front: browser.tabs.Tab | undefined;
   const contextNow = (): HostContext | null =>
-    front === undefined ? null : contextOf(front, selections.get(front.id ?? -1) ?? "");
+    front === undefined
+      ? null
+      : contextOf(front, selections.get(front.id ?? -1) ?? "", views.get(front.id ?? -1));
 
   [front] = await browser.tabs.query({ active: true, windowId });
   follower.front(front?.id ?? null);
@@ -221,7 +245,14 @@ async function showChat(app: string, windowId: number): Promise<void> {
   frame = panel.frame;
 
   const watch = (tabId: number): void => {
-    void firefoxTabs.run(tabId, watchSelection, [appOrigins(app)]).catch(() => undefined);
+    void firefoxTabs
+      .run(tabId, watchView, [appOrigins(app), VISIBLE_MAX])
+      .catch((error: unknown) => {
+        const why =
+          error instanceof Error && error.message !== "" ? error.message : "the browser refused";
+        views.set(tabId, { unreadable: why.slice(0, 200) });
+        if (tabId === front?.id) panel.setContext(contextNow());
+      });
   };
   /** The tab now in front: the chat is pointed at it, as the chip under the box shows. */
   const show = (tab: browser.tabs.Tab): void => {
@@ -246,7 +277,10 @@ async function showChat(app: string, windowId: number): Promise<void> {
       .catch(() => undefined);
   });
   browser.tabs.onUpdated.addListener((updated, change, next) => {
-    if (change.url !== undefined) selections.delete(updated);
+    if (change.url !== undefined) {
+      selections.delete(updated);
+      views.delete(updated);
+    }
     if (updated !== front?.id) return;
     if (change.status === "complete") watch(updated);
     if (change.title !== undefined || change.url !== undefined || change.status === "complete")
@@ -254,15 +288,17 @@ async function showChat(app: string, windowId: number): Promise<void> {
   });
   browser.tabs.onRemoved.addListener((closed) => {
     selections.delete(closed);
+    views.delete(closed);
     if (owned.delete(closed))
       void browser.storage.session.set({ [ownedKey(windowId)]: [...owned] });
   });
   browser.runtime.onMessage.addListener((message, sender) => {
     const from = sender.tab;
     if (from?.id === undefined || from.windowId !== windowId) return;
-    const sent = message as { type?: unknown; selection?: unknown };
-    if (sent.type !== "omp-app-selection" || typeof sent.selection !== "string") return;
-    selections.set(from.id, sent.selection.trim());
+    const sent = message as { type?: unknown; selection?: unknown; visible?: unknown };
+    if (sent.type !== "omp-app-view" || typeof sent.visible !== "string") return;
+    if (typeof sent.selection === "string") selections.set(from.id, sent.selection.trim());
+    views.set(from.id, { visible: sent.visible.slice(0, VISIBLE_MAX + 100) });
     if (from.id === front?.id) panel.setContext(contextNow());
   });
   // A switch between the first look and the listeners above was not heard: look once more.

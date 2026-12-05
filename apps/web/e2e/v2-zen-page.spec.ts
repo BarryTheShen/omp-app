@@ -7,7 +7,7 @@ import {
   refuseApp,
   scrollPage,
   typeInto,
-  watchSelection,
+  watchView,
 } from "../../zen/src/page";
 import { OFF_LIMITS } from "../../zen/src/tools";
 
@@ -169,7 +169,7 @@ test.describe("the Zen extension's page functions", () => {
   // The app reached at an address the panel was not given (here the test page's own): the marker it sets says what it is,
   // on its root (`data-app-root`) and on its pairing and other early screens (`data-omp-app`).
   for (const marker of ["data-app-root", "data-omp-app"]) {
-    test(`a page with omp app's ${marker} marker is refused whatever its address, and its selection is not watched`, async ({
+    test(`a page with omp app's ${marker} marker is refused whatever its address, and its view is not watched`, async ({
       page,
     }) => {
       await page.evaluate(
@@ -183,10 +183,9 @@ test.describe("the Zen extension's page functions", () => {
       await expect(inPage(page, scrollPage, APP, "bottom", null, null)).rejects.toThrow(OFF_LIMITS);
       await expect(inPage(page, hasText, APP, "Shoes")).rejects.toThrow(OFF_LIMITS);
       await expect(inPage(page, refuseApp, APP)).rejects.toThrow(OFF_LIMITS);
-      await inPage(page, watchSelection, APP);
+      await inPage(page, watchView, APP, 6_000);
       const state = await page.evaluate(() => ({
-        watching: (window as unknown as { __ompAppWatchesSelection?: boolean })
-          .__ompAppWatchesSelection,
+        watching: (window as unknown as { __ompAppWatchesView?: boolean }).__ompAppWatchesView,
         bought: (window as unknown as { bought?: number }).bought,
       }));
       expect(state).toEqual({ watching: undefined, bought: undefined });
@@ -197,48 +196,46 @@ test.describe("the Zen extension's page functions", () => {
     await inPage(page, refuseApp, APP);
   });
 
-  test("the selection watcher looks again at each change: a page that turns into the app after it was installed is not heard", async ({
-    page,
-  }) => {
+  /** What the view watcher sends, kept in the page in place of the extension's `browser`. */
+  type Sent = { type: string; visible: string; selection?: string };
+  async function listen(page: Page): Promise<() => Promise<Sent[]>> {
     await page.evaluate(() => {
-      const heard: string[] = [];
-      const scope = window as unknown as { heard: string[]; browser: unknown };
+      const heard: unknown[] = [];
+      const scope = window as unknown as { heard: unknown[]; browser: unknown };
       scope.heard = heard;
       scope.browser = {
         runtime: {
-          sendMessage: async (message: { selection: string }) => {
-            heard.push(message.selection);
+          sendMessage: async (message: unknown) => {
+            heard.push(message);
           },
         },
       };
     });
-    await inPage(page, watchSelection, APP);
+    return () => page.evaluate(() => (window as unknown as { heard: Sent[] }).heard);
+  }
+
+  test("the view watcher looks again at each change: a page that turns into the app after it was installed is not heard", async ({
+    page,
+  }) => {
+    const heard = await listen(page);
+    await inPage(page, watchView, APP, 6_000);
+    await expect.poll(async () => (await heard()).length).toBe(1);
     await page.evaluate(() =>
       document.body.insertAdjacentHTML("beforeend", '<div data-omp-app="true"></div>'),
     );
     await page.locator("h1").dblclick({ position: { x: 8, y: 8 } });
+    await page.mouse.wheel(0, 600);
     await page.waitForTimeout(800);
-    expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([]);
+    expect((await heard()).length).toBe(1);
   });
 
-  test("the selection watcher reports what the person selects, not what a page script selects by itself", async ({
+  test("the view watcher reports what the person selects, not what a page script selects by itself", async ({
     page,
   }) => {
-    await page.evaluate(() => {
-      const heard: string[] = [];
-      const scope = window as unknown as { heard: string[]; browser: unknown };
-      scope.heard = heard;
-      scope.browser = {
-        runtime: {
-          sendMessage: async (message: { selection: string }) => {
-            heard.push(message.selection);
-          },
-        },
-      };
-    });
-    await inPage(page, watchSelection, APP);
-    const heard = (): Promise<string[]> =>
-      page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    const heard = await listen(page);
+    await inPage(page, watchView, APP, 6_000);
+    const selections = async (): Promise<string[]> =>
+      (await heard()).flatMap((sent) => (sent.selection === undefined ? [] : [sent.selection]));
     // A page script selects text by itself, as a page can with text the person never sees: nothing is reported.
     await page.evaluate(() => {
       const range = document.createRange();
@@ -247,10 +244,38 @@ test.describe("the Zen extension's page functions", () => {
       getSelection()?.addRange(range);
     });
     await page.waitForTimeout(800);
-    expect(await heard()).toEqual([]);
+    expect(await selections()).toEqual([]);
     // The person double-clicks a word: a real pointer, so that is reported (after the page script's text was left).
     await page.locator("h1").dblclick({ position: { x: 8, y: 8 } });
-    await expect.poll(async () => (await heard()).at(-1), { timeout: 10_000 }).toBe("Shoes");
-    expect(await heard()).not.toContain("Winter boots, size 44, in stock.");
+    await expect.poll(async () => (await selections()).at(-1), { timeout: 10_000 }).toBe("Shoes");
+    expect(await selections()).not.toContain("Winter boots, size 44, in stock.");
+  });
+
+  test("the view watcher sends the text on screen, how far down it is, KaTeX as its source, and again after a scroll", async ({
+    page,
+  }) => {
+    // KaTeX's markup: its MathML copy holds the source; its drawing is hidden from readers.
+    await page.evaluate(() =>
+      document
+        .querySelector("h1")
+        ?.insertAdjacentHTML(
+          "afterend",
+          '<p>Mean size <span class="katex"><span class="katex-mathml"><math><semantics><mi>x</mi><annotation encoding="application/x-tex">\\bar{x}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x̄ drawn</span></span> this week.</p>',
+        ),
+    );
+    const heard = await listen(page);
+    await inPage(page, watchView, APP, 6_000);
+    await expect.poll(async () => (await heard()).length).toBe(1);
+    const first = (await heard())[0]?.visible ?? "";
+    expect(first).toMatch(
+      /^On screen now, 0% down the page:\nShoes\nMean size \$\\bar\{x\}\$ this week\.\nWinter boots, size 44, in stock\./,
+    );
+    expect(first).not.toContain("x̄ drawn");
+    expect(first).not.toContain("The end");
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await expect
+      .poll(async () => (await heard()).at(-1)?.visible ?? "", { timeout: 10_000 })
+      .toMatch(/^On screen now, 100% down the page:\n(.|\n)*The end$/);
+    expect((await heard()).at(-1)?.visible).not.toContain("Winter boots");
   });
 });
