@@ -295,6 +295,18 @@ ApplicationWindow {
         appSession: session
         folder: root.chatFolder
     }
+    WhatsNewDialog {
+        id: whatsNewDialog
+        parent: Overlay.overlay
+        appSession: session
+        tourOverlay: tourOverlay
+    }
+    ToursOverlay {
+        id: tourOverlay
+        parent: Overlay.overlay
+        hostWindow: root
+        onCompleted: (id) => session.keepTourDone(id)
+    }
     // The link-loss banner stays out of brief network blips and offers the web app's recovery actions.
     ConnectionBanner {
         anchors.top: parent.top
@@ -382,6 +394,14 @@ ApplicationWindow {
                     run: () => settingsSheet.open() })
         rows.push({ key: "app:dashboard", group: "Commands", label: KeyTable.binding("dashboard").label,
                     keys: keycap("dashboard"), run: () => dashboardPage.open() })
+        rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
+                    detail: "Every update, newest first, with the tours that show it", run: () => whatsNewDialog.open() })
+        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
+                    run: () => {
+                        settingsSheet.tabId = "app"
+                        settingsSheet.open()
+                        Qt.callLater(() => settingsSheet.openSetup())
+                    } })
         if (root.paired)
             rows.push({ key: "app:inbox", group: "Commands", label: "Inbox",
                         detail: "Chats waiting for you, and turns that ended while you were elsewhere", run: () => inboxButton.show() })
@@ -611,6 +631,7 @@ ApplicationWindow {
 
     // —— Chat list and chat ——
     RowLayout {
+        objectName: "workspace"
         id: columns
         anchors.fill: parent
         visible: root.paired
@@ -618,6 +639,7 @@ ApplicationWindow {
 
         Rectangle {
             id: sidebar
+            objectName: "chat-list"
             visible: root.listShown
             Layout.fillHeight: true
             Layout.preferredWidth: root.listWidth
@@ -898,7 +920,30 @@ ApplicationWindow {
                         ToolTip.text: session.problem !== "" ? session.problem : session.server
                         HoverHandler { id: statusHover }
                     }
+                    ToolButton {
+                        id: whatsNewButton
+                        objectName: "whats-new-button"
+                        enabled: root.paired
+                        Accessible.name: "What's new"
+                        ToolTip.visible: hovered
+                        ToolTip.text: "What's new"
+                        onClicked: whatsNewDialog.open()
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        contentItem: Item {
+                            Icon {
+                                anchors.centerIn: parent
+                                shape: "sparkles"
+                                color: whatsNewButton.hovered ? Theme.t1 : Theme.t3
+                            }
+                        }
+                        background: Rectangle {
+                            radius: Theme.radius(4)
+                            color: whatsNewButton.hovered ? Theme.l1 : "transparent"
+                        }
+                    }
                     InboxButton {
+                        objectName: "inbox-button"
                         id: inboxButton
                         appSession: root.appSession
                         enabled: root.paired
@@ -906,6 +951,7 @@ ApplicationWindow {
                     ToolButton {
                         id: settingsButton
                         enabled: root.paired
+                        objectName: "settings"
                         Accessible.name: "Settings"
                         ToolTip.visible: hovered
                         ToolTip.text: "Settings  " + KeyTable.keycap(KeyTable.binding("settings").hotkey)
@@ -996,6 +1042,7 @@ ApplicationWindow {
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
         Rectangle {
             id: sidePanel
+            objectName: "side-panel"
             readonly property string column: root.panel === "file" ? "file" : "panel"
             Layout.fillHeight: true
             Layout.preferredWidth: root.panel === "file" ? root.fileWidth : root.panelWidth
@@ -1035,11 +1082,13 @@ ApplicationWindow {
                             : root.panel === "questions" ? 7 : root.panel === "ports" ? 8 : root.panel === "files" ? 9 : 0
                 Workbench {
                     id: workbench
+                    objectName: "workbench-panel"
                     session: root.appSession
                     folder: root.chatFolder
                     onSaid: (text) => chatView.say(text)
                 }
                 AccessPanel {
+                    objectName: "access-panel"
                     session: root.appSession
                     chats: root.chats
                     current: root.appSession.chatId
@@ -1057,6 +1106,7 @@ ApplicationWindow {
                     details: root.chatDetails
                 }
                 ProgressPanel {
+                    objectName: "progress-panel"
                     session: root.appSession
                     details: root.chatDetails
                     plan: {
@@ -1068,6 +1118,7 @@ ApplicationWindow {
                     }
                 }
                 JobsPanel {
+                    objectName: "jobs-panel"
                     session: root.appSession
                     shown: root.panel === "jobs"
                 }
@@ -1076,6 +1127,7 @@ ApplicationWindow {
                     shown: root.panel === "usage"
                 }
                 QuestionsPanel {
+                    objectName: "questions"
                     session: root.appSession
                     shown: root.panel === "questions"
                 }
@@ -1085,6 +1137,7 @@ ApplicationWindow {
                 }
                 FilesPanel {
                     id: filesPanel
+                    objectName: "files-panel"
                     session: root.appSession
                     folder: root.chatFolder
                     shown: root.panel === "files"
@@ -1110,6 +1163,7 @@ ApplicationWindow {
         // hides it when it shows that one already. Workbench's counts what waits on you there, amber, and lights up in
         // the accent for news (`PanelRail.tsx`).
         ColumnLayout {
+            objectName: "side-panel-rail"
             Layout.fillHeight: true
             Layout.preferredWidth: 40
             Layout.topMargin: 8

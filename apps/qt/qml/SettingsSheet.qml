@@ -27,6 +27,7 @@ Popup {
     readonly property string fileLayer: thisFolder ? "project" : "global"
     readonly property var config: session.config === "" ? null : JSON.parse(session.config)
     readonly property var entries: config !== null && config.entries ? config.entries : ({})
+    function openSetup() { setupDialog.open() }
     readonly property var shownDefs: listed === null ? [] : S.visible(listed.settings, entries)
     readonly property string shownKeys: shownDefs.map((def) => def.key).join(",")
     readonly property string needle: query.trim().toLowerCase()
@@ -47,7 +48,7 @@ Popup {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", index: -1, tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
                      { kind: "appVersion" }, { kind: "look" }, { kind: "notifications" }, { kind: "server" }, { kind: "omp" },
-                     { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
+                     { kind: "setup" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
@@ -93,6 +94,10 @@ Popup {
             sheet.said = session.configSaid === "" ? ({}) : JSON.parse(session.configSaid)
         }
     }
+    SetupDialog {
+        id: setupDialog
+        parent: Overlay.overlay
+    }
 
     modal: true
     focus: true
@@ -106,6 +111,7 @@ Popup {
     // A popup is no Item, so its content carries the dialog's role and name.
     contentItem: ColumnLayout {
         spacing: 0
+        objectName: "settings-sheet"
         Accessible.role: Accessible.Dialog
         Accessible.name: "Settings"
 
@@ -268,7 +274,8 @@ Popup {
                                            : modelData.kind === "meaning" ? meaningLine
                                            : modelData.kind === "devices" ? devicesLine
                                            : modelData.kind === "sharing" ? sharingLine
-                                           : modelData.kind === "debugLog" ? debugLogLine : rowLine
+                                           : modelData.kind === "debugLog" ? debugLogLine
+                                           : modelData.kind === "setup" ? setupLine : rowLine
                             Component {
                                 id: signInLine
                                 SignInSection {}
@@ -301,6 +308,17 @@ Popup {
                             Component {
                                 id: serverLine
                                 ServerSection {}
+                            }
+                            Component {
+                                id: setupLine
+                                SetupSection {
+                                    setupDialog: sheet.setupDialog
+                                    onSetupRequested: setupDialog.open()
+                                    onUndoRequested: {
+                                        setupDialog.open()
+                                        Qt.callLater(() => setupDialog.undoSaved())
+                                    }
+                                }
                             }
                             // The keys, as the keys sheet (Ctrl+/) lists them.
                             Component {

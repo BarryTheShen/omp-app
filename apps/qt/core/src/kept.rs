@@ -115,6 +115,104 @@ pub fn keep_look(path: &Path, scope: &str, device: Option<&Value>) {
     }
     write(path, &kept);
 }
+/// Tours completed on this computer (`tours.json`).
+pub const TOURS: &str = "tours.json";
+
+/// Whether this tour has been completed on this computer.
+pub fn tour_done(path: &Path, id: &str) -> bool {
+    read(path)["done"].as_array().is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id)))
+}
+
+/// Marks the tour completed on this computer, without losing earlier completions.
+pub fn keep_tour_done(path: &Path, id: &str) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    if let Some(object) = kept.as_object_mut() {
+        let mut ids = object.get("done").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !ids.iter().any(|value| value.as_str() == Some(id)) {
+            ids.push(Value::String(id.to_owned()));
+        }
+        object.insert("done".to_owned(), Value::Array(ids));
+    }
+    write(path, &kept);
+}
+/// Whether the tour has been offered on this computer.
+pub fn tour_offered(path: &Path, id: &str) -> bool {
+    read(path)["offered"].as_array().is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id)))
+}
+
+/// Records that the tour has been offered on this computer.
+pub fn keep_tour_offered(path: &Path, id: &str) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    if let Some(object) = kept.as_object_mut() {
+        let mut ids = object.get("offered").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !ids.iter().any(|value| value.as_str() == Some(id)) {
+            ids.push(Value::String(id.to_owned()));
+        }
+        object.insert("offered".to_owned(), Value::Array(ids));
+    }
+    write(path, &kept);
+}
+
+#[cfg(test)]
+#[test]
+fn completed_tours_are_kept_and_not_duplicated() {
+    let dir = std::env::temp_dir().join(format!("omp-kept-tours-{}", std::process::id()));
+    let path = dir.join(TOURS);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!tour_done(&path, "setup"));
+    assert!(!tour_offered(&path, "setup"));
+    keep_tour_offered(&path, "setup");
+    keep_tour_offered(&path, "setup");
+    assert!(tour_offered(&path, "setup"));
+    keep_tour_done(&path, "setup");
+    keep_tour_done(&path, "setup");
+    keep_tour_done(&path, "whats-new");
+    assert!(tour_done(&path, "setup"));
+    assert!(tour_done(&path, "whats-new"));
+    assert!(!tour_done(&path, "other"));
+    assert_eq!(read(&path)["done"].as_array().unwrap().len(), 2);
+    assert_eq!(read(&path)["offered"].as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+/// The last setup plan, kept so the changes can be undone on this computer.
+pub const SETUP: &str = "setup.json";
+
+/// The setup plan previously applied on this computer, if valid JSON.
+pub fn setup_record(path: &Path) -> Option<Value> {
+    let value = read(path);
+    (value.is_object() && value["changes"].is_array()).then_some(value)
+}
+
+/// Keeps a setup plan for Undo setup.
+pub fn keep_setup_record(path: &Path, value: &Value) {
+    write(path, value);
+}
+
+/// Forgets the setup plan once it has been undone.
+pub fn clear_setup_record(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+#[cfg(test)]
+#[test]
+fn setup_record_is_kept_until_cleared() {
+    let dir = std::env::temp_dir().join(format!("omp-kept-setup-{}", std::process::id()));
+    let path = dir.join(SETUP);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(setup_record(&path), None);
+    let record = json!({ "at": "2026-12-01T00:00:00Z", "changes": [{ "key": "tools.approvalMode" }] });
+    keep_setup_record(&path, &record);
+    assert_eq!(setup_record(&path), Some(record));
+    clear_setup_record(&path);
+    assert_eq!(setup_record(&path), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
 
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
 pub fn zoom(path: &Path) -> Option<f64> {

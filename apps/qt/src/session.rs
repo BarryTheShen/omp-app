@@ -664,6 +664,38 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "keepWidth"]
         fn keep_width(self: &Session, column: &QString, px: f64);
+        /// Whether this tour has been completed on this computer.
+        #[qinvokable]
+        #[cxx_name = "tourDone"]
+        fn tour_done(self: &Session, id: &QString) -> bool;
+
+        /// Keeps a completed tour on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepTourDone"]
+        fn keep_tour_done(self: &Session, id: &QString);
+        /// Whether this tour was offered on this computer.
+        #[qinvokable]
+        #[cxx_name = "tourOffered"]
+        fn tour_offered(self: &Session, id: &QString) -> bool;
+
+        /// Records that this tour was offered on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepTourOffered"]
+        fn keep_tour_offered(self: &Session, id: &QString);
+        /// The previous omp setup record on this computer, as JSON or empty.
+        #[qinvokable]
+        #[cxx_name = "setupRecord"]
+        fn setup_record(self: &Session) -> QString;
+
+        /// Keeps an omp setup record on this computer.
+        #[qinvokable]
+        #[cxx_name = "keepSetupRecord"]
+        fn keep_setup_record(self: &Session, value: &QString);
+
+        /// Forgets the setup record after undo.
+        #[qinvokable]
+        #[cxx_name = "clearSetupRecord"]
+        fn clear_setup_record(self: &Session);
 
         /// Sends the end of the app's own log to the server, which keeps it beside its log (`A0.app.reportClientLog`);
         /// it ends as `appLogSent`.
@@ -3412,6 +3444,45 @@ impl qobject::Session {
     pub fn keep_width(&self, column: &QString, px: f64) {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
             omp_core::kept::keep_width(&path, &column.to_string(), (px > 0.0).then_some(px));
+        }
+    }
+    /// Tours completed on this computer, kept alongside other local app state.
+    pub fn tour_done(&self, id: &QString) -> bool {
+        omp_core::kept::state_file(omp_core::kept::TOURS)
+            .is_some_and(|path| omp_core::kept::tour_done(&path, &id.to_string()))
+    }
+
+    pub fn keep_tour_done(&self, id: &QString) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::TOURS) {
+            omp_core::kept::keep_tour_done(&path, &id.to_string());
+        }
+    }
+    pub fn tour_offered(&self, id: &QString) -> bool {
+        omp_core::kept::state_file(omp_core::kept::TOURS)
+            .is_some_and(|path| omp_core::kept::tour_offered(&path, &id.to_string()))
+    }
+
+    pub fn keep_tour_offered(&self, id: &QString) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::TOURS) {
+            omp_core::kept::keep_tour_offered(&path, &id.to_string());
+        }
+    }
+    pub fn setup_record(&self) -> QString {
+        omp_core::kept::state_file(omp_core::kept::SETUP)
+            .and_then(|path| omp_core::kept::setup_record(&path))
+            .map_or_else(QString::default, |record| QString::from(record.to_string()))
+    }
+
+    pub fn keep_setup_record(&self, value: &QString) {
+        let Ok(record) = serde_json::from_str(&value.to_string()) else { return };
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::SETUP) {
+            omp_core::kept::keep_setup_record(&path, &record);
+        }
+    }
+
+    pub fn clear_setup_record(&self) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::SETUP) {
+            omp_core::kept::clear_setup_record(&path);
         }
     }
 

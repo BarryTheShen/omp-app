@@ -10,6 +10,7 @@ import "palette.mjs" as P
 // meaning the words find. Each opening starts afresh: all scopes, nothing typed.
 Popup {
     id: paletteBox
+    objectName: "palette"
     property var rows: []
     property string folder: ""
     property string query: ""

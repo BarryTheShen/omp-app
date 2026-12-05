@@ -557,6 +557,7 @@ Rectangle {
 
         ListView {
             id: transcript
+            objectName: "transcript"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -1023,6 +1024,7 @@ Rectangle {
                         Layout.preferredHeight: Math.min(200, Math.max(30, box.implicitHeight))
                         TextArea {
                             id: box
+                            objectName: "message-box"
                             placeholderText: view.session.working ? "Steer the reply…" : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
