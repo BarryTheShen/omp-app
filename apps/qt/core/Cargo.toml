@@ -12,6 +12,8 @@ imagesize = "0.13"
 keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 libc = "0.2"
+# The pairing link's QR code in Settings → App → Devices (`qr.rs`), as the web's `uqr`.
+qrcode = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Code's colours in replies (`highlight.rs`): Sublime grammars, with bat's extra ones.

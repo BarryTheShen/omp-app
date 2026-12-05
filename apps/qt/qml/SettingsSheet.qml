@@ -43,6 +43,10 @@ Popup {
                 out.push({ kind: "found", text: tab.label })
                 for (const def of rows) out.push({ kind: "row", def: def })
             }
+        } else if (tabId === "app") {
+            // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
+            out.push({ kind: "head", index: -1, tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
+                     { kind: "appVersion" }, { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
@@ -74,7 +78,7 @@ Popup {
     onFolderChanged: if (folder === "") thisFolder = false
     onOpened: {
         if (listed === null) listed = JSON.parse(session.ompSettings())
-        if (tabId === "") tabId = listed.tabs[0].id
+        if (tabId === "") tabId = "app"
         query = ""
         search.text = ""
         follow()
@@ -129,7 +133,8 @@ Popup {
             Item { Layout.fillWidth: true }
             // Where the changes go: every folder's settings file, or this folder's own (the web's toggle).
             Rectangle {
-                visible: sheet.folder !== ""
+                // The App tab's settings are the app's and the server's, not a folder's.
+                visible: sheet.folder !== "" && (sheet.tabId !== "app" || sheet.needle !== "")
                 implicitWidth: scopes.implicitWidth + 4
                 implicitHeight: scopes.implicitHeight + 4
                 radius: Theme.radius(8)
@@ -172,7 +177,7 @@ Popup {
                 Layout.fillHeight: true
                 Layout.topMargin: 8
                 clip: true
-                model: sheet.listed === null ? [] : sheet.listed.tabs
+                model: sheet.listed === null ? [] : [{ id: "app", label: "App" }].concat(sheet.listed.tabs)
                 Accessible.role: Accessible.List
                 Accessible.name: "Settings sections"
                 delegate: ItemDelegate {
@@ -252,7 +257,13 @@ Popup {
                                            : modelData.kind === "secrets" ? secretsLine
                                            : modelData.kind === "mcp" ? mcpLine
                                            : modelData.kind === "roles" ? rolesLine
-                                           : modelData.kind === "searchKeys" ? searchKeysLine : rowLine
+                                           : modelData.kind === "searchKeys" ? searchKeysLine
+                                           : modelData.kind === "appVersion" ? appVersionLine
+                                           : modelData.kind === "omp" ? ompLine
+                                           : modelData.kind === "meaning" ? meaningLine
+                                           : modelData.kind === "devices" ? devicesLine
+                                           : modelData.kind === "sharing" ? sharingLine
+                                           : modelData.kind === "debugLog" ? debugLogLine : rowLine
                             Component {
                                 id: signInLine
                                 SignInSection {}
@@ -270,6 +281,30 @@ Popup {
                             // panel (Alt+M), not in the rows below.
                             // Under sign-in: the web search engines' keys, which the Models dialog has at Web search
                             // (omp has no sign-in for most of them).
+                            Component {
+                                id: appVersionLine
+                                AppVersionSection {}
+                            }
+                            Component {
+                                id: ompLine
+                                OmpSection {}
+                            }
+                            Component {
+                                id: meaningLine
+                                MeaningSection {}
+                            }
+                            Component {
+                                id: devicesLine
+                                DevicesSection {}
+                            }
+                            Component {
+                                id: sharingLine
+                                SharingSection {}
+                            }
+                            Component {
+                                id: debugLogLine
+                                DebugLogSection {}
+                            }
                             Component {
                                 id: searchKeysLine
                                 ColumnLayout {
@@ -351,7 +386,9 @@ Popup {
                                 ColumnLayout {
                                     spacing: 2
                                     Label {
-                                        text: String(line.modelData.index + 1).padStart(2, "0") + " · " + line.modelData.tab.label
+                                        // The App tab, the app's own, has no number (the web's breadcrumb).
+                                        text: line.modelData.index < 0 ? line.modelData.tab.label
+                                              : String(line.modelData.index + 1).padStart(2, "0") + " · " + line.modelData.tab.label
                                         color: Theme.t3
                                         font.pixelSize: Theme.small
                                     }

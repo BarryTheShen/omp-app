@@ -122,6 +122,15 @@ The version given is the package's; the app compares it with a newer release's t
   `mcpForm.ts` cases by `tools/mcp.test.ts`). The settings list is
   `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
+- **Settings → App**, the first tab (the web's App page): **omp-app** (the server's release and this app's, a newer
+  release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
+  release**, this app's own update), **omp** (the release the chats run on; where a job updates omp at night, its
+  switch, how often, the install hour on a clock, **Update now** and what the job did), **Search by meaning** (on or
+  off, the embedding service, **Test**, how far the index is), **Devices** (requests to Allow or Deny, the devices
+  paired with Rename and Remove, **Pair a new device** with its code and QR code), **Sharing** and **Debug log** (saved
+  to Downloads) (`AppVersionSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
+  `SharingSection.qml`, `DebugLogSection.qml`; their words in `qml/omp.mjs` and `qml/appwords.mjs`, held to the web's
+  by `tools/omp.test.ts` and `tools/appwords.test.ts`; the QR code from `core/src/qr.rs`).
 - **Models** (**Alt+M**, **Roles and models…** at the model menu's foot and in Settings → Model, or the palette):
   omp's model panel through the open chat, as the web's. **Roles**: every role (default, slow, smol, …, then the other
   kinds) with its model and thinking level; a picked role's models, its levels and **Clear role** (X), its model's

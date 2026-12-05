@@ -1,0 +1,104 @@
+// Settings → App's words for search by meaning and the devices, as the web app's `SearchSection.tsx`, `Devices.tsx`
+// and their helpers, held to the web's words by `tools/appwords.test.ts`. ES2016, as QML runs it.
+
+/** How far the index of every chat's talk is (`A0.chatSearch` state's `status`). */
+export function indexWords(status) {
+  if (status.problem !== null) return "Indexing stopped: " + status.problem;
+  if (status.chats === 0)
+    return status.indexing ? "Looking for chats to index…" : "No chat indexed yet.";
+  const count =
+    status.indexed +
+    " of " +
+    status.chats +
+    " " +
+    (status.chats === 1 ? "chat" : "chats") +
+    " indexed";
+  return status.indexing ? count + "; indexing now." : count + ".";
+}
+
+/** What a test of the embedding service came to. */
+export function testWords(test) {
+  return test.ok
+    ? "It answered in " + test.ms + " ms with vectors of " + test.dimensions + " numbers."
+    : "It did not answer: " + test.message;
+}
+
+/** Whether the index is behind or at work, so the section reads it again. */
+export function indexFollowing(state) {
+  return (
+    state !== null &&
+    state.settings.enabled === true &&
+    (state.status.indexing || state.status.indexed < state.status.chats)
+  );
+}
+
+/** A paired device's kind in words (the web's `DEVICE_KIND_WORDS`). */
+export const DEVICE_KIND_WORDS = {
+  "home-screen-app": "Home Screen app",
+  "desktop-window": "desktop window",
+  browser: "browser",
+  "browser-relay": "browser relay",
+  "iphone-app": "iPhone app",
+};
+
+/** The app an origin names, in words the person knows it by (the web's `framed-by.ts`). */
+function appOf(origin) {
+  const at = origin.indexOf("://");
+  const scheme = origin.slice(0, at);
+  const rest = origin.slice(at + 3);
+  const start = rest.length > 8 ? rest.slice(0, 8) + "…" : rest;
+  if (scheme === "moz-extension")
+    return "a Firefox or Zen extension (moz-extension://" + start + ")";
+  if (scheme === "chrome-extension")
+    return "a Chrome or Edge extension (chrome-extension://" + start + ")";
+  if (scheme === "vscode-webview" || scheme === "vscode-file") return "VS Code";
+  return rest;
+}
+
+/** Which app a panel is inside; null when the device or request is no panel. */
+export function panelInside(from) {
+  if (from.framedBy !== undefined && from.framedBy !== null) return appOf(from.framedBy);
+  return from.framed === true ? "another app that did not say which" : null;
+}
+
+/** What the person allowing a request from a panel is told: the app, that it will hold the key, and whether it paired before. */
+export function panelWarning(request) {
+  const inside = panelInside(request);
+  if (inside === null) return null;
+  const held = "In a panel inside " + inside + ". It will hold this device's key.";
+  if (request.framedBy === undefined || request.framedBefore === undefined) return held;
+  return request.framedBefore === null
+    ? held + " This app has not paired before."
+    : held + " The same app paired before as " + request.framedBefore + ".";
+}
+
+/** How long ago, as the web's `relTime`: "now", "42s ago", "5m ago", "3h ago", "2d ago". */
+export function relTime(tsMs, nowMs) {
+  if (!Number.isFinite(tsMs)) return "";
+  const delta = nowMs - tsMs;
+  if (delta < 10000) return "now";
+  const s = Math.floor(delta / 1000);
+  if (s < 60) return s + "s ago";
+  const min = Math.floor(s / 60);
+  if (min < 60) return min + "m ago";
+  const h = Math.floor(min / 60);
+  if (h < 24) return h + "h ago";
+  return Math.floor(h / 24) + "d ago";
+}
+
+/** A one-time code as shown: `ABCD-1234`. */
+export function formatPairingCode(code) {
+  return code.slice(0, 4) + "-" + code.slice(4);
+}
+
+/** The link a QR code opens: the app at its address, pairing with the code. */
+export function pairingLink(address, code) {
+  return address.replace(/\/+$/, "") + "/#pair=" + code;
+}
+
+/** When a device was last seen, in words. */
+export function seenWords(device, nowMs) {
+  return device.lastSeenAt === null || device.lastSeenAt === undefined
+    ? "Not connected yet"
+    : "Last seen " + relTime(Date.parse(device.lastSeenAt), nowMs);
+}

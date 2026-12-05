@@ -78,6 +78,52 @@ pub fn free_name(wanted: &str, taken: &HashSet<String>) -> String {
     (1..).map(|n| format!("{stem} ({n}){extension}")).find(|candidate| !taken.contains(candidate)).unwrap()
 }
 
+/// This computer's Downloads folder, as the desktop names it: `XDG_DOWNLOAD_DIR` in `user-dirs.dirs` (`$HOME/...`
+/// spelled out), else `~/Downloads`.
+pub fn downloads_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/".into());
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    std::fs::read_to_string(config.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|text| download_dir_in(&text, &home))
+        .unwrap_or_else(|| home.join("Downloads"))
+}
+
+/// `XDG_DOWNLOAD_DIR` in a `user-dirs.dirs` file's text, with `$HOME` replaced; none when the file does not set it.
+pub fn download_dir_in(text: &str, home: &Path) -> Option<std::path::PathBuf> {
+    let line = text.lines().map(str::trim).find(|line| line.starts_with("XDG_DOWNLOAD_DIR="))?;
+    let value = line["XDG_DOWNLOAD_DIR=".len()..].trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => std::path::PathBuf::from(value),
+    };
+    path.is_absolute().then_some(path)
+}
+
+/// Writes `text` into `dir` as `name`, or as the first `name (n).ext` free there, as a browser's download does; the
+/// path written. Never replaces a file (the name is taken with `create_new`), and only the name's last part is used,
+/// so a name from the server never picks the folder.
+pub fn save_new(dir: &Path, name: &str, text: &str) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let name = Path::new(name).file_name().and_then(|last| last.to_str()).unwrap_or("");
+    let mut taken = HashSet::new();
+    loop {
+        let candidate = free_name(name, &taken);
+        let path = dir.join(&candidate);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes())?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                taken.insert(candidate);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// What a write expects of the file already at its place (`beginWrite`'s `expectedHash`): nothing there (null), any
 /// file or none (left out: it overwrites), or this version (its hash).
 #[derive(Debug, Clone, PartialEq)]
@@ -199,6 +245,32 @@ mod tests {
         assert_eq!(free_name("Makefile", &taken(&["Makefile"])), "Makefile (1)");
         assert_eq!(free_name("", &taken(&[])), "file");
         assert_eq!(free_name("", &taken(&["file"])), "file (1)");
+    }
+
+    #[test]
+    fn the_downloads_folder_is_the_one_the_desktop_names() {
+        let home = Path::new("/home/someone");
+        let file = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n";
+        assert_eq!(download_dir_in(file, home), Some(home.join("Téléchargements")));
+        assert_eq!(download_dir_in("XDG_DOWNLOAD_DIR=\"/data/dl\"", home), Some("/data/dl".into()));
+        assert_eq!(download_dir_in("XDG_DOWNLOAD_DIR=\"$HOME/\"", home), Some(home.to_path_buf()));
+        assert_eq!(download_dir_in("XDG_DESKTOP_DIR=\"$HOME/Desktop\"", home), None);
+        assert_eq!(download_dir_in("XDG_DOWNLOAD_DIR=\"relative\"", home), None);
+    }
+
+    #[test]
+    fn a_download_takes_a_free_name_in_its_folder_and_never_leaves_it() {
+        let dir = std::env::temp_dir().join(format!("omp-save-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = save_new(&dir, "omp-app-debug.txt", "one").unwrap();
+        let second = save_new(&dir, "omp-app-debug.txt", "two").unwrap();
+        assert_eq!(first, dir.join("omp-app-debug.txt"));
+        assert_eq!(second, dir.join("omp-app-debug (1).txt"));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "one");
+        assert_eq!(std::fs::read_to_string(&second).unwrap(), "two");
+        // A name with folders in it is cut to its last part.
+        assert_eq!(save_new(&dir, "../escape.txt", "three").unwrap(), dir.join("escape.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

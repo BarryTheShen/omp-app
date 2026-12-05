@@ -885,6 +885,23 @@ dbus-run-session -- bash -c '
   # Every folder; Esc closes.
   xdotool key ctrl+comma
   sleep 3
+  # Settings opens at App (12e), a tab of the app itself: its version, Sharing and the debug log. Then Appearance, and the
+  # search field takes the keys again.
+  shot 43-app-tab
+  xdotool mousemove 700 450
+  for i in 1 2 3 4 5 6 7 8; do xdotool click 5; done
+  sleep 1
+  shot 43-app-tab-2
+  for i in 1 2 3 4 5 6 7 8; do xdotool click 5; done
+  sleep 1
+  shot 43-app-tab-3
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool click 5; done
+  sleep 1
+  shot 43-app-tab-4
+  xdotool mousemove 151 153 click 1
+  sleep 1
+  xdotool mousemove 384 66 click 1
+  sleep 0.5
   shot 43a-settings
   xdotool type --delay 20 "retry"
   sleep 1
@@ -897,10 +914,10 @@ dbus-run-session -- bash -c '
   xdotool mousemove 990 410 click 1
   sleep 2
   shot 43c2-settings-reset
-  xdotool mousemove 153 153 click 1
+  xdotool mousemove 153 183 click 1
   sleep 1
   shot 43d-settings-model
-  xdotool mousemove 170 183 click 1
+  xdotool mousemove 170 213 click 1
   sleep 1
   xdotool mousemove 955 649 click 1
   sleep 1
@@ -913,7 +930,7 @@ dbus-run-session -- bash -c '
   xdotool mousemove 899 67 click 1
   sleep 1
   # The Providers tab: sign-in first (through the open chat), with the providers signed in and the menu to sign in.
-  xdotool mousemove 164 393 click 1
+  xdotool mousemove 164 423 click 1
   sleep 3
   shot 43g-settings-providers
   # Saved secrets under sign-in (12b2): Add a secret opens its dialog (the name field focused); a name, Tab, a value,
@@ -929,7 +946,7 @@ dbus-run-session -- bash -c '
   shot 43i-secret-added
   # MCP servers at the top of the Tools tab (12c): Add a server opens its editor, the name field focused; a name, Tab,
   # the command, Enter adds it, and the list shows it, kept for every folder, with its command.
-  xdotool mousemove 151 333 click 1
+  xdotool mousemove 151 363 click 1
   sleep 3
   shot 43j-settings-tools
   xdotool mousemove 1005 190 click 1
@@ -1016,7 +1033,7 @@ dbus-run-session -- bash -c '
   # Settings, Model tab: its first part sends to the Models dialog; the model menu ends with the same link.
   xdotool key ctrl+comma
   sleep 2
-  xdotool mousemove 151 153 click 1
+  xdotool mousemove 151 183 click 1
   sleep 2
   shot 46a-model-tab
   xdotool key Escape
@@ -1029,7 +1046,7 @@ dbus-run-session -- bash -c '
   # Search engines (12b2b): the Providers tab line under sign-in opens the Models dialog at Web search, its engines.
   xdotool key ctrl+comma
   sleep 2
-  xdotool mousemove 164 393 click 1
+  xdotool mousemove 164 423 click 1
   sleep 2
   shot 47a-search-keys-line
   xdotool mousemove 1000 321 click 1
@@ -1038,6 +1055,9 @@ dbus-run-session -- bash -c '
   xdotool mousemove 600 470 click 1
   sleep 1
   shot 47c-engine-open
+  xdotool mousemove 815 493 click 1
+  sleep 6
+  shot 47d-engine-tested
   xdotool key Escape
   sleep 1
   xdotool key Escape

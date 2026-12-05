@@ -733,6 +733,18 @@ pub mod qobject {
         #[cxx_name = "homeFolder"]
         fn home_folder(self: &Session) -> QString;
 
+        /// Writes `text` into this computer's Downloads folder as `name`, or the first `name (n).ext` free there (a
+        /// download the server made, such as the debug log). Answers JSON `{path}` (where it went) or `{error}`.
+        #[qinvokable]
+        #[cxx_name = "saveDownload"]
+        fn save_download(self: &Session, name: &QString, text: &QString) -> QString;
+
+        /// A QR code of `text` (a pairing link) as JSON rows of `1` (dark) and `0`, without the quiet zone; `[]` when the
+        /// text is too long for one.
+        #[qinvokable]
+        #[cxx_name = "qrRows"]
+        fn qr_rows(self: &Session, text: &QString) -> QString;
+
         /// Reads the viewed file again in place, keeping what is shown until it is read: a change on disk, or `all`
         /// (Load all for a long text).
         #[qinvokable]
@@ -3317,6 +3329,19 @@ impl qobject::Session {
     pub fn home_folder(&self) -> QString {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
         QString::from(files::file_url(&home).unwrap_or_default().as_str())
+    }
+
+    pub fn qr_rows(&self, text: &QString) -> QString {
+        let rows = omp_core::qr::rows(&text.to_string()).unwrap_or_default();
+        QString::from(json!(rows).to_string().as_str())
+    }
+
+    pub fn save_download(&self, name: &QString, text: &QString) -> QString {
+        let answer = match upload::save_new(&upload::downloads_dir(), &name.to_string(), &text.to_string()) {
+            Ok(path) => json!({ "path": path.to_string_lossy() }),
+            Err(error) => json!({ "error": error.to_string() }),
+        };
+        QString::from(answer.to_string().as_str())
     }
 
     pub fn save_file(self: Pin<&mut Self>, folder: &QString, path: &QString, text: &QString, hash: &QString, absent: bool) {
