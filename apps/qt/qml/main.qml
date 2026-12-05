@@ -467,6 +467,30 @@ ApplicationWindow {
                         settingsSheet.open()
                         Qt.callLater(() => settingsSheet.openSetup())
                     } })
+        // The workspace's commands, as the web palette's (`WORKSPACE_COMMANDS`), with their keys; those this app has.
+        if (root.paired) {
+            const workspaceRuns = {
+                splitRight: () => session.splitPane("right"),
+                splitDown: () => session.splitPane("down"),
+                closePane: () => session.closePane(paneArea.focusedId),
+                swapPane: () => session.swapPane(),
+                equalize: () => session.equalizePanes(),
+                newTab: () => session.newWorkspace(),
+                nextTab: () => session.stepWorkspace(1),
+                previousTab: () => session.stepWorkspace(-1),
+                closeTab: () => {
+                    const open = JSON.parse(session.workspaces || "[]").find((each) => each.active)
+                    if (open) session.closeWorkspace(open.id)
+                },
+                reopenTab: () => session.reopenWorkspace(),
+            }
+            for (const id of ["splitRight", "splitDown", "closePane", "swapPane", "equalize", "newTab", "nextTab",
+                              "previousTab", "closeTab", "reopenTab"]) {
+                if ((id === "closePane" || id === "swapPane" || id === "equalize") && !paneArea.split) continue
+                rows.push({ key: "workspace:" + id, group: "Commands", label: KeyTable.binding(id).label, keys: keycap(id),
+                            run: workspaceRuns[id] })
+            }
+        }
         if (root.paired)
             rows.push({ key: "app:inbox", group: "Commands", label: "Inbox",
                         detail: "Chats waiting for you, and turns that ended while you were elsewhere", run: () => inboxButton.show() })

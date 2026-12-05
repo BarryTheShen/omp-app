@@ -1126,8 +1126,19 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+shift+F8
   sleep 4
   shot 48h2-panes-swapped
-  echo "panes after swap: $(cat ${XDG_STATE_HOME:-$HOME/.local/state}/omp-desktop/panes.json 2>/dev/null | head -c 600)"
-  xdotool key ctrl+shift+F8
+  # The same from the palette: Ctrl+K, Swap with the next window, Enter.
+  xdotool key ctrl+k
+  sleep 1
+  xdotool type --delay 30 "Swap with"
+  sleep 1
+  xdotool key Return
+  sleep 4
+  shot 48h3-panes-swapped-by-palette
+  xdotool key ctrl+k
+  sleep 1
+  xdotool type --delay 30 "Swap with"
+  sleep 1
+  xdotool key Return
   sleep 3
   xdotool key ctrl+shift+e
   sleep 5
