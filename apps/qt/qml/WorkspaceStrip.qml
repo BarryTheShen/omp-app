@@ -15,7 +15,8 @@ RowLayout {
         try { return JSON.parse(appSession.workspaces || "[]") } catch (error) { return [] }
     }
     readonly property int count: tabs.length
-    onCountChanged: console.log("omp-desktop: workspaces " + count)
+    // Shown once there is more than one (main.qml has an id named `count`, so this lives here).
+    visible: count > 1
     spacing: 4
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Workspaces"
