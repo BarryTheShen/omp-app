@@ -66,6 +66,7 @@ export const BINDINGS = [
 /** The bindings whose target this app has: bound by the window and listed by the keys sheet and the palette. */
 const AVAILABLE = [
     "newChat", "chatList", "sidePanel", "newWindow", "palette", "shortcuts", "settings", "dashboard", "zoomIn", "zoomOut", "zoomReset",
+    "splitRight", "splitDown", "focusPane", "cyclePane", "resizePane", "equalize", "swapPane", "closePane",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "retry", "takeBack",

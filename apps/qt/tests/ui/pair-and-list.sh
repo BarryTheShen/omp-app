@@ -1118,6 +1118,18 @@ dbus-run-session -- bash -c '
   shot 48f-whats-new
   xdotool key Escape
   sleep 1
+  # Panes (#14): split right, then down, each new pane blank and focused; then both closed again.
+  xdotool key ctrl+shift+o
+  sleep 5
+  shot 48h-two-panes
+  xdotool key ctrl+shift+e
+  sleep 5
+  shot 48i-three-panes
+  xdotool key ctrl+shift+w
+  sleep 2
+  xdotool key ctrl+shift+w
+  sleep 2
+  shot 48j-panes-closed
   # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
   # (this computer has no agent access parts here, so its own section stays away).
   # The Browser panel (#19, the rail button under Ports): the server has no browser running here, so it says so.

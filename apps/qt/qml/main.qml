@@ -154,6 +154,8 @@ ApplicationWindow {
     }
     // The session as the chat view takes it (inside that view, `session` names its own property).
     readonly property var appSession: session
+    // The focused pane's session (#14): the chat list, the palette's chats and the chat's side panels act on it.
+    readonly property var chatSession: paneArea.focusedSession
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
     // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
@@ -283,6 +285,42 @@ ApplicationWindow {
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
     }
+    // Panes (#14), with the web's Windows keys: split right or down, close, go by direction (left, right, up, down as
+    // the binding lists them), cycle, resize the focused pane, share the space equally, swap with the next.
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitRight").hotkey); enabled: root.paired; onActivated: session.splitPane("right") }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitDown").hotkey); enabled: root.paired; onActivated: session.splitPane("down") }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: paneArea.split; onActivated: session.closePane(paneArea.focusedId) }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("equalize").hotkey); enabled: paneArea.split; onActivated: session.equalizePanes() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: session.swapPane() }
+    Repeater {
+        model: ["left", "right", "up", "down"]
+        delegate: Item {
+            required property string modelData
+            required property int index
+            Shortcut {
+                sequence: KeyTable.qtSequences(KeyTable.binding("focusPane").hotkey)[parent.index] || ""
+                enabled: paneArea.split
+                onActivated: session.focusPaneToward(parent.modelData)
+            }
+            Shortcut {
+                sequence: KeyTable.qtSequences(KeyTable.binding("resizePane").hotkey)[parent.index] || ""
+                enabled: paneArea.split
+                onActivated: session.resizePane(parent.modelData)
+            }
+        }
+    }
+    Repeater {
+        model: [-1, 1]
+        delegate: Item {
+            required property int modelData
+            required property int index
+            Shortcut {
+                sequence: KeyTable.qtSequences(KeyTable.binding("cyclePane").hotkey)[parent.index] || ""
+                enabled: paneArea.split
+                onActivated: session.cyclePane(parent.modelData)
+            }
+        }
+    }
     // Ctrl+Shift+D: the Dashboard, as the web app's full-page sheet.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("dashboard").hotkey)
@@ -373,7 +411,7 @@ ApplicationWindow {
             }
         }
         const rows = [
-            { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => session.newChat() },
+            { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => root.chatSession.newChat() },
             { key: "app:shortcuts", group: "Commands", label: KeyTable.binding("shortcuts").label, keys: keycap("shortcuts"),
               run: () => keysSheet.open() },
         ]
@@ -433,14 +471,14 @@ ApplicationWindow {
         for (const chat of root.chats) {
             const title = chat.title === "" ? "Untitled chat" : chat.title
             if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
-            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => session.openChat(chat.id, chat.sessionFile || "") })
+            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.chatSession.openChat(chat.id, chat.sessionFile || "") })
         }
         const meaning = parsed(session.meaning)
         if (meaning !== null && meaning.kind === "found" && meaning.query === query)
             for (const match of meaning.matches.filter((each) => !titled.has(each.threadId)))
                 rows.push({ key: "meaning:" + match.threadId, group: "Chats", label: match.title === "" ? "Untitled chat" : match.title,
                             detail: Meaning.snippet(match.passage, query).map((part) => part.text).join(""), found: true,
-                            run: () => session.openChat(match.threadId, match.sessionFile) })
+                            run: () => root.chatSession.openChat(match.threadId, match.sessionFile) })
         // The models of the chat's model menu, chosen for the chat.
         const listing = parsed(session.modelMenu)
         if (listing !== null)
@@ -454,7 +492,7 @@ ApplicationWindow {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("newChat").hotkey)
         enabled: root.paired
-        onActivated: session.newChat()
+        onActivated: root.chatSession.newChat()
     }
     // A window of its own beside this one, as the web app's Ctrl+Shift+N.
     Shortcut {
@@ -679,7 +717,7 @@ ApplicationWindow {
                     Accessible.role: Accessible.Button
                     Accessible.name: "New chat"
                     HoverHandler { id: newHover }
-                    TapHandler { onTapped: session.newChat() }
+                    TapHandler { onTapped: root.chatSession.newChat() }
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 8
@@ -797,7 +835,7 @@ ApplicationWindow {
                             id: chatRow
                             ChatListRow {
                                 item: entry.modelData
-                                session: root.appSession
+                                session: root.chatSession
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onAskStop: (item) => confirm.ask("stop", item)
                             }
@@ -859,7 +897,7 @@ ApplicationWindow {
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.title === "" ? "Untitled chat" : modelData.title
                                 HoverHandler { id: meaningHover }
-                                TapHandler { onTapped: session.openChat(meaningRow.modelData.threadId, meaningRow.modelData.sessionFile) }
+                                TapHandler { onTapped: root.chatSession.openChat(meaningRow.modelData.threadId, meaningRow.modelData.sessionFile) }
                                 ColumnLayout {
                                     id: meaningColumn
                                     x: 8
@@ -1022,21 +1060,129 @@ ApplicationWindow {
             }
         }
 
-        ChatView {
-            id: chatView
+        // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
+        // own (`PaneExtra`). The layout is the window session's (`session.panes`), kept on this computer.
+        Item {
+            id: paneArea
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             Layout.rightMargin: 8
-            session: root.appSession
-            chatFolder: root.chatFolder
-            onOpenThread: (id) => {
-                root.panel = "workbench"
-                workbench.openThread(id)
+            readonly property var layoutView: {
+                try { return JSON.parse(session.panes || "null") } catch (error) { return null }
             }
-            onHubWanted: (role) => modelsDialog.show(role)
-            onPanelWanted: (name) => root.panel = name
+            readonly property var paneList: layoutView === null ? [] : layoutView.panes
+            readonly property var firstPane: paneList.length > 0 ? paneList[0] : null
+            readonly property string focusedId: layoutView === null ? "" : layoutView.focused
+            readonly property bool split: paneList.length > 1
+            /** Bumped when a pane's own session comes or goes, so `focusedSession` is read again. */
+            property int sessionsChanged: 0
+            readonly property var focusedSession: {
+                sessionsChanged
+                if (!split || firstPane === null || focusedId === firstPane.id) return session
+                for (let i = 0; i < extraPanes.count; ++i) {
+                    const item = extraPanes.itemAt(i)
+                    if (item !== null && item.paneId === focusedId && item.paneSession !== null) return item.paneSession
+                }
+                return session
+            }
+            function sync() {
+                const wanted = paneList
+                for (let i = paneModel.count - 1; i >= 0; --i) {
+                    if (!wanted.some((each) => each.id === paneModel.get(i).paneId)) paneModel.remove(i)
+                }
+                wanted.forEach((each, index) => {
+                    const values = { paneId: each.id, first: index === 0, focused: each.id === focusedId,
+                                     threadId: each.threadId || "", sessionFile: each.sessionFile || "",
+                                     px: each.x, py: each.y, pw: each.width, ph: each.height }
+                    let at = -1
+                    for (let i = 0; i < paneModel.count; ++i) if (paneModel.get(i).paneId === each.id) at = i
+                    if (at < 0) paneModel.append(values)
+                    else for (const key in values) paneModel.setProperty(at, key, values[key])
+                })
+                // The window's own chat follows the first pane's.
+                if (firstPane !== null && (firstPane.threadId || "") !== session.chatId) {
+                    if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
+                    else if (session.chatId !== "") session.newChat()
+                }
+                sessionsChanged++
+            }
+            ListModel { id: paneModel }
+            Connections {
+                target: session
+                function onPanesChanged() { paneArea.sync() }
+                function onChatIdChanged() {
+                    if (paneArea.firstPane !== null && session.chatId !== (paneArea.firstPane.threadId || ""))
+                        session.setPaneChat(paneArea.firstPane.id, session.chatId, "")
+                }
+            }
+            Component.onCompleted: session.restorePanes()
+
+            ChatView {
+                id: chatView
+                readonly property var place: paneArea.firstPane === null ? null : paneArea.firstPane
+                x: place === null ? 0 : place.x * paneArea.width + (paneArea.split ? 2 : 0)
+                y: place === null ? 0 : place.y * paneArea.height + (paneArea.split ? 2 : 0)
+                width: (place === null ? 1 : place.width) * paneArea.width - (paneArea.split ? 4 : 0)
+                height: (place === null ? 1 : place.height) * paneArea.height - (paneArea.split ? 4 : 0)
+                session: root.appSession
+                chatFolder: root.chatFolder
+                onOpenThread: (id) => {
+                    root.panel = "workbench"
+                    workbench.openThread(id)
+                }
+                onHubWanted: (role) => modelsDialog.show(role)
+                onPanelWanted: (name) => root.panel = name
+            }
+            Rectangle {
+                visible: paneArea.split && paneArea.firstPane !== null && paneArea.focusedId === paneArea.firstPane.id
+                x: chatView.x - 2
+                y: chatView.y - 2
+                width: chatView.width + 4
+                height: chatView.height + 4
+                color: "transparent"
+                radius: Theme.radius(10)
+                border.color: Theme.accent
+                border.width: 1
+            }
+            MouseArea {
+                x: chatView.x
+                y: chatView.y
+                width: chatView.width
+                height: chatView.height
+                visible: paneArea.split
+                propagateComposedEvents: true
+                onPressed: (mouse) => {
+                    if (paneArea.firstPane !== null && paneArea.focusedId !== paneArea.firstPane.id)
+                        session.focusPane(paneArea.firstPane.id)
+                    mouse.accepted = false
+                }
+            }
+            Repeater {
+                id: extraPanes
+                model: paneModel
+                delegate: PaneExtra {
+                    required property real px
+                    required property real py
+                    required property real pw
+                    required property real ph
+                    x: px * paneArea.width
+                    y: py * paneArea.height
+                    width: pw * paneArea.width
+                    height: ph * paneArea.height
+                    framed: paneArea.split
+                    chatFolder: root.chatFolder
+                    windowSession: session
+                    onPaneSessionChanged: paneArea.sessionsChanged++
+                    onOpenThread: (id) => {
+                        root.panel = "workbench"
+                        workbench.openThread(id)
+                    }
+                    onHubWanted: (role) => modelsDialog.show(role)
+                    onPanelWanted: (name) => root.panel = name
+                }
+            }
         }
 
         // The side panel (Agents, Progress, Jobs, Workbench, Agent access, or a file a link opened), beside the chat.
@@ -1103,12 +1249,12 @@ ApplicationWindow {
                     id: fileSlot
                 }
                 AgentsPanel {
-                    session: root.appSession
+                    session: root.chatSession
                     details: root.chatDetails
                 }
                 ProgressPanel {
                     objectName: "progress-panel"
-                    session: root.appSession
+                    session: root.chatSession
                     details: root.chatDetails
                     plan: {
                         try {
@@ -1120,16 +1266,16 @@ ApplicationWindow {
                 }
                 JobsPanel {
                     objectName: "jobs-panel"
-                    session: root.appSession
+                    session: root.chatSession
                     shown: root.panel === "jobs"
                 }
                 UsagePanel {
-                    session: root.appSession
+                    session: root.chatSession
                     shown: root.panel === "usage"
                 }
                 QuestionsPanel {
                     objectName: "questions"
-                    session: root.appSession
+                    session: root.chatSession
                     shown: root.panel === "questions"
                 }
                 PortsPanel {
@@ -1139,7 +1285,7 @@ ApplicationWindow {
                 FilesPanel {
                     id: filesPanel
                     objectName: "files-panel"
-                    session: root.appSession
+                    session: root.chatSession
                     folder: root.chatFolder
                     shown: root.panel === "files"
                     onMention: (text) => chatView.insertText(text)
@@ -1153,7 +1299,7 @@ ApplicationWindow {
             FileViewer {
                 parent: root.panel === "files" ? filesPanel.preview : fileSlot
                 anchors.fill: parent
-                session: root.appSession
+                session: root.chatSession
                 knownIds: workbench.knownIds
                 onOpenThread: (id) => {
                     root.panel = "workbench"

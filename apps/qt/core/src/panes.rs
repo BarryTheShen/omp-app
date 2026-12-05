@@ -190,10 +190,54 @@ impl Layout {
         serde_json::to_string(self).expect("layout serialization is infallible")
     }
     pub fn from_json(raw: &str) -> Self {
-        serde_json::from_str::<Self>(raw)
+        let layout = serde_json::from_str::<Self>(raw)
             .ok()
             .filter(valid_layout)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // New panes after a restore take ids past the kept ones.
+        for id in layout.panes() {
+            if let Some(n) = id.strip_prefix("pane-").and_then(|n| n.parse::<u64>().ok()) {
+                NEXT_ID.fetch_max(n + 1, Ordering::Relaxed);
+            }
+        }
+        layout
+    }
+    /// Focuses the pane (a click on it); an unknown id changes nothing.
+    pub fn focus(&self, id: &str) -> Self {
+        let mut out = self.clone();
+        if out.panes().iter().any(|pane| pane == id) {
+            out.focused = id.to_owned();
+        }
+        out
+    }
+    /// The chat a pane shows, if any.
+    pub fn chat_of(&self, id: &str) -> Option<PaneChat> {
+        fn find(n: &Node, id: &str) -> Option<Option<PaneChat>> {
+            match n {
+                Node::Leaf { id: own, chat } if own == id => Some(chat.clone()),
+                Node::Leaf { .. } => None,
+                Node::Split { children, .. } => children.iter().find_map(|(c, _)| find(c, id)),
+            }
+        }
+        find(&self.root, id).flatten()
+    }
+    /// The layout as QML draws it: `{focused, panes: [{id, x, y, width, height, threadId, sessionFile}]}`, the panes
+    /// in reading order, each rect on a unit square.
+    pub fn view(&self) -> serde_json::Value {
+        let panes: Vec<serde_json::Value> = self
+            .rects()
+            .into_iter()
+            .map(|(id, r)| {
+                let chat = self.chat_of(&id);
+                serde_json::json!({
+                    "id": id,
+                    "x": r.x, "y": r.y, "width": r.width, "height": r.height,
+                    "threadId": chat.as_ref().map(|c| c.thread_id.clone()),
+                    "sessionFile": chat.and_then(|c| c.session_file),
+                })
+            })
+            .collect();
+        serde_json::json!({ "focused": self.focused, "panes": panes })
     }
 }
 fn valid_layout(l: &Layout) -> bool {
@@ -436,6 +480,21 @@ fn resize_node(n: &mut Node, id: &str, axis: Axis, delta: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_restored_layout_gives_new_panes_fresh_ids_and_shows_its_chats() {
+        let raw = r#"{"root":{"type":"split","axis":"Row","children":[[{"type":"leaf","id":"pane-90","chat":{"thread_id":"t1","session_file":"/s/t1.jsonl"}},0.5],[{"type":"leaf","id":"pane-91","chat":null},0.5]]},"focused":"pane-91"}"#;
+        let layout = Layout::from_json(raw);
+        let (split, id) = layout.split("pane-91", Direction::Down);
+        assert!(id != "pane-90" && id != "pane-91");
+        assert_eq!(split.panes().len(), 3);
+        let view = layout.focus("pane-90").view();
+        assert_eq!(view["focused"], "pane-90");
+        assert_eq!(view["panes"][0]["threadId"], "t1");
+        assert_eq!(view["panes"][1]["threadId"], serde_json::Value::Null);
+        assert_eq!(view["panes"][0]["width"], 0.5);
+        assert_eq!(layout.focus("nope").focused, "pane-91");
+    }
+
     use super::*;
     fn two() -> Layout {
         let (l, _) = Layout::blank().split("", Direction::Right);

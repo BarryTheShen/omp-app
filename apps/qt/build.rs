@@ -48,6 +48,7 @@ fn main() {
         QmlFile::from("qml/ServerSection.qml"),
         QmlFile::from("qml/KeyList.qml"),
         QmlFile::from("qml/InboxButton.qml"),
+        QmlFile::from("qml/PaneExtra.qml"),
         QmlFile::from("qml/DebugLogSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
         QmlFile::from("qml/ThreadView.qml"),

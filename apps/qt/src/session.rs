@@ -148,6 +148,9 @@ pub mod qobject {
         /// The attention inbox (JSON rows `{threadId, sessionFile, title, state, reason, at}`, `omp_core::inbox`): the
         /// chats waiting for you, then what runs settled with while you were elsewhere; empty before the first read.
         #[qproperty(QString, inbox)]
+        /// The window's panes (#14) as QML draws them: `{focused, panes: [{id, x, y, width, height, threadId,
+        /// sessionFile}]}` on a unit square, in reading order (`omp_core::panes`).
+        #[qproperty(QString, panes)]
         /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
         /// not be read.
         #[qproperty(QString, machines)]
@@ -994,6 +997,44 @@ pub mod qobject {
         #[qinvokable]
         fn notify(self: Pin<&mut Session>, summary: &QString, body: &QString);
 
+        // Panes (#14): the window's layout, kept on this computer; each op publishes `panes`.
+        /// Reads the kept layout (a blank pane when none).
+        #[qinvokable]
+        #[cxx_name = "restorePanes"]
+        fn restore_panes(self: Pin<&mut Session>);
+        /// Splits the focused pane: "right" or "down"; the new pane is blank and focused.
+        #[qinvokable]
+        #[cxx_name = "splitPane"]
+        fn split_pane(self: Pin<&mut Session>, direction: &QString);
+        /// Closes a pane; its neighbour takes the room (the last one turns blank).
+        #[qinvokable]
+        #[cxx_name = "closePane"]
+        fn close_pane(self: Pin<&mut Session>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "focusPane"]
+        fn focus_pane(self: Pin<&mut Session>, id: &QString);
+        /// Focuses the pane that way: "left", "right", "up" or "down".
+        #[qinvokable]
+        #[cxx_name = "focusPaneToward"]
+        fn focus_pane_toward(self: Pin<&mut Session>, direction: &QString);
+        #[qinvokable]
+        #[cxx_name = "cyclePane"]
+        fn cycle_pane(self: Pin<&mut Session>, step: i32);
+        /// Makes the focused pane narrower, wider, shorter or taller ("left", "right", "up", "down").
+        #[qinvokable]
+        #[cxx_name = "resizePane"]
+        fn resize_pane(self: Pin<&mut Session>, direction: &QString);
+        #[qinvokable]
+        #[cxx_name = "equalizePanes"]
+        fn equalize_panes(self: Pin<&mut Session>);
+        #[qinvokable]
+        #[cxx_name = "swapPane"]
+        fn swap_pane(self: Pin<&mut Session>);
+        /// The chat a pane shows (empty thread id for none).
+        #[qinvokable]
+        #[cxx_name = "setPaneChat"]
+        fn set_pane_chat(self: Pin<&mut Session>, id: &QString, thread_id: &QString, session_file: &QString);
+
         /// The inbox's Clear: every settled row goes; the chats waiting for you stay.
         #[qinvokable]
         #[cxx_name = "clearInbox"]
@@ -1301,6 +1342,8 @@ struct Shared {
     window_active: AtomicBool,
     /// A pane's session (#14): it follows its chat only; the window's first session follows the rest.
     pane_only: AtomicBool,
+    /// The window's panes (#14).
+    layout: Mutex<omp_core::panes::Layout>,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -1395,6 +1438,7 @@ pub struct SessionRust {
     pairing_problem: QString,
     access_tray: QString,
     inbox: QString,
+    panes: QString,
     machines: QString,
     machines_problem: QString,
     look: QString,
@@ -4390,6 +4434,77 @@ impl qobject::Session {
         });
     }
 
+    // Panes (#14).
+    fn change_panes(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::panes::Layout) -> omp_core::panes::Layout) {
+        let shared = self.handles().0;
+        let view = {
+            let mut layout = shared.layout.lock().unwrap();
+            *layout = change(&layout);
+            if let Some(path) = omp_core::kept::state_file(PANES_FILE) {
+                omp_core::kept::write(&path, &serde_json::from_str(&layout.to_json()).unwrap_or(Value::Null));
+            }
+            layout.view().to_string()
+        };
+        self.as_mut().set_panes(QString::from(view.as_str()));
+    }
+
+    pub fn restore_panes(self: Pin<&mut Self>) {
+        let kept = omp_core::kept::state_file(PANES_FILE).map(|path| omp_core::kept::read(&path).to_string());
+        self.change_panes(|_| omp_core::panes::Layout::from_json(kept.as_deref().unwrap_or("")));
+    }
+
+    pub fn split_pane(self: Pin<&mut Self>, direction: &QString) {
+        let Some(direction) = pane_direction(&direction.to_string()) else { return };
+        self.change_panes(|layout| {
+            let focused = layout.focused.clone();
+            layout.split(&focused, direction).0
+        });
+    }
+
+    pub fn close_pane(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.change_panes(|layout| layout.close(&id));
+    }
+
+    pub fn focus_pane(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        self.change_panes(|layout| layout.focus(&id));
+    }
+
+    pub fn focus_pane_toward(self: Pin<&mut Self>, direction: &QString) {
+        let Some(direction) = pane_direction(&direction.to_string()) else { return };
+        self.change_panes(|layout| layout.focus_toward(direction));
+    }
+
+    pub fn cycle_pane(self: Pin<&mut Self>, step: i32) {
+        self.change_panes(|layout| layout.cycle(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn resize_pane(self: Pin<&mut Self>, direction: &QString) {
+        let Some(direction) = pane_direction(&direction.to_string()) else { return };
+        self.change_panes(|layout| {
+            let focused = layout.focused.clone();
+            layout.resize(&focused, direction, 0.05)
+        });
+    }
+
+    pub fn equalize_panes(self: Pin<&mut Self>) {
+        self.change_panes(omp_core::panes::Layout::equalize);
+    }
+
+    pub fn swap_pane(self: Pin<&mut Self>) {
+        self.change_panes(|layout| layout.swap_with_next().unwrap_or_else(|| layout.clone()));
+    }
+
+    pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {
+        let (id, thread_id, file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
+        let chat = (!thread_id.is_empty()).then(|| omp_core::panes::PaneChat {
+            thread_id,
+            session_file: (!file.is_empty()).then_some(file),
+        });
+        self.change_panes(|layout| layout.set_chat(&id, chat));
+    }
+
     pub fn clear_inbox(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
         if shared.inbox.lock().unwrap().clear() {
@@ -5269,6 +5384,21 @@ async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
         apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&event.payload))]);
     }
     connection.unsubscribe(&format!("{DEVICES_PORT}/changed"));
+}
+
+/// Where the window's panes are kept (#14).
+const PANES_FILE: &str = "panes.json";
+
+/// A pane direction as QML names it.
+fn pane_direction(name: &str) -> Option<omp_core::panes::Direction> {
+    use omp_core::panes::Direction;
+    match name {
+        "left" => Some(Direction::Left),
+        "right" => Some(Direction::Right),
+        "up" => Some(Direction::Up),
+        "down" => Some(Direction::Down),
+        _ => None,
+    }
 }
 
 /// The inbox as QML draws it, sent to the window.
