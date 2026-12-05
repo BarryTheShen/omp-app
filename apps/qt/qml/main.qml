@@ -1026,6 +1026,7 @@ ApplicationWindow {
                         objectName: "inbox-button"
                         id: inboxButton
                         appSession: root.appSession
+                        openIn: root.chatSession
                         enabled: root.paired
                     }
                     ToolButton {
