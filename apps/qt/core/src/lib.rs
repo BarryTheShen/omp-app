@@ -19,6 +19,7 @@ pub mod details;
 pub mod download;
 pub mod drafts;
 pub mod files;
+pub mod folder;
 pub mod follow;
 pub mod highlight;
 pub mod instance;

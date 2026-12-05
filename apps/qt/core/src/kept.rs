@@ -32,6 +32,19 @@ pub fn write(path: &Path, value: &Value) {
 /// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n}`.
 pub const FILES: &str = "files-panel.json";
 
+/// The sidebar's chosen folder, kept on this device.
+pub const FOLDER: &str = "folder.json";
+
+/// The last chosen folder, if what is kept is still an absolute path.
+pub fn folder(path: &Path) -> Option<String> {
+    crate::folder::path(read(path).as_str()?).map(str::to_owned)
+}
+
+/// Keeps the sidebar's choice; none forgets it.
+pub fn keep_folder(path: &Path, folder: Option<&str>) {
+    write(path, &json!(folder));
+}
+
 /// The directories expanded last time in `folder`.
 pub fn expanded(path: &Path, folder: &str) -> Vec<String> {
     let kept = read(path);
@@ -177,6 +190,22 @@ pub fn forget_unsaved(file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sidebar_folder_is_kept_until_forgotten_and_must_be_absolute() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-folder-{}", std::process::id()));
+        let path = dir.join(FOLDER);
+        assert_eq!(folder(&path), None);
+        keep_folder(&path, Some("relative"));
+        assert_eq!(folder(&path), None);
+        keep_folder(&path, Some("/srv/project/"));
+        assert_eq!(folder(&path).as_deref(), Some("/srv/project"));
+        keep_folder(&path, Some("C:\\"));
+        assert_eq!(folder(&path).as_deref(), Some("C:\\"));
+        keep_folder(&path, None);
+        assert_eq!(folder(&path), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn expanded_directories_are_kept_per_folder_and_the_height_beside_them() {

@@ -89,14 +89,8 @@ ApplicationWindow {
     // A theme or look change: links drawn from here on take its accent.
     readonly property color linkColour: Theme.accent
     onLinkColourChanged: session.setLinkColour(String(linkColour))
-    // The open chat's folder, which its file links open in: a chat running in another folder carries that folder in
-    // the list; any other is the launch folder's.
-    readonly property string chatFolder: {
-        for (const section of chatSections)
-            for (const row of section.rows)
-                if (row.id === session.chatId && row.folder) return row.folder
-        return session.folder
-    }
+    // The open chat's files stay in its own folder when the sidebar shows another one.
+    readonly property string chatFolder: session.chatFolder || session.folder
     /** What a list action did: a problem stays until the next action; a notice for a moment (the web's 4 s). */
     property var listSaid: null
     Timer { id: listSaidFor; interval: 4000; onTriggered: root.listSaid = null }
@@ -624,21 +618,9 @@ ApplicationWindow {
                 anchors.margins: 8
                 spacing: 4
 
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 8
-                    Layout.topMargin: 4
-                    text: session.folder === "" ? "omp app" : session.folder.split("/").filter(p => p !== "").pop()
-                    color: Theme.t1
-                    font.pixelSize: Theme.title
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    ToolTip.visible: folderHover.hovered && session.folder !== ""
-                    ToolTip.text: session.folder
-                    HoverHandler { id: folderHover }
-                }
+                FolderMenu { Layout.fillWidth: true }
 
-                // New chat: the next message starts one in the launch folder.
+                // New chat: the next message starts one in the chosen folder.
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32

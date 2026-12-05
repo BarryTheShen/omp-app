@@ -27,7 +27,7 @@ pub mod qobject {
         #[qproperty(QString, server)]
         /// What went wrong last, in words for the person; empty when nothing did.
         #[qproperty(QString, problem)]
-        /// The launch folder's chats as JSON (`[{id, title, updatedAt, running, sessionFile}]`), newest first.
+        /// The chosen folder's chats as JSON (`[{id, title, updatedAt, running, sessionFile}]`), newest first.
         #[qproperty(QString, chats)]
         /// The chat list's sections as JSON (`omp_core::chat_list`): `[{label, rows: [{id, title, mark, pinned, stop,
         /// menu, sessionFile, place?, folder?}]}]`.
@@ -86,7 +86,7 @@ pub mod qobject {
         #[qproperty(QString, config)]
         /// What the last write from the Settings page came to, as JSON `{key, text, failed}`.
         #[qproperty(QString, config_said, cxx_name = "configSaid")]
-        /// The server's launch folder.
+        /// The sidebar's chosen folder, where New chat starts one.
         #[qproperty(QString, folder)]
         /// The chat open in the window; empty for none (a new chat starts with the first message).
         #[qproperty(QString, chat_id, cxx_name = "chatId")]
@@ -168,6 +168,10 @@ pub mod qobject {
         /// and the chat folder's files found for an `@` mention (JSON `{query, found: [{path, kind}]}`).
         #[qproperty(QString, commands)]
         #[qproperty(QString, found_files, cxx_name = "foundFiles")]
+        // Folder menu: the server's home when known, the fallback notice, and the open chat's own folder.
+        #[qproperty(QString, home_folder, cxx_name = "homeFolder")]
+        #[qproperty(QString, folder_notice, cxx_name = "folderNotice")]
+        #[qproperty(QString, chat_folder, cxx_name = "chatFolder")]
         type Session = super::SessionRust;
 
         /// Reads the keyring and connects, or shows pairing.
@@ -188,7 +192,7 @@ pub mod qobject {
         #[cxx_name = "openChat"]
         fn open_chat(self: Pin<&mut Session>, id: &QString, session_file: &QString);
 
-        /// Shows an empty chat: the next message starts a new one in the launch folder.
+        /// Shows an empty chat: the next message starts a new one in the chosen folder.
         #[qinvokable]
         #[cxx_name = "newChat"]
         fn new_chat(self: Pin<&mut Session>);
@@ -1029,6 +1033,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "restoredText"]
         fn restored_text(self: &Session, texts: &QString, current: &QString) -> QString;
+
+        // Folder menu: choose where the sidebar lists chats, without closing the chat in the window.
+        #[qinvokable]
+        #[cxx_name = "chooseFolder"]
+        fn choose_folder(self: Pin<&mut Session>, folder: &QString);
     }
 
     impl cxx_qt::Threading for Session {}
@@ -1056,6 +1065,7 @@ use omp_core::save::{self, Saved};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::highlight;
+use omp_core::kept;
 use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, Preferences};
 use omp_core::keystore::{self, SavedServer};
 use omp_core::local::{self, LocalServer};
@@ -1127,6 +1137,7 @@ const PUBLISH_EVERY: Duration = Duration::from_millis(50);
 struct OpenChat {
     thread_id: String,
     session_file: Option<String>,
+    folder: String,
     working: Arc<AtomicBool>,
     task: tokio::task::AbortHandle,
     /// What the window asks of the chat's task.
@@ -1171,7 +1182,7 @@ enum Command {
 struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
     chat: Mutex<Option<OpenChat>>,
-    folder: Mutex<String>,
+    folder: tokio::sync::watch::Sender<String>,
     /// The chat list as the sidebar draws it, kept current by `follow_chat_list`.
     list: Mutex<ChatList>,
     menu: Mutex<MenuData>,
@@ -1241,6 +1252,12 @@ fn menu_json(data: &MenuData) -> String {
 impl Shared {
     fn connection(&self) -> Option<Arc<Connection>> {
         self.connection.lock().unwrap().clone()
+    }
+
+    /// The open chat's folder, or where a new chat starts.
+    fn chat_folder(&self) -> String {
+        self.chat.lock().unwrap().as_ref().map(|chat| chat.folder.clone())
+            .unwrap_or_else(|| self.folder.borrow().clone())
     }
 
     /// Whether the open chat's tool runs are drawn as groups.
@@ -1315,6 +1332,10 @@ pub struct SessionRust {
     shares_said: QString,
     config: QString,
     config_said: QString,
+    // Folder menu.
+    home_folder: QString,
+    folder_notice: QString,
+    chat_folder: QString,
     /// Each start, pairing or forget takes a new number; work of an older one stops at its next step.
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
@@ -1331,9 +1352,10 @@ enum Change {
     State(&'static str),
     Server(String),
     Problem(String),
-    Chats { folder: String, chats: String },
-    /// The chat list's sections (JSON).
-    ChatList(String),
+    Folder(String),
+    HomeFolder(String),
+    FolderNotice(String),
+    ChatList { folder: String, sections: String, chats: Option<String> },
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(String),
     Thread(String),
@@ -1370,6 +1392,7 @@ enum Change {
 /// One change to the open chat's properties.
 enum ChatChange {
     Id(String),
+    Folder(String),
     State(&'static str),
     Problem(String),
     Rows(String),
@@ -1407,11 +1430,18 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::State(state) => session.as_mut().set_state(QString::from(state)),
                 Change::Server(origin) => session.as_mut().set_server(QString::from(origin.as_str())),
                 Change::Problem(words) => session.as_mut().set_problem(QString::from(words.as_str())),
-                Change::Chats { folder, chats } => {
-                    session.as_mut().set_folder(QString::from(folder.as_str()));
-                    session.as_mut().set_chats(QString::from(chats.as_str()));
+                Change::Folder(folder) => session.as_mut().show_folder(&folder),
+                Change::HomeFolder(home) => session.as_mut().set_home_folder(QString::from(home.as_str())),
+                Change::FolderNotice(notice) => session.as_mut().set_folder_notice(QString::from(notice.as_str())),
+                Change::ChatList { folder, sections, chats } => {
+                    let current = session.rust().shared.folder.borrow().as_str() == folder;
+                    if current {
+                        session.as_mut().set_chat_list(QString::from(sections.as_str()));
+                        if let Some(chats) = chats {
+                            session.as_mut().set_chats(QString::from(chats.as_str()));
+                        }
+                    }
                 }
-                Change::ChatList(list) => session.as_mut().set_chat_list(QString::from(list.as_str())),
                 Change::Threads(list) => session.as_mut().set_threads(QString::from(list.as_str())),
                 Change::Thread(shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -1462,6 +1492,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     session.as_mut().set_chat_id(QString::from(id.as_str()));
                     session.as_mut().keep_draft_for(&id);
                 }
+                ChatChange::Folder(folder) => session.as_mut().set_chat_folder(QString::from(folder.as_str())),
                 ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
                 ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
                 ChatChange::Rows(rows) => session.as_mut().set_transcript(QString::from(rows.as_str())),
@@ -1575,14 +1606,32 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bo
     Value::Array(rows).to_string()
 }
 
-async fn read_chats(connection: &Connection) -> Result<(String, String), String> {
+/// The sidebar starts in the last choice, if it still opens, else the folder the server started in.
+async fn start_folder(connection: &Connection, current: Option<String>) -> Result<(String, String, String), String> {
     let info = connection.call("A0.app", "serverInfo", json!({})).await.map_err(|e| e.to_string())?;
-    let folder = info["launchFolder"].as_str().ok_or("The server named no folder.")?.to_owned();
-    let listed = connection
-        .call("A1.sessionFileStore", "listSessions", json!({ "folder": folder, "limit": 100 }))
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok((folder, chat_rows(&listed)))
+    let launch = info["launchFolder"].as_str().ok_or("The server named no folder.")?;
+    let state_file = kept::state_file(kept::FOLDER);
+    let chosen = current.or_else(|| state_file.as_deref().and_then(kept::folder));
+    let chosen = chosen.as_deref().filter(|folder| *folder != launch);
+    let host = |folder: &str| connection.call("A1.hostMetadata", "read", json!({ "folder": folder }));
+    let (home, opens) = tokio::join!(host(launch), async {
+        match chosen {
+            Some(folder) => host(folder).await.is_ok(),
+            None => true,
+        }
+    });
+    let home = home.as_ref().ok().and_then(|answer| answer["displayPath"].as_str())
+        .and_then(|shown| omp_core::folder::home_of(launch, shown)).unwrap_or_default();
+    if let Some(folder) = chosen.filter(|_| !opens) {
+        if let Some(path) = state_file.as_deref() {
+            if kept::folder(path).as_deref() == Some(folder) {
+                kept::keep_folder(path, None);
+            }
+        }
+        return Ok((launch.to_owned(), home.to_owned(),
+            format!("The folder chosen before, {folder}, could not be opened. This is {launch}.")));
+    }
+    Ok((chosen.unwrap_or(launch).to_owned(), home.to_owned(), String::new()))
 }
 
 /// Connects with `saved` and keeps the link up: reads the chats each time it gets in (and follows the open chat
@@ -1590,6 +1639,7 @@ async fn read_chats(connection: &Connection) -> Result<(String, String), String>
 /// pairing or forget took over.
 async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, generation: Arc<AtomicU64>, mine: u64, saved: SavedServer) {
     let mut backoff = Backoff::default();
+    let mut started = false;
     let current = || generation.load(Ordering::SeqCst) == mine;
     while current() {
         let wait = backoff.next_wait();
@@ -1610,7 +1660,6 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         };
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
-        apply(&qt, &generation, mine, vec![Change::State("connected"), Change::Problem(String::new())]);
         runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -1620,20 +1669,31 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
-        match read_chats(&connection).await {
-            Ok((folder, list)) => {
-                *shared.folder.lock().unwrap() = folder.clone();
-                runtime().spawn(follow_chat_list(
-                    qt.clone(),
-                    Arc::clone(&shared),
-                    Arc::clone(&generation),
-                    mine,
-                    Arc::clone(&connection),
-                    folder.clone(),
-                ));
-                apply(&qt, &generation, mine, vec![Change::Chats { folder, chats: list }]);
+        let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
+        if !current() {
+            connection.close();
+            return;
+        }
+        let mut changes = vec![Change::Problem(String::new())];
+        match next {
+            Ok((folder, home, notice)) => {
+                shared.folder.send_replace(folder.clone());
+                changes.extend([Change::HomeFolder(home), Change::Folder(folder)]);
+                if !started || !notice.is_empty() {
+                    changes.push(Change::FolderNotice(notice));
+                }
+                started = true;
             }
-            Err(words) => apply(&qt, &generation, mine, vec![Change::Problem(words)]),
+            Err(words) => {
+                changes.extend([Change::HomeFolder(String::new()), Change::Problem(words)]);
+            }
+        }
+        changes.push(Change::State("connected"));
+        apply(&qt, &generation, mine, changes);
+        if started {
+            runtime().spawn(follow_chat_list(
+                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
+            ));
         }
         // The chat open in the window is followed again over the new link.
         let reopen = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
@@ -1708,6 +1768,7 @@ async fn keep_and_connect(
 
 async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
     *shared.connection.lock().unwrap() = None;
+    shared.folder.send_replace(String::new());
     let _ = tokio::task::spawn_blocking(keystore::forget).await;
     apply(
         qt,
@@ -1717,7 +1778,9 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
             Change::State("unpaired"),
             Change::Server(String::new()),
             Change::Problem("The server no longer knows this computer: pair it again.".into()),
-            Change::Chats { folder: String::new(), chats: "[]".into() },
+            Change::Folder(String::new()),
+            Change::HomeFolder(String::new()),
+            Change::FolderNotice(String::new()),
             Change::Threads(String::new()),
             Change::Thread(String::new()),
         ],
@@ -1725,7 +1788,7 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
 }
 
 /// Follows a chat in the window: `existing` names one of the list (its id and file), else a new chat starts in the
-/// launch folder, with `first` as its first message. Any chat followed before is let go.
+/// chosen folder, with `first` as its first message. Any chat followed before is let go.
 fn follow_chat(
     qt: Qt,
     shared: Arc<Shared>,
@@ -1741,6 +1804,11 @@ fn follow_chat(
     let task_chats = Arc::clone(&chats);
     let (commands, mut asked) = tokio::sync::mpsc::unbounded_channel::<Command>();
     let previous = shared.chat.lock().unwrap().take();
+    let folder = existing.as_ref().and_then(|(id, _)| {
+        previous.as_ref().filter(|chat| chat.thread_id == *id).map(|chat| chat.folder.clone())
+            .or_else(|| shared.list.lock().unwrap().chat_folder(id).map(str::to_owned))
+    }).unwrap_or_else(|| shared.folder.borrow().clone());
+    let open_folder = folder.clone();
     // What the window holds while the open runs: the chat named, or none yet for a new one.
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
@@ -1757,17 +1825,14 @@ fn follow_chat(
             &qt,
             &chats,
             mine,
-            vec![ChatChange::State("opening"), ChatChange::Problem(String::new()), ChatChange::Action("")],
+            vec![ChatChange::Folder(folder.clone()), ChatChange::State("opening"), ChatChange::Problem(String::new()), ChatChange::Action("")],
         );
         let mut state = ChatState::new(now);
         let mut details = omp_core::details::Details::new(now);
         let mut btw = omp_core::btw::Btw::new(now);
         let opened = match &existing {
             Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
-            None => {
-                let folder = shared.folder.lock().unwrap().clone();
-                follow::open_new(&connection, &folder).await
-            }
+            None => follow::open_new(&connection, &folder).await,
         };
         let Followed { thread_id, session_file, mut events } = match opened {
             Ok(followed) => followed,
@@ -1878,7 +1943,7 @@ fn follow_chat(
                         if !shared.window_active.load(Ordering::SeqCst) {
                             open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
                         }
-                        runtime().spawn(settled_notice(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), attention));
+                        runtime().spawn(settled_notice(qt.clone(), folder.clone(), Arc::clone(&connection), attention));
                     }
                     if models::changes_model(&event.payload) {
                         let (now, roles) = tokio::join!(
@@ -1922,12 +1987,6 @@ fn follow_chat(
                             if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
                                 state.set_window(entries, has_older, leaf == Leaf::End);
                             }
-                        }
-                        if let Ok((folder, list)) = read_chats(&connection).await {
-                            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
-                                session.as_mut().set_folder(QString::from(folder.as_str()));
-                                session.as_mut().set_chats(QString::from(list.as_str()));
-                            });
                         }
                     }
                 }
@@ -2142,7 +2201,9 @@ fn follow_chat(
         // The link ended: the chat is followed again once it is back (`stay_connected`).
         apply_chat(&qt, &chats, mine, vec![ChatChange::Working(false)]);
     });
-    *shared.chat.lock().unwrap() = Some(OpenChat { thread_id, session_file, working, task: handle.abort_handle(), commands });
+    *shared.chat.lock().unwrap() = Some(OpenChat {
+        thread_id, session_file, folder: open_folder, working, task: handle.abort_handle(), commands,
+    });
 }
 
 impl qobject::Session {
@@ -2268,15 +2329,19 @@ impl qobject::Session {
             chat.task.abort();
         }
         self.as_mut().set_chat_id(QString::default());
+        self.as_mut().set_chat_folder(QString::default());
         self.as_mut().set_transcript(QString::from("[]"));
         self.as_mut().set_chat_state(QString::from("none"));
         let (qt, generation, mine) = self.as_mut().take_over();
+        shared.folder.send_replace(String::new());
         runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(keystore::forget).await;
             let mut changes = vec![
                 Change::State("unpaired"),
                 Change::Server(String::new()),
-                Change::Chats { folder: String::new(), chats: "[]".into() },
+                Change::Folder(String::new()),
+                Change::HomeFolder(String::new()),
+                Change::FolderNotice(String::new()),
                 Change::Threads(String::new()),
                 Change::Thread(String::new()),
             ];
@@ -2320,7 +2385,7 @@ impl qobject::Session {
     }
 
     /// A new chat, open at once as the web app's New chat is (omp starts, so its model can be picked before the first
-    /// message), in the launch folder.
+    /// message), in the chosen folder.
     pub fn new_chat(mut self: Pin<&mut Self>) {
         let (shared, chats) = self.handles();
         self.as_mut().set_chat_id(QString::default());
@@ -2674,7 +2739,7 @@ impl qobject::Session {
 
     pub fn add_todo(self: Pin<&mut Self>, id: &QString, title: &QString) {
         let (id, title) = (id.to_string(), title.to_string());
-        let folder = self.rust().shared.folder.lock().unwrap().clone();
+        let folder = self.rust().shared.folder.borrow().clone();
         let done = format!("Added \u{201c}{title}\u{201d} to the to-do list.");
         self.list_action("Could not add it to the to-do list", Some(done), move |connection, _| async move {
             let chat = json!({ "threadId": id, "folder": folder, "title": title });
@@ -3902,7 +3967,7 @@ impl qobject::Session {
     pub fn search_files(self: Pin<&mut Self>, query: &QString) {
         let query = query.to_string();
         let shared = &self.rust().shared;
-        let folder = shared.folder.lock().unwrap().clone();
+        let folder = shared.chat_folder();
         let Some(connection) = shared.connection() else { return };
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -4210,6 +4275,30 @@ impl qobject::Session {
             .unwrap_or_else(|error| json!({ "query": query, "kind": "failed", "message": error.to_string() }));
             apply(&qt, &generation, mine, vec![Change::Meaning(found.to_string())]);
         });
+    }
+
+    // Folder menu.
+    pub fn choose_folder(mut self: Pin<&mut Self>, folder: &QString) {
+        let folder = folder.to_string();
+        if self.state().to_string() != "connected" {
+            return;
+        }
+        if let Some(path) = kept::state_file(kept::FOLDER) {
+            kept::keep_folder(&path, Some(&folder));
+        }
+        self.as_mut().set_folder_notice(QString::default());
+        if self.folder().to_string() != folder {
+            self.rust().shared.folder.send_replace(folder.clone());
+            self.show_folder(&folder);
+        }
+    }
+
+    fn show_folder(mut self: Pin<&mut Self>, folder: &str) {
+        if self.folder().to_string() != folder {
+            self.as_mut().set_folder(QString::from(folder));
+            self.as_mut().set_chat_list(QString::from("[]"));
+            self.as_mut().set_chats(QString::default());
+        }
     }
 }
 
@@ -4608,26 +4697,32 @@ const PINS: &str = "A1.sessionPinStore";
 const RUNNING: &str = "A0.runningChats";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
-/// (each a failure of its own: an older server without one of them still gives the rest). Gives the running chats as
-/// read, for the inbox.
-async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) -> Option<Value> {
-    let sessions = connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })).await;
-    let paused = connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })).await;
-    let continuing = connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })).await;
-    let pins = connection.call(PINS, "list", json!({})).await;
-    let running = connection.call(RUNNING, "list", json!({})).await;
-    // Each chat's usage pause, for its window's paused line: the marked chats, then those a rule holds without a mark.
-    let (marked, queued) = tokio::join!(
+/// (each a failure of its own: an older server without one of them still gives the rest).
+async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str) {
+    let (sessions, paused, continuing, pins, running, marked, queued) = tokio::join!(
+        connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })),
+        connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })),
+        connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })),
+        connection.call(PINS, "list", json!({})),
+        connection.call(RUNNING, "list", json!({})),
         connection.call(SESSION_FILES, "listUsagePauses", json!({ "folder": folder })),
-        connection.call("A0.chatSession", "usageQueue", json!({}))
+        connection.call("A0.chatSession", "usageQueue", json!({})),
     );
+    let selected = shared.folder.borrow();
+    if selected.as_str() != folder || generation.load(Ordering::SeqCst) != mine || connection.ended().is_some() {
+        return;
+    }
     let mut list = shared.list.lock().unwrap();
     if list.folder() != folder {
         *list = ChatList::new(folder);
     }
-    if let Ok(sessions) = sessions {
-        list.read_sessions(&sessions);
-    }
+    let chats = match sessions {
+        Ok(sessions) => {
+            list.read_sessions(&sessions);
+            chat_rows(&sessions)
+        }
+        Err(_) => "[]".to_owned(),
+    };
     if let Ok(paused) = paused {
         list.read_paused(&paused);
     }
@@ -4643,7 +4738,12 @@ async fn read_chat_list(shared: &Shared, connection: &Connection, folder: &str) 
     if let Ok(marked) = marked {
         list.read_usage(&marked, &queued.unwrap_or(Value::Null));
     }
+    let sections = list.sections().to_string();
     drop(list);
+    drop(selected);
+    apply(qt, generation, mine, vec![
+        Change::ChatList { folder: folder.to_owned(), sections, chats: Some(chats) },
+    ]);
     restatus(shared);
     running.ok()
 }
@@ -4656,20 +4756,22 @@ fn restatus(shared: &Shared) {
 }
 
 fn publish_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
-    let sections = shared.list.lock().unwrap().sections().to_string();
-    apply(qt, generation, mine, vec![Change::ChatList(sections)]);
+    let list = shared.list.lock().unwrap();
+    let folder = list.folder().to_owned();
+    let sections = list.sections().to_string();
+    drop(list);
+    apply(qt, generation, mine, vec![Change::ChatList { folder, sections, chats: None }]);
 }
 
-/// The chat list over one connection: read, then kept current by the server's events. A change to the folder's files,
-/// or a turn that starts or ends (it can come with a file omp just wrote), reads the folder's chats again a moment
-/// later; pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection.
+/// The chat list over one connection: read when the chosen folder changes, then kept current by the server's events.
+/// A change to the folder's files, or a turn that starts or ends, reads the folder's chats again a moment later;
+/// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection.
 async fn follow_chat_list(
     qt: Qt,
     shared: Arc<Shared>,
     generation: Arc<AtomicU64>,
     mine: u64,
     connection: Arc<Connection>,
-    folder: String,
 ) {
     let streams = [
         format!("{SESSION_FILES}/changed"),
@@ -4687,19 +4789,20 @@ async fn follow_chat_list(
     }
     let [mut files, mut turns, mut pauses, mut continues, mut usage, mut pins, mut running]: [_; 7] =
         receivers.try_into().unwrap_or_else(|_| unreachable!());
-    let running_now = read_chat_list(&shared, &connection, &folder).await;
-    publish_chat_list(&qt, &shared, &generation, mine);
-    if let Some(listed) = &running_now {
-        take_running(&qt, &shared, &connection, listed);
+    let mut folders = shared.folder.subscribe();
+    let mut folder = folders.borrow_and_update().clone();
+    read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+    if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
+        take_running(&qt, &shared, &connection, &listed);
     }
     // The folder's chats are read again this long after the last change that asks for it.
     const SETTLE: Duration = Duration::from_millis(300);
     let mut reread: Option<tokio::time::Instant> = None;
-    let ours = |payload: &Value| payload["folder"].as_str() == Some(folder.as_str());
     loop {
         if generation.load(Ordering::SeqCst) != mine {
             break;
         }
+        let ours = |payload: &Value| payload["folder"].as_str() == Some(folder.as_str());
         let settle = async {
             match reread {
                 Some(at) => tokio::time::sleep_until(at).await,
@@ -4707,6 +4810,12 @@ async fn follow_chat_list(
             }
         };
         tokio::select! {
+            _ = connection.wait_ended() => break,
+            Ok(()) = folders.changed() => {
+                folder = folders.borrow_and_update().clone();
+                reread = None;
+                read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+            }
             Some(event) = files.recv() => {
                 if ours(&event.payload) {
                     reread = Some(tokio::time::Instant::now() + SETTLE);
@@ -4755,14 +4864,15 @@ async fn follow_chat_list(
             }
             () = settle => {
                 reread = None;
-                if let Ok(listed) = connection
-                    .call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 }))
-                    .await
-                {
-                    shared.list.lock().unwrap().read_sessions(&listed);
-                    publish_chat_list(&qt, &shared, &generation, mine);
-                    let chats = chat_rows(&listed);
-                    apply(&qt, &generation, mine, vec![Change::Chats { folder: folder.clone(), chats }]);
+                let listed = connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })).await;
+                if let Ok(listed) = listed {
+                    let mut list = shared.list.lock().unwrap();
+                    list.read_sessions(&listed);
+                    let sections = list.sections().to_string();
+                    drop(list);
+                    apply(&qt, &generation, mine, vec![Change::ChatList {
+                        folder: folder.clone(), sections, chats: Some(chat_rows(&listed)),
+                    }]);
                 }
             }
             else => break,
@@ -4866,13 +4976,12 @@ fn open_outcome(qt: &Qt, shared: &Shared, thread_id: &str, session_file: Option<
 /// A run of the open chat settled: omp's notification for it when its setting is on (`completion.notify`, on unless
 /// "off"; `error.notify`, off unless "on"), as the setting in force for the chat's folder reads. The window raises it
 /// only while it is in the background. An omp that quit or could not start raises nothing, as in omp's terminal.
-async fn settled_notice(qt: Qt, shared: Arc<Shared>, connection: Arc<Connection>, attention: Attention) {
+async fn settled_notice(qt: Qt, folder: String, connection: Arc<Connection>, attention: Attention) {
     let (key, body) = match attention {
         Attention::Done => ("completion.notify", "Complete"),
         Attention::Error(_) => ("error.notify", "Stopped with error"),
         Attention::Crashed(_) | Attention::Unstarted(_) => return,
     };
-    let folder = shared.folder.lock().unwrap().clone();
     let read = connection.call("A1.configStore", "read", json!({ "key": key, "folder": folder })).await;
     let value = read.ok().filter(|entry| entry["secret"] == false).map(|entry| entry["value"].clone());
     let on = match key {

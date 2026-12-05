@@ -79,6 +79,12 @@ impl ChatList {
         &self.folder
     }
 
+    /// An open chat keeps its own folder even when the sidebar starts listing another one.
+    pub fn chat_folder(&self, id: &str) -> Option<&str> {
+        self.saved.iter().find(|chat| chat.id == id).map(|chat| chat.cwd.as_str())
+            .or_else(|| self.on_server.iter().find(|chat| chat.id == id).map(|chat| chat.folder.as_str()))
+    }
+
     /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
     pub fn read_sessions(&mut self, listed: &Value) {
         self.saved = listed["sessions"]

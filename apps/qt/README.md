@@ -28,6 +28,10 @@ The version given is the package's; the app compares it with a newer release's t
 
 ## Using it
 
+- **Folders:** click the folder at the top of the sidebar to see **Folders with chats**, or choose **Open a folder…**
+  and enter a path on the server. The sidebar and **New chat** use that folder without closing the chat on screen.
+  The app remembers the choice on this computer. If the folder no longer opens, the app shows the server's launch
+  folder and says why.
 - **The chat list:** as the web app's, in sections: chats running in other folders, **Needs you** (every chat that
   waits for an answer, open or not), **Pinned** and **Chats**, each chat marked waiting, paused, running or continuing
   after its usage limit. A section folds with a click on its name (kept on this computer). A right click on a chat, or
