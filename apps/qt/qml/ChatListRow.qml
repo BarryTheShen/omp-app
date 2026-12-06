@@ -11,6 +11,8 @@ Rectangle {
     id: row
     required property var item
     property var session
+    /** A window of this workspace shows the chat: a small dot after its title (the web's `open`). */
+    property bool shown: false
     /** Delete and a running chat's Stop ask first: the window holds the dialogs. */
     signal askDelete(var item)
     signal askStop(var item)
@@ -140,6 +142,13 @@ Rectangle {
             onActiveFocusChanged: if (!activeFocus) row.finishRename(true)
         }
 
+        Rectangle {
+            visible: row.shown && !row.renaming
+            implicitWidth: 6
+            implicitHeight: 6
+            radius: 3
+            color: Theme.t3
+        }
         // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
         RowButton {
             visible: row.item.menu && !row.renaming

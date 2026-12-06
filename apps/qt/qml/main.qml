@@ -559,6 +559,8 @@ ApplicationWindow {
     }
     // Whether the chat list shows beside the chat (Ctrl+B hides and shows it, as the web app's).
     property bool listShown: true
+    /** The chats the active workspace's windows show (each one's row in the list gets its dot). */
+    readonly property var paneThreads: paneArea.layoutView === null ? [] : paneArea.layoutView.panes.map((each) => each.threadId || "").filter((id) => id !== "")
     /** The workspaces in the chat list (the web's `WorkspaceList`), named by their first chat's title, while it shows. */
     readonly property var workspaceItems: {
         let tabs = []
@@ -970,6 +972,7 @@ ApplicationWindow {
                             ChatListRow {
                                 item: entry.modelData
                                 session: root.chatSession
+                                shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onAskStop: (item) => confirm.ask("stop", item)
                             }

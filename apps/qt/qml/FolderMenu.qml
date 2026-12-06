@@ -23,12 +23,16 @@ ColumnLayout {
         }
     }
 
+    // The web's ghost button (h-8, px-2, gap-2, 13 px medium): as wide as the folder's name, the chevrons right after it.
     PanelButton {
         id: trigger
-        Layout.fillWidth: true
+        Layout.maximumWidth: parent.width
         enabled: session.state === "connected" && session.folder !== ""
         implicitHeight: 32
-        font.pixelSize: Theme.body
+        leftPadding: 8
+        rightPadding: 8
+        font.pixelSize: Theme.px(13)
+        font.weight: Font.Medium
         text: session.folder === "" ? "omp app" : Folder.folderName(session.folder, picker.home)
         Accessible.name: "Folder: " + Folder.shownFolder(session.folder, picker.home)
         pressedLook: menu.opened
@@ -40,10 +44,12 @@ ColumnLayout {
             Icon { shape: "folder"; color: parent.ink }
             Label {
                 Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
                 text: trigger.text
                 textFormat: Text.PlainText
                 color: parent.ink
                 font.pixelSize: trigger.font.pixelSize
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             Icon { shape: "chevrons-up-down"; size: 14; color: Theme.t3 }
