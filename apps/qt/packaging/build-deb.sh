@@ -30,6 +30,8 @@ OMP_DESKTOP_VERSION=$version cargo build --release
 root=$(mktemp -d)
 install -Dm755 "$CARGO_TARGET_DIR/release/omp-desktop" "$root/usr/bin/omp-desktop"
 install -Dm644 packaging/omp-desktop.desktop "$root/usr/share/applications/omp-desktop.desktop"
+# The bundled faces (`qml/fonts`, in the binary) are under the SIL Open Font License: their notices go with the package.
+install -Dm644 qml/fonts/LICENSES.txt "$root/usr/share/doc/omp-desktop/fonts-LICENSES.txt"
 mkdir -p "$root/DEBIAN" debian
 printf 'Source: omp-desktop\nPackage: omp-desktop\n' > debian/control
 libs=$(dpkg-shlibdeps -O -e "$root/usr/bin/omp-desktop" 2>/dev/null | sed 's/^shlibs:Depends=//')

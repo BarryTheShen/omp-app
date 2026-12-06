@@ -21,7 +21,7 @@ ColumnLayout {
     property string from: ""
     property var session: null
     property color color: Theme.t1
-    property string fontFamily: Qt.application.font.family
+    property string fontFamily: Theme.sans
     property int fontSize: Theme.body
     property bool italic: false
     property int weight: Font.Normal

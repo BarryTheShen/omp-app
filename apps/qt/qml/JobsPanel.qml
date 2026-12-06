@@ -164,7 +164,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: D.jobLabel(row.modelData)
                                 color: Theme.t1
-                                font.family: row.mono ? Theme.mono : Qt.application.font.family
+                                font.family: row.mono ? Theme.mono : Theme.sans
                                 font.pixelSize: row.mono ? Theme.px(12) : Theme.px(13)
                                 elide: Text.ElideRight
                                 maximumLineCount: 1

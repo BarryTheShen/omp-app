@@ -21,6 +21,9 @@ ApplicationWindow {
     visible: true
     title: "omp app"
     color: Theme.page
+    // The web's faces and body size for every control in the window and its popups (`Theme.sans`, `index.css`).
+    font.family: Theme.sans
+    font.pixelSize: Theme.body
     palette.link: Theme.accentInk
     palette.highlight: Theme.accentFill
     palette.highlightedText: "#ffffff"
@@ -48,6 +51,7 @@ ApplicationWindow {
         id: session
         // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
         Component.onCompleted: {
+            if (Theme.systemSans === "") Theme.systemSans = Qt.application.font.family
             setLinkColour(String(Theme.accent))
             start()
         }

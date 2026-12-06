@@ -1415,8 +1415,7 @@ Rectangle {
                             folder: view.chatFolder
                             session: view.session
                             color: r.filled ? "#ffffff" : r.turn === "quote" ? Theme.t2 : Theme.t1
-                            fontFamily: r.turn === "quote" ? Theme.style.prose : r.turn === "prompt" ? Theme.mono
-                                : Qt.application.font.family
+                            fontFamily: r.turn === "quote" ? Theme.prose : r.turn === "prompt" ? Theme.mono : Theme.sans
                             italic: r.turn === "quote"
                             weight: r.turn === "rule" ? 550 : Font.Normal
                             fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.body
@@ -1560,7 +1559,7 @@ Rectangle {
                 session: view.session
                 color: Theme.t1
                 // The agent's prose in the style's face and size (Paper's serif reading column).
-                fontFamily: Theme.style.prose === "serif" ? "serif" : Qt.application.font.family
+                fontFamily: Theme.prose
                 fontSize: Theme.style.proseSize
                 onOpenThread: (id) => view.openThread(id)
                 onAnchorAt: (item, y) => view.reveal(item, y)
@@ -1744,7 +1743,7 @@ Rectangle {
                     text: r.row.text || ""
                     color: r.row.level === "output" ? Theme.t2 : r.row.level === "warning" ? Theme.warn
                         : r.row.level === "error" ? Theme.bad : Theme.t1
-                    font.family: r.row.level === "output" ? Theme.mono : Qt.application.font.family
+                    font.family: r.row.level === "output" ? Theme.mono : Theme.sans
                     font.pixelSize: r.row.level === "output" ? Theme.px(12) : Theme.px(13)
                     selectionColor: Theme.accentFill
                 }

@@ -65,9 +65,50 @@ QtObject {
     })
     readonly property var style: styles[styleId] || styles.tern
 
-    // The web app's type: its sizes in pixels (`index.css`, scaled by the style's text size), the system's faces.
-    readonly property string sans: "sans-serif"
-    readonly property string mono: "monospace"
+    // The web app's faces, bundled as the web bundles them (`main.tsx`'s fontsource imports, `qml/fonts`): Tern's Geist
+    // and Geist Mono (`themes.css`), and each style's own (`looks.css`): Inter for the UI of Paper, Console, Blocks and
+    // Glass, Source Serif 4 for Paper's prose, JetBrains Mono for Paper's and Blocks' code; Roomy's UI is the system's.
+    // Each face's latin and latin-ext files, upright and italic, load under one family.
+    readonly property list<FontLoader> faces: [
+        FontLoader { source: "fonts/geist-latin-wght-normal.woff2" },
+        FontLoader { source: "fonts/geist-latin-ext-wght-normal.woff2" },
+        FontLoader { source: "fonts/geist-latin-wght-italic.woff2" },
+        FontLoader { source: "fonts/geist-latin-ext-wght-italic.woff2" },
+        FontLoader { source: "fonts/geist-mono-latin-wght-normal.woff2" },
+        FontLoader { source: "fonts/geist-mono-latin-ext-wght-normal.woff2" },
+        FontLoader { source: "fonts/geist-mono-latin-wght-italic.woff2" },
+        FontLoader { source: "fonts/geist-mono-latin-ext-wght-italic.woff2" },
+        FontLoader { source: "fonts/inter-latin-wght-normal.woff2" },
+        FontLoader { source: "fonts/inter-latin-ext-wght-normal.woff2" },
+        FontLoader { source: "fonts/inter-latin-wght-italic.woff2" },
+        FontLoader { source: "fonts/inter-latin-ext-wght-italic.woff2" },
+        FontLoader { source: "fonts/jetbrains-mono-latin-wght-normal.woff2" },
+        FontLoader { source: "fonts/jetbrains-mono-latin-ext-wght-normal.woff2" },
+        FontLoader { source: "fonts/jetbrains-mono-latin-wght-italic.woff2" },
+        FontLoader { source: "fonts/jetbrains-mono-latin-ext-wght-italic.woff2" },
+        FontLoader { source: "fonts/source-serif-4-latin-wght-normal.woff2" },
+        FontLoader { source: "fonts/source-serif-4-latin-ext-wght-normal.woff2" },
+        FontLoader { source: "fonts/source-serif-4-latin-wght-italic.woff2" },
+        FontLoader { source: "fonts/source-serif-4-latin-ext-wght-italic.woff2" }
+    ]
+    /** A face's family once its file has loaded (the name inside the file), else the system's fallback. */
+    function face(index, fallback) {
+        const loader = faces[index]
+        return loader.status === FontLoader.Ready ? loader.name : fallback
+    }
+    readonly property string geist: face(0, "sans-serif")
+    readonly property string geistMono: face(4, "monospace")
+    readonly property string inter: face(8, "sans-serif")
+    readonly property string jetbrainsMono: face(12, "monospace")
+    readonly property string sourceSerif: face(16, "serif")
+    // The UI face, code's and the agent's prose, by style.
+    readonly property string sans: styleId === "tern" ? geist : styleId === "roomy" ? systemSans : inter
+    readonly property string mono: styleId === "paper" || styleId === "blocks" ? jetbrainsMono : geistMono
+    readonly property string prose: styleId === "paper" ? sourceSerif : sans
+    /** The system's UI face (Roomy's, and the fallback), as the app started with it. */
+    property string systemSans: ""
+
+    // The web app's type: its sizes in pixels (`index.css`, scaled by the style's text size).
     readonly property int small: px(12)
     readonly property int body: px(14)
     readonly property int title: px(15)
@@ -96,7 +137,7 @@ QtObject {
     // The message box (`.composer-box`): its corners, its fill (Glass's translucent), and Blocks' mono face.
     readonly property real boxRadius: style.box
     readonly property color boxFill: style.tool === "glass" ? faded(card, 0.7) : card
-    readonly property string boxFont: style.turn === "prompt" ? mono : Qt.application.font.family
+    readonly property string boxFont: style.turn === "prompt" ? mono : sans
 
     // CSS's `color-mix(in oklch, a p%, b)`, near enough: `a` laid over `b` at `p`; over transparent, `a` at `p`.
     function mix(a, p, b) {
