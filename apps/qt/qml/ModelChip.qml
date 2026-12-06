@@ -66,9 +66,10 @@ ToolButton {
     readonly property var cursorItem: rows[pickable[cursorRow]]
 
     enabled: session.chatId !== ""
+    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type (12.8 px, drawn at 13).
     implicitHeight: 28
-    leftPadding: 8
-    rightPadding: 8
+    leftPadding: 10
+    rightPadding: 10
     Accessible.name: "Model: " + (model ? model.name : "none") + (named === "" ? "" : " (" + named + ")")
     ToolTip.visible: hovered && !popup.visible
     ToolTip.text: "Model  Alt+P"
@@ -78,7 +79,7 @@ ToolButton {
             Layout.fillWidth: true
             text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
             color: chip.hovered ? Theme.t1 : Theme.t2
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Math.round(12.8 * Theme.rem)
             elide: Text.ElideRight
         }
         Icon { shape: "chevron-down"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }

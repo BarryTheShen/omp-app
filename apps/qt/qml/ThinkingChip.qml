@@ -15,9 +15,10 @@ ToolButton {
         }
     }
     visible: session.thinking !== ""
+    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type (12.8 px, drawn at 13).
     implicitHeight: 28
-    leftPadding: 8
-    rightPadding: 8
+    leftPadding: 10
+    rightPadding: 10
     Accessible.name: "Thinking: " + session.thinking
     ToolTip.visible: hovered && !popup.visible
     ToolTip.text: "Thinking"
@@ -29,7 +30,7 @@ ToolButton {
             anchors.verticalCenter: parent.verticalCenter
             text: chip.session.thinking
             color: chip.hovered ? Theme.t1 : Theme.t2
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Math.round(12.8 * Theme.rem)
         }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }

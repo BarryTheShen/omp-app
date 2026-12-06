@@ -109,8 +109,11 @@ QtObject {
     property string systemSans: ""
 
     // The web app's type: its sizes in pixels (`index.css`, scaled by the style's text size).
-    readonly property int small: px(12)
-    readonly property int body: px(14)
+    // The UI's text is rem-sized as the web's (`index.css`: Tern's UI text, `text-sm`, is 13 px, `text-xs` 12), the same
+    // in every style but Roomy, whose root is 17 px instead of 16.
+    readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
+    readonly property int small: Math.round(12 * rem)
+    readonly property int body: Math.round(13 * rem)
     readonly property int title: px(15)
     /** A text size this app draws at in Tern, in the style's text size (CSS's `calc(var(--host-text-size) * n / 14)`). */
     function px(n) {

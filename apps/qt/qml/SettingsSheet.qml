@@ -132,8 +132,9 @@ Popup {
             // The sections (`nav`, 224 px): the title, the search, App, then omp's tabs under their label, each with how
             // many settings this scope's file changes; what runs at the foot.
             ColumnLayout {
-                Layout.preferredWidth: 224
-                Layout.maximumWidth: 224
+                // 224 with its 12 px padding (`w-56 p-3`).
+                Layout.preferredWidth: 200
+                Layout.maximumWidth: 200
                 Layout.fillHeight: true
                 Layout.margins: 12
                 spacing: 8

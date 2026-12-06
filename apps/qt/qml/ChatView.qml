@@ -949,7 +949,7 @@ Rectangle {
             // thinking level, what went wrong (its status), and Send at its end.
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: boxColumn.implicitHeight + 12
+                implicitHeight: boxColumn.implicitHeight + 2
                 radius: Theme.boxRadius
                 color: Theme.boxFill
                 // The border's line, brighter while the text has focus (`composer-box`: border-l2, focus-within:border-l4).
@@ -992,8 +992,8 @@ Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 6
-                    spacing: 2
+                    anchors.margins: 1
+                    spacing: 0
 
                     // What goes with the message: each picture as "Image N" (its marker's number), each file with its
                     // size, or how much of it is up; × takes one out.
@@ -1096,9 +1096,8 @@ Rectangle {
                     ScrollView {
                         visible: voiceRecorder.phase === "idle"
                         Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 4
-                        Layout.preferredHeight: Math.min(200, Math.max(30, box.implicitHeight))
+                        // The web's textarea: two lines' room at least (42 px), 12 14 4 around the text.
+                        Layout.preferredHeight: Math.min(200, Math.max(42, box.implicitHeight))
                         TextArea {
                             id: box
                             objectName: "message-box"
@@ -1118,10 +1117,13 @@ Rectangle {
                             placeholderTextColor: Theme.t3
                             selectionColor: Theme.accentFill
                             selectedTextColor: "#ffffff"
-                            font.pixelSize: Theme.body
+                            font.pixelSize: Theme.px(14)
                             font.family: Theme.boxFont
                             background: null
-                            padding: 4
+                            topPadding: 12
+                            leftPadding: 14
+                            rightPadding: 14
+                            bottomPadding: 4
                             // A paste takes copied files or a copied picture as attachments; text goes in as text.
                             // While the menu is open, Up and Down move its highlight and Tab takes the row. Shift+Tab:
                             // the next thinking level; Alt+R: omp's /retry of a failed turn; Up and Down on the first
@@ -1206,9 +1208,13 @@ Rectangle {
                         }
                     }
 
+                    // The box's tools (`px-2 pb-2`, 4 apart).
                     RowLayout {
                         visible: voiceRecorder.phase === "idle"
                         Layout.fillWidth: true
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        Layout.bottomMargin: 8
                         spacing: 4
                         BoxButton {
                             shape: "paperclip"
@@ -1498,7 +1504,7 @@ Rectangle {
                             fontFamily: r.turn === "quote" ? Theme.prose : r.turn === "prompt" ? Theme.mono : Theme.sans
                             italic: r.turn === "quote"
                             weight: r.turn === "rule" ? 550 : Font.Normal
-                            fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.body
+                            fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.style.proseSize
                             onOpenThread: (id) => view.openThread(id)
                             onAnchorAt: (item, y) => view.reveal(item, y)
                             onSaid: (text) => view.say(text)
