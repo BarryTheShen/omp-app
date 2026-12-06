@@ -96,6 +96,12 @@ Rectangle {
     readonly property int column: Theme.style.column
     /** When the chat began (its first entry), once the window reaches its beginning; "" before. */
     property string firstBegan: ""
+    /** The open failure's notice put away with ×, until another chat opens. */
+    property bool failureDismissed: false
+    Connections {
+        target: view.session
+        function onChatIdChanged() { view.failureDismissed = false }
+    }
     // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
     // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
     // `FoldContext`.
@@ -644,29 +650,33 @@ Rectangle {
             // again would fail the same way (the web app's notice, `openFailure.ts`).
             footer: Item {
                 width: ListView.view.width
-                height: failure.visible ? failure.height + 16 : 0
+                height: failure.visible ? failure.height + 20 : 0
+                // The web's notice (`openFailure.ts`): a raised card with the border's line, the reason in the error's ink,
+                // then New chat or Try again and × at its right.
                 Rectangle {
                     id: failure
-                    visible: view.session.chatState === "failed"
+                    visible: view.session.chatState === "failed" && !view.failureDismissed
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
+                    anchors.top: parent.top
+                    anchors.topMargin: 10
                     width: Math.min(view.column, parent.width - 48)
-                    height: failureColumn.implicitHeight + 20
-                    radius: Theme.radius(10)
-                    color: Theme.card
-                    border.color: Theme.bad
-                    ColumnLayout {
-                        id: failureColumn
+                    height: failureRowItems.implicitHeight + 16
+                    radius: Theme.radius(8)
+                    color: Theme.raise
+                    border.color: Theme.l2
+                    Accessible.role: Accessible.AlertMessage
+                    RowLayout {
+                        id: failureRowItems
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 10
-                        anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
                         spacing: 8
                         Label {
                             Layout.fillWidth: true
                             text: view.session.chatProblem
-                            color: Theme.t1
+                            color: Theme.bad
                             font.pixelSize: Theme.px(13)
                             wrapMode: Text.Wrap
                         }
@@ -675,19 +685,39 @@ Rectangle {
                             visible: view.session.chatAction !== ""
                             text: view.session.chatAction === "new-chat" ? "New chat" : "Try again"
                             onClicked: view.session.chatAction === "new-chat" ? view.session.newChat() : view.session.reopen()
-                            contentItem: Label {
-                                text: failureAction.text
-                                color: Theme.t1
-                                font.pixelSize: Theme.px(13)
-                                horizontalAlignment: Text.AlignHCenter
+                            leftPadding: 8
+                            rightPadding: 8
+                            contentItem: RowLayout {
+                                spacing: 4
+                                Icon {
+                                    visible: view.session.chatAction === "new-chat"
+                                    shape: "plus"
+                                    size: 12
+                                    color: Theme.t1
+                                }
+                                Label {
+                                    text: failureAction.text
+                                    color: Theme.t1
+                                    font.pixelSize: Theme.px(12)
+                                    font.weight: Font.Medium
+                                }
                             }
                             background: Rectangle {
-                                implicitHeight: 28
-                                implicitWidth: 96
+                                implicitHeight: 24
                                 radius: Theme.radius(6)
-                                color: failureAction.hovered ? Theme.l2 : Theme.chip
-                                border.color: Theme.l3
+                                color: failureAction.hovered ? Theme.l2 : Theme.raise
                             }
+                        }
+                        ToolButton {
+                            id: failureDismiss
+                            Accessible.name: "Dismiss"
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            onClicked: view.failureDismissed = true
+                            contentItem: Item {
+                                Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: failureDismiss.hovered ? Theme.t1 : Theme.t3 }
+                            }
+                            background: Rectangle { radius: Theme.radius(6); color: failureDismiss.hovered ? Theme.l1 : "transparent" }
                         }
                     }
                 }
@@ -900,7 +930,8 @@ Rectangle {
                 implicitHeight: boxColumn.implicitHeight + 12
                 radius: Theme.boxRadius
                 color: Theme.boxFill
-                border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l3
+                // The border's line, brighter while the text has focus (`composer-box`: border-l2, focus-within:border-l4).
+                border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l2
 
                 // The `/` and `@` menu, over the box.
                 ComposerMenu {
@@ -1049,7 +1080,9 @@ Rectangle {
                         TextArea {
                             id: box
                             objectName: "message-box"
-                            placeholderText: view.session.working ? "Steer the reply…" : "Message omp"
+                            placeholderText: view.session.chatState === "failed" ? "This chat could not be opened"
+                                : view.session.chatState === "opening" ? "Opening the chat…"
+                                : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
                                 if (!view.settingDraft) view.session.draftChanged(text)
@@ -1211,8 +1244,12 @@ Rectangle {
                         Button {
                             id: sendButton
                             readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding
-                            implicitWidth: 32
-                            implicitHeight: 32
+                            // The web's 28 px icon button (`icon-sm`): Send filled in the accent, half faded while there
+                            // is nothing to send; Stop a secondary button with a filled square; Queue (omp works, words
+                            // typed) an outline button with the accent's arrow.
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            opacity: enabled || stops ? 1 : 0.5
                             enabled: view.session.state === "connected" && !view.waitingToSend
                                      && (stops || box.text.trim() !== "" || view.holding)
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
@@ -1233,20 +1270,23 @@ Rectangle {
                                     anchors.centerIn: parent
                                     visible: !sendButton.stops
                                     shape: "arrow-up"
-                                    color: sendButton.enabled ? "#ffffff" : Theme.t3
+                                    color: view.session.working ? Theme.accentInk : "#ffffff"
                                 }
                                 Rectangle {
                                     anchors.centerIn: parent
                                     visible: sendButton.stops
-                                    width: Theme.px(11)
-                                    height: width
-                                    radius: Theme.px(1.5)
-                                    color: sendButton.enabled ? "#ffffff" : Theme.t3
+                                    width: 12
+                                    height: 12
+                                    radius: 2
+                                    color: Theme.t1
                                 }
                             }
                             background: Rectangle {
-                                radius: 16
-                                color: !sendButton.enabled ? Theme.chip : sendButton.stops ? Theme.t2 : Theme.accentFill
+                                radius: Theme.radius(6)
+                                color: sendButton.stops ? (sendButton.hovered ? Theme.l2 : Theme.raise)
+                                    : view.session.working ? (sendButton.hovered ? Theme.l1 : "transparent")
+                                    : sendButton.hovered && sendButton.enabled ? Qt.darker(Theme.accentFill, 1.2) : Theme.accentFill
+                                border.color: view.session.working && !sendButton.stops ? Theme.l2 : "transparent"
                             }
                         }
                     }
@@ -1826,18 +1866,20 @@ Rectangle {
                     background: Rectangle { radius: 3; color: Theme.l2 }
                 }
                 Icon { visible: r.row.folds; shape: "chevron-right"; size: 11; rotation: r.open ? 90 : 0; color: Theme.t3 }
+                // The heading in the text's colour, semibold (`.tr-note-head`); folded, its first line's start muted after it,
+                // brighter while the pointer is over it (`.tr-note-start`).
                 Label {
                     visible: !r.job && (r.row.folds || r.row.chip === "")
                     text: r.row.heading ?? ""
-                    color: Theme.t2
+                    color: Theme.t1
                     font.pixelSize: Theme.px(12)
-                    font.weight: Font.Medium
+                    font.weight: Font.DemiBold
                 }
                 Label {
                     Layout.fillWidth: true
                     visible: !r.job && r.row.folds && !r.open
                     text: r.row.start
-                    color: Theme.t3
+                    color: noteHover.hovered ? Theme.t1 : Theme.t2
                     font.pixelSize: Theme.px(12)
                     elide: Text.ElideRight
                 }
@@ -1848,25 +1890,50 @@ Rectangle {
                     spacing: 2
                     Repeater {
                         model: r.job ? r.row.jobs : []
+                        // A job's row (`.tr-job-row`): its mark in the state's colour, the words muted (red when it failed),
+                        // its type in faint mono, its id in the accent's mono, how long it ran in faint mono.
                         RowLayout {
+                            id: jobRow
                             required property var modelData
                             Layout.fillWidth: true
-                            spacing: 4
-                            readonly property color tone: modelData.tone === "err" ? Theme.bad : modelData.tone === "muted" ? Theme.t3 : Theme.t2
-                            Icon { shape: modelData.tone === "err" ? "x" : "check"; size: 12; color: parent.tone }
+                            spacing: 6
+                            readonly property bool failed: modelData.tone === "err"
+                            Icon {
+                                shape: jobRow.failed ? "x" : "check"
+                                size: 12
+                                color: jobRow.failed ? Theme.bad : jobRow.modelData.tone === "muted" ? Theme.t3 : Theme.ok
+                            }
+                            Label {
+                                text: jobRow.modelData.text
+                                color: jobRow.failed ? Theme.bad : noteHover.hovered ? Theme.t1 : Theme.t2
+                                font.pixelSize: Theme.px(12)
+                            }
+                            Label {
+                                text: "[" + jobRow.modelData.type + "]"
+                                color: Theme.t3
+                                font.family: Theme.mono
+                                font.pixelSize: Theme.px(11)
+                            }
+                            Label {
+                                text: jobRow.modelData.jobId
+                                color: Theme.accentInk
+                                font.family: Theme.mono
+                                font.pixelSize: Theme.px(11)
+                            }
                             Label {
                                 Layout.fillWidth: true
-                                text: modelData.text + "  [" + modelData.type + "]  " + modelData.jobId
-                                      + (modelData.duration !== undefined ? "  (" + modelData.duration + ")" : "")
-                                color: parent.tone
-                                font.pixelSize: Theme.px(12)
+                                visible: jobRow.modelData.duration !== undefined
+                                text: "(" + jobRow.modelData.duration + ")"
+                                color: Theme.t3
+                                font.family: Theme.mono
+                                font.pixelSize: Theme.px(11)
                                 elide: Text.ElideRight
                             }
                         }
                     }
                 }
                 TapHandler { enabled: r.row.folds; onTapped: r.open = !r.open }
-                HoverHandler { enabled: r.row.folds; cursorShape: Qt.PointingHandCursor }
+                HoverHandler { id: noteHover; enabled: r.row.folds; cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
                 model: r.row.rows ?? []
@@ -1899,17 +1966,22 @@ Rectangle {
                 onAnchorAt: (item, y) => view.reveal(item, y)
                 onSaid: (text) => view.say(text)
             }
-            Rectangle {
+            // What the job delivered, opened (`.tr-job-body`): muted mono beside a line of the border, 15 px in.
+            RowLayout {
                 Layout.fillWidth: true
+                Layout.leftMargin: 15
+                Layout.topMargin: 4
                 visible: r.job && r.open && r.row.delivered !== ""
-                implicitHeight: delivered.implicitHeight + 16
-                radius: Theme.radius(6)
-                color: Theme.codeBg
+                spacing: 0
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 2; color: Theme.l2 }
                 TextEdit {
                     id: delivered
-                    x: 8
-                    y: 8
-                    width: parent.width - 16
+                    Layout.fillWidth: true
+                    Layout.maximumHeight: 320
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 6
                     readOnly: true
                     selectByMouse: true
                     wrapMode: Text.Wrap
@@ -1917,7 +1989,8 @@ Rectangle {
                     text: r.row.delivered ?? ""
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pixelSize: Theme.px(12)
+                    font.pixelSize: Theme.px(11.5)
+                    clip: true
                 }
             }
         }

@@ -51,7 +51,7 @@ QtObject {
     property string styleId: "tern"
     readonly property var styles: ({
         tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 720, prose: "sans-serif", proseSize: 14, proseLeading: 1.55,
-                turn: "bubble", tool: "card", box: 14 },
+                turn: "bubble", tool: "card", box: 12 },
         paper: { text: 15, chip: 8, ctl: 10, card: 14, panel: 18, column: 680, prose: "serif", proseSize: 17.5, proseLeading: 1.68,
                  turn: "quote", tool: "note", box: 24 },
         console: { text: 13.5, chip: 4, ctl: 5, card: 6, panel: 8, column: 860, prose: "sans-serif", proseSize: 13.5, proseLeading: 1.55,
@@ -127,7 +127,7 @@ QtObject {
 
     // A tool card as the style draws it (`.tv-card`): Tern's card; Paper's quiet note; Console's hairlines above and
     // under; Blocks' typed block with its state's bar at the left; Glass's translucent card; Roomy's rounder card.
-    readonly property real toolRadius: ({ card: 6, note: 10, rule: 0, block: 3, glass: 16, round: 14 })[style.tool]
+    readonly property real toolRadius: style.tool === "rule" ? 0 : style.tool === "note" ? 10 : style.ctl
     readonly property color toolFill: style.tool === "note" ? faded(t1, 0.04) : style.tool === "rule" ? "transparent"
         : style.tool === "block" ? codeBg : style.tool === "glass" ? faded(card, 0.6) : card
     /** The card's border for `ink` (its state's): none for a note, the hairlines and the bar drawn on their own. */

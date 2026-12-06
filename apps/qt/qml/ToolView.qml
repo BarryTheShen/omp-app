@@ -40,7 +40,7 @@ ColumnLayout {
         implicitHeight: card.implicitHeight + 2
         radius: Theme.toolRadius
         color: Theme.toolFill
-        border.color: Theme.toolBorder(tool.drawn.status === "err" ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2)
+        border.color: Theme.toolBorder(tool.drawn.status === "err" ? Theme.faded(Theme.bad, 0.46) : Theme.l2)
         clip: true
         // Console's hairlines above and under; Blocks' bar at the left in the call's state (`.tv-card--error`).
         Rectangle { z: 1; visible: Theme.style.tool === "rule"; width: parent.width; height: 1; color: Theme.l2 }
@@ -688,12 +688,15 @@ ColumnLayout {
                     baseInk: Theme.t2
                 }
             }
-            Label {
-                text: "›"
-                color: Theme.t3
-                font.pixelSize: Theme.px(14)
-                rotation: head.open ? 90 : 0
+            // The web's chevron (`.tv-chev`): a 7 px corner of two 1.5 px faint lines, pointing right, down when open.
+            Item {
+                Layout.preferredWidth: 7
+                Layout.preferredHeight: 7
+                Layout.leftMargin: 2
+                rotation: head.open ? 45 : -45
                 Behavior on rotation { NumberAnimation { duration: 150 } }
+                Rectangle { x: 5.5; width: 1.5; height: 7; color: Theme.t3 }
+                Rectangle { y: 5.5; width: 7; height: 1.5; color: Theme.t3 }
             }
         }
     }

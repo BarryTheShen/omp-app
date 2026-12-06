@@ -17,7 +17,8 @@ Rectangle {
     implicitHeight: column.implicitHeight + 2
     radius: Theme.toolRadius
     color: Theme.toolFill
-    border.color: Theme.toolBorder(head.failed > 0 ? Theme.mix(Theme.bad, 0.4, Theme.l2) : Theme.l2)
+    // A failed call tints the border: the error ink 40 % into the border's line (`.tv-card--error`), as alpha.
+    border.color: Theme.toolBorder(head.failed > 0 ? Theme.faded(Theme.bad, 0.46) : Theme.l2)
     clip: true
     // Console's hairlines above and under; Blocks' bar at the left, in the run's state (as ToolView's card).
     Rectangle { z: 1; visible: Theme.style.tool === "rule"; width: parent.width; height: 1; color: Theme.l2 }
