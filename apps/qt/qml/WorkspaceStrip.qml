@@ -15,8 +15,9 @@ RowLayout {
         try { return JSON.parse(appSession.workspaces || "[]") } catch (error) { return [] }
     }
     readonly property int count: tabs.length
-    // Shown once there is more than one (main.qml has an id named `count`, so this lives here).
-    visible: count > 1
+    /** The window shows its workspaces here while the chat list is hidden (the list holds them while it shows). */
+    property bool shown: true
+    visible: shown && count > 0
     spacing: 4
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Workspaces"

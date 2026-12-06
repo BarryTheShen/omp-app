@@ -71,17 +71,18 @@ Rectangle {
 
         // The mark: a pause sign (drawn: not every font has ⏸), a clock while the app waits for a usage limit to reset,
         // else a dot.
+        // The web's mark (`size-1.5` dot, `size-3` icon): 6 px wide for the dot, empty for a chat in no state, 12 px for
+        // the paused or continuing icon.
         Item {
-            Layout.preferredWidth: 12
+            readonly property bool iconic: row.item.mark === "paused" || row.item.mark === "continuing"
+            Layout.preferredWidth: iconic ? 12 : 6
             Layout.preferredHeight: 12
-            Row {
+            Icon {
                 anchors.centerIn: parent
                 visible: row.item.mark === "paused"
-                spacing: 2
-                Repeater {
-                    model: 2
-                    Rectangle { width: 3; height: 9; radius: 1; color: Theme.warn }
-                }
+                shape: "pause"
+                size: 12
+                color: Theme.warn
             }
             Icon {
                 anchors.centerIn: parent
@@ -139,14 +140,19 @@ Rectangle {
             onActiveFocusChanged: if (!activeFocus) row.finishRename(true)
         }
 
+        // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
         RowButton {
-            visible: row.item.menu && !row.renaming && (hover.hovered || menu.opened)
-            text: row.item.pinned ? "Unpin" : "Pin"
+            visible: row.item.menu && !row.renaming
+            opacity: hover.hovered || menu.opened ? 1 : 0
+            shape: row.item.pinned ? "pin-off" : "pin"
+            tip: row.item.pinned ? "Unpin" : "Pin"
             onClicked: row.act("pin")
         }
         RowButton {
             id: more
-            visible: row.entries.length > 0 && !row.renaming && (hover.hovered || menu.opened)
+            Layout.leftMargin: -8
+            visible: row.entries.length > 0 && !row.renaming
+            opacity: hover.hovered || menu.opened ? 1 : 0
             shape: "ellipsis"
             tip: "More"
             onClicked: menu.popup(more, 0, more.height)
@@ -185,9 +191,9 @@ Rectangle {
         property string tip: text
         /** An icon instead of the text (`Icon.qml`). */
         property string shape: ""
-        implicitHeight: 22
-        leftPadding: 5
-        rightPadding: 5
+        implicitWidth: 24
+        implicitHeight: 24
+        padding: 0
         Accessible.name: tip
         ToolTip.visible: hovered && tip !== text
         ToolTip.text: tip

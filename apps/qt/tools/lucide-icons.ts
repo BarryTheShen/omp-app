@@ -65,6 +65,14 @@ export const ICONS = [
   "star",
   "tag",
   "x",
+  "panel-left-close",
+  "app-window",
+  "pin-off",
+  "keyboard",
+  "sun",
+  "moon",
+  "monitor",
+  "pause",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */

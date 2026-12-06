@@ -1059,6 +1059,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "newWorkspace"]
         fn new_workspace(self: Pin<&mut Session>);
+        /// Pins a workspace (it never closes by itself, #14 idle close) or unpins it.
+        #[qinvokable]
+        #[cxx_name = "pinWorkspace"]
+        fn pin_workspace(self: Pin<&mut Session>, id: &QString, pinned: bool);
         #[qinvokable]
         #[cxx_name = "closeWorkspace"]
         fn close_workspace(self: Pin<&mut Session>, id: &QString);
@@ -4759,7 +4763,7 @@ impl qobject::Session {
                     let first = tab.layout.as_ref().and_then(|layout| {
                         layout.panes().first().and_then(|id| layout.chat_of(id)).map(|chat| chat.thread_id)
                     });
-                    json!({ "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first })
+                    json!({ "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned })
                 })
                 .collect();
             (active_layout(&tabs).view().to_string(), Value::Array(strip).to_string())
@@ -4773,6 +4777,11 @@ impl qobject::Session {
             let active = tabs.active.clone();
             tabs.insert(omp_core::tabs::WorkspaceTab::blank(), &active, true)
         });
+    }
+
+    pub fn pin_workspace(self: Pin<&mut Self>, id: &QString, pinned: bool) {
+        let id = id.to_string();
+        self.change_workspaces(|tabs| tabs.pin(&id, pinned));
     }
 
     pub fn close_workspace(self: Pin<&mut Self>, id: &QString) {

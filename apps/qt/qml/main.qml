@@ -214,7 +214,8 @@ ApplicationWindow {
     }
     // The chat list's width and the side panel's (the file viewer's apart), dragged at their edges (`Edge.qml`) and kept
     // for the next start; the layout's own until one is dragged, and again after a double click.
-    readonly property real listOwn: 244
+    // The web's 244 px, 224 px in a window narrower than 1360 (`App.tsx`'s grid).
+    readonly property real listOwn: width > 1360 ? 244 : 224
     readonly property real panelOwn: 360
     readonly property real fileOwn: 560
     property real listWidth: keptWidth("list", listOwn)
@@ -558,6 +559,21 @@ ApplicationWindow {
     }
     // Whether the chat list shows beside the chat (Ctrl+B hides and shows it, as the web app's).
     property bool listShown: true
+    /** The workspaces in the chat list (the web's `WorkspaceList`), named by their first chat's title, while it shows. */
+    readonly property var workspaceItems: {
+        let tabs = []
+        try { tabs = JSON.parse(session.workspaces || "[]") } catch (error) { tabs = [] }
+        if (tabs.length === 0) return []
+        const folded = root.foldedSections.indexOf("Workspaces") !== -1
+        const items = [{ kind: "header", label: "Workspaces", foldable: true, folded: folded }]
+        if (folded) return items
+        for (const tab of tabs) {
+            const chat = tab.firstThreadId ? root.chats.find((each) => each.id === tab.firstThreadId) : undefined
+            const label = tab.active && root.openTitle !== "" ? root.openTitle : chat !== undefined && chat.title ? chat.title : "New workspace"
+            items.push({ kind: "workspace", tab: tab, label: label })
+        }
+        return items
+    }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("chatList").hotkey)
         enabled: root.paired
@@ -752,39 +768,27 @@ ApplicationWindow {
                 anchors.margins: 8
                 spacing: 4
 
-                FolderMenu { Layout.fillWidth: true }
-
-                // New chat: the next message starts one in the chosen folder.
-                Rectangle {
+                // The folder, and Hide the chat list at its right (the web's `PanelLeftClose`, ghost, 28 px).
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 32
-                    radius: Theme.radius(6)
-                    color: newHover.hovered ? Theme.l1 : "transparent"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "New chat"
-                    HoverHandler { id: newHover }
-                    TapHandler { onTapped: root.chatSession.newChat() }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 8
-                        Label { text: "+"; color: Theme.t2; font.pixelSize: Theme.px(15) }
-                        Label {
-                            Layout.fillWidth: true
-                            text: "New chat"
-                            color: newHover.hovered ? Theme.t1 : Theme.t2
-                            font.pixelSize: Theme.px(13)
+                    spacing: 2
+                    FolderMenu { Layout.fillWidth: true }
+                    ToolButton {
+                        id: hideListButton
+                        Accessible.name: "Hide the chat list"
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Hide the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
+                        onClicked: root.listShown = false
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        contentItem: Item {
+                            Icon { anchors.centerIn: parent; shape: "panel-left-close"; color: hideListButton.hovered ? Theme.t1 : Theme.t3 }
                         }
-                        Label {
-                            text: KeyTable.keycap(KeyTable.binding("newChat").hotkey)
-                            color: Theme.t4
-                            font.pixelSize: Theme.px(11)
-                        }
+                        background: Rectangle { radius: Theme.radius(6); color: hideListButton.hovered ? Theme.l1 : "transparent" }
                     }
                 }
 
-                // The search: the web app's box (h-8, rounded-md, its glass's colour on focus).
+                // The search: the web app's (h-8, rounded-md, its glass's colour on focus), "Search" in the field.
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
@@ -799,7 +803,7 @@ ApplicationWindow {
                         TextField {
                             id: search
                             Layout.fillWidth: true
-                            placeholderText: "Search chats"
+                            placeholderText: "Search"
                             Accessible.name: "Search chats"
                             color: Theme.t1
                             placeholderTextColor: Theme.t3
@@ -834,45 +838,129 @@ ApplicationWindow {
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
-                    model: ChatList.listItems(root.chatSections, search.text, root.foldedSections)
+                    model: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
                     delegate: Loader {
                         id: entry
                         required property var modelData
                         width: ListView.view.width
-                        sourceComponent: modelData.kind === "header" ? sectionHeader : chatRow
+                        sourceComponent: modelData.kind === "header" ? sectionHeader : modelData.kind === "workspace" ? workspaceRow : chatRow
                         Component {
                             id: sectionHeader
-                            // The section's name; one that folds is a button, its chevron pointing down while open.
+                            // The web's `Section` head: 12 px above, then a 24 px line with the name (12 px, medium, t3)
+                            // and a chevron turned down while open; Workspaces has its + at the right.
                             Item {
-                                height: 30
+                                height: 36
                                 Accessible.role: entry.modelData.foldable ? Accessible.Button : Accessible.StaticText
                                 Accessible.name: entry.modelData.label
-                                HoverHandler { id: headHover; enabled: entry.modelData.foldable }
-                                TapHandler {
-                                    enabled: entry.modelData.foldable
-                                    onTapped: session.foldSection(entry.modelData.label)
-                                }
-                                Row {
+                                Item {
                                     anchors.left: parent.left
-                                    anchors.leftMargin: 8
+                                    anchors.right: parent.right
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 4
-                                    spacing: 4
-                                    Label {
-                                        text: entry.modelData.label
-                                        color: headHover.hovered ? Theme.t2 : Theme.t3
-                                        font.pixelSize: Theme.px(12)
-                                        font.weight: Font.Medium
+                                    height: 24
+                                    HoverHandler { id: headHover; enabled: entry.modelData.foldable }
+                                    TapHandler {
+                                        enabled: entry.modelData.foldable
+                                        onTapped: session.foldSection(entry.modelData.label)
                                     }
-                                    // The web's chevron: right while folded, turned down while open.
-                                    Icon {
-                                        visible: entry.modelData.foldable
+                                    Row {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
-                                        shape: "chevron-right"
-                                        size: 12
-                                        rotation: entry.modelData.folded ? 0 : 90
-                                        color: headHover.hovered ? Theme.t2 : Theme.t3
+                                        spacing: 4
+                                        Label {
+                                            text: entry.modelData.label
+                                            color: headHover.hovered ? Theme.t2 : Theme.t3
+                                            font.pixelSize: Theme.px(12)
+                                            font.weight: Font.Medium
+                                        }
+                                        Icon {
+                                            visible: entry.modelData.foldable
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            shape: "chevron-right"
+                                            size: 12
+                                            rotation: entry.modelData.folded ? 0 : 90
+                                            color: headHover.hovered ? Theme.t2 : Theme.t3
+                                        }
+                                    }
+                                    ToolButton {
+                                        id: newWorkspaceButton
+                                        visible: entry.modelData.label === "Workspaces"
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitWidth: 24
+                                        implicitHeight: 24
+                                        Accessible.name: "New workspace"
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: "New workspace"
+                                        onClicked: session.newWorkspace()
+                                        contentItem: Item {
+                                            Icon { anchors.centerIn: parent; shape: "plus"; size: 14; color: newWorkspaceButton.hovered ? Theme.t1 : Theme.t3 }
+                                        }
+                                        background: Rectangle { radius: Theme.radius(4); color: newWorkspaceButton.hovered ? Theme.l1 : "transparent" }
+                                    }
+                                }
+                            }
+                        }
+                        Component {
+                            id: workspaceRow
+                            // A workspace in the list (the web's `WorkspaceList`): its window mark, its name (its first
+                            // chat's title), the selected one on the l2 fill; Pin and × while hovered (a pinned one's pin
+                            // always), Pin keeping it from closing by itself.
+                            Rectangle {
+                                id: wsRow
+                                readonly property var tab: entry.modelData.tab
+                                height: 32
+                                radius: Theme.radius(6)
+                                color: tab.active ? Theme.l2 : wsHover.hovered ? Theme.l1 : "transparent"
+                                Accessible.role: Accessible.PageTab
+                                Accessible.name: entry.modelData.label
+                                HoverHandler { id: wsHover }
+                                TapHandler { onTapped: session.activateWorkspace(wsRow.tab.id) }
+                                TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: session.closeWorkspace(wsRow.tab.id) }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 4
+                                    spacing: 8
+                                    Icon { shape: "app-window"; size: 14; color: Theme.t3 }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: entry.modelData.label
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        color: wsRow.tab.active || wsHover.hovered ? Theme.t1 : Theme.t2
+                                        font.pixelSize: Theme.px(13)
+                                    }
+                                    ToolButton {
+                                        id: wsPin
+                                        opacity: wsRow.tab.pinned || wsHover.hovered ? 1 : 0
+                                        implicitWidth: 24
+                                        implicitHeight: 24
+                                        Accessible.name: "Pin workspace"
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: wsRow.tab.pinned ? "Pinned: " + entry.modelData.label + " never closes by itself. Click to unpin."
+                                                                       : "Pin " + entry.modelData.label + ": it never closes by itself"
+                                        onClicked: session.pinWorkspace(wsRow.tab.id, !wsRow.tab.pinned)
+                                        contentItem: Item {
+                                            Icon { anchors.centerIn: parent; shape: wsRow.tab.pinned ? "pin-off" : "pin"; size: 12; color: wsPin.hovered ? Theme.t1 : Theme.t3 }
+                                        }
+                                        background: Rectangle { radius: Theme.radius(4); color: wsPin.hovered ? Theme.l2 : "transparent" }
+                                    }
+                                    ToolButton {
+                                        id: wsClose
+                                        Layout.leftMargin: -8
+                                        opacity: wsHover.hovered ? 1 : 0
+                                        implicitWidth: 24
+                                        implicitHeight: 24
+                                        Accessible.name: "Close workspace"
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: "Close the workspace " + entry.modelData.label
+                                        onClicked: session.closeWorkspace(wsRow.tab.id)
+                                        contentItem: Item {
+                                            Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: wsClose.hovered ? Theme.t1 : Theme.t3 }
+                                        }
+                                        background: Rectangle { radius: Theme.radius(4); color: wsClose.hovered ? Theme.l2 : "transparent" }
                                     }
                                 }
                             }
@@ -980,127 +1068,112 @@ ApplicationWindow {
                     }
                 }
 
-                // Where the link stands: connected, trying again, or why it is down.
-                RowLayout {
+                // The foot (the web's computer foot): the link's line, then the theme switch with the keys, What's new,
+                // the inbox and Settings at its right.
+                ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 8
-                    spacing: 6
-                    Rectangle {
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: session.state === "connected" ? Theme.ok
-                             : session.state === "connecting" ? Theme.warn : Theme.bad
-                    }
-                    Label {
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 4
+                    Layout.topMargin: 8
+                    spacing: 4
+                    // The link (`ConnectionDot` as a line): a dot and its word, a click reconnects now.
+                    ToolButton {
+                        id: connectionLine
                         Layout.fillWidth: true
-                        text: session.state === "connected" ? session.server.replace(/^https?:\/\//, "")
-                            : session.state === "connecting" ? "Connecting…"
-                            : (session.problem !== "" ? session.problem : "Offline")
-                        color: Theme.t3
-                        font.pixelSize: Theme.px(12)
-                        elide: Text.ElideRight
-                        ToolTip.visible: statusHover.hovered
-                        ToolTip.text: session.problem !== "" ? session.problem : session.server
-                        HoverHandler { id: statusHover }
-                    }
-                    ToolButton {
-                        id: whatsNewButton
-                        objectName: "whats-new-button"
-                        enabled: root.paired
-                        Accessible.name: "What's new"
+                        implicitHeight: 28
+                        Accessible.name: "Connection: " + connectionWords
+                        readonly property string connectionWords: session.state === "connected" ? "Connected"
+                            : session.state === "connecting" ? "Connecting…" : "Disconnected"
                         ToolTip.visible: hovered
-                        ToolTip.text: "What's new"
-                        onClicked: whatsNewDialog.open()
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        contentItem: Item {
-                            Icon {
-                                anchors.centerIn: parent
-                                shape: "sparkles"
-                                color: whatsNewButton.hovered ? Theme.t1 : Theme.t3
+                        ToolTip.text: session.state === "connected" ? "Connected to the app. Click to reconnect now."
+                            : session.problem !== "" ? session.problem + " Click to reconnect now." : connectionWords + " Click to reconnect now."
+                        onClicked: session.reconnectNow()
+                        leftPadding: 8
+                        contentItem: RowLayout {
+                            spacing: 6
+                            Rectangle {
+                                width: 6
+                                height: 6
+                                radius: 3
+                                color: session.state === "connected" ? Theme.ok : session.state === "connecting" ? Theme.warn : Theme.bad
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: connectionLine.connectionWords
+                                color: connectionLine.hovered ? Theme.t1 : Theme.t3
+                                font.pixelSize: Theme.px(12.8)
                             }
                         }
-                        background: Rectangle {
-                            radius: Theme.radius(4)
-                            color: whatsNewButton.hovered ? Theme.l1 : "transparent"
-                        }
+                        background: Rectangle { radius: Theme.radius(6); color: connectionLine.hovered ? Theme.l1 : "transparent" }
                     }
-                    InboxButton {
-                        objectName: "inbox-button"
-                        id: inboxButton
-                        appSession: root.appSession
-                        openIn: root.chatSession
-                        enabled: root.paired
-                    }
-                    ToolButton {
-                        id: settingsButton
-                        enabled: root.paired
-                        objectName: "settings"
-                        Accessible.name: "Settings"
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Settings  " + KeyTable.keycap(KeyTable.binding("settings").hotkey)
-                        onClicked: settingsSheet.open()
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        contentItem: Item {
-                            Icon {
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        // The theme in one click (`ThemeSwitch`): match the system, light, dark, in a bordered group.
+                        Rectangle {
+                            implicitWidth: themeRow.implicitWidth + 6
+                            implicitHeight: 34
+                            radius: Theme.radius(8)
+                            color: "transparent"
+                            border.color: Theme.l2
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: "Theme"
+                            Row {
+                                id: themeRow
                                 anchors.centerIn: parent
-                                shape: "settings"
-                                color: settingsButton.hovered ? Theme.t1 : Theme.t3
-                            }
-                        }
-                        background: Rectangle {
-                            radius: Theme.radius(4)
-                            color: settingsButton.hovered ? Theme.l1 : "transparent"
-                        }
-                    }
-                    ToolButton {
-                        id: serverButton
-                        Accessible.name: "Server menu"
-                        onClicked: serverMenu.open()
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        // The web app's small icon button: no fill until hovered (`hover:bg-l1`), its mark in t3.
-                        contentItem: Item {
-                            Icon {
-                                anchors.centerIn: parent
-                                shape: "ellipsis"
-                                size: 14
-                                color: serverButton.hovered ? Theme.t1 : Theme.t3
-                            }
-                        }
-                        background: Rectangle {
-                            radius: Theme.radius(4)
-                            color: serverButton.hovered ? Theme.l1 : "transparent"
-                        }
-                        Menu {
-                            id: serverMenu
-                            background: Rectangle { implicitWidth: 240; radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
-                            AppMenuItem {
-                                text: "This desktop app is " + session.appVersion
-                                enabled: false
-                            }
-                            // A newer release with this app's package: Ubuntu asks the password, then the app starts
-                            // again (as the web app's Settings → App → Update this app).
-                            AppMenuItem {
-                                visible: session.appUpdate !== ""
-                                height: visible ? implicitHeight : 0
-                                text: "Update this app to " + session.appUpdate
-                                onTriggered: {
-                                    updatePopup.desktopStep = "installing"
-                                    session.updateApp()
+                                spacing: 2
+                                Repeater {
+                                    model: [{ mode: "system", label: "Match the system", shape: "monitor" },
+                                            { mode: "light", label: "Light", shape: "sun" },
+                                            { mode: "dark", label: "Dark", shape: "moon" }]
+                                    ToolButton {
+                                        id: themeChoice
+                                        required property var modelData
+                                        readonly property bool chosen: Look.modeOf(Look.readLook(session.look)) === modelData.mode
+                                        implicitWidth: 34
+                                        implicitHeight: 28
+                                        Accessible.name: modelData.label
+                                        Accessible.checked: chosen
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: modelData.label
+                                        onClicked: session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: modelData.mode })))
+                                        contentItem: Item {
+                                            Icon { anchors.centerIn: parent; shape: themeChoice.modelData.shape; color: themeChoice.chosen || themeChoice.hovered ? Theme.t1 : Theme.t3 }
+                                        }
+                                        background: Rectangle { radius: Theme.radius(6); color: themeChoice.chosen ? Theme.l2 : themeChoice.hovered ? Theme.l1 : "transparent" }
+                                    }
                                 }
                             }
-                            // The app's own log, kept by the server beside its log (where problems are read).
-                            AppMenuItem {
-                                text: "Send the app's log"
-                                onTriggered: session.sendAppLog()
-                            }
-                            AppMenuItem {
-                                text: "Forget this server"
-                                onTriggered: session.forget()
-                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        FootButton {
+                            shape: "keyboard"
+                            label: "Keyboard shortcuts"
+                            tip: "Keyboard shortcuts · " + KeyTable.keycap(KeyTable.binding("shortcuts").hotkey)
+                            onClicked: keysSheet.open()
+                        }
+                        FootButton {
+                            id: whatsNewButton
+                            objectName: "whats-new-button"
+                            shape: "sparkles"
+                            label: "What's new"
+                            tip: "What's new: every update and its tours"
+                            onClicked: whatsNewDialog.open()
+                        }
+                        InboxButton {
+                            objectName: "inbox-button"
+                            id: inboxButton
+                            appSession: root.appSession
+                            openIn: root.chatSession
+                            enabled: root.paired
+                        }
+                        FootButton {
+                            id: settingsButton
+                            objectName: "settings"
+                            shape: "settings"
+                            label: "Settings"
+                            tip: "Settings · " + KeyTable.keycap(KeyTable.binding("settings").hotkey)
+                            onClicked: settingsSheet.open()
                         }
                     }
                 }
@@ -1117,6 +1190,7 @@ ApplicationWindow {
         // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one.
         WorkspaceStrip {
             Layout.fillWidth: true
+            shown: !root.listShown
             appSession: session
             chats: root.chats
             openTitle: root.openTitle
@@ -1690,5 +1764,23 @@ ApplicationWindow {
             radius: Theme.radius(6)
             color: menuRow.highlighted ? Theme.l2 : "transparent"
         }
+    }
+
+    /** A sidebar foot's 28 px ghost icon button (`icon-sm`): its mark in t3, t1 while hovered, its words as a tooltip. */
+    component FootButton: ToolButton {
+        id: footButton
+        property string shape: ""
+        property string label: ""
+        property string tip: label
+        enabled: root.paired
+        implicitWidth: 28
+        implicitHeight: 28
+        Accessible.name: label
+        ToolTip.visible: hovered
+        ToolTip.text: tip
+        contentItem: Item {
+            Icon { anchors.centerIn: parent; shape: footButton.shape; color: footButton.hovered ? Theme.t1 : Theme.t3 }
+        }
+        background: Rectangle { radius: Theme.radius(6); color: footButton.hovered ? Theme.l1 : "transparent" }
     }
 }
