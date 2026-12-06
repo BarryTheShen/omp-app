@@ -155,7 +155,8 @@ function unescapeHtml(raw) {
 
 /**
  * The colours and faces inline text is drawn in: `link` (the accent's ink), `codeFill` and `codeInk` (a code span's chip
- * and words, `syntax.css`), `mono` (code's face), `codeSize` (0.86 of the text's size, in pixels), `serif` (math's face).
+ * and words, `syntax.css`), `mono` (code's face), `codeSize` (0.86 of the text's size, in pixels), and `equation(tex,
+ * display)`, which typesets an equation (`{url, width, height}`, or null where it does not parse).
  */
 function codeChip(text, style) {
     return '<span style="font-family:\'' + style.mono + '\'; font-size:' + style.codeSize + 'px; color:' + style.codeInk
@@ -213,9 +214,17 @@ export function inlineHtml(tokens, style, inLink) {
             out += escapeHtml(unescapeHtml(cleaned));
             break;
         }
-        case "math":
-            out += '<span style="font-family:\'' + style.serif + '\'; font-style:italic;">' + escapeHtml(token.text) + "</span>";
+        case "math": {
+            // Typeset as the web's KaTeX (`style.equation`, the session's); its source where it does not parse.
+            const drawn = style.equation ? style.equation(token.text, token.display) : null;
+            if (drawn !== null && !token.display)
+                out += '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height)
+                    + '" style="vertical-align: middle"/>';
+            else if (drawn !== null)
+                out += '<br/><img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height) + '"/><br/>';
+            else out += escapeHtml(token.raw || token.text);
             break;
+        }
         case "secretPlaceholder": {
             const match = PLACEHOLDER.exec(token.raw);
             const name = match && match[1] ? match[1] : "secret";
@@ -296,7 +305,7 @@ function blocksOf(tokens, style, inItem) {
             out.push({ kind: "hr" });
             break;
         case "math":
-            out.push({ kind: "math", tex: token.text });
+            out.push({ kind: "math", tex: token.text, drawn: style.equation ? style.equation(token.text, true) : null });
             break;
         case "secretPlaceholderLine":
             out.push({ kind: "p", html: inlineHtml([{ type: "secretPlaceholder", raw: token.text }], style, false) });

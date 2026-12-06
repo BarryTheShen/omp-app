@@ -23,6 +23,12 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 url = "2"
+# Equations in replies (`math.rs`), as the web's KaTeX: RaTeX parses and lays out LaTeX the KaTeX way; its SVG carries
+# the glyphs as outlines from its embedded KaTeX fonts, so nothing needs the fonts installed.
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-types = "0.1.16"
+ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
 zbus = { version = "4", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]

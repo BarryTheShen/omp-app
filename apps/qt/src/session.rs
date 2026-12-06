@@ -849,6 +849,12 @@ pub mod qobject {
         #[cxx_name = "homeFolder"]
         fn home_folder(self: &Session) -> QString;
 
+        /// An equation of a reply typeset as the web's KaTeX does (`omp_core::math`): JSON `{url, width, height,
+        /// baseline}` (an SVG `data:` address, pixels), or "" when the LaTeX does not parse.
+        #[qinvokable]
+        #[cxx_name = "equation"]
+        fn equation(self: &Session, tex: &QString, display: bool, color: &QString, px: f64) -> QString;
+
         /// Writes `text` into this computer's Downloads folder as `name`, or the first `name (n).ext` free there (a
         /// download the server made, such as the debug log). Answers JSON `{path}` (where it went) or `{error}`.
         #[qinvokable]
@@ -4109,6 +4115,14 @@ impl qobject::Session {
 
     pub fn local_size(&self, local: &QString) -> f64 {
         std::fs::metadata(local.to_string()).map_or(-1.0, |meta| meta.len() as f64)
+    }
+
+    pub fn equation(&self, tex: &QString, display: bool, color: &QString, px: f64) -> QString {
+        let Some(drawn) = omp_core::math::equation(&tex.to_string(), display, &color.to_string(), px) else {
+            return QString::default();
+        };
+        let view = json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height, "baseline": drawn.baseline });
+        QString::from(view.to_string().as_str())
     }
 
     pub fn home_folder(&self) -> QString {

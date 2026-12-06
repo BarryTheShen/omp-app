@@ -26,6 +26,7 @@ pub mod instance;
 pub mod keystore;
 pub mod kept;
 pub mod local;
+pub mod math;
 pub mod models;
 pub mod notices;
 pub mod notify;

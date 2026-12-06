@@ -35,8 +35,13 @@ ColumnLayout {
     /** How inline text is drawn (`mdblocks.mjs` `codeChip`): the theme's link ink, code's chip and words, the faces. */
     readonly property var inlineStyle: ({
         link: String(Theme.accentInk), codeFill: String(Theme.card), codeInk: String(Theme.synString), mono: Theme.mono,
-        codeSize: Math.round(fontSize * 0.86 * 10) / 10, serif: Theme.sourceSerif
+        codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset
     })
+    /** An equation typeset in the text's colour and size by the session (`equation`), or null. */
+    function typeset(tex, display) {
+        const said = md.session.equation(tex, display, String(md.color).slice(0, 7), md.fontSize)
+        return said === "" ? null : JSON.parse(said)
+    }
     readonly property var blocks: Md.blocks(markdown, knownIds, inlineStyle)
 
     function follow(href) {

@@ -248,12 +248,39 @@ ColumnLayout {
 
     Component {
         id: equation
-        // A display equation on its own line, in its own font (KaTeX's in the web), scrolling sideways when wide.
-        Rich {
-            html: '<i style="font-family:\'' + Theme.sourceSerif + '\';">' + Md.escapeHtml(parent ? parent.modelData.tex : "") + "</i>"
-            horizontalAlignment: Text.AlignHCenter
-            topPadding: 7
-            bottomPadding: 7
+        // A display equation on its own line (`.tr-math`): typeset as the web's KaTeX, centred, half a line of room above
+        // and under, scrolling sideways when wider than the column; its source where it does not parse.
+        Flickable {
+            id: shown
+            readonly property var drawn: parent ? parent.modelData.drawn : null
+            readonly property string tex: parent ? parent.modelData.tex : ""
+            implicitHeight: (drawn !== null ? drawn.height : source.implicitHeight) + 14
+            contentWidth: Math.max(width, drawn !== null ? drawn.width : 0)
+            contentHeight: implicitHeight
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentWidth > width
+            clip: true
+            Image {
+                visible: shown.drawn !== null
+                x: Math.max(0, (shown.contentWidth - width) / 2)
+                y: 7
+                source: shown.drawn !== null ? shown.drawn.url : ""
+                width: shown.drawn !== null ? Math.ceil(shown.drawn.width) : 0
+                height: shown.drawn !== null ? Math.ceil(shown.drawn.height) : 0
+                sourceSize: Qt.size(width * 2, height * 2)
+            }
+            Label {
+                id: source
+                visible: shown.drawn === null
+                y: 7
+                width: shown.width
+                text: "$$" + shown.tex + "$$"
+                wrapMode: Text.Wrap
+                color: list.owner.color
+                font.family: Theme.mono
+                font.pixelSize: list.owner.fontSize * 0.86
+            }
         }
     }
 }

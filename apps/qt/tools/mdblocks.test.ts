@@ -69,3 +69,10 @@ test("markers", () => {
   expect(marker(true, 3, 1)).toBe("4.");
   expect(marker(false, 1, 0)).toBe("\u2022");
 });
+
+test("an equation is typeset where the style can, its source kept where it cannot", () => {
+  const typeset = { ...STYLE, equation: (tex: string, display: boolean) => (tex === "bad" ? null : { url: `data:${tex}:${display}`, width: 30.2, height: 18.1 }) };
+  expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain('<img src="data:x^2:false" width="31" height="19" style="vertical-align: middle"/>');
+  expect(blocks("so $bad$ here", null, typeset)[0].html).toContain("$bad$");
+  expect(blocks("$$\nx\n$$\n", null, typeset)[0]).toMatchObject({ kind: "math", drawn: { url: "data:x:true" } });
+});
