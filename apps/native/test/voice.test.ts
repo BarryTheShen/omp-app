@@ -25,8 +25,8 @@ mock.module("expo-audio", () => ({
 mock.module("react-native", () => ({ Linking: { openSettings: async () => undefined } }));
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
-const { NativeVoice } = await import("./voice");
-const { voiceLocal } = await import("./voiceLocal");
+const { NativeVoice } = await import("../src/voice");
+const { voiceLocal } = await import("../src/voiceLocal");
 
 type Piece = { index: number; state: "stored" | "transcribing" | "done" | "failed"; ms: number; text?: string };
 type Recording = { id: string; startedAt: number; pieceCount?: number; pieces: Piece[]; text: string };
@@ -78,7 +78,8 @@ class FakeStream {
   starts = 0;
   stops = 0;
   async start() { this.starts++; }
-  stop() { this.stops++; }
+  onStop: (() => void) | null = null;
+  stop() { this.stops++; this.onStop?.(); }
 }
 
 function setup() {
@@ -96,6 +97,25 @@ function setup() {
 function speak(voice: InstanceType<typeof NativeVoice>, seconds = 12): void {
   voice.take({ sampleRate: 16_000, data: new Float32Array(16_000 * seconds).fill(0.08) } as never);
 }
+test("Done stops capture before finishing and uploads samples in the final buffer", async () => {
+  const { voice, port, stream, onText, start } = setup();
+  await start();
+  stream.onStop = () => speak(voice, 2);
+  await voice.done();
+  expect(stream.stops).toBe(1);
+  expect(port.uploadIds).toHaveLength(1);
+  expect(port.finishIds).toHaveLength(1);
+  expect(onText).toEqual([["piece 0", false]]);
+});
+
+test("Send now sends recognized text as a message", async () => {
+  const { voice, port, onText, start } = setup();
+  await start();
+  speak(voice, 2);
+  await voice.done(true);
+  expect(port.uploadIds).toHaveLength(1);
+  expect(onText).toEqual([["piece 0", true]]);
+});
 
 beforeEach(() => files.clear());
 

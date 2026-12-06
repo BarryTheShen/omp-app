@@ -71,6 +71,7 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`).
 - **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
   shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
+- **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable.
 - **The background check:** now and then (iOS decides when; at the earliest every 15 minutes) iOS wakes the app. It
   asks the server which chats run and shows a notification for each chat that started waiting for you or ended its
   turn since the last check; a tap opens the chat. A server that sends notifications through Bark already reaches the

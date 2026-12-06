@@ -187,8 +187,9 @@ export class NativeVoice {
   async done(send = false, anyway = false): Promise<string | null> {
     const id = this.#snapshot.recordingId;
     if (id === null || this.#snapshot.phase === "finishing") return null;
+    const ending = this.#end();
     this.#set({ phase: "finishing" });
-    await this.#end();
+    await ending;
     const recording = await this.#waitForText(id, this.#pieces);
     if (recording === null && this.#snapshot.phase === "error") return null;
     const failed = recording?.pieces.some((piece) => piece.state === "failed") ?? false;
