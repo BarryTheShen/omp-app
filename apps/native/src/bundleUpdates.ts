@@ -6,7 +6,10 @@
  *
  * A look that fails (iOS froze the app mid-download when the phone was locked; a slow relayed connection) is tried
  * again on the next return after a minute, and every failure reaches the server's debug log: this look's own, and
- * those Expo wrote meanwhile (its log entries of level error or fatal, each once).
+ * those Expo wrote meanwhile (its log entries of level error or fatal, each once). A look made before the phone can
+ * reach the server at all (at launch, before Tailscale has connected: "A server with the specified hostname could not
+ * be found") is no failure: it is tried again quietly every 20 s, and reported only when it still cannot reach it
+ * after two minutes.
  */
 import * as Updates from "expo-updates";
 import { reportProblem } from "./diagnostics";
@@ -17,6 +20,14 @@ const EVERY_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
 /** How far back Expo's log is read on each return (it keeps entries for a day). */
 const LOG_AGE_MS = 24 * 60 * 60_000;
+/** The server out of reach (no name yet, no network): tried again this often, this many times, before it is reported. */
+const UNREACHED_RETRY_MS = 20_000;
+const UNREACHED_TRIES = 6;
+/** iOS's words for a server it cannot reach yet, as Expo passes them on. */
+const UNREACHED =
+  /hostname could not be found|appears to be offline|network connection was lost|could not connect to the server/i;
+
+let unreachedTries = 0;
 
 let nextLook = 0;
 /** The newest Expo log entry already reported: this launch's own look onwards (earlier runs reported theirs). */
@@ -31,10 +42,18 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
   if (now < nextLook) return;
   nextLook = now + EVERY_MS;
   Updates.checkForUpdateAsync()
-    .then((found) =>
-      found.isAvailable && autoDownloadUpdates() ? Updates.fetchUpdateAsync() : undefined,
-    )
+    .then((found) => {
+      unreachedTries = 0;
+      return found.isAvailable && autoDownloadUpdates() ? Updates.fetchUpdateAsync() : undefined;
+    })
     .catch((failure: unknown) => {
+      if (UNREACHED.test(say(failure)) && unreachedTries < UNREACHED_TRIES) {
+        unreachedTries += 1;
+        nextLook = 0;
+        setTimeout(() => lookForBundleUpdate(), UNREACHED_RETRY_MS);
+        return;
+      }
+      unreachedTries = 0;
       nextLook = Date.now() + RETRY_MS;
       reportProblem(`An update would not download: ${say(failure)}`);
     });
@@ -56,6 +75,8 @@ function reportExpoFailures(): void {
         if (entry.timestamp <= reportedUpTo) continue;
         reportedUpTo = Math.max(reportedUpTo, entry.timestamp);
         if (entry.level !== "error" && entry.level !== "fatal") continue;
+        // The server out of reach: this app's own look tries again and reports it if it lasts.
+        if (UNREACHED.test(entry.message)) continue;
         reportProblem(
           `expo-updates ${entry.level} ${entry.code}: ${entry.message}${
             entry.updateId === undefined ? "" : ` (update ${entry.updateId.slice(0, 8)})`
@@ -77,6 +98,8 @@ export async function fetchBundleInBackground(): Promise<void> {
     const found = await Updates.checkForUpdateAsync();
     if (found.isAvailable) await Updates.fetchUpdateAsync();
   } catch (failure) {
+    // Woken with no way to the server (no network, Tailscale not up): the next look in the app tries again.
+    if (UNREACHED.test(say(failure))) return;
     reportProblem(`An update would not download in the background: ${say(failure)}`);
   }
 }
