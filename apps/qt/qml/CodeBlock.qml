@@ -34,7 +34,8 @@ Rectangle {
         selectByMouse: true
         wrapMode: TextEdit.WrapAnywhere
         textFormat: TextEdit.RichText
-        text: Seg.codeHtml(block.runs, block.code, block.colours)
+        // `.tr-md pre code`'s 12 px at a line height of 1.5.
+        text: Seg.codeHtml(block.runs, block.code, block.colours).replace("white-space:pre-wrap", "white-space:pre-wrap;line-height:" + Math.round(Theme.px(12) * 1.5) + "px")
         color: Theme.t1
         font.family: Theme.mono
         font.pixelSize: Theme.px(12)

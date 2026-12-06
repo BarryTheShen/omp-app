@@ -762,9 +762,13 @@ Rectangle {
 
             // A new chat's first screen (the web's `Welcome`): the logo, the greeting, where omp will work, the box's keys.
             ColumnLayout {
+                // On the list itself, not in its content (empty, 0 px tall, so centring there drew it above the view).
+                parent: transcript
                 anchors.centerIn: parent
                 width: Math.min(view.column, parent.width - 32)
-                visible: rowsModel.count === 0 && view.session.chatState === "none" && view.session.fresh
+                // A chat with nothing in it yet (the web's `controller.isNew`): asked for and not started, or started for
+                // its window (a workspace's New chat makes the chat at once) and still empty.
+                visible: rowsModel.count === 0 && (view.session.fresh ? view.session.chatState === "none" : view.session.chatState === "open")
                 spacing: 12
                 Image {
                     Layout.alignment: Qt.AlignHCenter
