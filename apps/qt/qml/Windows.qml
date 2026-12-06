@@ -36,6 +36,29 @@ QtObject {
         window.requestActivate()
     }
 
+    /** Shows `old`'s place in a new window and closes `old`, letting its server go: the window moved to another server, and
+     *  the new one shows that server fresh, as the web's window loads the other server's page. */
+    function reopen(old) {
+        const component = Qt.createComponent("main.qml")
+        if (component.status !== Component.Ready) {
+            console.warn("omp-desktop: no new window: " + component.errorString())
+            return
+        }
+        const window = component.createObject(null, { x: old.x, y: old.y, width: old.width, height: old.height })
+        open = open.concat([window])
+        window.closing.connect(() => {
+            open = open.filter((each) => each !== window)
+            Qt.callLater(() => window.destroy())
+        })
+        if (old.visibility === Window.Maximized) window.showMaximized()
+        else window.show()
+        window.raise()
+        window.requestActivate()
+        if (actor === old) actor = window
+        old.appSession.leave()
+        old.close()
+    }
+
     function showActor() {
         if (actor === null) return
         actor.show()

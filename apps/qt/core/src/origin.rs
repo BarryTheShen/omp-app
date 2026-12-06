@@ -19,6 +19,14 @@ pub fn server_origin(typed: &str) -> Option<String> {
     Some(url.origin().ascii_serialization())
 }
 
+/// Whether a server answers at its address now (any HTTP answer within 5 s): the server menu's dot.
+pub async fn answers(origin: &str) -> bool {
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() else {
+        return false;
+    };
+    client.get(origin).send().await.is_ok()
+}
+
 /// The socket's address for a server: `wss://` for `https://`, at `/ws`.
 pub fn socket_url(origin: &str) -> String {
     let rest = origin.strip_prefix("https://").map(|host| format!("wss://{host}"));

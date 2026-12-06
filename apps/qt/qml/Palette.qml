@@ -64,24 +64,38 @@ Popup {
     width: Math.min(576, (parent ? parent.width : 600) - 32)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? parent.height / 4 : 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.faded(Theme.t1, 0.06) }
 
     // A popup is no Item, so its content carries the dialog's role and name.
     contentItem: ColumnLayout {
         spacing: 0
         Accessible.role: Accessible.Dialog
         Accessible.name: "Palette"
+        // The search line (`InputGroup`, 32 px, a faint rule, radius 8): the magnifier, then the field in 13 px.
         TextField {
             id: field
             Layout.fillWidth: true
-            Layout.margins: 8
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            leftPadding: 31
+            rightPadding: 8
+            topPadding: 0
+            bottomPadding: 0
             placeholderText: "Search commands, files, chats and models"
             Accessible.name: "Search the palette"
             color: Theme.t1
             placeholderTextColor: Theme.t3
             selectionColor: Theme.accentFill
-            font.pixelSize: Theme.px(14)
-            background: Rectangle { implicitHeight: 34; radius: Theme.radius(6); color: Theme.panel; border.color: field.activeFocus ? Theme.accent : Theme.l3 }
+            font.pixelSize: Theme.body
+            verticalAlignment: TextInput.AlignVCenter
+            background: Rectangle {
+                implicitHeight: 32
+                radius: Theme.radius(8)
+                color: "transparent"
+                border.color: Theme.faded(Theme.t1, 0.045)
+                Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3 }
+            }
             onTextEdited: paletteBox.query = text
             Keys.onUpPressed: paletteBox.move(-1)
             Keys.onDownPressed: paletteBox.move(1)
@@ -89,22 +103,41 @@ Popup {
             Keys.onEnterPressed: paletteBox.run(paletteBox.active)
             Keys.onEscapePressed: paletteBox.close()
         }
-        // The scopes, as the web's toggle row.
+        // The scopes, as the web's toggle row: 24 px, 12 px medium, the chosen one on a 7 % white fill.
         RowLayout {
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 8
             Layout.bottomMargin: 4
-            spacing: 4
+            spacing: 8
             Repeater {
                 model: P.SCOPES
-                PanelButton {
+                ToolButton {
+                    id: scopeButton
                     required property string modelData
                     text: modelData
-                    pressedLook: paletteBox.scope === modelData
+                    implicitHeight: 24
+                    leftPadding: 8
+                    rightPadding: 8
+                    topPadding: 0
+                    bottomPadding: 0
                     Accessible.role: Accessible.PageTab
+                    Accessible.name: modelData
                     onClicked: {
                         paletteBox.scope = modelData
                         field.forceActiveFocus()
+                    }
+                    contentItem: Label {
+                        text: scopeButton.text
+                        color: Theme.t1
+                        font.pixelSize: Theme.small
+                        font.weight: Font.Medium
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: Theme.radius(6)
+                        color: paletteBox.scope === scopeButton.modelData ? Theme.faded(Theme.t1, 0.07)
+                            : scopeButton.hovered ? Theme.faded(Theme.t1, 0.04) : "transparent"
                     }
                 }
             }
@@ -123,24 +156,24 @@ Popup {
                 readonly property bool isRow: modelData.kind === "row"
                 readonly property bool lit: isRow && modelData.index === paletteBox.active
                 width: list.width
-                implicitHeight: isRow ? 32 : modelData.kind === "heading" ? 26 : 24
+                implicitHeight: isRow ? 30 : modelData.kind === "heading" ? 28 : 24
                 Label {
                     visible: !line.isRow
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
                     text: line.isRow ? "" : line.modelData.text
                     color: Theme.t3
-                    font.pixelSize: Theme.px(line.modelData.kind === "heading" ? 11 : 12)
-                    font.weight: line.modelData.kind === "heading" ? Font.DemiBold : Font.Normal
+                    font.pixelSize: Theme.small
+                    font.weight: line.modelData.kind === "heading" ? Font.Medium : Font.Normal
                 }
                 Rectangle {
                     visible: line.isRow
                     anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    radius: Theme.radius(6)
-                    color: line.lit ? Theme.l2 : "transparent"
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    radius: Theme.radius(8)
+                    color: line.lit ? Theme.faded(Theme.t1, 0.07) : "transparent"
                     Accessible.role: Accessible.ListItem
                     Accessible.name: line.isRow ? line.modelData.row.label : ""
                     RowLayout {

@@ -222,6 +222,36 @@ pub mod qobject {
         #[qinvokable]
         fn forget(self: Pin<&mut Session>);
 
+        /// Lets the server go for good: the window is closing for another one (it moved to another server, which a new
+        /// window shows fresh, as the web's window loads the other server's page).
+        #[qinvokable]
+        fn leave(self: Pin<&mut Session>);
+
+        /// Reads the servers this computer paired with (`serversRead`).
+        #[qinvokable]
+        #[cxx_name = "readServers"]
+        fn read_servers(self: Pin<&mut Session>);
+
+        /// Moves the window to another server this computer paired with (the web desktop window's server menu).
+        #[qinvokable]
+        #[cxx_name = "switchServer"]
+        fn switch_server(self: Pin<&mut Session>, origin: &QString);
+
+        /// Names a server this computer paired with; empty takes the name away.
+        #[qinvokable]
+        #[cxx_name = "renameServer"]
+        fn rename_server(self: Pin<&mut Session>, origin: &QString, name: &QString);
+
+        /// Forgets a server this computer paired with (and its key); the one shown is forgotten as `forget` does.
+        #[qinvokable]
+        #[cxx_name = "forgetServer"]
+        fn forget_server(self: Pin<&mut Session>, origin: &QString);
+
+        /// Asks whether a server answers now (`serverChecked`).
+        #[qinvokable]
+        #[cxx_name = "checkServer"]
+        fn check_server(self: Pin<&mut Session>, origin: &QString);
+
         /// Opens a chat of the list in the window (its file, when known, is read while the open runs).
         #[qinvokable]
         #[cxx_name = "openChat"]
@@ -283,6 +313,17 @@ pub mod qobject {
         fn host_answered(self: Pin<&mut Session>, tag: QString, failed: bool, answer: QString);
 
         /// A share's one-time address (`A0.shares.open`): `url` empty while there is none, `ended` once the share has.
+        /// The servers this computer paired with, read by `readServers`: JSON `{current, servers: [{origin, name}]}`
+        /// (`name` null where none was given; `current` the origin this window shows).
+        #[qsignal]
+        #[cxx_name = "serversRead"]
+        fn servers_read(self: Pin<&mut Session>, servers: QString);
+
+        /// Whether a server answered `checkServer`.
+        #[qsignal]
+        #[cxx_name = "serverChecked"]
+        fn server_checked(self: Pin<&mut Session>, origin: QString, answers: bool);
+
         #[qsignal]
         #[cxx_name = "shareLinkMade"]
         fn share_link_made(self: Pin<&mut Session>, id: QString, url: QString, ended: bool);
@@ -2840,6 +2881,100 @@ impl qobject::Session {
         });
     }
 
+    pub fn leave(mut self: Pin<&mut Self>) {
+        let (shared, _) = self.handles();
+        if let Some(chat) = shared.chat.lock().unwrap().take() {
+            chat.task.abort();
+        }
+        // The connection loop sees it is no longer the current one and ends.
+        let _ = self.as_mut().take_over();
+        *shared.connection.lock().unwrap() = None;
+        shared.reconnect_now.notify_one();
+    }
+
+    pub fn read_servers(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        let current = self.server().to_string();
+        runtime().spawn(async move {
+            let servers = tokio::task::spawn_blocking(keystore::known).await.ok().and_then(Result::ok).unwrap_or_default();
+            let listed: Vec<Value> = servers.iter().map(|known| json!({ "origin": known.origin, "name": known.name })).collect();
+            let said = json!({ "current": current, "servers": listed }).to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.servers_read(QString::from(said.as_str())));
+        });
+    }
+
+    pub fn switch_server(mut self: Pin<&mut Self>, origin: &QString) {
+        let origin = origin.to_string();
+        if origin == self.server().to_string() {
+            return;
+        }
+        let (shared, chats) = self.handles();
+        if let Some(chat) = shared.chat.lock().unwrap().take() {
+            chat.task.abort();
+        }
+        self.as_mut().set_chat_id(QString::default());
+        self.as_mut().set_chat_folder(QString::default());
+        self.as_mut().set_transcript(QString::from("[]"));
+        self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().clear_inchat();
+        self.as_mut().set_state(QString::from("starting"));
+        self.as_mut().set_problem(QString::default());
+        let (qt, generation, mine) = self.as_mut().take_over();
+        shared.folder.send_replace(String::new());
+        runtime().spawn(async move {
+            let servers = tokio::task::spawn_blocking(keystore::known).await.ok().and_then(Result::ok).unwrap_or_default();
+            let Some(known) = servers.into_iter().find(|known| known.origin == origin) else {
+                return apply(&qt, &generation, mine, vec![Change::Problem("This computer no longer has that server's key.".into())]);
+            };
+            let mut saved = SavedServer { origin: known.origin, key: known.key };
+            // This computer's server may listen on another port since: its record says where.
+            if local::is_local_origin(&saved.origin) {
+                if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
+                    saved.origin = server.origin;
+                }
+            }
+            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(String::new())]);
+            keep_and_connect(qt, shared, chats, generation, mine, saved).await;
+        });
+    }
+
+    pub fn rename_server(self: Pin<&mut Self>, origin: &QString, name: &QString) {
+        let (origin, name) = (origin.to_string(), name.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || keystore::rename_known(&origin, &name)).await;
+            let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.read_servers());
+        });
+    }
+
+    pub fn forget_server(mut self: Pin<&mut Self>, origin: &QString) {
+        let origin = origin.to_string();
+        if origin == self.server().to_string() {
+            let gone = origin.clone();
+            runtime().spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || keystore::forget_known(&gone)).await;
+            });
+            self.as_mut().forget();
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || keystore::forget_known(&origin)).await;
+            let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.read_servers());
+        });
+    }
+
+    pub fn check_server(self: Pin<&mut Self>, origin: &QString) {
+        let origin = origin.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let answers = omp_core::origin::answers(&origin).await;
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.server_checked(QString::from(origin.as_str()), answers)
+            });
+        });
+    }
+
     pub fn forget(mut self: Pin<&mut Self>) {
         let (shared, _) = self.handles();
         if let Some(chat) = shared.chat.lock().unwrap().take() {
@@ -4781,6 +4916,7 @@ impl qobject::Session {
 
     fn change_workspaces(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::tabs::WorkspaceTabs) -> omp_core::tabs::WorkspaceTabs) {
         let shared = self.handles().0;
+        let server = self.server().to_string();
         let (panes, strip) = {
             let mut tabs = shared.tabs.lock().unwrap();
             let before = tabs.active.clone();
@@ -4795,7 +4931,7 @@ impl qobject::Session {
             if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
                 *tabs = tabs.save_layout(&active, omp_core::panes::Layout::blank());
             }
-            if let Some(path) = omp_core::kept::state_file(PANES_FILE) {
+            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)) {
                 omp_core::kept::write(&path, &serde_json::from_str(&tabs.to_json()).unwrap_or(Value::Null));
             }
             let strip: Vec<Value> = tabs
@@ -4887,7 +5023,11 @@ impl qobject::Session {
     }
 
     pub fn restore_panes(self: Pin<&mut Self>) {
-        let kept = omp_core::kept::state_file(PANES_FILE).map(|path| omp_core::kept::read(&path).to_string());
+        // The server's own workspaces (each server's, as each server's page keeps its own in the web's window); a server
+        // with none kept yet takes the ones kept before workspaces were kept per server.
+        let server = self.server().to_string();
+        let own = omp_core::kept::state_file(&panes_file(&server)).filter(|path| path.exists());
+        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).map(|path| omp_core::kept::read(&path).to_string());
         self.change_workspaces(|_| {
             let mut tabs = omp_core::tabs::WorkspaceTabs::load(kept.as_deref().unwrap_or(""));
             // Through `Layout::from_json`, so new panes take ids past the kept ones.
@@ -5856,6 +5996,18 @@ async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
 
 /// Where the window's panes are kept (#14).
 const PANES_FILE: &str = "panes.json";
+
+/// The file a server's workspaces are kept in: `panes-<host and port>.json`, or `panes.json` before a server is known.
+fn panes_file(server: &str) -> String {
+    let host: String = server
+        .split("://")
+        .nth(1)
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .collect();
+    if host.is_empty() { PANES_FILE.to_owned() } else { format!("panes-{host}.json") }
+}
 
 /// The active workspace's layout (a blank one when it has none yet).
 fn active_layout(tabs: &omp_core::tabs::WorkspaceTabs) -> omp_core::panes::Layout {

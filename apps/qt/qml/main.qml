@@ -869,6 +869,7 @@ ApplicationWindow {
             Layout.preferredWidth: root.listWidth
             color: Theme.page
             Edge {
+                objectName: "chat-list-edge"
                 anchors.right: parent.right
                 anchors.rightMargin: -4
                 anchors.top: parent.top
@@ -900,6 +901,7 @@ ApplicationWindow {
                     FolderMenu { Layout.fillWidth: true; Layout.maximumWidth: Number.POSITIVE_INFINITY }
                     ToolButton {
                         id: hideListButton
+                        objectName: "chat-list-hide"
                         Accessible.name: "Hide the chat list"
                         ToolTip.visible: hovered
                         ToolTip.text: "Hide the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
@@ -927,6 +929,7 @@ ApplicationWindow {
                         Icon { shape: "search"; size: 14; color: Theme.t3 }
                         TextField {
                             id: search
+                            objectName: "search-chats"
                             Layout.fillWidth: true
                             placeholderText: "Search"
                             Accessible.name: "Search chats"
@@ -1252,40 +1255,16 @@ ApplicationWindow {
                     Layout.rightMargin: 4
                     Layout.topMargin: 8
                     spacing: 4
-                    // The link (`ConnectionDot` as a line): a dot and its word, a click reconnects now.
-                    ToolButton {
-                        id: connectionLine
+                    // The window's server and its link (`ServerMenu`): which server, connected or not, and the others.
+                    ServerMenu {
+                        objectName: "connection"
                         Layout.fillWidth: true
-                        implicitHeight: 28
-                        Accessible.name: "Connection: " + connectionWords
-                        readonly property string connectionWords: session.state === "connected" ? "Connected"
-                            : session.state === "connecting" ? "Connecting…" : "Disconnected"
-                        ToolTip.visible: hovered
-                        ToolTip.text: session.state === "connected" ? "Connected to the app. Click to reconnect now."
-                            : session.problem !== "" ? session.problem + " Click to reconnect now." : connectionWords + " Click to reconnect now."
-                        onClicked: session.reconnectNow()
-                        leftPadding: 8
-                        contentItem: RowLayout {
-                            spacing: 6
-                            Rectangle {
-                                width: 6
-                                height: 6
-                                radius: 3
-                                color: session.state === "connected" ? Theme.ok : session.state === "connecting" ? Theme.warn : Theme.bad
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: connectionLine.connectionWords
-                                color: connectionLine.hovered ? Theme.t1 : Theme.t3
-                                font.pixelSize: Theme.small
-                            }
-                        }
-                        background: Rectangle { radius: Theme.radius(6); color: connectionLine.hovered ? Theme.l1 : "transparent" }
                     }
                     // The switch and the buttons on one line, the buttons at its end; a list too narrow for both puts the
                     // buttons on a line of their own under the switch (the web's `flex-wrap … justify-between`).
                     GridLayout {
                         id: footRow
+                        objectName: "theme"
                         Layout.fillWidth: true
                         readonly property bool oneLine: width >= themeSwitch.implicitWidth + footButtons.implicitWidth + 8
                         columns: oneLine ? 3 : 1
@@ -1354,6 +1333,7 @@ ApplicationWindow {
         // the windows' surface; 1 px lines between the windows. With more than one, each has its header.
         Rectangle {
             id: paneFrame
+            objectName: "pane-frame"
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radius(12)
@@ -1452,6 +1432,8 @@ ApplicationWindow {
                             paneArea.syncHandles()
                         }
                         function onChatIdChanged() { paneArea.keepWindowChat() }
+                // Another server: its own workspaces (each server keeps its own, as each server's page does).
+                function onServerChanged() { if (session.server !== "") session.restorePanes() }
                         // The look's idle close (another device's choice, or this computer's own look): kept here too.
                         function onLookChanged() {
                             const hours = Look.closeAfterOf(Look.readLook(session.look))
@@ -1726,6 +1708,7 @@ Rectangle {
                         }
                         PortsPanel {
                             session: root.appSession
+                            objectName: "ports-panel"
                             shown: root.panel === "ports"
                         }
                         FilesPanel {
@@ -1926,6 +1909,7 @@ Rectangle {
             }
             ToolButton {
                 id: dashboardButton
+                objectName: "dashboard-button"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28

@@ -71,7 +71,7 @@ const AVAILABLE = [
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "voice", "retry", "takeBack",
-    "starModel", "hideModel", "askHide", "nextRole", "previousRole", "modelHub",
+    "starModel", "hideModel", "askHide", "nextRole", "previousRole", "modelHub", "servers", "zoom", "paneMode",
 ];
 
 export function available(id) {
