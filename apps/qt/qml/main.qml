@@ -654,7 +654,7 @@ ApplicationWindow {
                     font.pixelSize: Theme.body
                     wrapMode: Text.WordWrap
                 }
-                AppField {
+                PairField {
                     id: address
                     Layout.fillWidth: true
                     visible: session.state !== "starting"
@@ -664,7 +664,7 @@ ApplicationWindow {
                     // The pairing screen starts in its first field, so the address can be typed at once.
                     onVisibleChanged: if (visible) forceActiveFocus()
                 }
-                AppField {
+                PairField {
                     id: code
                     Layout.fillWidth: true
                     visible: session.state !== "starting"
@@ -810,9 +810,11 @@ ApplicationWindow {
                             Accessible.name: "Search chats"
                             color: Theme.t1
                             placeholderTextColor: Theme.t3
-                            font.pixelSize: Theme.px(13)
+                            font.pixelSize: Theme.body
                             background: null
                             padding: 0
+                            leftPadding: 0
+                            rightPadding: 0
                             Keys.onEscapePressed: text = ""
                             onTextChanged: {
                                 if (text.trim() === "") session.searchByMeaning("")
@@ -1107,7 +1109,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: connectionLine.connectionWords
                                 color: connectionLine.hovered ? Theme.t1 : Theme.t3
-                                font.pixelSize: Theme.px(12.8)
+                                font.pixelSize: Theme.small
                             }
                         }
                         background: Rectangle { radius: Theme.radius(6); color: connectionLine.hovered ? Theme.l1 : "transparent" }
@@ -1704,7 +1706,7 @@ ApplicationWindow {
     }
 
     // Delete and Stop running ask first, in the web's words (`Sidebar.tsx`'s two alert dialogs).
-    Popup {
+    AppAlert {
         id: confirm
         property string kind: ""
         property var item: null
@@ -1713,78 +1715,21 @@ ApplicationWindow {
             item = row
             open()
         }
-        modal: true
-        focus: true
-        anchors.centerIn: Overlay.overlay
-        width: 400
-        padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
-        contentItem: ColumnLayout {
-            spacing: 10
-            Label {
-                text: confirm.kind === "delete" ? "Delete this chat?" : "Stop this chat?"
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                text: confirm.item === null ? ""
-                    : confirm.kind === "delete"
-                      ? "\u201c" + confirm.item.title + "\u201d and its files are deleted. This can't be undone."
-                      : "\u201c" + confirm.item.title + "\u201d is in the middle of a turn: it ends now, as the Stop button ends it. The chat stays in its folder's list, and opening it starts it again."
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                DialogButton {
-                    text: "Cancel"
-                    onClicked: confirm.close()
-                }
-                DialogButton {
-                    danger: true
-                    text: confirm.kind === "delete" ? "Delete" : "Stop running"
-                    onClicked: {
-                        if (confirm.kind === "delete") session.deleteChat(confirm.item.id)
-                        else session.stopRunning(confirm.item.id)
-                        confirm.close()
-                    }
-                }
-            }
+        title: kind === "delete" ? "Delete this chat?" : "Stop this chat?"
+        words: item === null ? ""
+            : kind === "delete"
+              ? "\u201c" + item.title + "\u201d and its files are deleted. This can't be undone."
+              : "\u201c" + item.title + "\u201d is in the middle of a turn: it ends now, as the Stop button ends it. The chat stays in its folder's list, and opening it starts it again."
+        action: kind === "delete" ? "Delete" : "Stop running"
+        danger: true
+        onAccepted: {
+            if (kind === "delete") session.deleteChat(item.id)
+            else session.stopRunning(item.id)
         }
     }
 
-    // A dialog's button in the theme (Qt's own style draws light buttons): the web's outline button, or its destructive
-    // one (the bad colour on its 10 % tint).
-    component DialogButton: Button {
-        id: dialogButton
-        property bool danger: false
-        implicitHeight: 30
-        leftPadding: 14
-        rightPadding: 14
-        Accessible.name: text
-        contentItem: Label {
-            text: dialogButton.text
-            color: dialogButton.danger ? Theme.bad : Theme.t1
-            font.pixelSize: Theme.px(13)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-        background: Rectangle {
-            radius: Theme.radius(6)
-            color: dialogButton.danger
-                   ? Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, dialogButton.hovered ? 0.2 : 0.1)
-                   : dialogButton.hovered ? Theme.l1 : "transparent"
-            border.color: dialogButton.danger ? "transparent" : Theme.l3
-        }
-    }
-
-    // A text field in the theme's colours (Qt's own style draws light fields).
-    component AppField: TextField {
+    // The pairing screen's fields in the theme's colours (Qt's own style draws light fields).
+    component PairField: TextField {
         color: Theme.t1
         placeholderTextColor: Theme.t3
         selectionColor: Theme.accentFill
@@ -1797,24 +1742,6 @@ ApplicationWindow {
             radius: Theme.radius(8)
             color: Theme.panel
             border.color: parent.activeFocus ? Theme.accent : Theme.l3
-        }
-    }
-
-    // A menu's row in the theme's colours (Qt's own style draws light menus).
-    component AppMenuItem: MenuItem {
-        id: menuRow
-        contentItem: Label {
-            leftPadding: 4
-            text: menuRow.text
-            color: menuRow.enabled ? Theme.t1 : Theme.t3
-            font.pixelSize: Theme.px(13)
-            verticalAlignment: Text.AlignVCenter
-        }
-        background: Rectangle {
-            implicitWidth: 240
-            implicitHeight: 30
-            radius: Theme.radius(6)
-            color: menuRow.highlighted ? Theme.l2 : "transparent"
         }
     }
 

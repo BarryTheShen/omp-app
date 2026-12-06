@@ -58,14 +58,12 @@ export function spoken(row) {
 /** The row menu's entries, in the web's order: Pin or Unpin, Rename, Stop running, Add to the to-do list, Delete…. */
 export function menuOf(row) {
   const entries = [];
+  // Pin is the row's own button on a computer (the web's menu has it on a phone only).
+  if (row.menu) entries.push({ action: "rename", text: "Rename", shape: "pencil-line" });
+  if (row.stop) entries.push({ action: "stop", text: "Stop running", shape: "circle-stop" });
   if (row.menu) {
-    entries.push({ action: "pin", text: row.pinned ? "Unpin" : "Pin" });
-    entries.push({ action: "rename", text: "Rename" });
-  }
-  if (row.stop) entries.push({ action: "stop", text: "Stop running" });
-  if (row.menu) {
-    entries.push({ action: "todo", text: "Add to the to-do list" });
-    entries.push({ action: "delete", text: "Delete…" });
+    entries.push({ action: "todo", text: "Add to the to-do list", shape: "list-plus" });
+    entries.push({ action: "delete", text: "Delete…", shape: "trash", danger: true });
   }
   return entries;
 }

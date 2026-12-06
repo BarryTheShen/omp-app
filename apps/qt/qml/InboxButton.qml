@@ -64,19 +64,25 @@ ToolButton {
         width: 320
         padding: 6
         focus: true
-        background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
+        // The web's popover (`w-80 gap-1 p-1.5`): its surface, 8 px corners, the ring.
+        background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
         contentItem: ColumnLayout {
             spacing: 4
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 6
+                Layout.rightMargin: 2
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
                 Label {
                     Layout.fillWidth: true
                     text: "Inbox"
                     color: Theme.t1
-                    font.pixelSize: Theme.px(14)
+                    font.pixelSize: Theme.body
                 }
-                PanelButton {
+                AppButton {
+                    variant: "ghost"
+                    size: "sm"
                     text: "Clear"
                     enabled: bell.settled
                     onClicked: bell.appSession.clearInbox()
@@ -85,10 +91,11 @@ ToolButton {
             Label {
                 visible: bell.rows.length === 0
                 Layout.leftMargin: 6
+                Layout.topMargin: 4
                 Layout.bottomMargin: 8
                 text: "Nothing needs you."
                 color: Theme.t3
-                font.pixelSize: Theme.px(14)
+                font.pixelSize: Theme.body
             }
             ListView {
                 id: inboxList
@@ -128,13 +135,13 @@ ToolButton {
                                 Layout.fillWidth: true
                                 text: rowItem.modelData.title
                                 color: Theme.t1
-                                font.pixelSize: Theme.px(14)
+                                font.pixelSize: Theme.body
                                 elide: Text.ElideRight
                             }
                             Label {
                                 text: Qt.formatTime(new Date(rowItem.modelData.at), "hh:mm")
                                 color: Theme.t3
-                                font.pixelSize: Theme.px(12)
+                                font.pixelSize: Theme.small
                             }
                         }
                         Label {

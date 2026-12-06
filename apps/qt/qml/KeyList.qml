@@ -15,8 +15,8 @@ GridLayout {
     component KeyCap: Rectangle {
         required property string modelData
         implicitWidth: capText.implicitWidth + 8
-        implicitHeight: capText.implicitHeight + 4
-        radius: Theme.radius(3)
+        implicitHeight: capText.implicitHeight + 2
+        radius: 4
         color: "transparent"
         border.color: Theme.l2
         Label {
@@ -42,7 +42,7 @@ GridLayout {
             Label {
                 text: group.modelData.group
                 color: Theme.t3
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Theme.small
                 font.weight: Font.Medium
             }
             Repeater {

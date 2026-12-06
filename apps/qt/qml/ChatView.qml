@@ -572,9 +572,11 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             model: rowsModel
-            spacing: 14
-            topMargin: 20
-            bottomMargin: 20
+            // Rows hold their own room (`.tr-row`'s 10 px above and under), as the web's list: no gap between them, the
+            // band at the top, 16 px under the last.
+            spacing: 0
+            topMargin: 0
+            bottomMargin: 16
             boundsBehavior: Flickable.StopAtBounds
             // At the end while the reader is there; a scroll up (by wheel, drag or the bar) lets go of it, back at the
             // end takes it again. Near the top the next older messages are read; the list keeps the rows on screen in
@@ -728,9 +730,10 @@ Rectangle {
                 required property string json
                 readonly property var row: JSON.parse(json)
                 width: ListView.view.width
-                height: body.height
+                height: body.height + 20
                 Loader {
                     id: body
+                    y: 10
                     width: Math.min(view.column, slot.width - 48)
                     anchors.horizontalCenter: parent.horizontalCenter
                     property var row: slot.row
@@ -1370,8 +1373,8 @@ Rectangle {
             readonly property real widest: across ? width : width * 0.8
             property bool copied: false
             width: parent ? parent.width : 0
-            // The row's 10 px above and under the message, then Copy and Edit's 24 px row pulled 8 px up into it.
-            height: sentColumn.height + 36
+            // Copy and Edit's 24 px row under the message, pulled 8 px up into the row's room.
+            height: sentColumn.height + 16
             HoverHandler { id: messageHover }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
             Row {
@@ -1403,7 +1406,6 @@ Rectangle {
             ColumnLayout {
                 id: sentColumn
                 x: r.atLeft ? 0 : parent.width - width
-                y: 10
                 width: r.widest
                 spacing: 6
                 // Over the message, quiet tags for what was added to it, not inside it (`SentContext`): what was open in the
@@ -1831,15 +1833,16 @@ Rectangle {
                 id: box
                 visible: r.row.level !== "status"
                 width: parent.width
-                implicitHeight: Math.max(words.implicitHeight, 24) + 16
+                implicitHeight: Math.max(words.implicitHeight, 24) + 18
                 radius: Theme.radius(8)
                 color: Theme.raise
                 border.color: Theme.l2
                 Accessible.role: r.row.level === "error" ? Accessible.AlertMessage : Accessible.StaticText
                 TextEdit {
                     id: words
-                    x: 12
-                    y: 8
+                    // 8 by 12 inside its 1 px border.
+                    x: 13
+                    y: 9
                     width: parent.width - 52
                     readOnly: true
                     selectByMouse: true

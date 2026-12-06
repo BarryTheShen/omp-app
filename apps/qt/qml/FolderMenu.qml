@@ -148,19 +148,14 @@ ColumnLayout {
         }
     }
 
-    Popup {
+    AppDialog {
         id: openFolder
         property string problem: ""
         property bool checking: false
         property int attempt: 0
-        modal: true
-        focus: true
-        parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
-        width: 400
-        padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        title: "Open a folder"
+        description: "Its chats show in the sidebar, and New chat starts one there."
+        footerGap: 12
         onOpened: pathField.forceActiveFocus()
         onAboutToHide: ++attempt
         onClosed: {
@@ -190,63 +185,44 @@ ColumnLayout {
             })
         }
 
-        contentItem: ColumnLayout {
-            spacing: 10
-            Label {
-                text: "Open a folder"
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-                Accessible.role: Accessible.Heading
-            }
-            Label {
+        // The label over its field (`flex-col gap-1 text-sm text-t2`), the field in mono 13 px.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: "Folder path"; color: Theme.t2; font.pixelSize: Theme.body }
+            AppField {
+                id: pathField
                 Layout.fillWidth: true
-                text: "Its chats show in the sidebar, and New chat starts one there."
-                color: Theme.t2
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Label { text: "Folder path"; color: Theme.t2; font.pixelSize: Theme.body }
-                SettingRow.Field {
-                    id: pathField
-                    Layout.fillWidth: true
-                    Accessible.name: "Folder path"
-                    placeholderText: picker.home === null ? "/path/to/project" : "~/path/to/project"
-                    font.family: Theme.mono
-                    inputMethodHints: Qt.ImhNoPredictiveText
-                    onTextChanged: openFolder.problem = ""
-                    onAccepted: openFolder.submit()
-                }
-            }
-            Label {
-                visible: text !== ""
-                Layout.fillWidth: true
-                text: openFolder.problem
-                textFormat: Text.PlainText
-                color: Theme.bad
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-                Accessible.role: Accessible.AlertMessage
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    text: "Cancel"
-                    outlined: true
-                    onClicked: openFolder.close()
-                }
-                PanelButton {
-                    id: openButton
-                    text: "Open"
-                    primary: true
-                    enabled: !openFolder.checking && pathField.text.trim() !== ""
-                    onClicked: openFolder.submit()
-                }
+                Accessible.name: "Folder path"
+                placeholderText: picker.home === null ? "/path/to/project" : "~/path/to/project"
+                font.family: Theme.mono
+                inputMethodHints: Qt.ImhNoPredictiveText
+                onTextChanged: openFolder.problem = ""
+                onAccepted: openFolder.submit()
             }
         }
+        Label {
+            visible: text !== ""
+            Layout.fillWidth: true
+            text: openFolder.problem
+            textFormat: Text.PlainText
+            color: Theme.bad
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
+            Accessible.role: Accessible.AlertMessage
+        }
+        footer: [
+            AppButton {
+                variant: "outline"
+                text: "Cancel"
+                onClicked: openFolder.close()
+            },
+            AppButton {
+                id: openButton
+                text: "Open"
+                enabled: !openFolder.checking && pathField.text.trim() !== ""
+                onClicked: openFolder.submit()
+            }
+        ]
     }
 }

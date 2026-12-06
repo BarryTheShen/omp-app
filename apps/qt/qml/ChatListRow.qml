@@ -168,29 +168,16 @@ Rectangle {
         }
     }
 
-    Menu {
+    AppMenu {
         id: menu
-        background: Rectangle { implicitWidth: 200; radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
         Repeater {
             model: row.entries
-            MenuItem {
-                id: entry
+            AppMenuItem {
                 required property var modelData
                 text: modelData.text
+                shape: modelData.shape
+                danger: modelData.danger === true
                 onTriggered: row.act(modelData.action)
-                contentItem: Label {
-                    leftPadding: 4
-                    text: entry.text
-                    color: entry.modelData.action === "delete" ? Theme.bad : Theme.t1
-                    font.pixelSize: Theme.px(13)
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    implicitWidth: 200
-                    implicitHeight: 30
-                    radius: Theme.radius(6)
-                    color: entry.highlighted ? Theme.l2 : "transparent"
-                }
             }
         }
     }

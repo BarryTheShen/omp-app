@@ -57,13 +57,11 @@ test("a search keeps the matching rows, opens folded sections and drops empty on
 
 test("the row menu offers what the web's does, in its order", () => {
 	expect(menuOf(row("a", "A")).map((entry: { text: string }) => entry.text)).toEqual([
-		"Pin",
 		"Rename",
 		"Add to the to-do list",
 		"Delete…",
 	]);
 	expect(menuOf(row("a", "A", { pinned: true, stop: "now" })).map((entry: { text: string }) => entry.text)).toEqual([
-		"Unpin",
 		"Rename",
 		"Stop running",
 		"Add to the to-do list",
