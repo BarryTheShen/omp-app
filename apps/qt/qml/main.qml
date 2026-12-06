@@ -503,6 +503,7 @@ ApplicationWindow {
         rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
                     detail: "Every update and its tours", run: () => whatsNewDialog.open() })
         rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
+                    detail: "A few questions, then the settings that fit",
                     run: () => {
                         settingsSheet.tabId = "app"
                         settingsSheet.open()
