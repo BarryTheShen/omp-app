@@ -26,7 +26,8 @@ ColumnLayout {
     // The web's ghost button (h-8, px-2, gap-2, 13 px medium): as wide as the folder's name, the chevrons right after it.
     PanelButton {
         id: trigger
-        Layout.maximumWidth: parent.width
+        Layout.fillWidth: true
+        Layout.maximumWidth: implicitWidth
         enabled: session.state === "connected" && session.folder !== ""
         implicitHeight: 32
         leftPadding: 8
