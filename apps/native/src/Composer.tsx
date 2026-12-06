@@ -19,7 +19,14 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActionSheetIOS,
   Image,
@@ -49,6 +56,7 @@ import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
 import { AddSecretSheet } from "./AddSecretSheet";
+import { AttachPanel } from "./AttachPanel";
 import {
   CameraRefused,
   markersFor,
@@ -69,12 +77,18 @@ import { crumb } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
 import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
-import { PhotoSheet } from "./PhotoSheet";
 import { QuickPanel } from "./QuickPanel";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
-import { MicButton, RecordingRow } from "./VoiceControls";
+import {
+  MicButton,
+  RecentRecordings,
+  RecordingBar,
+  useRecordingHere,
+  useSpeechSettings,
+} from "./VoiceControls";
+import { voiceUsable } from "./voice";
 import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
@@ -199,8 +213,9 @@ export function Composer({
   const caretNow = useRef(caret);
   caretNow.current = caret;
   const [secret, setSecret] = useState(false);
-  /** The app's own photo grid (`PhotoSheet`), opened from the ＋ sheet's Photos. */
-  const [photos, setPhotos] = useState(false);
+  /** Recent recordings, from ＋'s panel while voice input is on. */
+  const [recent, setRecent] = useState(false);
+  const voiceOn = voiceUsable(useSpeechSettings(client));
   /** A saved secret's placeholder, in the box where the caret is. */
   function insertAtCaret(inserted: string) {
     const at = Math.min(caret, text.length);
@@ -233,9 +248,13 @@ export function Composer({
   const [problem, setProblem] = useState<string | null>(null);
   /** A problem only Settings can solve (the camera refused): while it is the one shown, it offers Open Settings. */
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
-  // The ⚡ panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes. While the keyboard
-  // comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move (`panelStyle`).
-  const [quick, setQuick] = useState(false);
+  // The ⚡ panel or ＋'s attach panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
+  // While the keyboard comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move
+  // (`panelStyle`); `shownPanel` is what it shows meanwhile.
+  const [panel, setPanel] = useState<"quick" | "attach" | null>(null);
+  const shownPanel = useRef<"quick" | "attach">("quick");
+  if (panel !== null) shownPanel.current = panel;
+  const quick = panel === "quick";
   const [closing, setClosing] = useState(false);
   const box = useRef<TextInputInstance>(null);
   // How far the box's text has scrolled, for the chips behind it (`BoxMarks`).
@@ -260,22 +279,28 @@ export function Composer({
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");
   }, [menuOpen, jumps]);
-  /** The ⚡ panel goes; the keyboard is coming (the box was focused), and takes its place. */
-  function closeQuick() {
-    if (!quick) return;
+  /** The panel goes; the keyboard is coming (the box was focused), and takes its place. */
+  function closePanel() {
+    if (panel === null) return;
     setClosing(true);
-    setQuick(false);
+    setPanel(null);
   }
-  function toggleQuick() {
+  /** ⚡ or ＋: its panel in the keyboard's place, or, open already, back to the keyboard. */
+  function togglePanel(which: "quick" | "attach") {
     void Haptics.selectionAsync();
-    jumps.tag(quick ? "quick-close" : "quick-open");
-    if (quick) {
-      closeQuick();
+    jumps.tag(panel === which ? `${which}-close` : `${which}-open`);
+    if (panel === which) {
+      closePanel();
       box.current?.focus();
       return;
     }
     Keyboard.dismiss();
-    setQuick(true);
+    setPanel(which);
+  }
+  /** The attach panel goes without the keyboard: what its row opens takes the screen. */
+  function leavePanel() {
+    setPanel(null);
+    panelOpen.value = withTiming(0, PANEL_TIMING);
   }
   /** A quick prompt, sent at once: a steer while omp works, the next message when it is idle. */
   function sendQuick(prompt: string) {
@@ -288,7 +313,7 @@ export function Composer({
   /** A prompt or an earlier message, put in the box to change before sending. */
   function putQuick(words: string) {
     setText((current) => (current.trim() === "" ? words : `${current.trimEnd()} ${words}`));
-    closeQuick();
+    closePanel();
     box.current?.focus();
   }
   const [attached, setAttached] = useState<readonly Attached[]>([]);
@@ -327,8 +352,8 @@ export function Composer({
    */
   const panelOpen = useSharedValue(0);
   useEffect(() => {
-    if (quick) panelOpen.value = withTiming(1, PANEL_TIMING);
-  }, [quick, panelOpen]);
+    if (panel !== null) panelOpen.value = withTiming(1, PANEL_TIMING);
+  }, [panel, panelOpen]);
   useEffect(() => {
     if (!closing) return;
     // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
@@ -507,15 +532,21 @@ export function Composer({
    * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
    * does; each file starts uploading into the chat's folder at once.
    */
-  /** Pictures into the box, each named at the caret by its marker. */
-  function addImages(images: PickedImage[]) {
-    if (images.length === 0) return;
+  /** Pictures into the box, each named at the caret by its marker; their keys there. */
+  function addImages(images: PickedImage[]): string[] {
+    if (images.length === 0) return [];
     const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
-    setAttached((list) => [
-      ...list,
-      ...images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked })),
-    ]);
-    insertAtCaret(markersFor(text.slice(0, Math.min(caret, text.length)), first, images));
+    const added = images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked }));
+    attachedNow.current = [...attachedNow.current, ...added];
+    setAttached((list) => [...list, ...added]);
+    insertAtCaret(
+      markersFor(
+        latestText.current.slice(0, Math.min(caret, latestText.current.length)),
+        first,
+        images,
+      ),
+    );
+    return added.map((each) => each.key);
   }
 
   async function attach(from: "library" | "camera" | "files") {
@@ -649,6 +680,7 @@ export function Composer({
 
   // What voice input heard, put in the box at the caret; Send now sends it at once. The recording keeps the handler it
   // started with, so it goes through a ref to this render's `send` and `working` (attachments added meanwhile go too).
+  const recording = useRecordingHere(client, "chat");
   const sendNow = useRef<(text: string) => void>(() => undefined);
   sendNow.current = (value: string) => void send(working ? "followUp" : "steer", value);
   const spoken = useCallback((words: string, andSend: boolean) => {
@@ -708,224 +740,248 @@ export function Composer({
         />
       )}
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
-        {attached.length === 0 ? null : (
-          <ScrollView
-            automaticallyAdjustsScrollIndicatorInsets={false}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chips}
-          >
-            {attached.map((item, index) => (
-              <View key={item.key} style={styles.attachment}>
-                {item.kind === "image" ? (
-                  <Image
-                    source={{ uri: item.picked.uri }}
-                    style={styles.thumb}
-                    accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
-                  />
-                ) : (
-                  <View style={styles.fileChip}>
-                    <Text style={styles.fileName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text
-                      style={[styles.fileState, item.failed !== null && styles.failed]}
-                      numberOfLines={1}
+        {/* While this box records, the recording bar takes its place (the earlier app's, as the web's on a phone). */}
+        {recording ? (
+          <RecordingBar client={client} owner="chat" onText={spoken} />
+        ) : (
+          <>
+            {attached.length === 0 ? null : (
+              <ScrollView
+                automaticallyAdjustsScrollIndicatorInsets={false}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chips}
+              >
+                {attached.map((item, index) => (
+                  <View key={item.key} style={styles.attachment}>
+                    {item.kind === "image" ? (
+                      <Image
+                        source={{ uri: item.picked.uri }}
+                        style={styles.thumb}
+                        accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
+                      />
+                    ) : (
+                      <View style={styles.fileChip}>
+                        <Text style={styles.fileName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text
+                          style={[styles.fileState, item.failed !== null && styles.failed]}
+                          numberOfLines={1}
+                        >
+                          {item.failed !== null
+                            ? "Failed"
+                            : item.done
+                              ? sizeText(item.size)
+                              : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
+                        </Text>
+                      </View>
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
+                      onPress={() => detach(item)}
+                      hitSlop={8}
+                      style={styles.remove}
                     >
-                      {item.failed !== null
-                        ? "Failed"
-                        : item.done
-                          ? sizeText(item.size)
-                          : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
-                    </Text>
+                      <Icon name="xmark" size={9} color={colors.background} />
+                    </Pressable>
                   </View>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
-                  onPress={() => detach(item)}
-                  hitSlop={8}
-                  style={styles.remove}
-                >
-                  <Icon name="xmark" size={9} color={colors.background} />
-                </Pressable>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-        {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
-        <Animated.View style={inputHeightStyle}>
-          {/* The text's own height, laid out unseen in the field's font and width: a field whose height is set from
+                ))}
+              </ScrollView>
+            )}
+            {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
+            <Animated.View style={inputHeightStyle}>
+              {/* The text's own height, laid out unseen in the field's font and width: a field whose height is set from
               outside no longer reports its content's size, so the box stayed one line (2026-12-04). A last empty line
               counts as a line. */}
-          <Text
-            pointerEvents="none"
-            style={[styles.input, styles.measure]}
-            onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
-          >
-            {text === "" || text.endsWith("\n") ? `${text} ` : text}
-          </Text>
-          <BoxMarks text={text} known={taken.keys()} textStyle={styles.input} offset={boxScroll} />
-          <TextInput
-            ref={box}
-            onFocus={closeQuick}
-            style={[styles.input, styles.inputFill]}
-            value={text}
-            onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
-            onChangeText={(next) => {
-              setProblem(null);
-              const kept = keptEdit(latestText.current, next, taken.keys());
-              if (kept === null) {
-                latestText.current = next;
-                setText(next);
-                return;
-              }
-              latestText.current = kept.text;
-              setText(kept.text);
-              setCaret(kept.caret);
-              setPlaceCaret({ start: kept.caret, end: kept.caret });
-            }}
-            selection={placeCaret ?? undefined}
-            onSelectionChange={({ nativeEvent }) => {
-              const { start, end } = nativeEvent.selection;
-              const snapped = snappedSelection(
-                start,
-                end,
-                latestText.current,
-                taken.keys(),
-                lastCaret.current,
-              );
-              lastCaret.current = snapped.end;
-              setCaret(snapped.end);
-              if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
-              else if (placeCaret !== null) setPlaceCaret(null);
-            }}
-            placeholder="Ask omp"
-            placeholderTextColor={colors.muted}
-            multiline
-            accessibilityLabel="Message"
-            testID="message-box"
-          />
-        </Animated.View>
-        <RecordingRow
-          client={client}
-          owner="chat"
-          onText={spoken}
-        />
-        <View style={styles.bar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="This chat's settings"
-            onPress={() => setSheet(true)}
-            hitSlop={8}
-            style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
-          >
-            <Icon name="plus" size={16} color={colors.text} />
-          </Pressable>
-          {planMode?.enabled === true ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Plan mode on; turn it off"
-              onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-            >
-              <Text style={styles.chipText}>Plan</Text>
-            </Pressable>
-          ) : null}
-          <ModelChip
-            chat={chat}
-            model={model}
-            thinking={thinking}
-            onAllModels={() => {
-              setSheetPicking(true);
-              setSheet(true);
-            }}
-            onRoles={onRoles}
-          />
-          <View style={styles.grow} />
-          <MicButton
-            client={client}
-            owner="chat"
-            onStart={() => {
-              jumps.tag("voice");
-              Keyboard.dismiss();
-            }}
-            onText={spoken}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
-            onPress={toggleQuick}
-            hitSlop={8}
-            style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
-          >
-            <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
-          </Pressable>
-          {working || pausedAt !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
-              onPress={pauseOrResume}
-              hitSlop={8}
-              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
-            >
-              <Icon
-                name={pausedAt === null ? "pause.fill" : "play.fill"}
-                size={13}
-                color={colors.text}
+              <Text
+                pointerEvents="none"
+                style={[styles.input, styles.measure]}
+                onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
+              >
+                {text === "" || text.endsWith("\n") ? `${text} ` : text}
+              </Text>
+              <BoxMarks
+                text={text}
+                known={taken.keys()}
+                textStyle={styles.input}
+                offset={boxScroll}
               />
-            </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            disabled={!action.enabled}
-            onPress={action.run}
-            onLongPress={stopping ? undefined : queueLater}
-            accessibilityHint={
-              stopping
-                ? undefined
-                : working
-                  ? "Touch and hold to send it after this reply, or later"
-                  : "Touch and hold to queue it for later"
-            }
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.button,
-              stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Icon
-              name={stopping ? "stop.fill" : "arrow.up"}
-              size={stopping ? 13 : 16}
-              color={stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted}
-            />
-          </Pressable>
-        </View>
+              <TextInput
+                ref={box}
+                onFocus={closePanel}
+                style={[styles.input, styles.inputFill]}
+                value={text}
+                onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
+                onChangeText={(next) => {
+                  setProblem(null);
+                  const kept = keptEdit(latestText.current, next, taken.keys());
+                  if (kept === null) {
+                    latestText.current = next;
+                    setText(next);
+                    return;
+                  }
+                  latestText.current = kept.text;
+                  setText(kept.text);
+                  setCaret(kept.caret);
+                  setPlaceCaret({ start: kept.caret, end: kept.caret });
+                }}
+                selection={placeCaret ?? undefined}
+                onSelectionChange={({ nativeEvent }) => {
+                  const { start, end } = nativeEvent.selection;
+                  const snapped = snappedSelection(
+                    start,
+                    end,
+                    latestText.current,
+                    taken.keys(),
+                    lastCaret.current,
+                  );
+                  lastCaret.current = snapped.end;
+                  setCaret(snapped.end);
+                  if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+                  else if (placeCaret !== null) setPlaceCaret(null);
+                }}
+                placeholder="Ask omp"
+                placeholderTextColor={colors.muted}
+                multiline
+                accessibilityLabel="Message"
+                testID="message-box"
+              />
+            </Animated.View>
+            <View style={styles.bar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={panel === "attach" ? "Close attach" : "Attach"}
+                onPress={() => togglePanel("attach")}
+                hitSlop={8}
+                style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
+              >
+                <Icon name={panel === "attach" ? "xmark" : "plus"} size={16} color={colors.text} />
+              </Pressable>
+              {planMode?.enabled === true ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Plan mode on; turn it off"
+                  onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+                >
+                  <Text style={styles.chipText}>Plan</Text>
+                </Pressable>
+              ) : null}
+              <ModelChip
+                chat={chat}
+                model={model}
+                thinking={thinking}
+                onAllModels={() => {
+                  setSheetPicking(true);
+                  setSheet(true);
+                }}
+                onRoles={onRoles}
+              />
+              <View style={styles.grow} />
+              <MicButton
+                client={client}
+                owner="chat"
+                onStart={() => {
+                  jumps.tag("voice");
+                  Keyboard.dismiss();
+                }}
+                onText={spoken}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+                onPress={() => togglePanel("quick")}
+                hitSlop={8}
+                style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+              >
+                <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+              </Pressable>
+              {working || pausedAt !== null ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
+                  onPress={pauseOrResume}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+                >
+                  <Icon
+                    name={pausedAt === null ? "pause.fill" : "play.fill"}
+                    size={13}
+                    color={colors.text}
+                  />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                disabled={!action.enabled}
+                onPress={action.run}
+                onLongPress={stopping ? undefined : queueLater}
+                accessibilityHint={
+                  stopping
+                    ? undefined
+                    : working
+                      ? "Touch and hold to send it after this reply, or later"
+                      : "Touch and hold to queue it for later"
+                }
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.button,
+                  stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Icon
+                  name={stopping ? "stop.fill" : "arrow.up"}
+                  size={stopping ? 13 : 16}
+                  color={
+                    stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
+                  }
+                />
+              </Pressable>
+            </View>
+          </>
+        )}
       </Animated.View>
-      {quick || closing ? (
+      {panel !== null || closing ? (
         <Animated.View style={panelStyle}>
-          <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+          {shownPanel.current === "quick" ? (
+            <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
+          ) : (
+            <AttachPanel
+              attachedKeys={new Set(attached.map((each) => each.key))}
+              onPhoto={(picture) => addImages([picture])[0] ?? null}
+              onRemove={(key) => {
+                const item = attachedNow.current.find((each) => each.key === key);
+                if (item !== undefined) detach(item);
+              }}
+              onCamera={() => void attach("camera")}
+              onLibrary={() => void attach("library")}
+              onFiles={() => void attach("files")}
+              onSecret={() => {
+                leavePanel();
+                setSecret(true);
+              }}
+              {...(voiceOn
+                ? {
+                    onRecent: () => {
+                      leavePanel();
+                      setRecent(true);
+                    },
+                  }
+                : {})}
+              onSettings={() => {
+                leavePanel();
+                setSheet(true);
+              }}
+              closed={false}
+            />
+          )}
         </Animated.View>
       ) : null}
-      <PhotoSheet
-        visible={photos}
-        onClose={() => setPhotos(false)}
-        onPicked={(pictures) => {
-          setPhotos(false);
-          addImages(pictures);
-        }}
-        onCamera={() => {
-          setPhotos(false);
-          setTimeout(() => void attach("camera"), 450);
-        }}
-        onSystemPicker={() => {
-          setPhotos(false);
-          setTimeout(() => void attach("library"), 450);
-        }}
-      />
       <ChatSheet
         chat={chat}
         visible={sheet}
@@ -934,16 +990,6 @@ export function Composer({
           setSheetPicking(false);
         }}
         startPicking={sheetPicking}
-        onAttach={(from) => {
-          setSheet(false);
-          // The picker shows once the sheet has gone (one presented screen at a time on iOS). Photos open the app's
-          // own grid, which falls back to the iOS picker.
-          setTimeout(() => (from === "library" ? setPhotos(true) : void attach(from)), 450);
-        }}
-        onSecret={() => {
-          setSheet(false);
-          setTimeout(() => setSecret(true), 450);
-        }}
         model={model}
         planMode={planMode}
         onRoles={() => {
@@ -951,6 +997,12 @@ export function Composer({
           // The page opens once the sheet has gone (one presented screen at a time on iOS).
           setTimeout(onRoles, 450);
         }}
+      />
+      <RecentRecordings
+        client={client}
+        visible={recent}
+        onClose={() => setRecent(false)}
+        onInsert={(words) => spoken(words, false)}
       />
       <AddSecretSheet
         client={client}

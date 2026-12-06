@@ -35,7 +35,7 @@ import { Icon } from "./chrome";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
-import { MicButton, RecordingRow } from "./VoiceControls";
+import { MicButton, RecordingBar, useRecordingHere } from "./VoiceControls";
 import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
@@ -188,6 +188,19 @@ export function ThreadBox({
       .finally(() => setSending(false));
   };
 
+  // What voice input heard, at the caret; Send now sends it at once, through this render's `send` (the recording keeps
+  // the handler it started with).
+  const recording = useRecordingHere(client, box);
+  const sendLatest = useRef(send);
+  sendLatest.current = send;
+  const spoken = (words: string, andSend: boolean) => {
+    const next = spokenAt(textNow.current, caretNow.current, words);
+    setText(next.text);
+    setCaret(next.caret);
+    setPlaceCaret({ start: next.caret, end: next.caret });
+    if (andSend) sendLatest.current(next.text);
+  };
+
   return (
     <View style={styles.wrap}>
       {menu.trigger === null ? null : (
@@ -227,103 +240,92 @@ export function ThreadBox({
         </ScrollView>
       )}
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.box}>
-        <View>
-          <BoxMarks
-            text={text}
-            known={taken.keys()}
-            textStyle={styles.input}
-            offset={fieldScroll}
-          />
-          <TextInput
-            ref={field}
-            // Empty, one line high: left to iOS, a multi-line field can keep a grown height after its text is gone (an
-            // empty reply box four lines tall, 2026-12-03); with text, it grows with it as before.
-            style={[styles.input, text === "" && styles.inputEmpty]}
-            value={text}
-            onScroll={({ nativeEvent }) => setFieldScroll(nativeEvent.contentOffset.y)}
-            onChangeText={(next) => {
-              const kept = keptEdit(latestText.current, next, taken.keys());
-              if (kept === null) {
-                latestText.current = next;
-                setText(next);
-                return;
-              }
-              latestText.current = kept.text;
-              setText(kept.text);
-              setCaret(kept.caret);
-              setPlaceCaret({ start: kept.caret, end: kept.caret });
-            }}
-            selection={placeCaret ?? undefined}
-            onSelectionChange={({ nativeEvent }) => {
-              const { start, end } = nativeEvent.selection;
-              const snapped = snappedSelection(
-                start,
-                end,
-                latestText.current,
-                taken.keys(),
-                lastCaret.current,
-              );
-              lastCaret.current = snapped.end;
-              setCaret(snapped.end);
-              if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
-              else if (placeCaret !== null) setPlaceCaret(null);
-            }}
-            placeholder={placeholder}
-            placeholderTextColor={colors.muted}
-            multiline
-            accessibilityLabel={label}
-            testID={testID}
-          />
-        </View>
-        <RecordingRow
-          client={client}
-          owner={box}
-          onText={(spoken, sendNow) => {
-            const next = spokenAt(textNow.current, caretNow.current, spoken);
-            setText(next.text);
-            setCaret(next.caret);
-            setPlaceCaret({ start: next.caret, end: next.caret });
-            if (sendNow) send(next.text);
-          }}
-        />
-        <View style={styles.bar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add images"
-            onPress={add}
-            hitSlop={8}
-            style={styles.add}
-          >
-            <Icon name="photo" size={16} color={colors.muted} />
-          </Pressable>
-          <View style={styles.right}>
-            <MicButton
-              client={client}
-              owner={box}
-              onStart={() => {
-                jumps.tag("voice");
-                field.current?.blur();
-              }}
-              onText={(spoken, sendNow) => {
-                const next = spokenAt(textNow.current, caretNow.current, spoken);
-                setText(next.text);
-                setCaret(next.caret);
-                setPlaceCaret({ start: next.caret, end: next.caret });
-                if (sendNow) send(next.text);
-              }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={sendLabel}
-              disabled={empty || sending}
-              onPress={() => send()}
-              hitSlop={8}
-              style={[styles.send, (empty || sending) && styles.off]}
-            >
-              <Icon name="arrow.up" size={15} color={colors.onAccent} />
-            </Pressable>
-          </View>
-        </View>
+        {recording ? (
+          <RecordingBar client={client} owner={box} onText={spoken} />
+        ) : (
+          <>
+            <View>
+              <BoxMarks
+                text={text}
+                known={taken.keys()}
+                textStyle={styles.input}
+                offset={fieldScroll}
+              />
+              <TextInput
+                ref={field}
+                // Empty, one line high: left to iOS, a multi-line field can keep a grown height after its text is gone (an
+                // empty reply box four lines tall, 2026-12-03); with text, it grows with it as before.
+                style={[styles.input, text === "" && styles.inputEmpty]}
+                value={text}
+                onScroll={({ nativeEvent }) => setFieldScroll(nativeEvent.contentOffset.y)}
+                onChangeText={(next) => {
+                  const kept = keptEdit(latestText.current, next, taken.keys());
+                  if (kept === null) {
+                    latestText.current = next;
+                    setText(next);
+                    return;
+                  }
+                  latestText.current = kept.text;
+                  setText(kept.text);
+                  setCaret(kept.caret);
+                  setPlaceCaret({ start: kept.caret, end: kept.caret });
+                }}
+                selection={placeCaret ?? undefined}
+                onSelectionChange={({ nativeEvent }) => {
+                  const { start, end } = nativeEvent.selection;
+                  const snapped = snappedSelection(
+                    start,
+                    end,
+                    latestText.current,
+                    taken.keys(),
+                    lastCaret.current,
+                  );
+                  lastCaret.current = snapped.end;
+                  setCaret(snapped.end);
+                  if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
+                  else if (placeCaret !== null) setPlaceCaret(null);
+                }}
+                placeholder={placeholder}
+                placeholderTextColor={colors.muted}
+                multiline
+                accessibilityLabel={label}
+                testID={testID}
+              />
+            </View>
+            <View style={styles.bar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add images"
+                onPress={add}
+                hitSlop={8}
+                style={styles.add}
+              >
+                <Icon name="photo" size={16} color={colors.muted} />
+              </Pressable>
+              <View style={styles.right}>
+                <MicButton
+                  client={client}
+                  owner={box}
+                  onStart={() => {
+                    jumps.tag("voice");
+                    field.current?.blur();
+                  }}
+                  onText={spoken}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={sendLabel}
+                  disabled={empty || sending}
+                  onPress={() => send()}
+                  hitSlop={8}
+                  style={[styles.send, (empty || sending) && styles.off]}
+                >
+                  <Icon name="arrow.up" size={15} color={colors.onAccent} />
+                </Pressable>
+              </View>
+            </View>
+          </>
+        )}
       </Animated.View>
       {/* Nothing under the box but a send that failed. */}
       {problem !== null ? <Text style={styles.problem}>{problem}</Text> : null}
