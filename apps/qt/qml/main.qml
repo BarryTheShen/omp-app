@@ -977,7 +977,9 @@ ApplicationWindow {
                     }
                     Label {
                         anchors.centerIn: parent
-                        visible: !ChatList.hasRows(chatList.model) && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
+                        // Only with no chat at all (a folded section's chats are still there).
+                        visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.model) : root.chatSections.every((section) => section.rows.length === 0))
+                                 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
                         text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
                                                         : session.state === "connected" ? "No chats here yet." : ""
                         // Wraps within the list (a long search, or a style with larger text, would run off its sides).
@@ -1106,11 +1108,18 @@ ApplicationWindow {
                         }
                         background: Rectangle { radius: Theme.radius(6); color: connectionLine.hovered ? Theme.l1 : "transparent" }
                     }
-                    RowLayout {
+                    // The switch and the buttons on one line, the buttons at its end; a list too narrow for both puts the
+                    // buttons on a line of their own under the switch (the web's `flex-wrap … justify-between`).
+                    GridLayout {
+                        id: footRow
                         Layout.fillWidth: true
-                        spacing: 2
+                        readonly property bool oneLine: width >= themeSwitch.implicitWidth + footButtons.implicitWidth + 8
+                        columns: oneLine ? 3 : 1
+                        columnSpacing: 0
+                        rowSpacing: 4
                         // The theme in one click (`ThemeSwitch`): match the system, light, dark, in a bordered group.
                         Rectangle {
+                            id: themeSwitch
                             implicitWidth: themeRow.implicitWidth + 6
                             implicitHeight: 34
                             radius: Theme.radius(8)
@@ -1145,7 +1154,10 @@ ApplicationWindow {
                                 }
                             }
                         }
-                        Item { Layout.fillWidth: true }
+                        Item { Layout.fillWidth: true; visible: footRow.oneLine }
+                        Row {
+                        id: footButtons
+                        spacing: 2
                         FootButton {
                             shape: "keyboard"
                             label: "Keyboard shortcuts"
@@ -1174,6 +1186,7 @@ ApplicationWindow {
                             label: "Settings"
                             tip: "Settings · " + KeyTable.keycap(KeyTable.binding("settings").hotkey)
                             onClicked: settingsSheet.open()
+                        }
                         }
                     }
                 }

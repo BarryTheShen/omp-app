@@ -4893,7 +4893,17 @@ impl qobject::Session {
     }
 
     pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {
-        let (id, thread_id, file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
+        let (id, thread_id, mut file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
+        // The chat this session shows names its file: kept with the pane, a start opens the chat by its file again (a
+        // chat found by its id alone can fail to open).
+        if file.is_empty() {
+            let open = self.rust().shared.chat.lock().unwrap().as_ref().and_then(|chat| {
+                (chat.thread_id == thread_id).then(|| chat.session_file.clone()).flatten()
+            });
+            if let Some(open) = open {
+                file = open;
+            }
+        }
         // A chat kept ready (`provisional-…`) has no id of its own yet and is gone once the app lets it go: the pane
         // stays blank until its first message gives it one (the web's chat list skips them the same way).
         let chat = (!thread_id.is_empty() && !thread_id.starts_with("provisional-")).then(|| omp_core::panes::PaneChat {
