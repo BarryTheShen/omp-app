@@ -79,6 +79,7 @@ fn main() {
         QmlFile::from("qml/AppDialog.qml"),
         QmlFile::from("qml/AppField.qml"),
         QmlFile::from("qml/PaneHeader.qml"),
+        QmlFile::from("qml/ThemeSwitch.qml"),
         QmlFile::from("qml/FolderMenu.qml"),
         QmlFile::from("qml/CodeBlock.qml"),
         QmlFile::from("qml/FileViewer.qml"),

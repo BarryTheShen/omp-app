@@ -10,10 +10,11 @@ ColumnLayout {
     signal undoRequested()
     function refreshRecord() { record = session.setupRecord() }
     Component.onCompleted: refreshRecord()
-    spacing: 8
+    spacing: 0
 
+    // The web's section (`SetupSection.tsx`): its heading 24 px down, then the row (`py-3`, a line of l1 under it).
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Set up"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -22,10 +23,12 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 3
+            spacing: 2
             Label { text: "Set up omp-app"; color: Theme.t1; font.pixelSize: Theme.body }
             Label {
                 Layout.fillWidth: true
@@ -43,14 +46,17 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-        PanelButton {
+        AppButton {
+            size: "sm"
+            variant: "ghost"
             text: "Undo setup"
             visible: setupSection.record !== ""
             enabled: session.config !== ""
             onClicked: setupSection.undoRequested()
         }
-        PanelButton { text: "Set up"; onClicked: setupSection.setupRequested() }
+        AppButton { size: "sm"; variant: "secondary"; text: "Set up"; onClicked: setupSection.setupRequested() }
     }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
     Connections {
         // The dialog comes from the sheet once it is built: no target until then.
         target: setupSection.setupDialog || null

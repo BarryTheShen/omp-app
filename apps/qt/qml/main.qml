@@ -554,7 +554,10 @@ ApplicationWindow {
     property string panelBeforeFile: ""
     // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown); a file's viewer is not one.
     property string panelLast: "workbench"
-    onPanelChanged: if (panel !== "" && panel !== "file") panelLast = panel
+    onPanelChanged: {
+        if (panel !== "" && panel !== "file") panelLast = panel
+        if (panel === "") panelFocus = false
+    }
     function togglePanel(name) {
         panel = panel === name ? "" : name
     }
@@ -565,7 +568,6 @@ ApplicationWindow {
         workbench: "Workbench", questions: "Questions", files: "Files", ports: "Ports", browser: "Browser", access: "Agent access" })
     /** The side panel has the focus (a press in it), not a window: its header's title is the bright one. */
     property bool panelFocus: false
-    onPanelChanged: if (panel === "") panelFocus = false
     /** The workspace being renamed in the list (its id), or "". */
     property string renamingWorkspace: ""
     /** The chats the active workspace's windows show (each one's row in the list gets its dot). */
@@ -1217,42 +1219,7 @@ ApplicationWindow {
                         columnSpacing: 0
                         rowSpacing: 4
                         // The theme in one click (`ThemeSwitch`): match the system, light, dark, in a bordered group.
-                        Rectangle {
-                            id: themeSwitch
-                            implicitWidth: themeRow.implicitWidth + 6
-                            implicitHeight: 34
-                            radius: Theme.radius(8)
-                            color: "transparent"
-                            border.color: Theme.l2
-                            Accessible.role: Accessible.Grouping
-                            Accessible.name: "Theme"
-                            Row {
-                                id: themeRow
-                                anchors.centerIn: parent
-                                spacing: 2
-                                Repeater {
-                                    model: [{ mode: "system", label: "Match the system", shape: "monitor" },
-                                            { mode: "light", label: "Light", shape: "sun" },
-                                            { mode: "dark", label: "Dark", shape: "moon" }]
-                                    ToolButton {
-                                        id: themeChoice
-                                        required property var modelData
-                                        readonly property bool chosen: Look.modeOf(Look.readLook(session.look)) === modelData.mode
-                                        implicitWidth: 34
-                                        implicitHeight: 28
-                                        Accessible.name: modelData.label
-                                        Accessible.checked: chosen
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: modelData.label
-                                        onClicked: session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: modelData.mode })))
-                                        contentItem: Item {
-                                            Icon { anchors.centerIn: parent; shape: themeChoice.modelData.shape; color: themeChoice.chosen || themeChoice.hovered ? Theme.t1 : Theme.t3 }
-                                        }
-                                        background: Rectangle { radius: Theme.radius(6); color: themeChoice.chosen ? Theme.l2 : themeChoice.hovered ? Theme.l1 : "transparent" }
-                                    }
-                                }
-                            }
-                        }
+                        ThemeSwitch { id: themeSwitch }
                         Item { Layout.fillWidth: true; visible: footRow.oneLine }
                         Row {
                         id: footButtons
