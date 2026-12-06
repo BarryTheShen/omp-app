@@ -191,18 +191,22 @@ Item {
         readonly property bool placed: overlay.targetItem !== null && overlay.step !== null && !overlay.step.centred
         readonly property point at: placed ? overlay.targetItem.mapToItem(overlay, 0, 0) : Qt.point(0, 0)
         readonly property bool below: placed && at.y + overlay.targetItem.height + overlay.pad + 10 + height + 10 <= overlay.height
+        readonly property bool above: placed && !below && at.y - overlay.pad - 10 - height >= 10
+        /** Too tall an element for either side: driver keeps the popover in the window, at its foot, without the arrow. */
+        readonly property bool over: placed && !below && !above
         width: Math.min(320, overlay.width - 20)
         height: body.implicitHeight + 30
         x: !placed ? (overlay.width - width) / 2 : Math.max(10, Math.min(overlay.width - width - 10, at.x - overlay.pad))
         y: !placed ? (overlay.height - height) / 2
             : below ? at.y + overlay.targetItem.height + overlay.pad + 10
-            : Math.max(10, at.y - overlay.pad - 10 - height)
+            : above ? at.y - overlay.pad - 10 - height
+            : Math.min(overlay.height - height - 10, at.y + overlay.targetItem.height - height)
         radius: Theme.radius(12)
         color: Theme.pop
         border.color: Theme.l2
         // The arrow: a square turned 45° half out of the popover's edge that faces the element.
         Rectangle {
-            visible: popover.placed
+            visible: popover.placed && !popover.over
             width: 10
             height: 10
             rotation: 45
