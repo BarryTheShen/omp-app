@@ -149,7 +149,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-        Switch {
+        AppSwitch {
             checked: lookSection.look.groupTools !== false
             Accessible.name: "Group tool calls"
             onToggled: lookSection.change({ groupTools: checked })

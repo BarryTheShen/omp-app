@@ -5,6 +5,7 @@ import QtQuick.Shapes
 import app.omp.desktop
 import "meaning.mjs" as Meaning
 import "look.mjs" as Look
+import "tours.mjs" as Tours
 import "chatlist.mjs" as ChatList
 import "keys.mjs" as KeyTable
 import "panekeep.mjs" as PaneKeep
@@ -332,6 +333,24 @@ ApplicationWindow {
             }
         }
     }
+    // Ctrl+Shift+Enter: the focused window takes the whole frame, or gives it back (dockview's maximized group).
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("zoom").hotkey); enabled: paneArea.split || root.zoomedPane !== ""; onActivated: root.toggleZoom() }
+    // Ctrl+Shift+Space: window mode, the window keys without Super, until Esc (the web's `paneMode`).
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("paneMode").hotkey); enabled: root.paired; onActivated: root.paneMode = !root.paneMode }
+    Repeater {
+        model: ["left", "right", "up", "down"]
+        delegate: Item {
+            id: modeKey
+            required property string modelData
+            readonly property string key: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+            Shortcut { sequence: modeKey.key; enabled: root.paneMode; onActivated: session.focusPaneToward(modeKey.modelData) }
+            Shortcut { sequence: "Shift+" + modeKey.key; enabled: root.paneMode; onActivated: session.resizePane(modeKey.modelData) }
+        }
+    }
+    Shortcut { sequences: ["=", "Shift+="]; enabled: root.paneMode; onActivated: session.equalizePanes() }
+    Shortcut { sequence: "["; enabled: root.paneMode; onActivated: session.cyclePane(-1) }
+    Shortcut { sequence: "]"; enabled: root.paneMode; onActivated: session.cyclePane(1) }
+    Shortcut { sequence: "Escape"; enabled: root.paneMode; onActivated: root.paneMode = false }
     // Workspaces (#14 P5): new, close, reopen, next and previous, as the web's.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: session.newWorkspace() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {
@@ -345,17 +364,14 @@ ApplicationWindow {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("dashboard").hotkey)
         enabled: root.paired
-        onActivated: dashboardPage.opened ? dashboardPage.close() : dashboardPage.open()
+        onActivated: root.openDashboard()
     }
-    DashboardPage {
-        id: dashboardPage
-        parent: Overlay.overlay
-        appSession: session
-        folder: root.chatFolder
-        onWorkbenchWanted: {
-            root.panel = "workbench"
-            close()
-        }
+    /** The dashboard in its window (`DashboardView`), while a workspace has it; null otherwise. */
+    property var dashboardView: null
+    /** Ctrl+Shift+D, the rail's gauge, the palette: the dashboard's workspace (a new one named Dashboard if none). */
+    function openDashboard(then) {
+        session.openDashboard()
+        if (then) Qt.callLater(() => { if (root.dashboardView !== null) then(root.dashboardView) })
     }
     WhatsNewDialog {
         id: whatsNewDialog
@@ -436,9 +452,61 @@ ApplicationWindow {
         }
         const rows = [
             { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => root.chatSession.newChat() },
-            { key: "app:shortcuts", group: "Commands", label: KeyTable.binding("shortcuts").label, keys: keycap("shortcuts"),
-              run: () => keysSheet.open() },
         ]
+        // The workspace's commands, as the web palette's (`WORKSPACE_COMMANDS`), with their keys.
+        if (root.paired) {
+            const shownTab = () => JSON.parse(session.workspaces || "[]").find((each) => each.active)
+            const workspaceRuns = {
+                splitRight: () => session.splitPane("right"),
+                splitDown: () => session.splitPane("down"),
+                zoom: () => root.toggleZoom(),
+                closePane: () => session.closePane(paneArea.focusedId),
+                swapPane: () => session.swapPane(),
+                equalize: () => session.equalizePanes(),
+                paneMode: () => root.paneMode = true,
+                newTab: () => session.newWorkspace(),
+                nextTab: () => session.stepWorkspace(1),
+                previousTab: () => session.stepWorkspace(-1),
+                renameTab: () => {
+                    const open = shownTab()
+                    if (!open) return
+                    root.listShown = true
+                    root.renamingWorkspace = open.id
+                },
+                closeTab: () => {
+                    const open = shownTab()
+                    if (open) session.closeWorkspace(open.id)
+                },
+                reopenTab: () => session.reopenWorkspace(),
+            }
+            for (const id of ["splitRight", "splitDown", "zoom", "closePane", "swapPane", "equalize", "paneMode", "newTab",
+                              "nextTab", "previousTab", "renameTab", "closeTab", "reopenTab"])
+                rows.push({ key: "workspace:" + id, group: "Commands", label: KeyTable.binding(id).label, keys: keycap(id),
+                            run: workspaceRuns[id] })
+        }
+        // The theme: the system's, or one of the themes (its mode's theme, and that mode always).
+        rows.push({ key: "theme:system", group: "Commands", label: "Theme: match the system",
+                    run: () => session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: "system" }))) })
+        for (const id of Look.GALLERY) {
+            const theme = ThemeData.themes[id]
+            if (theme === undefined) continue
+            rows.push({ key: "theme:" + id, group: "Commands", label: "Theme: " + theme.name,
+                        run: () => {
+                            const picked = Look.pickedLook(Look.readLook(session.look), id, theme.mode)
+                            session.changeLook(JSON.stringify(Object.assign({}, picked, { themeMode: theme.mode })))
+                        } })
+        }
+        rows.push({ key: "app:shortcuts", group: "Commands", label: KeyTable.binding("shortcuts").label, keys: keycap("shortcuts"),
+                    run: () => keysSheet.open() })
+        rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
+                    detail: "Every update, newest first, with the tours that show it", run: () => whatsNewDialog.open() })
+        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
+                    run: () => {
+                        settingsSheet.tabId = "app"
+                        settingsSheet.open()
+                        Qt.callLater(() => settingsSheet.openSetup())
+                    } })
+        // The focused chat's modes (`chatModes`): plan mode, its pause, a goal, the models, a secret.
         if (session.chatId !== "") {
             const plan = chatView.planStatus
             if (plan !== null && plan !== undefined && plan.available === true)
@@ -448,6 +516,18 @@ ApplicationWindow {
             rows.push({ key: "chat:pause", group: "Commands", label: paused ? "Resume this chat" : "Pause this chat",
                         detail: paused ? undefined : "Every agent holds at its next step",
                         run: () => paused ? session.resumeChat() : session.pauseChat() })
+            const goal = root.chatDetails !== null ? root.chatDetails.goal : null
+            if (goal === null || goal === undefined || goal.status === "dropped" || goal.status === "complete")
+                rows.push({ key: "chat:goal", group: "Commands", label: "Set a goal for this chat…",
+                            detail: "omp keeps working toward it, turn after turn",
+                            run: () => {
+                                root.panel = "progress"
+                                Qt.callLater(() => progressPanel.openGoal())
+                            } })
+            rows.push({ key: "chat:models", group: "Commands", label: KeyTable.binding("modelHub").label, keys: keycap("modelHub"),
+                        run: () => modelsDialog.show(session.role === "" ? "default" : session.role) })
+            rows.push({ key: "chat:secret", group: "Commands", label: "Add a secret…",
+                        detail: "The AI sees only its placeholder", run: () => chatView.openSecret() })
         }
         rows.push({ key: "chats:pauseAll", group: "Commands", label: "Pause all chats", detail: "Every running chat holds at its next step",
                     run: () => session.pauseAll(true) })
@@ -455,55 +535,30 @@ ApplicationWindow {
         rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
                     run: () => settingsSheet.open() })
         rows.push({ key: "app:dashboard", group: "Commands", label: KeyTable.binding("dashboard").label,
-                    keys: keycap("dashboard"), run: () => dashboardPage.open() })
-        rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
-                    detail: "Every update, newest first, with the tours that show it", run: () => whatsNewDialog.open() })
-        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
-                    run: () => {
-                        settingsSheet.tabId = "app"
-                        settingsSheet.open()
-                        Qt.callLater(() => settingsSheet.openSetup())
-                    } })
-        // The workspace's commands, as the web palette's (`WORKSPACE_COMMANDS`), with their keys; those this app has.
-        if (root.paired) {
-            const workspaceRuns = {
-                splitRight: () => session.splitPane("right"),
-                splitDown: () => session.splitPane("down"),
-                closePane: () => session.closePane(paneArea.focusedId),
-                swapPane: () => session.swapPane(),
-                equalize: () => session.equalizePanes(),
-                newTab: () => session.newWorkspace(),
-                nextTab: () => session.stepWorkspace(1),
-                previousTab: () => session.stepWorkspace(-1),
-                closeTab: () => {
-                    const open = JSON.parse(session.workspaces || "[]").find((each) => each.active)
-                    if (open) session.closeWorkspace(open.id)
-                },
-                reopenTab: () => session.reopenWorkspace(),
-            }
-            for (const id of ["splitRight", "splitDown", "closePane", "swapPane", "equalize", "newTab", "nextTab",
-                              "previousTab", "closeTab", "reopenTab"]) {
-                if ((id === "closePane" || id === "swapPane" || id === "equalize") && !paneArea.split) continue
-                rows.push({ key: "workspace:" + id, group: "Commands", label: KeyTable.binding(id).label, keys: keycap(id),
-                            run: workspaceRuns[id] })
-            }
-        }
+                    detail: "Every chat's questions, the to-do list, usage and statistics",
+                    keys: keycap("dashboard"), run: () => root.openDashboard() })
+        rows.push({ key: "app:addTodo", group: "Commands", label: "Add a to-do", detail: "The dashboard's to-do list, ready to type",
+                    run: () => root.openDashboard((view) => view.openTodos(true)) })
+        rows.push({ key: "app:openTodos", group: "Commands", label: "Open the to-do list",
+                    detail: "The list you and your chats' agents keep, on the dashboard", run: () => root.openDashboard((view) => view.openTodos(false)) })
+        rows.push({ key: "app:sidePanel", group: "Commands", label: root.panel === "" ? "Show the side panel" : "Hide the side panel",
+                    keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
         if (root.paired)
             rows.push({ key: "app:inbox", group: "Commands", label: "Inbox",
                         detail: "Chats waiting for you, and turns that ended while you were elsewhere", run: () => inboxButton.show() })
-        if (root.paired && session.chatId !== "")
-            rows.push({ key: "app:modelHub", group: "Commands", label: KeyTable.binding("modelHub").label, keys: keycap("modelHub"),
-                        run: () => modelsDialog.show(session.role === "" ? "default" : session.role) })
-        rows.push({ key: "app:sidePanel", group: "Commands", label: root.panel === "" ? "Show the side panel" : "Hide the side panel",
-                    keys: keycap("sidePanel"), run: () => root.panel = root.panel === "" ? root.panelLast : "" })
+        rows.push({ key: "app:debugLog", group: "Commands", label: "Save debug log",
+                    detail: "What the app did, as one file to attach to an issue", run: () => root.saveDebugLog() })
         rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
                     run: () => Windows.make() })
-        rows.push({ key: "app:sendLog", group: "Commands", label: "Send the app's log to the server", keys: "",
-                    run: () => session.sendAppLog() })
         for (const [name, title] of [["usage", "Usage"], ["agents", "Agents"], ["progress", "Progress"], ["jobs", "Jobs"],
                                      ["workbench", "Workbench"], ["questions", "Questions"], ["files", "Files"], ["ports", "Ports"],
                                      ["browser", "Browser"], ["access", "Agent access"]])
             rows.push({ key: "panel:" + name, group: "Commands", label: "Side panel: " + title, run: () => root.panel = name })
+        // The tours, found by typing (`typed`).
+        for (const tour of Tours.TOURS)
+            if (tour.supported)
+                rows.push({ key: "tour:" + tour.id, group: "Commands", label: "Tour: " + tour.title, detail: tour.minutes + " min", typed: true,
+                            run: () => tourOverlay.start(tour) })
         // omp's commands, found by typing; each goes into the box.
         const commands = parsed(session.commands) || []
         for (const command of commands)
@@ -568,6 +623,20 @@ ApplicationWindow {
         workbench: "Workbench", questions: "Questions", files: "Files", ports: "Ports", browser: "Browser", access: "Agent access" })
     /** The side panel has the focus (a press in it), not a window: its header's title is the bright one. */
     property bool panelFocus: false
+    /** The window that has the whole frame (Ctrl+Shift+Enter), or "". Any change of the windows gives it back. */
+    property string zoomedPane: ""
+    function toggleZoom() { zoomedPane = zoomedPane === "" && paneArea.split ? paneArea.focusedId : "" }
+    /** Window mode (Ctrl+Shift+Space): arrows go, Shift+arrows resize, = shares, [ ] cycle, Esc ends. */
+    property bool paneMode: false
+    /** Saves what the app did as one file (the palette's Save debug log, as Settings → App's). */
+    readonly property PortCalls debugCalls: PortCalls {}
+    function saveDebugLog() {
+        debugCalls.call("A0.app", "debugReport", {}, (answer) => {
+            const saved = JSON.parse(session.saveDownload(answer.fileName, answer.text))
+            chatView.say(saved.error !== undefined ? "The debug log could not be saved: " + saved.error
+                : "Saved " + saved.path.slice(saved.path.lastIndexOf("/") + 1) + " to your downloads. Attach it to an issue.")
+        }, (words) => chatView.say(words !== "" ? words : "The debug log could not be saved. Try again."))
+    }
     /** The workspace being renamed in the list (its id), or "". */
     property string renamingWorkspace: ""
     /** The chats the active workspace's windows show (each one's row in the list gets its dot). */
@@ -580,8 +649,12 @@ ApplicationWindow {
         const folded = root.foldedSections.indexOf("Workspaces") !== -1
         const items = [{ kind: "header", label: "Workspaces", foldable: true, folded: folded }]
         if (folded) return items
-        // Its name, else its first chat's title (the web's `labels`).
-        for (const tab of tabs) items.push({ kind: "workspace", tab: tab, label: tab.title || tab.firstTitle || "New workspace" })
+        // Its name, else its first chat's title (the web's `labels`; the chat's title as the list has it until the
+        // workspace keeps it).
+        for (const tab of tabs) {
+            const chat = tab.firstThreadId ? root.chats.find((each) => each.id === tab.firstThreadId) : undefined
+            items.push({ kind: "workspace", tab: tab, label: tab.title || tab.firstTitle || (chat !== undefined && chat.title ? chat.title : "New workspace") })
+        }
         return items
     }
     // Ctrl+1…8: that workspace; Ctrl+9: the last one (an app window's own keys).
@@ -1287,7 +1360,7 @@ ApplicationWindow {
             color: Theme.panel
             border.color: Theme.l2
             /** Each window gets its header while the frame holds more than one (the side panel counts). */
-            readonly property bool headed: paneArea.paneList.length + (root.panel !== "" ? 1 : 0) > 1
+            readonly property bool headed: (root.zoomedPane !== "" ? 1 : paneArea.paneList.length) + (root.panel !== "" ? 1 : 0) > 1
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 1
@@ -1303,6 +1376,13 @@ ApplicationWindow {
                     readonly property var firstPane: paneList.length > 0 ? paneList[0] : null
                     readonly property string focusedId: layoutView === null ? "" : layoutView.focused
                     readonly property bool split: paneList.length > 1
+                    /** Where a window is drawn: its place in the layout, or the whole frame while it is zoomed (the others then hidden). */
+                    function placeOf(pane) {
+                        if (pane === null) return { x: 0, y: 0, width: 1, height: 1, shown: true }
+                        if (root.zoomedPane === "") return { x: pane.x, y: pane.y, width: pane.width, height: pane.height, shown: true }
+                        return { x: 0, y: 0, width: 1, height: 1, shown: pane.id === root.zoomedPane }
+                    }
+                    onPaneListChanged: if (root.zoomedPane !== "" && !paneList.some((each) => each.id === root.zoomedPane)) root.zoomedPane = ""
                     /** Bumped when a pane's own session comes or goes, so `focusedSession` is read again. */
                     property int sessionsChanged: 0
                     readonly property var focusedSession: {
@@ -1322,7 +1402,7 @@ ApplicationWindow {
                         wanted.forEach((each, index) => {
                             const values = { paneId: each.id, first: index === 0, focused: each.id === focusedId,
                                              threadId: each.threadId || "", sessionFile: each.sessionFile || "",
-                            fileFolder: each.fileFolder || "", filePath: each.filePath || "",
+                            fileFolder: each.fileFolder || "", filePath: each.filePath || "", dashboard: each.dashboard === true,
                                              px: each.x, py: each.y, pw: each.width, ph: each.height }
                             let at = -1
                             for (let i = 0; i < paneModel.count; ++i) if (paneModel.get(i).paneId === each.id) at = i
@@ -1384,24 +1464,26 @@ ApplicationWindow {
                     // The first window's header, while the frame holds more than one.
                     PaneHeader {
                         id: firstHeader
-                        readonly property var place: paneArea.firstPane === null ? null : paneArea.firstPane
-                        visible: paneFrame.headed
+                        readonly property var place: paneArea.placeOf(paneArea.firstPane)
+                        visible: paneFrame.headed && place.shown
                         x: place === null ? 0 : place.x * paneArea.width
                         y: place === null ? 0 : place.y * paneArea.height
                         width: (place === null ? 1 : place.width) * paneArea.width
-                        title: root.openTitle !== "" ? root.openTitle : "New chat"
+                        title: paneArea.firstPane !== null && paneArea.firstPane.dashboard ? "Dashboard" : root.openTitle !== "" ? root.openTitle : "New chat"
                         active: paneArea.firstPane !== null && paneArea.focusedId === paneArea.firstPane.id && !root.panelFocus
                         onPressed: if (paneArea.firstPane !== null) session.focusPane(paneArea.firstPane.id)
                         onCloseWanted: if (paneArea.firstPane !== null) session.closePane(paneArea.firstPane.id)
                     }
                     ChatView {
                         id: chatView
-                        readonly property var place: paneArea.firstPane === null ? null : paneArea.firstPane
-                        readonly property real top: paneFrame.headed ? firstHeader.height : 0
+                        readonly property var place: paneArea.placeOf(paneArea.firstPane)
+                        // The first window shows the dashboard instead while the layout gives it that (below).
+                        visible: place.shown && !(paneArea.firstPane !== null && paneArea.firstPane.dashboard)
+                        readonly property real headerRoom: paneFrame.headed ? firstHeader.height : 0
                         x: place === null ? 0 : place.x * paneArea.width
-                        y: (place === null ? 0 : place.y * paneArea.height) + top
+                        y: (place === null ? 0 : place.y * paneArea.height) + headerRoom
                         width: (place === null ? 1 : place.width) * paneArea.width
-                        height: (place === null ? 1 : place.height) * paneArea.height - top
+                        height: (place === null ? 1 : place.height) * paneArea.height - headerRoom
                         session: root.appSession
                         chatFolder: root.chatFolder
                         onOpenThread: (id) => {
@@ -1410,6 +1492,22 @@ ApplicationWindow {
                         }
                         onHubWanted: (role) => modelsDialog.show(role)
                         onPanelWanted: (name) => root.panel = name
+                    }
+                    // The dashboard, in the first window's place when the layout puts it there (the web's dashboard pane).
+                    Loader {
+                        active: paneArea.firstPane !== null && paneArea.firstPane.dashboard === true
+                        x: chatView.x
+                        y: chatView.y
+                        width: chatView.width
+                        height: chatView.height
+                        visible: chatView.place.shown
+                        sourceComponent: DashboardView {
+                            appSession: session
+                            folder: root.chatFolder
+                            onWorkbenchWanted: root.panel = "workbench"
+                            Component.onCompleted: root.dashboardView = this
+                            Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
+                        }
                     }
                     MouseArea {
                         x: chatView.x
@@ -1425,12 +1523,29 @@ ApplicationWindow {
                             mouse.accepted = false
                         }
                     }
-                    // The dividers between panes (#14): drag one to share its two panes' room differently.
+                    // Window mode's outline: the window its keys act on, ringed in the accent (`PaneModeOutline`).
+Rectangle {
+    readonly property var focusedPlace: {
+        const pane = paneArea.paneList.find((each) => each.id === paneArea.focusedId)
+        return paneArea.placeOf(pane === undefined ? null : pane)
+    }
+    visible: root.paneMode
+    z: 30
+    x: focusedPlace.x * paneArea.width
+    y: focusedPlace.y * paneArea.height
+    width: focusedPlace.width * paneArea.width
+    height: focusedPlace.height * paneArea.height
+    color: "transparent"
+    border.width: 2
+    border.color: Theme.accent
+}
+// The dividers between panes (#14): drag one to share its two panes' room differently.
                     Repeater {
                         // A model kept by key, so the divider being dragged stays the same item while the layout changes.
                         model: handleModel
                         delegate: MouseArea {
                             id: divider
+                            visible: root.zoomedPane === ""
                             required property string key
                             required property string pathJson
                             required property int boundary
@@ -1470,14 +1585,20 @@ ApplicationWindow {
                             required property real py
                             required property real pw
                             required property real ph
-                            x: px * paneArea.width
-                            y: py * paneArea.height
-                            width: pw * paneArea.width
-                            height: ph * paneArea.height
+                            readonly property bool zoomedAway: root.zoomedPane !== "" && root.zoomedPane !== paneId
+                            readonly property bool zoomedIn: root.zoomedPane === paneId
+                            x: zoomedIn ? 0 : px * paneArea.width
+                            y: zoomedIn ? 0 : py * paneArea.height
+                            width: (zoomedIn ? 1 : pw) * paneArea.width
+                            height: (zoomedIn ? 1 : ph) * paneArea.height
+                            opacity: zoomedAway ? 0 : 1
+                            enabled: !zoomedAway
                             headed: paneFrame.headed
                             chats: root.chats
                             sideFocused: root.panelFocus
                             onPressedIn: root.panelFocus = false
+                            onDashboardMade: (view) => root.dashboardView = view
+                            onDashboardGone: (view) => { if (root.dashboardView === view) root.dashboardView = null }
                             chatFolder: root.chatFolder
                             windowSession: session
                             onPaneSessionChanged: paneArea.sessionsChanged++
@@ -1577,6 +1698,7 @@ ApplicationWindow {
                             details: root.chatDetails
                         }
                         ProgressPanel {
+                            id: progressPanel
                             objectName: "progress-panel"
                             session: root.chatSession
                             details: root.chatDetails
@@ -1811,7 +1933,7 @@ ApplicationWindow {
                 Accessible.name: "Dashboard"
                 ToolTip.visible: hovered
                 ToolTip.text: "Dashboard: questions, the to-do list, usage and statistics · " + KeyTable.keycap(KeyTable.binding("dashboard").hotkey)
-                onClicked: dashboardPage.opened ? dashboardPage.close() : dashboardPage.open()
+                onClicked: root.openDashboard()
                 contentItem: Item {
                     Icon {
                         anchors.centerIn: parent

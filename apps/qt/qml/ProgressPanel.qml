@@ -19,6 +19,8 @@ ScrollView {
 
     readonly property var todos: details !== null ? details.todos : []
     readonly property var goal: details !== null ? details.goal : null
+    /** The palette's Set a goal for this chat…. */
+    function openGoal() { goalDialog.open() }
     readonly property var now: D.currentTask(todos)
 
     ColumnLayout {

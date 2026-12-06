@@ -24,6 +24,10 @@ Item {
     /** A file this pane shows instead of a chat (the file viewer's Open as tab); empty for a chat. */
     required property string fileFolder
     required property string filePath
+    /** The dashboard instead of a chat (the web's dashboard pane). */
+    required property bool dashboard
+    signal dashboardMade(var view)
+    signal dashboardGone(var view)
     required property string chatFolder
     /** The window's session: it keeps the layout. */
     required property var windowSession
@@ -40,7 +44,7 @@ Item {
         id: header
         visible: pane.headed
         width: parent.width
-        title: pane.filePath !== "" ? pane.filePath.split("/").pop()
+        title: pane.dashboard ? "Dashboard" : pane.filePath !== "" ? pane.filePath.split("/").pop()
              : (pane.paneSession !== null ? ((pane.chats.find((chat) => chat.id === pane.paneSession.chatId) || {}).title || "New chat") : "New chat")
         active: pane.focused && !pane.sideFocused
         onPressed: if (!pane.focused) pane.windowSession.focusPane(pane.paneId)
@@ -51,7 +55,21 @@ Item {
         anchors.fill: parent
         anchors.topMargin: pane.headed ? header.height : 0
         active: !pane.first
-        sourceComponent: pane.filePath !== "" ? fileContent : chatContent
+        sourceComponent: pane.dashboard ? dashboardContent : pane.filePath !== "" ? fileContent : chatContent
+    }
+    Component {
+        id: dashboardContent
+        Item {
+            readonly property var session: null
+            DashboardView {
+                anchors.fill: parent
+                appSession: pane.windowSession
+                folder: pane.chatFolder
+                onWorkbenchWanted: pane.panelWanted("workbench")
+                Component.onCompleted: pane.dashboardMade(this)
+                Component.onDestruction: pane.dashboardGone(this)
+            }
+        }
     }
     // A file in a pane of its own: a session of its own reads it into a viewer; Close closes the pane.
     Component {

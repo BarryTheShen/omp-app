@@ -66,9 +66,9 @@ ColumnLayout {
         onTriggered: omp.read()
     }
 
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "omp"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -77,6 +77,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: omp.version === undefined ? " " : omp.version === null ? "This server found no omp to run." : "Your chats run on omp " + omp.version + "."
         color: Theme.t2
         font.pixelSize: Theme.body
@@ -89,13 +90,14 @@ ColumnLayout {
         spacing: 10
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 12
             spacing: 16
             SettingText {
                 title: "Automatic updates"
                 detail: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
                     + " a newer omp is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
             }
-            Switch {
+            AppSwitch {
                 checked: omp.updates !== null && omp.updates.enabled
                 enabled: !omp.saving
                 Accessible.name: "Automatic omp updates"
@@ -104,6 +106,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 12
             spacing: 16
             SettingText {
                 title: "Look for a new omp"
@@ -163,6 +166,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 12
             spacing: 16
             SettingText {
                 title: "Install from"
@@ -189,6 +193,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 12
             spacing: 16
             SettingText {
                 title: "Update now"

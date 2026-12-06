@@ -160,7 +160,7 @@ Item {
 
     Component {
         id: switchControl
-        Switch {
+        AppSwitch {
             checked: row.value === true
             enabled: row.variable === ""
             Accessible.name: row.def.label
@@ -501,45 +501,6 @@ Item {
             color: segment.picked ? Theme.l2 : "transparent"
         }
     }
-    /** A menu of choices as the app's fields: no fill, a line, a ▾, and its list on the popover colour. */
-    component Picker: ComboBox {
-        id: picker
-        implicitHeight: 30
-        font.pixelSize: Theme.body
-        contentItem: Label {
-            leftPadding: 10
-            rightPadding: 24
-            text: picker.displayText
-            color: Theme.t1
-            font: picker.font
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-        indicator: Icon {
-            x: picker.width - width - 10
-            y: (picker.height - height) / 2
-            shape: "chevron-down"
-            color: Theme.t3
-        }
-        background: Rectangle {
-            radius: Theme.radius(6)
-            color: picker.hovered ? Theme.l1 : "transparent"
-            border.color: picker.activeFocus || picker.popup.visible ? Theme.accent : Theme.l3
-        }
-        delegate: ItemDelegate {
-            id: choice
-            required property int index
-            required property var modelData
-            width: picker.width
-            highlighted: picker.highlightedIndex === index
-            contentItem: Label {
-                text: choice.modelData
-                color: Theme.t1
-                font.pixelSize: Theme.body
-                elide: Text.ElideRight
-            }
-            background: Rectangle { radius: Theme.radius(4); color: choice.highlighted ? Theme.l2 : "transparent" }
-        }
-        popup.background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.l3 }
-    }
+    /** A menu of choices, as the web's `Select` (`AppSelect.qml`). */
+    component Picker: AppSelect {}
 }

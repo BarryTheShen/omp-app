@@ -190,7 +190,7 @@ ScrollView {
         RowLayout {
             Layout.fillWidth: true
             Label { Layout.fillWidth: true; text: field.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
-            Switch {
+            AppSwitch {
                 checked: field.checkedNow
                 enabled: field.enabledNow
                 focusPolicy: Qt.TabFocus

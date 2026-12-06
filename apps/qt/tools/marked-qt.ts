@@ -17,6 +17,15 @@ try {
 		...readdirSync(join(work, "marked")).map((name) => join(work, "marked", name)),
 		join(work, "math-delimiters.ts"),
 	];
+	// Private fields and methods (`#name`) become plain ones (`__p_name`): lowered for ES2017 they are WeakMaps and
+	// WeakSets, and Qt's compiled JavaScript crashed in them (QV4::Value::sameValueZero, in the inline closers' WeakSet,
+	// while a chat with many replies opened).
+	for (const file of sources) {
+		const text = readFileSync(file, "utf8")
+			.replace(/\.#([A-Za-z_]\w*)/g, ".__p_$1")
+			.replace(/^(\s*(?:static\s+|readonly\s+|async\s+|get\s+|set\s+)*)#([A-Za-z_]\w*)/gm, "$1__p_$2");
+		writeFileSync(file, text);
+	}
 	const tsc = join(ROOT, "node_modules/typescript/bin/tsc");
 	const lowered = Bun.spawnSync(
 		["bun", tsc, "--target", "ES2017", "--lib", "ES2022,DOM", "--module", "ESNext", "--moduleResolution", "bundler",
@@ -41,6 +50,14 @@ define(Array.prototype, "findLastIndex", function (f) { for (let i = this.length
 define(String.prototype, "replaceAll", function (a, b) { return typeof a === "string" ? this.split(a).join(b) : this.replace(a, b); });
 define(String.prototype, "trimStart", function () { return this.replace(/^\\s+/, ""); });
 define(String.prototype, "trimEnd", function () { return this.replace(/\\s+$/, ""); });
+let keyedCaches = 0;
+class KeyedCache {
+	constructor() { this.key = "__cache" + (++keyedCaches); }
+	get(owner) { return Object.prototype.hasOwnProperty.call(owner, this.key) ? owner[this.key] : undefined; }
+	has(owner) { return Object.prototype.hasOwnProperty.call(owner, this.key); }
+	set(owner, value) { Object.defineProperty(owner, this.key, { value: value, writable: true, configurable: true }); return this; }
+	delete(owner) { return delete owner[this.key]; }
+}
 `;
 	// Qt's regular expressions read no Unicode property escapes (`/[\p{L}\p{N}]/u` matched nothing there, so `snake_case`
 	// came out as emphasis): the sources' letter-or-digit test becomes the same set spelled as ranges of the Basic
@@ -55,6 +72,10 @@ define(String.prototype, "trimEnd", function () { return this.replace(/\\s+$/, "
 		ranges += end === at ? hex(at) : `${hex(at)}-${hex(end)}`;
 		at = end;
 	}
+	// The caches keyed by a parse's context (`new WeakMap`) keep their value on the key itself instead: Qt's WeakMap is
+	// where its compiled JavaScript crashed. A key is a parse's own object, gone with the parse.
+	code = code.replace(/new WeakMap\b/g, "new KeyedCache");
+	if (/\bWeak(Map|Set)\b/.test(code)) throw new Error("WeakMap/WeakSet still in the build (private fields?): update marked-qt.ts");
 	const escapes = code.split("/[\\p{L}\\p{N}]/u").length - 1;
 	if (escapes === 0 || /\\p\{/.test(code.split("/[\\p{L}\\p{N}]/u").join(""))) throw new Error("the sources' Unicode escapes changed: update marked-qt.ts");
 	code = code.split("/[\\p{L}\\p{N}]/u").join("LETTER_OR_DIGIT");

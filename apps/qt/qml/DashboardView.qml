@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import "dashboard.mjs" as D
 
 // Dashboard: overview, chats, questions, tasks, to-dos and usage, read from the same server ports as the web page.
-Popup {
+Item {
     id: dashboard
     property var appSession
     property var runningModels: []
@@ -27,6 +27,29 @@ Popup {
     property string todoDraft: ""
     property string editingTodo: ""
     property string todoShow: "open"
+    property string todoSearch: ""
+    property string todoList: "To do"
+    /** The palette's Add a to-do (`typing`) and Open the to-do list: the dashboard at its to-do list. */
+    function openTodos(typing) {
+        todoShow = "open"
+        showTab("todo")
+        if (typing) Qt.callLater(() => newTodo.forceActiveFocus())
+    }
+    property string activeTab: "overview"
+    property var workThreads: null
+    function showTab(id) {
+        activeTab = id
+        const positions = {
+            overview: overviewSection.y,
+            workbench: briefingSection.y,
+            chats: chatsSection.y,
+            tasks: tasksSection.y,
+            usage: usageSection.y,
+            statistics: statisticsSection.y,
+            todo: todoSection.y
+        }
+        scroll.contentY = Math.max(0, positions[id] === undefined ? 0 : positions[id] - 8)
+    }
     property string todoEditTitle: ""
     property string problem: ""
     property int stamp: 0
@@ -65,6 +88,7 @@ Popup {
         calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        calls.call("A0.workThreads", "list", {}, (answer) => { dashboard.workThreads = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
     }
     function readStatsDetail() {
         calls.call("A0.stats", "summary", { range: dashboard.statsRange }, (answer) => { dashboard.statsDetail = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
@@ -111,34 +135,57 @@ Popup {
         const part = provider === undefined ? undefined : provider.chats.find((each) => each.threadId === threadId)
         return part === undefined ? "" : ` · ${D.partWords(part.share)} of ${modelInfo.provider}'s 5-hour window, ${D.spendWords(part.cost)}`
     }
-    onOpened: { read(); readStatsDetail() }
+    Component.onCompleted: { read(); readStatsDetail() }
     Timer {
         interval: 3000
         repeat: true
-        running: dashboard.opened
+        running: dashboard.visible
         onTriggered: dashboard.read()
     }
-
-    modal: true
-    focus: true
-    padding: 0
-    width: parent ? parent.width : 900
-    height: parent ? parent.height : 700
-    x: 0
-    y: 0
-    background: Rectangle { color: Theme.page }
-    contentItem: ColumnLayout {
+    anchors.fill: parent
+    Rectangle { anchors.fill: parent; color: Theme.panel }
+    ColumnLayout {
+        anchors.fill: parent
         spacing: 0
-        Accessible.role: Accessible.Dialog
-        Accessible.name: "Dashboard"
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 12
-            Label { text: "Dashboard"; color: Theme.t1; font.pixelSize: Theme.title; font.weight: Font.Medium }
-            Item { Layout.fillWidth: true }
-            SettingRow.Plain { text: "Workbench"; onClicked: dashboard.workbenchWanted() }
-            SettingRow.Plain { text: "Chats"; onClicked: dashboard.close() }
+            Layout.preferredHeight: 44
+            Layout.maximumHeight: 44
+            spacing: 8
+            Label { text: "Dashboard"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; leftPadding: 8 }
+            Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: tabRow.implicitWidth
+                contentHeight: height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                RowLayout {
+                    id: tabRow
+                    height: parent.height
+                    spacing: 4
+                    Repeater {
+                        model: [
+                            { id: "overview", label: "Overview" },
+                            { id: "workbench", label: "Workbench" },
+                            { id: "chats", label: "Chats" },
+                            { id: "tasks", label: "Tasks" },
+                            { id: "usage", label: "Usage" },
+                            { id: "statistics", label: "Statistics" },
+                            { id: "todo", label: "To do" }
+                        ]
+                        delegate: AppButton {
+                            required property var modelData
+                            text: modelData.label
+                            size: "sm"
+                            variant: dashboard.activeTab === modelData.id ? "secondary" : "ghost"
+                            onClicked: dashboard.showTab(modelData.id)
+                        }
+                    }
+                }
+            }
         }
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
         Flickable {
             id: scroll
             Layout.fillWidth: true
@@ -152,7 +199,7 @@ Popup {
                 id: body
                 width: scroll.width
                 spacing: 0
-                SectionTitle { title: "Overview"; hint: "What was spent and used today, the running chats by what they do, and each provider's windows." }
+                SectionTitle { id: overviewSection; title: "Overview"; hint: "What was spent and used today, the running chats by what they do, and each provider's windows." }
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.margins: 14
@@ -164,6 +211,28 @@ Popup {
                     DashboardTile { title: "Tokens in 24 hours"; value: dashboard.stats === null ? "…" : D.compact(dashboard.stats.totals.inputTokens + dashboard.stats.totals.cacheReadTokens + dashboard.stats.totals.outputTokens); note: dashboard.stats === null ? "" : D.percent(dashboard.stats.totals.cacheRate) + " from the cache" }
                     DashboardTile { title: "Failed in 24 hours"; value: dashboard.stats === null ? "…" : D.percent(dashboard.stats.totals.errorRate); note: dashboard.stats === null ? "" : dashboard.stats.totals.failed + " of " + D.requestWords(dashboard.stats.totals.requests) }
                     DashboardTile { title: "Chats running"; value: String(dashboard.running.length); note: D.runningSummary(dashboard.running) }
+                }
+                SectionTitle { id: briefingSection; title: "Briefing"; hint: "Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread." }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 14
+                    text: dashboard.workThreads === null ? "Reading the briefing…" : dashboard.workThreads.briefing === null ? "No briefing yet: the first is written at 9:00 in the morning, server time." : "Written " + Qt.formatDateTime(new Date(dashboard.workThreads.briefing.at), "ddd MMM d, h:mm AP") + "\n" + dashboard.workThreads.briefing.text
+                    color: Theme.t1
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
+                }
+                SectionTitle { title: "Workbench"; hint: "Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it." }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 14
+                    text: dashboard.workThreads === null ? "Reading the threads…" : dashboard.workThreads.threads.length === 0 ? "No open threads." : dashboard.workThreads.threads.map((thread) => thread.title + " · " + (thread.owner === null ? "No chat" : (dashboard.running.find((chat) => chat.threadId === thread.owner)?.title || "A chat"))).join("\n")
+                    color: Theme.t1
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
                 }
                 Repeater {
                     model: dashboard.limits !== null && dashboard.limits.state === "ready" ? dashboard.limits.providers : []
@@ -201,7 +270,7 @@ Popup {
                         }
                     }
                 }
-                SectionTitle { title: "Chats"; hint: "Every chat running now: what it does and the model it answers with." }
+                SectionTitle { id: chatsSection; title: "Chats"; hint: "Every chat running now: what it does, the model it answers with, and its part of its window." }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
@@ -267,7 +336,7 @@ Popup {
                         }
                     }
                 }
-                SectionTitle { title: "Tasks"; hint: "Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time." }
+                SectionTitle { id: tasksSection; title: "Tasks"; hint: "Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time." }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label {
@@ -296,7 +365,7 @@ Popup {
                         text: dashboard.taskDraft
                         onTextChanged: dashboard.taskDraft = text
                     }
-                    ComboBox {
+                    AppSelect {
                         visible: dashboard.taskForm && dashboard.editingTask === ""
                         Layout.fillWidth: true
                         model: D.taskChoices(dashboard.running)
@@ -306,7 +375,7 @@ Popup {
                         Accessible.name: "Chat"
                         onActivated: dashboard.taskTarget = currentValue
                     }
-                    ComboBox {
+                    AppSelect {
                         visible: dashboard.taskForm
                         Layout.fillWidth: true
                         model: ["As soon as the chat is free", "After its window resets", "At a time"]
@@ -420,18 +489,26 @@ Popup {
                         }
                     }
                 }
-                SectionTitle { title: "To-do list"; hint: "For you and your chats' agents, kept across chats; each chat keeps its own todos too." }
+                SectionTitle { id: todoSection; title: "To-do list"; hint: "For you and your chats' agents, kept across chats; each chat keeps its own todos too." }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label { visible: dashboard.board !== null && dashboard.board.items.length === 0; text: "Nothing to do. Add what's next above; your chats can add to it too."; color: Theme.t3; font.pixelSize: Theme.body }
                     RowLayout {
                         Layout.fillWidth: true
                         TextField {
+                            id: newTodo
                             Layout.fillWidth: true
                             placeholderText: "Add a to-do"
                             Accessible.name: "New to-do"
                             text: dashboard.todoDraft
                             onTextChanged: dashboard.todoDraft = text
+                        }
+                        TextField {
+                            Layout.preferredWidth: 120
+                            placeholderText: "To the list"
+                            Accessible.name: "To the list"
+                            text: dashboard.todoList
+                            onTextChanged: dashboard.todoList = text
                         }
                         SettingRow.Plain {
                             filled: true
@@ -440,21 +517,39 @@ Popup {
                             onClicked: dashboard.calls.call(
                                 "A0.todos",
                                 "add",
-                                { title: dashboard.todoDraft },
+                                { title: dashboard.todoDraft, list: dashboard.todoList.trim() === "" ? "To do" : dashboard.todoList.trim() },
                                 () => { dashboard.todoDraft = ""; dashboard.read() },
                                 (words) => dashboard.problem = words,
                             )
                         }
                     }
-                    ComboBox {
+                    RowLayout {
                         Layout.fillWidth: true
-                        model: ["To do", "Done", "All"]
-                        currentIndex: dashboard.todoShow === "done" ? 1 : dashboard.todoShow === "all" ? 2 : 0
-                        Accessible.name: "Show"
-                        onActivated: dashboard.todoShow = index === 1 ? "done" : index === 2 ? "all" : "open"
+                        spacing: 4
+                        AppButton { size: "xs"; variant: dashboard.todoShow === "open" ? "secondary" : "ghost"; text: "To do"; onClicked: dashboard.todoShow = "open" }
+                        AppButton { size: "xs"; variant: dashboard.todoShow === "done" ? "secondary" : "ghost"; text: "Done"; onClicked: dashboard.todoShow = "done" }
+                        AppButton { size: "xs"; variant: dashboard.todoShow === "all" ? "secondary" : "ghost"; text: "All"; onClicked: dashboard.todoShow = "all" }
+                        TextField {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            placeholderText: "Search"
+                            Accessible.name: "Search the list"
+                            text: dashboard.todoSearch
+                            onTextChanged: dashboard.todoSearch = text
+                        }
+                        Label {
+                            text: String(dashboard.board === null ? 0 : dashboard.board.items.filter((item) => item.state === "open" || item.state === "doing").length) + " to do"
+                            color: Theme.t3
+                            font.pixelSize: Theme.small
+                        }
                     }
                     Repeater {
-                        model: dashboard.board === null ? [] : dashboard.board.items.filter((item) => D.showsTodo(dashboard.todoShow, item.state))
+                        model: dashboard.board === null ? [] : dashboard.board.items.filter((item) =>
+                            D.showsTodo(dashboard.todoShow, item.state)
+                            && (dashboard.todoSearch.trim() === ""
+                                || item.title.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1
+                                || item.notes.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1
+                                || item.list.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1))
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
@@ -502,7 +597,7 @@ Popup {
                                 text: dashboard.todoEditDue
                                 onTextChanged: dashboard.todoEditDue = text
                             }
-                            ComboBox {
+                            AppSelect {
                                 visible: dashboard.editingTodo === modelData.id
                                 Layout.fillWidth: true
                                 model: ["To do", "Doing", "Done", "Dropped"]
@@ -580,6 +675,7 @@ Popup {
                         }
                     }
                 }
+                SectionTitle { id: usageSection; title: "Usage"; hint: "Your accounts' windows as omp reports them." }
                 SectionTitle { title: "Over the day"; hint: "Each window's use over the last day, from the server's readings." }
                 Label {
                     visible: dashboard.history === null
@@ -859,8 +955,8 @@ Popup {
                     text: dashboard.usageActivity === null ? "" : "Show all " + dashboard.usageActivity.entries.length
                     onClicked: dashboard.activityAll = true
                 }
-                SectionTitle { title: "Statistics"; hint: "omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces." }
-                ComboBox {
+                SectionTitle { id: statisticsSection; title: "Statistics"; hint: "omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces." }
+                AppSelect {
                     Layout.leftMargin: 16; Layout.rightMargin: 16
                     model: ["24 hours", "7 days", "30 days"]
                     currentIndex: dashboard.statsRange === "24h" ? 0 : dashboard.statsRange === "30d" ? 2 : 1

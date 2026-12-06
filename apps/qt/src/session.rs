@@ -1086,6 +1086,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "stepWorkspace"]
         fn step_workspace(self: Pin<&mut Session>, step: i32);
+        /// The dashboard (Ctrl+Shift+D, the rail's gauge): the workspace that shows it comes to the front with its pane
+        /// focused, else a workspace named Dashboard opens with it in its one window (the web's `dashboard()`).
+        #[qinvokable]
+        #[cxx_name = "openDashboard"]
+        fn open_dashboard(self: Pin<&mut Session>);
         /// Moves the shown workspace one place left (`step` < 0) or right in the list (Ctrl+Shift+, and .).
         #[qinvokable]
         #[cxx_name = "moveWorkspace"]
@@ -4836,6 +4841,27 @@ impl qobject::Session {
 
     pub fn step_workspace(self: Pin<&mut Self>, step: i32) {
         self.change_workspaces(|tabs| tabs.step(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn open_dashboard(self: Pin<&mut Self>) {
+        self.change_workspaces(|tabs| {
+            let showing = tabs.tabs.iter().find(|tab| tab.layout.as_ref().is_some_and(|layout| layout.dashboard.is_some()));
+            if let Some(tab) = showing {
+                let id = tab.id.clone();
+                let mut out = tabs.activate(&id);
+                if let Some(layout) = out.tabs.iter_mut().find(|tab| tab.id == id).and_then(|tab| tab.layout.as_mut()) {
+                    if let Some(pane) = layout.dashboard.clone() {
+                        layout.focused = pane;
+                    }
+                }
+                return out;
+            }
+            let mut tab = omp_core::tabs::WorkspaceTab::blank();
+            tab.title = Some("Dashboard".into());
+            tab.layout = Some(omp_core::panes::Layout::dashboard());
+            let active = tabs.active.clone();
+            tabs.insert(tab, &active, true)
+        });
     }
 
     pub fn move_workspace(self: Pin<&mut Self>, step: i32) {

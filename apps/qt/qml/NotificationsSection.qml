@@ -40,9 +40,9 @@ ColumnLayout {
         calls.call("A0.push", "bark", {}, (answer) => { notifications.bark = answer }, () => {})
     }
 
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Notifications"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -51,6 +51,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: "This desktop app shows its own notifications while its window is in the background."
         color: Theme.t2
         font.pixelSize: Theme.body

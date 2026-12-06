@@ -13,9 +13,9 @@ ColumnLayout {
     readonly property string host: session.server.replace(/^https?:\/\//, "").replace(/\/+$/, "")
     readonly property bool local: /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)
 
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Server"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -24,31 +24,30 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
         Label {
             Layout.fillWidth: true
-            text: serverSection.local ? "Connected to this computer's server." : "Connected to " + serverSection.host
+            text: serverSection.local ? "This computer" : serverSection.host
             color: Theme.t1
             font.pixelSize: Theme.body
             elide: Text.ElideMiddle
         }
-        SettingRow.Plain {
-            visible: session.localAvailable && !serverSection.local
-            outlined: true
-            text: "Use this computer's server"
-            onClicked: session.useThisComputer()
-        }
+        Label { text: "Open now"; color: Theme.t3; font.pixelSize: Theme.small }
     }
-    Label { Layout.topMargin: 4; text: "Connect to another server"; color: Theme.t1; font.pixelSize: Theme.body }
+    Label { text: "Connect to another server"; color: Theme.t1; font.pixelSize: Theme.body }
     Label {
         Layout.fillWidth: true
-        text: "Type the other computer's address and a one-time code from it: on that server, the code is in Settings → App → Devices → Pair a new device. This window then opens that server instead of this one."
+        Layout.topMargin: 2
+        text: "Type the other computer's address, and a one-time code from it if this window has not paired with it: on that server, the code is in Settings → App → Devices → Pair a new device."
         color: Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
     }
     RowLayout {
         Layout.fillWidth: true
+        Layout.topMargin: 8
         spacing: 8
         SettingRow.Field {
             Layout.fillWidth: true
@@ -58,16 +57,6 @@ ColumnLayout {
             Accessible.name: "Server address"
             onTextEdited: serverSection.address = text
         }
-        SettingRow.Field {
-            implicitWidth: 132
-            text: serverSection.code
-            placeholderText: "ABCD 1234"
-            font.family: Theme.mono
-            inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
-            Accessible.name: "One-time code"
-            onTextEdited: serverSection.code = text
-            onAccepted: connectButton.clicked()
-        }
         SettingRow.Plain {
             id: connectButton
             filled: true
@@ -76,12 +65,25 @@ ColumnLayout {
             onClicked: if (enabled) session.pairWithCode(serverSection.address.trim(), serverSection.code)
         }
     }
+    Label { Layout.topMargin: 8; text: "One-time code"; color: Theme.t2; font.pixelSize: Theme.small }
+    SettingRow.Field {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        text: serverSection.code
+        placeholderText: "ABCD 1234"
+        font.family: Theme.mono
+        inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
+        Accessible.name: "One-time code"
+        onTextEdited: serverSection.code = text
+        onAccepted: connectButton.clicked()
+    }
     Label {
         visible: session.problem !== "" && session.state === "unpaired"
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: session.problem
         color: Theme.bad
-        font.pixelSize: Theme.small
+        font.pixelSize: Theme.body
         wrapMode: Text.Wrap
     }
 }

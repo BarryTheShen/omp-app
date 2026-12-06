@@ -20,7 +20,7 @@ ColumnLayout {
             const saved = JSON.parse(session.saveDownload(answer.fileName, answer.text))
             debugLog.failed = saved.error !== undefined
             debugLog.said = saved.error !== undefined ? "The debug log could not be saved: " + saved.error
-                : "Saved " + saved.path.slice(saved.path.lastIndexOf("/") + 1) + " to your downloads. Attach it to an issue."
+                : "Saved " + answer.fileName + " to your downloads. Attach it to an issue."
         }, (words) => {
             debugLog.saving = false
             debugLog.failed = true
@@ -29,9 +29,9 @@ ColumnLayout {
         })
     }
 
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Debug log"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -40,24 +40,31 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: "What the app did, as one file to attach to an issue when something goes wrong: its versions, the last lines of its log and the page's errors. It never holds your prompts, file contents or keys; file paths and error messages can be in it, so look it over before you share it."
         color: Theme.t2
-        font.pixelSize: Theme.small
+        font.pixelSize: Theme.body
         wrapMode: Text.Wrap
     }
-    SettingRow.Plain {
-        outlined: true
-        enabled: !debugLog.saving
-        text: debugLog.saving ? "Saving…" : "Save debug log"
-        onClicked: debugLog.save()
-    }
-    Label {
-        visible: debugLog.said !== ""
+    ColumnLayout {
         Layout.fillWidth: true
-        text: debugLog.said
-        color: debugLog.failed ? Theme.bad : Theme.t2
-        font.pixelSize: Theme.small
-        wrapMode: Text.Wrap
-        Accessible.role: Accessible.StatusBar
+        Layout.topMargin: 12
+        spacing: 8
+        AppButton {
+            size: "sm"
+            variant: "outline"
+            enabled: !debugLog.saving
+            text: debugLog.saving ? "Saving…" : "Save debug log"
+            onClicked: debugLog.save()
+        }
+        Label {
+            visible: debugLog.said !== ""
+            Layout.fillWidth: true
+            text: debugLog.said
+            color: debugLog.failed ? Theme.bad : Theme.t2
+            font.pixelSize: Theme.body
+            wrapMode: Text.Wrap
+            Accessible.role: debugLog.failed ? Accessible.AlertMessage : Accessible.StatusBar
+        }
     }
 }

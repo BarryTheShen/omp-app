@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Controls
+
+// An on/off switch as the web's (`components/ui/switch.tsx`): 32 by 18.4 px, round, the accent fill while on, the input
+// line's colour while off; its 16 px knob white while on, the text colour while off, sliding over in 0.15 s.
+Switch {
+    id: control
+    implicitWidth: 32
+    implicitHeight: 18
+    padding: 0
+    opacity: enabled ? 1 : 0.5
+    indicator: Rectangle {
+        implicitWidth: 32
+        implicitHeight: 18.4
+        x: 0
+        y: (control.height - height) / 2
+        radius: height / 2
+        color: control.checked ? Theme.accentFill : Theme.faded(Theme.l3, 0.8)
+        border.color: control.visualFocus ? Theme.accent : "transparent"
+        Rectangle {
+            width: 16
+            height: 16
+            radius: 8
+            y: (parent.height - height) / 2
+            x: control.checked ? parent.width - width - 1.2 : 1.2
+            color: control.checked ? "#ffffff" : Theme.t1
+            Behavior on x { NumberAnimation { duration: 150 } }
+        }
+    }
+    contentItem: null
+}

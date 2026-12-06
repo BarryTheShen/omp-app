@@ -65,6 +65,11 @@ Rectangle {
     }
     // What a link that cannot open says, at the foot of the transcript for five seconds (the web's notice).
     property string linkSaid: ""
+    /** The palette's Add a secret…: the dialog, its placeholder going into the box. */
+    function openSecret() {
+        addSecret.insertHere = true
+        addSecret.open()
+    }
     function say(text) {
         linkSaid = text
         linkSaidFor.restart()

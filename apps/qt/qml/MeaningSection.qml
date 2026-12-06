@@ -10,7 +10,7 @@ ColumnLayout {
     id: meaning
     property var searchState: null
     property string address: ""
-    property string model: ""
+    property string embeddingModel: ""
     property string key: ""
     property bool saving: false
     property string problem: ""
@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property PortCalls calls: PortCalls {}
     readonly property var settings: searchState === null ? undefined : searchState.settings
     readonly property bool changed: settings !== undefined
-        && (address.trim() !== settings.address || model.trim() !== settings.model || key !== "")
+        && (address.trim() !== settings.address || embeddingModel.trim() !== settings.model || key !== "")
 
     function save(change, failed) {
         saving = true
@@ -46,7 +46,7 @@ ColumnLayout {
     Component.onCompleted: calls.call("A0.chatSearch", "state", {}, (answer) => {
         meaning.searchState = answer
         meaning.address = answer.settings.address
-        meaning.model = answer.settings.model
+        meaning.embeddingModel = answer.settings.model
     }, (words) => { meaning.problem = "Search by meaning could not be read: " + words })
     Timer {
         interval: 5000
@@ -55,9 +55,9 @@ ColumnLayout {
         onTriggered: meaning.calls.call("A0.chatSearch", "state", {}, (answer) => { meaning.searchState = answer }, () => {})
     }
 
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Search by meaning"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -67,9 +67,11 @@ ColumnLayout {
     ColumnLayout {
         visible: meaning.settings !== undefined
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 0
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 16
             ColumnLayout {
                 Layout.fillWidth: true
@@ -83,7 +85,7 @@ ColumnLayout {
                     wrapMode: Text.Wrap
                 }
             }
-            Switch {
+            AppSwitch {
                 checked: meaning.settings !== undefined && meaning.settings.enabled
                 enabled: meaning.settings !== undefined && !meaning.saving
                          && (meaning.settings.enabled || (meaning.settings.address !== "" && meaning.settings.model !== ""))
@@ -91,62 +93,73 @@ ColumnLayout {
                 onToggled: meaning.save({ enabled: checked }, "The switch was not saved")
             }
         }
-        Label { text: "Address (an OpenAI-style /embeddings service)"; color: Theme.t2; font.pixelSize: Theme.small }
-        SettingRow.Field {
+        ColumnLayout {
             Layout.fillWidth: true
-            text: meaning.address
-            placeholderText: "https://embed.example.com/v1"
-            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
-            Accessible.name: "Address (an OpenAI-style /embeddings service)"
-            onTextEdited: meaning.address = text
-        }
-        Label { text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
-        SettingRow.Field {
-            Layout.fillWidth: true
-            text: meaning.model
-            placeholderText: "qwen3-embedding-0.6b"
-            inputMethodHints: Qt.ImhNoPredictiveText
-            Accessible.name: "Model"
-            onTextEdited: meaning.model = text
-        }
-        Label {
-            text: "Key " + (meaning.settings !== undefined && meaning.settings.hasKey ? "(one is kept; type a new one to replace it)" : "(if the service asks for one)")
-            color: Theme.t2
-            font.pixelSize: Theme.small
-        }
-        SettingRow.Field {
-            Layout.fillWidth: true
-            text: meaning.key
-            echoMode: TextInput.Password
-            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
-            placeholderText: meaning.settings !== undefined && meaning.settings.hasKey ? "••••••••" : ""
-            Accessible.name: "Key"
-            onTextEdited: meaning.key = text
-        }
-        Flow {
-            Layout.fillWidth: true
-            Layout.topMargin: 2
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
             spacing: 8
-            SettingRow.Plain {
-                outlined: true
-                enabled: !meaning.saving && meaning.changed
-                text: "Save"
-                onClicked: {
-                    const change = { address: meaning.address.trim(), model: meaning.model.trim() }
-                    if (meaning.key !== "") change.key = meaning.key
-                    meaning.save(change, "The service was not saved")
+            Label { text: "Address (an OpenAI-style /embeddings service)"; color: Theme.t2; font.pixelSize: Theme.small }
+            AppField {
+                Layout.fillWidth: true
+                text: meaning.address
+                placeholderText: "https://embed.example.com/v1"
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                Accessible.name: "Address (an OpenAI-style /embeddings service)"
+                onTextEdited: meaning.address = text
+            }
+            Label { text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
+            AppField {
+                Layout.fillWidth: true
+                text: meaning.embeddingModel
+                placeholderText: "qwen3-embedding-0.6b"
+                inputMethodHints: Qt.ImhNoPredictiveText
+                Accessible.name: "Model"
+                onTextEdited: meaning.embeddingModel = text
+            }
+            Label {
+                text: "Key " + (meaning.settings !== undefined && meaning.settings.hasKey ? "(one is kept; type a new one to replace it)" : "(if the service asks for one)")
+                color: Theme.t2
+                font.pixelSize: Theme.small
+            }
+            AppField {
+                Layout.fillWidth: true
+                text: meaning.key
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
+                placeholderText: meaning.settings !== undefined && meaning.settings.hasKey ? "••••••••" : ""
+                Accessible.name: "Key"
+                onTextEdited: meaning.key = text
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                spacing: 8
+                AppButton {
+                    size: "sm"
+                    variant: "secondary"
+                    enabled: !meaning.saving && meaning.changed
+                    text: "Save"
+                    onClicked: {
+                        const change = { address: meaning.address.trim(), model: meaning.embeddingModel.trim() }
+                        if (meaning.key !== "") change.key = meaning.key
+                        meaning.save(change, "The service was not saved")
+                    }
                 }
-            }
-            SettingRow.Plain {
-                enabled: !meaning.testing && meaning.settings !== undefined && meaning.settings.address !== "" && meaning.settings.model !== ""
-                text: meaning.testing ? "Testing…" : "Test"
-                onClicked: meaning.runTest()
-            }
-            SettingRow.Plain {
-                visible: meaning.settings !== undefined && meaning.settings.hasKey
-                enabled: !meaning.saving
-                text: "Remove the key"
-                onClicked: meaning.save({ key: "" }, "The key was not removed")
+                AppButton {
+                    size: "sm"
+                    variant: "ghost"
+                    enabled: !meaning.testing && meaning.settings !== undefined && meaning.settings.address !== "" && meaning.settings.model !== ""
+                    text: meaning.testing ? "Testing…" : "Test"
+                    onClicked: meaning.runTest()
+                }
+                AppButton {
+                    size: "sm"
+                    variant: "ghost"
+                    visible: meaning.settings !== undefined && meaning.settings.hasKey
+                    enabled: !meaning.saving
+                    text: "Remove the key"
+                    onClicked: meaning.save({ key: "" }, "The key was not removed")
+                }
             }
         }
         Label {
@@ -161,6 +174,8 @@ ColumnLayout {
         Label {
             visible: meaning.settings !== undefined && meaning.settings.enabled
             Layout.fillWidth: true
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
             text: meaning.searchState === null ? "" : Words.indexWords(meaning.searchState.status)
             color: Theme.t2
             font.pixelSize: Theme.small
@@ -171,6 +186,8 @@ ColumnLayout {
     Label {
         visible: meaning.problem !== ""
         Layout.fillWidth: true
+        Layout.topMargin: 4
+        Layout.bottomMargin: 4
         text: meaning.problem
         color: Theme.bad
         font.pixelSize: Theme.small

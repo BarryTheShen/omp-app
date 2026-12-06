@@ -15,9 +15,9 @@ ColumnLayout {
     Component.onCompleted: calls.call("A0.shares", "settings", {}, (answer) => { sharing.autoShare = answer.autoShare }, () => {})
 
     visible: autoShare !== null
-    spacing: 6
+    spacing: 0
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Sharing"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -26,7 +26,9 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
@@ -39,8 +41,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-        Switch {
-            Layout.alignment: Qt.AlignTop
+        AppSwitch {
             checked: sharing.autoShare === true
             enabled: !sharing.saving
             Accessible.name: "Share services that chats start"
@@ -62,6 +63,7 @@ ColumnLayout {
     Label {
         visible: sharing.problem !== ""
         Layout.fillWidth: true
+        Layout.bottomMargin: 8
         text: sharing.problem
         color: Theme.bad
         font.pixelSize: Theme.small

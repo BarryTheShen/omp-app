@@ -336,7 +336,10 @@ FocusScope {
                 spacing: 0
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.margins: 8
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    Layout.topMargin: 6
+                    Layout.bottomMargin: 6
                     spacing: 4
                     Repeater {
                         model: T.FILTERS
@@ -350,9 +353,10 @@ FocusScope {
                     }
                     Item { Layout.fillWidth: true }
                     PanelButton {
-                        outlined: true
-                        text: "+  New thread"
+                        shape: "plus"
+                        text: wb.width < Theme.px(288) ? "" : "New thread"
                         tip: "New thread  Alt+N"
+                        outlined: true
                         onClicked: wb.setView({ kind: "new" })
                     }
                 }
@@ -366,6 +370,7 @@ FocusScope {
                     TextField {
                         id: searchField
                         Layout.fillWidth: true
+                        implicitHeight: 32
                         text: wb.searchText
                         placeholderText: "Search, or kind:bug tag:ios"
                         Accessible.name: "Search threads"
@@ -373,9 +378,17 @@ FocusScope {
                         placeholderTextColor: Theme.t3
                         selectionColor: Theme.accentFill
                         font.pixelSize: Theme.px(13)
-                        leftPadding: 8
-                        rightPadding: 24
-                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: "transparent"; border.color: searchField.activeFocus ? Theme.accent : Theme.l3 }
+                        leftPadding: 28
+                        rightPadding: 28
+                        background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: "transparent"; border.color: searchField.activeFocus ? Theme.accent : Theme.l3 }
+                        Icon {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            shape: "search"
+                            size: 14
+                            color: Theme.t3
+                        }
                         onTextEdited: wb.searchText = text
                         Keys.onEscapePressed: (event) => {
                             if (text === "") { event.accepted = false; return }
@@ -400,9 +413,18 @@ FocusScope {
                         shape: "list-filter"
                         tip: "Filter"
                         outlined: true
+                        implicitWidth: 32
+                        implicitHeight: 32
                         onClicked: filterMenu.popup()
                         Menu {
                             id: filterMenu
+                            MenuItem {
+                                text: "Waiting on me"
+                                checkable: true
+                                checked: T.hasFilter(wb.searchText, "is:waiting")
+                                onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "is:waiting")
+                            }
+                            MenuSeparator {}
                             MenuItem { text: "Kind"; enabled: false }
                             Repeater {
                                 model: [["bug", "Bug"], ["feature", "Feature"], ["task", "Task"], ["question", "Question"], ["new", "New (not sorted)"]]
@@ -415,7 +437,12 @@ FocusScope {
                                 }
                             }
                             MenuSeparator {}
-                            MenuItem { text: "Tags"; enabled: false; visible: T.tagsInUse(wb.own).length > 0; height: visible ? implicitHeight : 0 }
+                            MenuItem { text: "Tags"; enabled: false }
+                            MenuItem {
+                                text: "No tags yet: add one in a thread."
+                                enabled: false
+                                visible: T.tagsInUse(wb.own).length === 0
+                            }
                             Repeater {
                                 model: T.tagsInUse(wb.own)
                                 MenuItem {
@@ -425,13 +452,6 @@ FocusScope {
                                     checked: T.hasFilter(wb.searchText, "tag:" + modelData)
                                     onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "tag:" + modelData)
                                 }
-                            }
-                            MenuSeparator {}
-                            MenuItem {
-                                text: "Waiting on me"
-                                checkable: true
-                                checked: T.hasFilter(wb.searchText, "is:waiting")
-                                onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "is:waiting")
                             }
                         }
                     }
@@ -508,49 +528,79 @@ FocusScope {
                     spacing: 4
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: composeRow.implicitHeight + 12
+                        implicitHeight: composeColumn.implicitHeight + 12
                         radius: Theme.radius(10)
                         color: Theme.card
                         border.color: compose.activeFocus ? Theme.l4 : Theme.l3
-                        RowLayout {
-                            id: composeRow
+                        ColumnLayout {
+                            id: composeColumn
                             x: 8
                             y: 6
                             width: parent.width - 16
-                            spacing: 6
-                            ScrollView {
+                            spacing: 0
+                            RowLayout {
+                                id: composeRow
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(200, compose.implicitHeight)
-                                TextArea {
-                                    id: compose
-                                    placeholderText: "Tell this chat what you want…"
-                                    Accessible.name: "Message the Workbench"
-                                    wrapMode: TextEdit.Wrap
-                                    color: Theme.t1
-                                    placeholderTextColor: Theme.t3
-                                    selectionColor: Theme.accentFill
-                                    font.pixelSize: Theme.px(13)
-                                    background: null
-                                    onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
-                                    Keys.onPressed: (event) => {
-                                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                                            event.accepted = true
-                                            wb.openFromBox()
+                                spacing: 6
+                                ScrollView {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(200, compose.implicitHeight)
+                                    TextArea {
+                                        id: compose
+                                        placeholderText: "Tell this chat what you want…"
+                                        Accessible.name: "Message the Workbench"
+                                        wrapMode: TextEdit.Wrap
+                                        color: Theme.t1
+                                        placeholderTextColor: Theme.t3
+                                        selectionColor: Theme.accentFill
+                                        font.pixelSize: Theme.px(13)
+                                        background: null
+                                        onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
+                                        Keys.onPressed: (event) => {
+                                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                                event.accepted = true
+                                                wb.openFromBox()
+                                            }
                                         }
                                     }
                                 }
                             }
-                            RoundSend {
-                                enabled: !wb.messageBusy && T.threadFromMessage(compose.text) !== null
-                                tip: "Open a thread for it (Enter)"
-                                onClicked: wb.openFromBox()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                spacing: 4
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: wb.messageProblem !== "" ? wb.messageProblem : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
+                                    color: wb.messageProblem !== "" ? Theme.bad : Theme.t3
+                                    font.pixelSize: Theme.px(11)
+                                    elide: Text.ElideRight
+                                }
+                                ToolButton {
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    Accessible.name: "Add images"
+                                    enabled: false
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: "Adding images is not supported here"
+                                    contentItem: Item {
+                                        Icon { anchors.centerIn: parent; shape: "image-plus"; size: 16; color: parent.parent.hovered ? Theme.t1 : Theme.t3 }
+                                    }
+                                    background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l1 : "transparent" }
+                                }
+                                RoundSend {
+                                    enabled: !wb.messageBusy && T.threadFromMessage(compose.text) !== null
+                                    tip: "Open a thread for it (Enter)"
+                                    onClicked: wb.openFromBox()
+                                }
                             }
                         }
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: wb.messageProblem !== "" ? wb.messageProblem : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
-                        color: wb.messageProblem !== "" ? Theme.bad : Theme.t3
+                        visible: wb.messageProblem !== ""
+                        text: wb.messageProblem
+                        color: Theme.bad
                         font.pixelSize: Theme.px(11)
                         wrapMode: Text.Wrap
                     }

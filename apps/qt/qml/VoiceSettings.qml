@@ -13,6 +13,7 @@ ColumnLayout {
     property var drafts: []
     property string said: ""
     property bool failed: false
+    property var testResults: ({})
     property string deletingId: ""
     property var recordings: []
     property string audioUrl: ""
@@ -27,6 +28,28 @@ ColumnLayout {
             revision = answer.revision
             drafts = answer.settings.servers.map((server) => ({ id: server.id, serverName: server.name, url: server.url, api: server.api, model: server.model, hasKey: server.hasKey, key: "", removeKey: false }))
         }, () => { settings = null })
+    }
+    function serversChanged() {
+        if (settings === null || drafts.length !== settings.servers.length) return true
+        for (let i = 0; i < drafts.length; i++) {
+            const draft = drafts[i]
+            const saved = settings.servers[i]
+            if (draft.id !== saved.id || draft.serverName !== saved.name || draft.url !== saved.url
+                || draft.api !== saved.api || draft.model !== saved.model || draft.key !== "" || draft.removeKey)
+                return true
+        }
+        return false
+    }
+    function setTestResult(id, result) {
+        const next = Object.assign({}, testResults)
+        next[id] = result
+        testResults = next
+    }
+    function testServer(id) {
+        setTestResult(id, "testing")
+        calls.call("A1.speechToText", "test", { serverId: id },
+            (answer) => setTestResult(id, answer.ok ? { ok: true, ms: answer.ms } : { ok: false, error: answer.error || "no answer" }),
+            (failure) => setTestResult(id, { ok: false, error: failure }))
     }
     function save(change, serverDrafts) {
         if (settings === null) return
@@ -61,11 +84,7 @@ ColumnLayout {
         drafts = next
     }
     function canTest(index) {
-        if (settings === null || index >= settings.servers.length) return false
-        const draft = drafts[index]
-        const saved = settings.servers[index]
-        return draft.id === saved.id && draft.serverName === saved.name && draft.url === saved.url
-            && draft.api === saved.api && draft.model === saved.model && draft.key === "" && !draft.removeKey
+        return !serversChanged() && index < drafts.length && testResults[drafts[index].id] !== "testing"
     }
     function readRecent() {
         calls.call("A1.speechToText", "list", {}, (answer) => { recordings = answer.recordings }, () => {})
@@ -136,10 +155,10 @@ ColumnLayout {
     }
     Component.onCompleted: read()
 
-    spacing: 6
+    spacing: 0
     visible: settings !== null
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Voice input"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -148,10 +167,12 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 3
+            spacing: 2
             Label { text: "Voice input"; color: Theme.t1; font.pixelSize: Theme.body }
             Label {
                 Layout.fillWidth: true
@@ -161,8 +182,8 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-        Switch {
-            text: "Voice input"
+        AppSwitch {
+            Accessible.name: "Voice input"
             checked: voice.settings !== null && voice.settings.enabled
             enabled: voice.settings !== null && (voice.settings.enabled || voice.drafts.length > 0)
             onToggled: voice.save({ enabled: checked })
@@ -170,7 +191,9 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 5
+        Layout.topMargin: 8
+        Layout.bottomMargin: 8
+        spacing: 2
         Label { text: "Transcription servers"; color: Theme.t1; font.pixelSize: Theme.body }
         Label {
             Layout.fillWidth: true
@@ -179,98 +202,170 @@ ColumnLayout {
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap
         }
-        Repeater {
-            model: voice.drafts
-            delegate: ColumnLayout {
-                id: serverRow
-                required property var modelData
-                required property int index
-                Layout.fillWidth: true
-                spacing: 5
-                SettingRow.Field {
-                    Layout.fillWidth: true
-                    text: serverRow.modelData.serverName
-                    placeholderText: "Name (my GPU)"
-                    Accessible.name: "Name"
-                    onTextEdited: voice.editServer(serverRow.index, "serverName", text)
-                }
-                SettingRow.Field {
-                    Layout.fillWidth: true
-                    text: serverRow.modelData.url
-                    placeholderText: "http://gpu-box:8080/v1"
-                    Accessible.name: "Address"
-                    onTextEdited: voice.editServer(serverRow.index, "url", text)
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: "API"; color: Theme.t2; font.pixelSize: Theme.small }
-                    SettingRow.Segment {
-                        text: "Chat with audio (llama.cpp)"
-                        picked: serverRow.modelData.api === "chat-audio"
-                        onClicked: voice.editServer(serverRow.index, "api", "chat-audio")
-                    }
-                    SettingRow.Segment {
-                        text: "Transcriptions (vLLM, OpenAI)"
-                        picked: serverRow.modelData.api === "transcriptions"
-                        onClicked: voice.editServer(serverRow.index, "api", "transcriptions")
-                    }
-                }
-                SettingRow.Field {
-                    Layout.fillWidth: true
-                    text: serverRow.modelData.model
-                    placeholderText: "Model (may be empty)"
-                    Accessible.name: "Model"
-                    onTextEdited: voice.editServer(serverRow.index, "model", text)
-                }
-                SettingRow.Field {
-                    Layout.fillWidth: true
-                    text: serverRow.modelData.key
-                    echoMode: TextInput.Password
-                    placeholderText: serverRow.modelData.hasKey && !serverRow.modelData.removeKey ? "Key kept (type to change)" : "Key (if it needs one)"
-                    Accessible.name: "Key"
-                    onTextEdited: voice.editServer(serverRow.index, "key", text)
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    SettingRow.Plain { text: "Test"; enabled: voice.canTest(serverRow.index); ToolTip.visible: hovered; ToolTip.text: "Sends a second of silence"; onClicked: voice.calls.call("A1.speechToText", "test", { serverId: serverRow.modelData.id }, (answer) => { voice.said = answer.ok ? "Works: answered in " + answer.ms + " ms." : "Failed: " + (answer.error || "no answer"); voice.failed = !answer.ok }, (failure) => { voice.said = "Failed: " + failure; voice.failed = true }) }
-                    SettingRow.Plain { text: "Remove key"; visible: serverRow.modelData.hasKey && !serverRow.modelData.removeKey; onClicked: voice.editServer(serverRow.index, "removeKey", true) }
-                    SettingRow.Plain { text: "Remove"; danger: true; onClicked: voice.removeServer(serverRow.index) }
-                }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
-            }
-        }
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            SettingRow.Plain { text: "Add a server"; enabled: voice.drafts.length < 4; onClicked: voice.addServer() }
-            SettingRow.Plain { text: "Save servers"; onClicked: voice.save({}, voice.drafts) }
-            SettingRow.Plain { text: "Undo changes"; onClicked: voice.read() }
-        }
-    }
-    ColumnLayout {
-        Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            text: "The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
-            color: Theme.t3
-            font.pixelSize: Theme.small
-            wrapMode: Text.Wrap
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: "Language"; color: Theme.t1; font.pixelSize: Theme.body }
+            Layout.topMargin: 8
+            spacing: 8
             Repeater {
-                model: [{ value: "auto", label: "Any language" }, { value: "zh-en", label: "Chinese and English (mixed)" }, { value: "zh", label: "Chinese" }, { value: "en", label: "English" }]
-                delegate: SettingRow.Segment {
+                model: voice.drafts
+                delegate: Rectangle {
+                    id: serverCard
                     required property var modelData
-                    text: modelData.label
-                    picked: voice.settings !== null && voice.settings.language === modelData.value
-                    onClicked: voice.save({ language: modelData.value })
+                    required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: cardContent.implicitHeight + 20
+                    radius: Theme.radius(8)
+                    color: "transparent"
+                    border.color: Theme.l2
+                    GridLayout {
+                        id: cardContent
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        columns: width >= 640 ? 2 : 1
+                        columnSpacing: 8
+                        rowSpacing: 8
+                        AppField {
+                            Layout.fillWidth: true
+                            text: serverCard.modelData.serverName
+                            placeholderText: "Name (my GPU)"
+                            Accessible.name: "Name"
+                            onTextEdited: voice.editServer(serverCard.index, "serverName", text)
+                        }
+                        AppField {
+                            Layout.fillWidth: true
+                            text: serverCard.modelData.url
+                            placeholderText: "http://gpu-box:8080/v1"
+                            Accessible.name: "Address"
+                            onTextEdited: voice.editServer(serverCard.index, "url", text)
+                        }
+                        AppSelect {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 160
+                            Accessible.name: "API"
+                            model: ["Chat with audio (llama.cpp)", "Transcriptions (vLLM, OpenAI)"]
+                            currentIndex: serverCard.modelData.api === "transcriptions" ? 1 : 0
+                            onActivated: (index) => voice.editServer(serverCard.index, "api", index === 1 ? "transcriptions" : "chat-audio")
+                        }
+                        AppField {
+                            Layout.fillWidth: true
+                            text: serverCard.modelData.model
+                            placeholderText: "Model (may be empty)"
+                            Accessible.name: "Model"
+                            onTextEdited: voice.editServer(serverCard.index, "model", text)
+                        }
+                        AppField {
+                            Layout.fillWidth: true
+                            text: serverCard.modelData.key
+                            echoMode: TextInput.Password
+                            placeholderText: serverCard.modelData.hasKey && !serverCard.modelData.removeKey ? "Key kept (type to change)" : "Key (if it needs one)"
+                            Accessible.name: "Key"
+                            onTextEdited: voice.editServer(serverCard.index, "key", text)
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            AppButton {
+                                size: "sm"
+                                variant: "outline"
+                                text: voice.testResults[serverCard.modelData.id] === "testing" ? "Testing…" : "Test"
+                                enabled: voice.canTest(serverCard.index)
+                                ToolTip.visible: hovered
+                                ToolTip.text: voice.serversChanged() ? "Save first" : "Sends a second of silence"
+                                onClicked: voice.testServer(serverCard.modelData.id)
+                            }
+                            AppButton {
+                                size: "sm"
+                                variant: "ghost"
+                                text: "Remove key"
+                                visible: serverCard.modelData.hasKey && !serverCard.modelData.removeKey
+                                onClicked: voice.editServer(serverCard.index, "removeKey", true)
+                            }
+                            AppButton {
+                                size: "sm"
+                                variant: "ghost"
+                                shape: "trash"
+                                Accessible.name: "Remove " + (serverCard.modelData.serverName || "server " + (serverCard.index + 1))
+                                Layout.alignment: Qt.AlignRight
+                                onClicked: voice.removeServer(serverCard.index)
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.columnSpan: cardContent.columns
+                            visible: voice.testResults[serverCard.modelData.id] !== undefined && voice.testResults[serverCard.modelData.id] !== "testing"
+                            text: {
+                                const result = voice.testResults[serverCard.modelData.id]
+                                if (result === undefined || result === "testing") return ""
+                                return result.ok ? "Works: answered in " + result.ms + " ms." : "Failed: " + (result.error || "no answer")
+                            }
+                            color: {
+                                const result = voice.testResults[serverCard.modelData.id]
+                                return result !== undefined && result.ok ? Theme.ok : Theme.bad
+                            }
+                            font.pixelSize: Theme.small
+                        }
+                    }
                 }
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            spacing: 8
+            AppButton {
+                size: "sm"
+                variant: "outline"
+                shape: "plus"
+                text: "Add a server"
+                enabled: voice.drafts.length < 4
+                onClicked: voice.addServer()
+            }
+            AppButton {
+                size: "sm"
+                text: "Save servers"
+                visible: voice.serversChanged()
+                onClicked: voice.save({}, voice.drafts)
+            }
+            AppButton {
+                size: "sm"
+                variant: "ghost"
+                text: "Undo changes"
+                visible: voice.serversChanged()
+                onClicked: voice.read()
+            }
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Label { text: "Language"; color: Theme.t1; font.pixelSize: Theme.body }
+            Label {
+                Layout.fillWidth: true
+                text: "The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
+                color: Theme.t3
+                font.pixelSize: Theme.small
+                wrapMode: Text.Wrap
+            }
+        }
+        AppSelect {
+            Layout.minimumWidth: 160
+            Accessible.name: "Language"
+            textRole: "label"
+            model: [{ value: "auto", label: "Any language" }, { value: "zh-en", label: "Chinese and English (mixed)" }, { value: "zh", label: "Chinese" }, { value: "en", label: "English" }]
+            currentIndex: Math.max(0, ["auto", "zh-en", "zh", "en"].indexOf(voice.settings.language))
+            onActivated: (index) => voice.save({ language: ["auto", "zh-en", "zh", "en"][index] })
         }
     }
     ColumnLayout {
         Layout.fillWidth: true
+        Layout.topMargin: 8
+        Layout.bottomMargin: 8
+        spacing: 2
         Label { text: "Words to recognise"; color: Theme.t1; font.pixelSize: Theme.body }
         Label {
             Layout.fillWidth: true
@@ -281,32 +376,51 @@ ColumnLayout {
         }
         TextArea {
             Layout.fillWidth: true
+            Layout.topMargin: 8
             Layout.preferredHeight: 60
             text: voice.settings === null ? "" : voice.settings.context
             Accessible.name: "Words to recognise"
+            color: Theme.t1
+            font.pixelSize: Theme.body
+            wrapMode: Text.Wrap
+            selectByMouse: true
+            background: Rectangle {
+                radius: Theme.radius(6)
+                color: "transparent"
+                border.width: parent.activeFocus ? 2 : 1
+                border.color: parent.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l2
+            }
             onTextChanged: if (length > 2000) remove(2000, length)
             onActiveFocusChanged: if (!activeFocus && voice.settings !== null && text !== voice.settings.context) voice.save({ context: text })
         }
     }
     RowLayout {
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: "Keep recordings for"; color: Theme.t1; font.pixelSize: Theme.body }
-        Repeater {
-            model: [{ value: 7, label: "7 days" }, { value: 14, label: "14 days" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }]
-            delegate: SettingRow.Segment {
-                required property var modelData
-                text: modelData.label
-                picked: voice.settings !== null && voice.settings.keepDays === modelData.value
-                onClicked: voice.save({ keepDays: modelData.value })
-            }
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Label { text: "Keep recordings for"; color: Theme.t1; font.pixelSize: Theme.body }
+            Label { Layout.fillWidth: true; text: "Each recording's audio and text, on the server."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+        }
+        AppSelect {
+            Layout.minimumWidth: 160
+            Accessible.name: "Keep recordings for"
+            textRole: "label"
+            model: [{ value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]
+            currentIndex: Math.max(0, ["7", "14", "30", "90"].indexOf(String(voice.settings.keepDays)))
+            onActivated: (index) => voice.save({ keepDays: Number(["7", "14", "30", "90"][index]) })
         }
     }
-    Label { Layout.fillWidth: true; text: "Each recording's audio and text, on the server."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
     RowLayout {
-        SettingRow.Plain { text: "Recent recordings"; outlined: true; onClicked: { voice.readRecent(); recentDialog.open() } }
+        AppButton { size: "sm"; variant: "outline"; text: "Recent recordings"; onClicked: { voice.readRecent(); recentDialog.open() } }
     }
+    Rectangle { Layout.fillWidth: true; Layout.bottomMargin: 12; implicitHeight: 1; color: Theme.l1 }
     Label {
         Layout.fillWidth: true
+        Layout.topMargin: voice.said === "" ? 0 : 8
         visible: voice.said !== ""
         text: voice.said
         color: voice.failed ? Theme.bad : Theme.t2

@@ -6,10 +6,10 @@ import "look.mjs" as Look
 // Settings → App → Workspaces, as the web's `WorkspacesSection.tsx`: how long an unused workspace stays open.
 ColumnLayout {
     id: workspacesSection
-    spacing: 6
+    spacing: 0
 
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "Workspaces"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -18,7 +18,9 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 12
+        Layout.bottomMargin: 12
+        spacing: 16
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
@@ -31,7 +33,8 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-        ComboBox {
+        AppSelect {
+            Layout.minimumWidth: 144
             Accessible.name: "Close workspaces not used for"
             model: ["1 hour", "12 hours", "1 day", "1 week", "Never"]
             currentIndex: session.closeAfter === 1 ? 0 : session.closeAfter === 12 ? 1 : session.closeAfter === 24 ? 2 : session.closeAfter === 168 ? 3 : 4
@@ -44,4 +47,5 @@ ColumnLayout {
             }
         }
     }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
 }

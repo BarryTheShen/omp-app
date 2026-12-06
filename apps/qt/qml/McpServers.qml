@@ -188,7 +188,7 @@ ColumnLayout {
                         wrapMode: row.modelData.elsewhere ? Text.Wrap : Text.NoWrap
                     }
                 }
-                Switch {
+                AppSwitch {
                     Layout.alignment: Qt.AlignTop
                     checked: row.modelData.on
                     enabled: mcp.busy === ""

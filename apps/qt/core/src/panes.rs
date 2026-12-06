@@ -37,6 +37,9 @@ pub struct Layout {
     /// The panes that show a file instead of a chat (the file viewer's Open as tab), by pane id.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub files: std::collections::BTreeMap<String, PaneFile>,
+    /// The pane that shows the dashboard instead of a chat (the web's `DASHBOARD_PANE`), if one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dashboard: Option<String>,
 }
 /// A file of a chat's folder that a pane shows.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -71,6 +74,7 @@ impl Layout {
             },
             focused: id,
             files: Default::default(),
+            dashboard: None,
         }
     }
     pub fn split(&self, focused: &str, direction: Direction) -> (Self, String) {
@@ -98,6 +102,9 @@ impl Layout {
         remove_leaf(&mut out.root, id);
         normalize(&mut out.root);
         out.files.remove(id);
+        if out.dashboard.as_deref() == Some(id) {
+            out.dashboard = None;
+        }
         if !contains(&out.root, &out.focused) {
             out.focused = first_id(&out.root).unwrap_or_default();
         }
@@ -171,7 +178,13 @@ impl Layout {
         Some(out)
     }
     pub fn is_blank(&self) -> bool {
-        matches!(&self.root, Node::Leaf { chat: None, .. })
+        self.dashboard.is_none() && matches!(&self.root, Node::Leaf { chat: None, .. })
+    }
+    /// A layout of one pane showing the dashboard: the workspace the Dashboard button opens.
+    pub fn dashboard() -> Self {
+        let mut out = Self::blank();
+        out.dashboard = Some(out.focused.clone());
+        out
     }
     pub fn set_chat(&self, id: &str, chat: Option<PaneChat>) -> Self {
         let mut out = self.clone();
@@ -282,6 +295,7 @@ impl Layout {
                 serde_json::json!({
                     "fileFolder": file.map(|f| f.folder.clone()),
                     "filePath": file.map(|f| f.path.clone()),
+                    "dashboard": self.dashboard.as_deref() == Some(id.as_str()),
                     "id": id,
                     "x": r.x, "y": r.y, "width": r.width, "height": r.height,
                     "threadId": chat.as_ref().map(|c| c.thread_id.clone()),
@@ -641,6 +655,20 @@ mod tests {
         assert_eq!(view["panes"][1]["threadId"], serde_json::Value::Null);
         assert_eq!(view["panes"][0]["width"], 0.5);
         assert_eq!(layout.focus("nope").focused, "pane-91");
+    }
+
+    #[test]
+    fn the_dashboard_pane_is_kept_and_goes_with_its_pane() {
+        let layout = Layout::dashboard();
+        let pane = layout.focused.clone();
+        assert!(!layout.is_blank());
+        let again = Layout::from_json(&layout.to_json());
+        assert_eq!(again.dashboard.as_deref(), Some(pane.as_str()));
+        assert_eq!(again.view()["panes"][0]["dashboard"], true);
+        let (split, other) = again.split(&pane, Direction::Right);
+        assert_eq!(split.view()["panes"][1]["dashboard"], false);
+        assert_eq!(split.close(&pane).dashboard, None);
+        assert_eq!(split.close(&other).dashboard.as_deref(), Some(pane.as_str()));
     }
 
     use super::*;

@@ -8,53 +8,16 @@ define(Array.prototype, "findLastIndex", function (f) { for (let i = this.length
 define(String.prototype, "replaceAll", function (a, b) { return typeof a === "string" ? this.split(a).join(b) : this.replace(a, b); });
 define(String.prototype, "trimStart", function () { return this.replace(/^\s+/, ""); });
 define(String.prototype, "trimEnd", function () { return this.replace(/\s+$/, ""); });
+let keyedCaches = 0;
+class KeyedCache {
+	constructor() { this.key = "__cache" + (++keyedCaches); }
+	get(owner) { return Object.prototype.hasOwnProperty.call(owner, this.key) ? owner[this.key] : undefined; }
+	has(owner) { return Object.prototype.hasOwnProperty.call(owner, this.key); }
+	set(owner, value) { Object.defineProperty(owner, this.key, { value: value, writable: true, configurable: true }); return this; }
+	delete(owner) { return delete owner[this.key]; }
+}
 const LETTER_OR_DIGIT = /[\u0030-\u0039\u0041-\u005a\u0061-\u007a\u00aa\u00b2-\u00b3\u00b5\u00b9-\u00ba\u00bc-\u00be\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02c1\u02c6-\u02d1\u02e0-\u02e4\u02ec\u02ee\u0370-\u0374\u0376-\u0377\u037a-\u037d\u037f\u0386\u0388-\u038a\u038c\u038e-\u03a1\u03a3-\u03f5\u03f7-\u0481\u048a-\u052f\u0531-\u0556\u0559\u0560-\u0588\u05d0-\u05ea\u05ef-\u05f2\u0620-\u064a\u0660-\u0669\u066e-\u066f\u0671-\u06d3\u06d5\u06e5-\u06e6\u06ee-\u06fc\u06ff\u0710\u0712-\u072f\u074d-\u07a5\u07b1\u07c0-\u07ea\u07f4-\u07f5\u07fa\u0800-\u0815\u081a\u0824\u0828\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u08a0-\u08c9\u0904-\u0939\u093d\u0950\u0958-\u0961\u0966-\u096f\u0971-\u0980\u0985-\u098c\u098f-\u0990\u0993-\u09a8\u09aa-\u09b0\u09b2\u09b6-\u09b9\u09bd\u09ce\u09dc-\u09dd\u09df-\u09e1\u09e6-\u09f1\u09f4-\u09f9\u09fc\u0a05-\u0a0a\u0a0f-\u0a10\u0a13-\u0a28\u0a2a-\u0a30\u0a32-\u0a33\u0a35-\u0a36\u0a38-\u0a39\u0a59-\u0a5c\u0a5e\u0a66-\u0a6f\u0a72-\u0a74\u0a85-\u0a8d\u0a8f-\u0a91\u0a93-\u0aa8\u0aaa-\u0ab0\u0ab2-\u0ab3\u0ab5-\u0ab9\u0abd\u0ad0\u0ae0-\u0ae1\u0ae6-\u0aef\u0af9\u0b05-\u0b0c\u0b0f-\u0b10\u0b13-\u0b28\u0b2a-\u0b30\u0b32-\u0b33\u0b35-\u0b39\u0b3d\u0b5c-\u0b5d\u0b5f-\u0b61\u0b66-\u0b6f\u0b71-\u0b77\u0b83\u0b85-\u0b8a\u0b8e-\u0b90\u0b92-\u0b95\u0b99-\u0b9a\u0b9c\u0b9e-\u0b9f\u0ba3-\u0ba4\u0ba8-\u0baa\u0bae-\u0bb9\u0bd0\u0be6-\u0bf2\u0c05-\u0c0c\u0c0e-\u0c10\u0c12-\u0c28\u0c2a-\u0c39\u0c3d\u0c58-\u0c5a\u0c5c-\u0c5d\u0c60-\u0c61\u0c66-\u0c6f\u0c78-\u0c7e\u0c80\u0c85-\u0c8c\u0c8e-\u0c90\u0c92-\u0ca8\u0caa-\u0cb3\u0cb5-\u0cb9\u0cbd\u0cdc-\u0cde\u0ce0-\u0ce1\u0ce6-\u0cef\u0cf1-\u0cf2\u0d04-\u0d0c\u0d0e-\u0d10\u0d12-\u0d3a\u0d3d\u0d4e\u0d54-\u0d56\u0d58-\u0d61\u0d66-\u0d78\u0d7a-\u0d7f\u0d85-\u0d96\u0d9a-\u0db1\u0db3-\u0dbb\u0dbd\u0dc0-\u0dc6\u0de6-\u0def\u0e01-\u0e30\u0e32-\u0e33\u0e40-\u0e46\u0e50-\u0e59\u0e81-\u0e82\u0e84\u0e86-\u0e8a\u0e8c-\u0ea3\u0ea5\u0ea7-\u0eb0\u0eb2-\u0eb3\u0ebd\u0ec0-\u0ec4\u0ec6\u0ed0-\u0ed9\u0edc-\u0edf\u0f00\u0f20-\u0f33\u0f40-\u0f47\u0f49-\u0f6c\u0f88-\u0f8c\u1000-\u102a\u103f-\u1049\u1050-\u1055\u105a-\u105d\u1061\u1065-\u1066\u106e-\u1070\u1075-\u1081\u108e\u1090-\u1099\u10a0-\u10c5\u10c7\u10cd\u10d0-\u10fa\u10fc-\u1248\u124a-\u124d\u1250-\u1256\u1258\u125a-\u125d\u1260-\u1288\u128a-\u128d\u1290-\u12b0\u12b2-\u12b5\u12b8-\u12be\u12c0\u12c2-\u12c5\u12c8-\u12d6\u12d8-\u1310\u1312-\u1315\u1318-\u135a\u1369-\u137c\u1380-\u138f\u13a0-\u13f5\u13f8-\u13fd\u1401-\u166c\u166f-\u167f\u1681-\u169a\u16a0-\u16ea\u16ee-\u16f8\u1700-\u1711\u171f-\u1731\u1740-\u1751\u1760-\u176c\u176e-\u1770\u1780-\u17b3\u17d7\u17dc\u17e0-\u17e9\u17f0-\u17f9\u1810-\u1819\u1820-\u1878\u1880-\u1884\u1887-\u18a8\u18aa\u18b0-\u18f5\u1900-\u191e\u1946-\u196d\u1970-\u1974\u1980-\u19ab\u19b0-\u19c9\u19d0-\u19da\u1a00-\u1a16\u1a20-\u1a54\u1a80-\u1a89\u1a90-\u1a99\u1aa7\u1b05-\u1b33\u1b45-\u1b4c\u1b50-\u1b59\u1b83-\u1ba0\u1bae-\u1be5\u1c00-\u1c23\u1c40-\u1c49\u1c4d-\u1c7d\u1c80-\u1c8a\u1c90-\u1cba\u1cbd-\u1cbf\u1ce9-\u1cec\u1cee-\u1cf3\u1cf5-\u1cf6\u1cfa\u1d00-\u1dbf\u1e00-\u1f15\u1f18-\u1f1d\u1f20-\u1f45\u1f48-\u1f4d\u1f50-\u1f57\u1f59\u1f5b\u1f5d\u1f5f-\u1f7d\u1f80-\u1fb4\u1fb6-\u1fbc\u1fbe\u1fc2-\u1fc4\u1fc6-\u1fcc\u1fd0-\u1fd3\u1fd6-\u1fdb\u1fe0-\u1fec\u1ff2-\u1ff4\u1ff6-\u1ffc\u2070-\u2071\u2074-\u2079\u207f-\u2089\u2090-\u209c\u2102\u2107\u210a-\u2113\u2115\u2119-\u211d\u2124\u2126\u2128\u212a-\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u214e\u2150-\u2189\u2460-\u249b\u24ea-\u24ff\u2776-\u2793\u2c00-\u2ce4\u2ceb-\u2cee\u2cf2-\u2cf3\u2cfd\u2d00-\u2d25\u2d27\u2d2d\u2d30-\u2d67\u2d6f\u2d80-\u2d96\u2da0-\u2da6\u2da8-\u2dae\u2db0-\u2db6\u2db8-\u2dbe\u2dc0-\u2dc6\u2dc8-\u2dce\u2dd0-\u2dd6\u2dd8-\u2dde\u2e2f\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u312f\u3131-\u318e\u3192-\u3195\u31a0-\u31bf\u31f0-\u31ff\u3220-\u3229\u3248-\u324f\u3251-\u325f\u3280-\u3289\u32b1-\u32bf\u3400-\u4dbf\u4e00-\ua48c\ua4d0-\ua4fd\ua500-\ua60c\ua610-\ua62b\ua640-\ua66e\ua67f-\ua69d\ua6a0-\ua6ef\ua717-\ua71f\ua722-\ua788\ua78b-\ua7dc\ua7f1-\ua801\ua803-\ua805\ua807-\ua80a\ua80c-\ua822\ua830-\ua835\ua840-\ua873\ua882-\ua8b3\ua8d0-\ua8d9\ua8f2-\ua8f7\ua8fb\ua8fd-\ua8fe\ua900-\ua925\ua930-\ua946\ua960-\ua97c\ua984-\ua9b2\ua9cf-\ua9d9\ua9e0-\ua9e4\ua9e6-\ua9fe\uaa00-\uaa28\uaa40-\uaa42\uaa44-\uaa4b\uaa50-\uaa59\uaa60-\uaa76\uaa7a\uaa7e-\uaaaf\uaab1\uaab5-\uaab6\uaab9-\uaabd\uaac0\uaac2\uaadb-\uaadd\uaae0-\uaaea\uaaf2-\uaaf4\uab01-\uab06\uab09-\uab0e\uab11-\uab16\uab20-\uab26\uab28-\uab2e\uab30-\uab5a\uab5c-\uab69\uab70-\uabe2\uabf0-\uabf9\uac00-\ud7a3\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d\ufb1f-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe70-\ufe74\ufe76-\ufefc\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc]/;
-// ../../../../../../../../../tmp/marked-qt-ctmHzO/out/marked/inline-closers.js
-var __classPrivateFieldGet = function(receiver, state, kind, f) {
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a getter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot read private member from an object whose class did not declare it");
-  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
-var __classPrivateFieldSet = function(receiver, state, value, kind, f) {
-  if (kind === "m")
-    throw new TypeError("Private method is not writable");
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a setter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot write private member to an object whose class did not declare it");
-  return kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value), value;
-};
-var _ClosersByDepth_offsets;
-var _SpaceOrAngle_src;
-var _SpaceOrAngle_space;
-var _SpaceOrAngle_angle;
-var _BracketDepths_depth;
-var _BracketDepths_closers;
-var _BracketDepths_all;
-var _EmphasisDelimiters_src;
-var _EmphasisDelimiters_marker;
-var _EmphasisDelimiters_width;
-var _EmphasisDelimiters_at;
-var _EmphasisDelimiters_depth;
-var _EmphasisDelimiters_closers;
-var _CodeRuns_starts;
-var _CodeRuns_ends;
-var _CodeRuns_byWidth;
-var _CloserIndexes_src;
-var _CloserIndexes_square;
-var _CloserIndexes_round;
-var _CloserIndexes_emphasis;
-var _CloserIndexes_tagEnds;
-var _CloserIndexes_commentEnds;
-var _CloserIndexes_escapes;
-var _CloserIndexes_codeRuns;
-var _CloserIndexes_consumed;
-var _CloserIndexes_spaceOrAngle;
-var _InlineClosers_instances;
-var _InlineClosers_indexes;
-var _InlineClosers_close;
+// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/inline-closers.js
 var PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
 function escapedAt(src, index) {
   let at = index - 1;
@@ -111,23 +74,22 @@ function lowerBound(values, target) {
 
 class ClosersByDepth {
   constructor() {
-    _ClosersByDepth_offsets.set(this, new Map);
+    this.__p_offsets = new Map;
   }
   add(depth, offset) {
-    let offsets = __classPrivateFieldGet(this, _ClosersByDepth_offsets, "f").get(depth);
+    let offsets = this.__p_offsets.get(depth);
     if (!offsets)
-      __classPrivateFieldGet(this, _ClosersByDepth_offsets, "f").set(depth, offsets = []);
+      this.__p_offsets.set(depth, offsets = []);
     offsets.push(offset);
   }
   first(depth, from) {
-    const offsets = __classPrivateFieldGet(this, _ClosersByDepth_offsets, "f").get(depth);
+    const offsets = this.__p_offsets.get(depth);
     if (!offsets)
       return -1;
     const at = lowerBound(offsets, from);
     return at === offsets.length ? -1 : offsets[at];
   }
 }
-_ClosersByDepth_offsets = new WeakMap;
 
 class Spans {
   constructor() {
@@ -146,32 +108,29 @@ class Spans {
 
 class SpaceOrAngle {
   constructor(src) {
-    _SpaceOrAngle_src.set(this, undefined);
-    _SpaceOrAngle_space.set(this, -1);
-    _SpaceOrAngle_angle.set(this, -1);
-    __classPrivateFieldSet(this, _SpaceOrAngle_src, src, "f");
+    this.__p_space = -1;
+    this.__p_angle = -1;
+    this.__p_src = src;
   }
   from(from) {
-    const src = __classPrivateFieldGet(this, _SpaceOrAngle_src, "f");
-    if (__classPrivateFieldGet(this, _SpaceOrAngle_space, "f") < from) {
+    const src = this.__p_src;
+    if (this.__p_space < from) {
       const at = src.indexOf(" ", from);
-      __classPrivateFieldSet(this, _SpaceOrAngle_space, at === -1 ? Infinity : at, "f");
+      this.__p_space = at === -1 ? Infinity : at;
     }
-    if (__classPrivateFieldGet(this, _SpaceOrAngle_angle, "f") < from) {
+    if (this.__p_angle < from) {
       const at = src.indexOf(">", from);
-      __classPrivateFieldSet(this, _SpaceOrAngle_angle, at === -1 ? Infinity : at, "f");
+      this.__p_angle = at === -1 ? Infinity : at;
     }
-    return Math.min(__classPrivateFieldGet(this, _SpaceOrAngle_space, "f"), __classPrivateFieldGet(this, _SpaceOrAngle_angle, "f"));
+    return Math.min(this.__p_space, this.__p_angle);
   }
 }
-_SpaceOrAngle_src = new WeakMap, _SpaceOrAngle_space = new WeakMap, _SpaceOrAngle_angle = new WeakMap;
 
 class BracketDepths {
   constructor(src, open, close, skipped) {
     var _a, _b;
-    _BracketDepths_depth.set(this, undefined);
-    _BracketDepths_closers.set(this, new ClosersByDepth);
-    _BracketDepths_all.set(this, []);
+    this.__p_closers = new ClosersByDepth;
+    this.__p_all = [];
     const depth = new Int32Array(src.length + 1);
     let level = 0;
     let span = 0;
@@ -191,35 +150,31 @@ class BracketDepths {
       } else if (code === open) {
         level++;
       } else if (code === close) {
-        __classPrivateFieldGet(this, _BracketDepths_closers, "f").add(level, i);
-        __classPrivateFieldGet(this, _BracketDepths_all, "f").push(i);
+        this.__p_closers.add(level, i);
+        this.__p_all.push(i);
         level--;
       }
     }
     depth[src.length] = level;
-    __classPrivateFieldSet(this, _BracketDepths_depth, depth, "f");
+    this.__p_depth = depth;
   }
   closeAfter(start) {
-    return __classPrivateFieldGet(this, _BracketDepths_closers, "f").first(__classPrivateFieldGet(this, _BracketDepths_depth, "f")[start], start);
+    return this.__p_closers.first(this.__p_depth[start], start);
   }
   closesWithin(from, to) {
-    const at = lowerBound(__classPrivateFieldGet(this, _BracketDepths_all, "f"), from);
-    return at < __classPrivateFieldGet(this, _BracketDepths_all, "f").length && __classPrivateFieldGet(this, _BracketDepths_all, "f")[at] < to;
+    const at = lowerBound(this.__p_all, from);
+    return at < this.__p_all.length && this.__p_all[at] < to;
   }
 }
-_BracketDepths_depth = new WeakMap, _BracketDepths_closers = new WeakMap, _BracketDepths_all = new WeakMap;
 
 class EmphasisDelimiters {
   constructor(src, marker, width, skipped) {
-    _EmphasisDelimiters_src.set(this, undefined);
-    _EmphasisDelimiters_marker.set(this, undefined);
-    _EmphasisDelimiters_width.set(this, undefined);
-    _EmphasisDelimiters_at.set(this, []);
-    _EmphasisDelimiters_depth.set(this, []);
-    _EmphasisDelimiters_closers.set(this, new ClosersByDepth);
-    __classPrivateFieldSet(this, _EmphasisDelimiters_src, src, "f");
-    __classPrivateFieldSet(this, _EmphasisDelimiters_marker, marker, "f");
-    __classPrivateFieldSet(this, _EmphasisDelimiters_width, width, "f");
+    this.__p_at = [];
+    this.__p_depth = [];
+    this.__p_closers = new ClosersByDepth;
+    this.__p_src = src;
+    this.__p_marker = marker;
+    this.__p_width = width;
     let level = 0;
     for (let run = src.indexOf(marker);run !== -1; ) {
       const skippedTo = skipped.endAt(run);
@@ -231,10 +186,10 @@ class EmphasisDelimiters {
       while (src[end] === marker)
         end++;
       for (let at = escapedAt(src, run) ? run + width : run;at + width <= end; at += width) {
-        __classPrivateFieldGet(this, _EmphasisDelimiters_at, "f").push(at);
-        __classPrivateFieldGet(this, _EmphasisDelimiters_depth, "f").push(level);
+        this.__p_at.push(at);
+        this.__p_depth.push(level);
         if (canCloseDelimiter(src, at, marker)) {
-          __classPrivateFieldGet(this, _EmphasisDelimiters_closers, "f").add(level, at);
+          this.__p_closers.add(level, at);
           level--;
         } else if (canOpenDelimiter(src, at, width, marker)) {
           level++;
@@ -244,95 +199,84 @@ class EmphasisDelimiters {
     }
   }
   closeFor(opener, end) {
-    const src = __classPrivateFieldGet(this, _EmphasisDelimiters_src, "f");
-    const marker = __classPrivateFieldGet(this, _EmphasisDelimiters_marker, "f");
-    const width = __classPrivateFieldGet(this, _EmphasisDelimiters_width, "f");
+    const src = this.__p_src;
+    const marker = this.__p_marker;
+    const width = this.__p_width;
     const walk = opener + width;
     if (width === 2 && src[walk] === marker && src[walk + 1] === marker)
       return walk + width <= end ? walk : -1;
-    const next = lowerBound(__classPrivateFieldGet(this, _EmphasisDelimiters_at, "f"), walk);
-    if (next === __classPrivateFieldGet(this, _EmphasisDelimiters_at, "f").length)
+    const next = lowerBound(this.__p_at, walk);
+    if (next === this.__p_at.length)
       return -1;
-    const close = __classPrivateFieldGet(this, _EmphasisDelimiters_closers, "f").first(__classPrivateFieldGet(this, _EmphasisDelimiters_depth, "f")[next], __classPrivateFieldGet(this, _EmphasisDelimiters_at, "f")[next]);
+    const close = this.__p_closers.first(this.__p_depth[next], this.__p_at[next]);
     return close !== -1 && close + width <= end ? close : -1;
   }
 }
-_EmphasisDelimiters_src = new WeakMap, _EmphasisDelimiters_marker = new WeakMap, _EmphasisDelimiters_width = new WeakMap, _EmphasisDelimiters_at = new WeakMap, _EmphasisDelimiters_depth = new WeakMap, _EmphasisDelimiters_closers = new WeakMap;
 
 class CodeRuns {
   constructor(src) {
-    _CodeRuns_starts.set(this, []);
-    _CodeRuns_ends.set(this, []);
-    _CodeRuns_byWidth.set(this, new Map);
+    this.__p_starts = [];
+    this.__p_ends = [];
+    this.__p_byWidth = new Map;
     for (let at = src.indexOf("`");at !== -1; ) {
       let end = at + 1;
       while (src.charCodeAt(end) === 96)
         end++;
-      __classPrivateFieldGet(this, _CodeRuns_starts, "f").push(at);
-      __classPrivateFieldGet(this, _CodeRuns_ends, "f").push(end);
+      this.__p_starts.push(at);
+      this.__p_ends.push(end);
       const width = end - at;
-      const starts = __classPrivateFieldGet(this, _CodeRuns_byWidth, "f").get(width);
+      const starts = this.__p_byWidth.get(width);
       if (starts === undefined)
-        __classPrivateFieldGet(this, _CodeRuns_byWidth, "f").set(width, [at]);
+        this.__p_byWidth.set(width, [at]);
       else
         starts.push(at);
       at = src.indexOf("`", end);
     }
   }
   endOf(at) {
-    return __classPrivateFieldGet(this, _CodeRuns_ends, "f")[lowerBound(__classPrivateFieldGet(this, _CodeRuns_starts, "f"), at + 1) - 1];
+    return this.__p_ends[lowerBound(this.__p_starts, at + 1) - 1];
   }
   startsStringAt(at) {
-    const run = lowerBound(__classPrivateFieldGet(this, _CodeRuns_starts, "f"), at + 1) - 1;
-    return __classPrivateFieldGet(this, _CodeRuns_starts, "f")[run] === at;
+    const run = lowerBound(this.__p_starts, at + 1) - 1;
+    return this.__p_starts[run] === at;
   }
   closerAfter(from, width) {
-    const starts = __classPrivateFieldGet(this, _CodeRuns_byWidth, "f").get(width);
+    const starts = this.__p_byWidth.get(width);
     if (starts === undefined)
       return -1;
     const run = lowerBound(starts, from);
     return run < starts.length ? starts[run] : -1;
   }
 }
-_CodeRuns_starts = new WeakMap, _CodeRuns_ends = new WeakMap, _CodeRuns_byWidth = new WeakMap;
 
 class CloserIndexes {
   constructor(src) {
-    _CloserIndexes_src.set(this, undefined);
-    _CloserIndexes_square.set(this, undefined);
-    _CloserIndexes_round.set(this, undefined);
-    _CloserIndexes_emphasis.set(this, new Map);
-    _CloserIndexes_tagEnds.set(this, undefined);
-    _CloserIndexes_commentEnds.set(this, undefined);
-    _CloserIndexes_escapes.set(this, undefined);
-    _CloserIndexes_codeRuns.set(this, undefined);
-    _CloserIndexes_consumed.set(this, undefined);
-    _CloserIndexes_spaceOrAngle.set(this, undefined);
-    __classPrivateFieldSet(this, _CloserIndexes_src, src, "f");
-    __classPrivateFieldSet(this, _CloserIndexes_spaceOrAngle, new SpaceOrAngle(src), "f");
+    this.__p_emphasis = new Map;
+    this.__p_src = src;
+    this.__p_spaceOrAngle = new SpaceOrAngle(src);
   }
   get square() {
     var _a;
-    return __classPrivateFieldSet(this, _CloserIndexes_square, (_a = __classPrivateFieldGet(this, _CloserIndexes_square, "f")) !== null && _a !== undefined ? _a : new BracketDepths(__classPrivateFieldGet(this, _CloserIndexes_src, "f"), 91, 93, this.consumed), "f");
+    return (_a = this.__p_square) !== null && _a !== undefined ? _a : this.__p_square = new BracketDepths(this.__p_src, 91, 93, this.consumed);
   }
   get round() {
     var _a;
-    return __classPrivateFieldSet(this, _CloserIndexes_round, (_a = __classPrivateFieldGet(this, _CloserIndexes_round, "f")) !== null && _a !== undefined ? _a : new BracketDepths(__classPrivateFieldGet(this, _CloserIndexes_src, "f"), 40, 41), "f");
+    return (_a = this.__p_round) !== null && _a !== undefined ? _a : this.__p_round = new BracketDepths(this.__p_src, 40, 41);
   }
   emphasis(marker, width) {
     const key = marker.repeat(width);
-    let delimiters = __classPrivateFieldGet(this, _CloserIndexes_emphasis, "f").get(key);
+    let delimiters = this.__p_emphasis.get(key);
     if (!delimiters) {
-      delimiters = new EmphasisDelimiters(__classPrivateFieldGet(this, _CloserIndexes_src, "f"), marker, width, this.consumed);
-      __classPrivateFieldGet(this, _CloserIndexes_emphasis, "f").set(key, delimiters);
+      delimiters = new EmphasisDelimiters(this.__p_src, marker, width, this.consumed);
+      this.__p_emphasis.set(key, delimiters);
     }
     return delimiters;
   }
   get consumed() {
     var _a;
-    if (__classPrivateFieldGet(this, _CloserIndexes_consumed, "f"))
-      return __classPrivateFieldGet(this, _CloserIndexes_consumed, "f");
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+    if (this.__p_consumed)
+      return this.__p_consumed;
+    const src = this.__p_src;
     const spans = new Spans;
     const runs = this.codeRuns;
     const spaceOrAngle = new SpaceOrAngle(src);
@@ -384,12 +328,12 @@ class CloserIndexes {
       }
       special.lastIndex = end;
     }
-    return __classPrivateFieldSet(this, _CloserIndexes_consumed, spans, "f");
+    return this.__p_consumed = spans;
   }
   get tagEnds() {
-    if (__classPrivateFieldGet(this, _CloserIndexes_tagEnds, "f"))
-      return __classPrivateFieldGet(this, _CloserIndexes_tagEnds, "f");
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+    if (this.__p_tagEnds)
+      return this.__p_tagEnds;
+    const src = this.__p_src;
     const ends = new Int32Array(src.length + 1);
     ends[src.length] = -1;
     let nextDouble = -1;
@@ -408,23 +352,23 @@ class CloserIndexes {
         ends[at] = ends[at + 1];
       }
     }
-    return __classPrivateFieldSet(this, _CloserIndexes_tagEnds, ends, "f");
+    return this.__p_tagEnds = ends;
   }
   get commentEnds() {
-    if (__classPrivateFieldGet(this, _CloserIndexes_commentEnds, "f"))
-      return __classPrivateFieldGet(this, _CloserIndexes_commentEnds, "f");
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+    if (this.__p_commentEnds)
+      return this.__p_commentEnds;
+    const src = this.__p_src;
     const ends = [];
     for (let at = src.indexOf("-->");at !== -1; at = src.indexOf("-->", at + 1))
       ends.push(at);
-    return __classPrivateFieldSet(this, _CloserIndexes_commentEnds, ends, "f");
+    return this.__p_commentEnds = ends;
   }
   get codeRuns() {
     var _a;
-    return __classPrivateFieldSet(this, _CloserIndexes_codeRuns, (_a = __classPrivateFieldGet(this, _CloserIndexes_codeRuns, "f")) !== null && _a !== undefined ? _a : new CodeRuns(__classPrivateFieldGet(this, _CloserIndexes_src, "f")), "f");
+    return (_a = this.__p_codeRuns) !== null && _a !== undefined ? _a : this.__p_codeRuns = new CodeRuns(this.__p_src);
   }
-  autolinkEnd(at, end, spaceOrAngle = __classPrivateFieldGet(this, _CloserIndexes_spaceOrAngle, "f")) {
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+  autolinkEnd(at, end, spaceOrAngle = this.__p_spaceOrAngle) {
+    const src = this.__p_src;
     const scheme = matchEndAt(URL_AUTOLINK_SCHEME, src, at);
     if (scheme === -1) {
       const address = matchEndAt(ADDRESS_AUTOLINK, src, at);
@@ -434,7 +378,7 @@ class CloserIndexes {
     return close > scheme && close < end && src.charCodeAt(close) === 62 ? close + 1 : -1;
   }
   htmlEnd(at, end) {
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+    const src = this.__p_src;
     if (src.startsWith("<!--", at)) {
       const ends = this.commentEnds;
       const close2 = ends[lowerBound(ends, at + 4)];
@@ -448,75 +392,72 @@ class CloserIndexes {
   }
   get escapes() {
     var _a;
-    if (__classPrivateFieldGet(this, _CloserIndexes_escapes, "f"))
-      return __classPrivateFieldGet(this, _CloserIndexes_escapes, "f");
-    const src = __classPrivateFieldGet(this, _CloserIndexes_src, "f");
+    if (this.__p_escapes)
+      return this.__p_escapes;
+    const src = this.__p_src;
     const escapes = [];
     for (let at = src.indexOf("\\");at !== -1; at = src.indexOf("\\", at + 1)) {
       if (PUNCTUATION.test((_a = src[at + 1]) !== null && _a !== undefined ? _a : ""))
         escapes.push(at);
     }
-    return __classPrivateFieldSet(this, _CloserIndexes_escapes, escapes, "f");
+    return this.__p_escapes = escapes;
   }
 }
-_CloserIndexes_src = new WeakMap, _CloserIndexes_square = new WeakMap, _CloserIndexes_round = new WeakMap, _CloserIndexes_emphasis = new WeakMap, _CloserIndexes_tagEnds = new WeakMap, _CloserIndexes_commentEnds = new WeakMap, _CloserIndexes_escapes = new WeakMap, _CloserIndexes_codeRuns = new WeakMap, _CloserIndexes_consumed = new WeakMap, _CloserIndexes_spaceOrAngle = new WeakMap;
 
 class InlineClosers {
   constructor(indexes, end) {
-    _InlineClosers_instances.add(this);
-    _InlineClosers_indexes.set(this, undefined);
-    __classPrivateFieldSet(this, _InlineClosers_indexes, indexes, "f");
+    this.__p_indexes = indexes;
     this.end = end;
   }
   nested(rest, end) {
-    return new InlineClosers(__classPrivateFieldGet(this, _InlineClosers_indexes, "f"), this.end - rest.length + end);
+    return new InlineClosers(this.__p_indexes, this.end - rest.length + end);
   }
   closeSquare(rest, start) {
-    return __classPrivateFieldGet(this, _InlineClosers_instances, "m", _InlineClosers_close).call(this, __classPrivateFieldGet(this, _InlineClosers_indexes, "f").square, rest, start);
+    return this.__p_close(this.__p_indexes.square, rest, start);
   }
   closeRound(rest, start) {
-    return __classPrivateFieldGet(this, _InlineClosers_instances, "m", _InlineClosers_close).call(this, __classPrivateFieldGet(this, _InlineClosers_indexes, "f").round, rest, start);
+    return this.__p_close(this.__p_indexes.round, rest, start);
   }
   squareCloserWithin(rest, from, to) {
     const pos = this.end - rest.length;
-    return __classPrivateFieldGet(this, _InlineClosers_indexes, "f").square.closesWithin(pos + from, pos + to);
+    return this.__p_indexes.square.closesWithin(pos + from, pos + to);
   }
   escapeWithin(rest, from, to) {
     const pos = this.end - rest.length;
-    const escapes = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").escapes;
+    const escapes = this.__p_indexes.escapes;
     const at = lowerBound(escapes, pos + from);
     return at < escapes.length && escapes[at] + 1 < pos + to;
   }
   closeEmphasis(rest, marker, width) {
     const pos = this.end - rest.length;
-    const close = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").emphasis(marker, width).closeFor(pos, this.end);
+    const close = this.__p_indexes.emphasis(marker, width).closeFor(pos, this.end);
     return close === -1 ? -1 : close - pos;
   }
   codeOpenerWidth(rest, resumed = false) {
     const pos = this.end - rest.length;
-    const runs = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").codeRuns;
+    const runs = this.__p_indexes.codeRuns;
     if (!resumed && !runs.startsStringAt(pos))
       return 0;
     return Math.min(runs.endOf(pos), this.end) - pos;
   }
   closeCode(rest, width) {
     const pos = this.end - rest.length;
-    const close = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").codeRuns.closerAfter(pos + width, width);
+    const close = this.__p_indexes.codeRuns.closerAfter(pos + width, width);
     return close === -1 || close + width > this.end ? -1 : close - pos;
   }
   autolinkLength(rest) {
     const pos = this.end - rest.length;
-    const end = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").autolinkEnd(pos, this.end);
+    const end = this.__p_indexes.autolinkEnd(pos, this.end);
     return end === -1 ? -1 : end - pos;
   }
   htmlLength(rest) {
     const pos = this.end - rest.length;
-    const end = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").htmlEnd(pos, this.end);
+    const end = this.__p_indexes.htmlEnd(pos, this.end);
     return end === -1 ? -1 : end - pos;
   }
   findDelimiter(rest, delimiter, from) {
     const pos = this.end - rest.length;
-    const consumed = __classPrivateFieldGet(this, _InlineClosers_indexes, "f").consumed;
+    const consumed = this.__p_indexes.consumed;
     let at = rest.indexOf(delimiter, from);
     while (at !== -1) {
       const skippedTo = consumed.endAt(pos + at);
@@ -529,58 +470,14 @@ class InlineClosers {
     }
     return -1;
   }
+  __p_close(depths, rest, start) {
+    const pos = this.end - rest.length;
+    const close = depths.closeAfter(pos + start);
+    return close === -1 || close >= this.end ? -1 : close - pos;
+  }
 }
-_InlineClosers_indexes = new WeakMap, _InlineClosers_instances = new WeakSet, _InlineClosers_close = function _InlineClosers_close2(depths, rest, start) {
-  const pos = this.end - rest.length;
-  const close = depths.closeAfter(pos + start);
-  return close === -1 || close >= this.end ? -1 : close - pos;
-};
 
-// ../../../../../../../../../tmp/marked-qt-ctmHzO/out/marked/inline-text.js
-var __classPrivateFieldSet2 = function(receiver, state, value, kind, f) {
-  if (kind === "m")
-    throw new TypeError("Private method is not writable");
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a setter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot write private member to an object whose class did not declare it");
-  return kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value), value;
-};
-var __classPrivateFieldGet2 = function(receiver, state, kind, f) {
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a getter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot read private member from an object whose class did not declare it");
-  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
-var _RootTextStops_instances;
-var _RootTextStops_src;
-var _RootTextStops_tokenChar;
-var _RootTextStops_scheme;
-var _RootTextStops_schemeEnd;
-var _RootTextStops_mail;
-var _RootTextStops_mailAt;
-var _RootTextStops_hardBreak;
-var _RootTextStops_hardBreakAt;
-var _RootTextStops_extensionStarts;
-var _RootTextStops_seekMail;
-var _RootTextStops_seekHardBreak;
-var _TextStops_instances;
-var _TextStops_src;
-var _TextStops_lexer;
-var _TextStops_root;
-var _TextStops_start;
-var _TextStops_end;
-var _TextStops_isRoot;
-var _TextStops_domainAt;
-var _TextStops_dottedDomain;
-var _TextStops_extensionStarts;
-var _TextStops_startFrom;
-var _TextRun_src;
-var _TextRun_token;
-var _TextRun_start;
-var _TextRun_end;
-var _TextRun_value;
+// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/inline-text.js
 var TOKEN_START_CHAR = /[\\`<[!*_~\n]/g;
 var BARE_URL_SCHEME = /https?:\/\/|ftp:\/\/|www\./gi;
 var DOTTED_DOMAIN = /[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/iy;
@@ -598,199 +495,186 @@ function askStartFrom(extension, startFrom, lexer, src, from) {
 
 class RootTextStops {
   constructor(src) {
-    _RootTextStops_instances.add(this);
-    _RootTextStops_src.set(this, undefined);
-    _RootTextStops_tokenChar.set(this, UNSEARCHED);
-    _RootTextStops_scheme.set(this, UNSEARCHED);
-    _RootTextStops_schemeEnd.set(this, UNSEARCHED);
-    _RootTextStops_mail.set(this, UNSEARCHED);
-    _RootTextStops_mailAt.set(this, UNSEARCHED);
-    _RootTextStops_hardBreak.set(this, UNSEARCHED);
-    _RootTextStops_hardBreakAt.set(this, UNSEARCHED);
-    _RootTextStops_extensionStarts.set(this, undefined);
-    __classPrivateFieldSet2(this, _RootTextStops_src, src, "f");
+    this.__p_tokenChar = UNSEARCHED;
+    this.__p_scheme = UNSEARCHED;
+    this.__p_schemeEnd = UNSEARCHED;
+    this.__p_mail = UNSEARCHED;
+    this.__p_mailAt = UNSEARCHED;
+    this.__p_hardBreak = UNSEARCHED;
+    this.__p_hardBreakAt = UNSEARCHED;
+    this.__p_src = src;
   }
   tokenCharFrom(from) {
-    if (__classPrivateFieldGet2(this, _RootTextStops_tokenChar, "f") < from) {
+    if (this.__p_tokenChar < from) {
       TOKEN_START_CHAR.lastIndex = from;
-      __classPrivateFieldSet2(this, _RootTextStops_tokenChar, TOKEN_START_CHAR.test(__classPrivateFieldGet2(this, _RootTextStops_src, "f")) ? TOKEN_START_CHAR.lastIndex - 1 : Infinity, "f");
+      this.__p_tokenChar = TOKEN_START_CHAR.test(this.__p_src) ? TOKEN_START_CHAR.lastIndex - 1 : Infinity;
     }
-    return __classPrivateFieldGet2(this, _RootTextStops_tokenChar, "f");
+    return this.__p_tokenChar;
   }
   schemeFrom(from, end) {
-    if (__classPrivateFieldGet2(this, _RootTextStops_scheme, "f") < from) {
+    if (this.__p_scheme < from) {
       BARE_URL_SCHEME.lastIndex = from;
-      const match = BARE_URL_SCHEME.exec(__classPrivateFieldGet2(this, _RootTextStops_src, "f"));
-      __classPrivateFieldSet2(this, _RootTextStops_scheme, match ? match.index : Infinity, "f");
-      __classPrivateFieldSet2(this, _RootTextStops_schemeEnd, match ? BARE_URL_SCHEME.lastIndex : Infinity, "f");
+      const match = BARE_URL_SCHEME.exec(this.__p_src);
+      this.__p_scheme = match ? match.index : Infinity;
+      this.__p_schemeEnd = match ? BARE_URL_SCHEME.lastIndex : Infinity;
     }
-    return __classPrivateFieldGet2(this, _RootTextStops_schemeEnd, "f") <= end ? __classPrivateFieldGet2(this, _RootTextStops_scheme, "f") : Infinity;
+    return this.__p_schemeEnd <= end ? this.__p_scheme : Infinity;
   }
   get mailAt() {
-    return __classPrivateFieldGet2(this, _RootTextStops_mailAt, "f");
+    return this.__p_mailAt;
   }
   mailFrom(from, end) {
-    if (__classPrivateFieldGet2(this, _RootTextStops_mail, "f") < from)
-      __classPrivateFieldSet2(this, _RootTextStops_mail, from < __classPrivateFieldGet2(this, _RootTextStops_mailAt, "f") ? from : __classPrivateFieldGet2(this, _RootTextStops_instances, "m", _RootTextStops_seekMail).call(this, from), "f");
-    return __classPrivateFieldGet2(this, _RootTextStops_mailAt, "f") < end ? __classPrivateFieldGet2(this, _RootTextStops_mail, "f") : Infinity;
+    if (this.__p_mail < from)
+      this.__p_mail = from < this.__p_mailAt ? from : this.__p_seekMail(from);
+    return this.__p_mailAt < end ? this.__p_mail : Infinity;
   }
   hardBreakFrom(from, end) {
-    if (__classPrivateFieldGet2(this, _RootTextStops_hardBreak, "f") < from)
-      __classPrivateFieldSet2(this, _RootTextStops_hardBreak, __classPrivateFieldGet2(this, _RootTextStops_instances, "m", _RootTextStops_seekHardBreak).call(this, from), "f");
-    return __classPrivateFieldGet2(this, _RootTextStops_hardBreakAt, "f") < end ? __classPrivateFieldGet2(this, _RootTextStops_hardBreak, "f") : Infinity;
+    if (this.__p_hardBreak < from)
+      this.__p_hardBreak = this.__p_seekHardBreak(from);
+    return this.__p_hardBreakAt < end ? this.__p_hardBreak : Infinity;
   }
   startFrom(extension, startFrom, lexer, from) {
     var _a, _b;
-    const starts = __classPrivateFieldSet2(this, _RootTextStops_extensionStarts, (_a = __classPrivateFieldGet2(this, _RootTextStops_extensionStarts, "f")) !== null && _a !== undefined ? _a : new Map, "f");
+    const starts = (_a = this.__p_extensionStarts) !== null && _a !== undefined ? _a : this.__p_extensionStarts = new Map;
     const cached = (_b = starts.get(extension)) !== null && _b !== undefined ? _b : UNSEARCHED;
     if (cached >= from)
       return cached;
-    const start = askStartFrom(extension, startFrom, lexer, __classPrivateFieldGet2(this, _RootTextStops_src, "f"), from);
+    const start = askStartFrom(extension, startFrom, lexer, this.__p_src, from);
     starts.set(extension, start);
     return start;
   }
-}
-_RootTextStops_src = new WeakMap, _RootTextStops_tokenChar = new WeakMap, _RootTextStops_scheme = new WeakMap, _RootTextStops_schemeEnd = new WeakMap, _RootTextStops_mail = new WeakMap, _RootTextStops_mailAt = new WeakMap, _RootTextStops_hardBreak = new WeakMap, _RootTextStops_hardBreakAt = new WeakMap, _RootTextStops_extensionStarts = new WeakMap, _RootTextStops_instances = new WeakSet, _RootTextStops_seekMail = function _RootTextStops_seekMail2(from) {
-  const src = __classPrivateFieldGet2(this, _RootTextStops_src, "f");
-  for (let at = src.indexOf("@", from + 1);at !== -1; at = src.indexOf("@", at + 1)) {
-    let start = at;
-    while (start > from && isMailLocalChar(src.charCodeAt(start - 1)))
-      start--;
-    if (start < at) {
-      __classPrivateFieldSet2(this, _RootTextStops_mailAt, at, "f");
-      return start;
+  __p_seekMail(from) {
+    const src = this.__p_src;
+    for (let at = src.indexOf("@", from + 1);at !== -1; at = src.indexOf("@", at + 1)) {
+      let start = at;
+      while (start > from && isMailLocalChar(src.charCodeAt(start - 1)))
+        start--;
+      if (start < at) {
+        this.__p_mailAt = at;
+        return start;
+      }
     }
+    return Infinity;
   }
-  return Infinity;
-}, _RootTextStops_seekHardBreak = function _RootTextStops_seekHardBreak2(from) {
-  const src = __classPrivateFieldGet2(this, _RootTextStops_src, "f");
-  for (let end = src.indexOf(`
+  __p_seekHardBreak(from) {
+    const src = this.__p_src;
+    for (let end = src.indexOf(`
 `, from + 1);end !== -1; end = src.indexOf(`
 `, end + 1)) {
-    let start = end;
-    while (start > from && src.charCodeAt(start - 1) === 32)
-      start--;
-    if (end - start < 2) {
-      if (src.charCodeAt(end - 1) !== 92)
-        continue;
-      start = end - 1;
+      let start = end;
+      while (start > from && src.charCodeAt(start - 1) === 32)
+        start--;
+      if (end - start < 2) {
+        if (src.charCodeAt(end - 1) !== 92)
+          continue;
+        start = end - 1;
+      }
+      this.__p_hardBreakAt = end;
+      return start;
     }
-    __classPrivateFieldSet2(this, _RootTextStops_hardBreakAt, end, "f");
-    return start;
+    return Infinity;
   }
-  return Infinity;
-};
+}
 
 class TextStops {
   constructor(src, lexer, root, end = src.length) {
-    _TextStops_instances.add(this);
-    _TextStops_src.set(this, undefined);
-    _TextStops_lexer.set(this, undefined);
-    _TextStops_root.set(this, undefined);
-    _TextStops_start.set(this, undefined);
-    _TextStops_end.set(this, undefined);
-    _TextStops_isRoot.set(this, undefined);
-    _TextStops_domainAt.set(this, UNSEARCHED);
-    _TextStops_dottedDomain.set(this, false);
-    _TextStops_extensionStarts.set(this, undefined);
-    __classPrivateFieldSet2(this, _TextStops_src, src, "f");
-    __classPrivateFieldSet2(this, _TextStops_lexer, lexer, "f");
-    __classPrivateFieldSet2(this, _TextStops_root, root !== null && root !== undefined ? root : new RootTextStops(src), "f");
-    __classPrivateFieldSet2(this, _TextStops_start, end - src.length, "f");
-    __classPrivateFieldSet2(this, _TextStops_end, end, "f");
-    __classPrivateFieldSet2(this, _TextStops_isRoot, root === undefined, "f");
+    this.__p_domainAt = UNSEARCHED;
+    this.__p_dottedDomain = false;
+    this.__p_src = src;
+    this.__p_lexer = lexer;
+    this.__p_root = root !== null && root !== undefined ? root : new RootTextStops(src);
+    this.__p_start = end - src.length;
+    this.__p_end = end;
+    this.__p_isRoot = root === undefined;
   }
   nested(src, end) {
-    return new TextStops(src, __classPrivateFieldGet2(this, _TextStops_lexer, "f"), __classPrivateFieldGet2(this, _TextStops_root, "f"), end);
+    return new TextStops(src, this.__p_lexer, this.__p_root, end);
   }
   bareUrlCanStart(pos) {
-    const root = __classPrivateFieldGet2(this, _TextStops_root, "f");
-    const at = __classPrivateFieldGet2(this, _TextStops_start, "f") + pos;
-    if (root.schemeFrom(at, __classPrivateFieldGet2(this, _TextStops_end, "f")) === at)
+    const root = this.__p_root;
+    const at = this.__p_start + pos;
+    if (root.schemeFrom(at, this.__p_end) === at)
       return true;
-    if (root.mailFrom(at, __classPrivateFieldGet2(this, _TextStops_end, "f")) !== at)
+    if (root.mailFrom(at, this.__p_end) !== at)
       return false;
-    const mailAt = root.mailAt - __classPrivateFieldGet2(this, _TextStops_start, "f");
-    if (__classPrivateFieldGet2(this, _TextStops_domainAt, "f") !== mailAt) {
-      __classPrivateFieldSet2(this, _TextStops_domainAt, mailAt, "f");
+    const mailAt = root.mailAt - this.__p_start;
+    if (this.__p_domainAt !== mailAt) {
+      this.__p_domainAt = mailAt;
       DOTTED_DOMAIN.lastIndex = mailAt + 1;
-      __classPrivateFieldSet2(this, _TextStops_dottedDomain, DOTTED_DOMAIN.test(__classPrivateFieldGet2(this, _TextStops_src, "f")), "f");
+      this.__p_dottedDomain = DOTTED_DOMAIN.test(this.__p_src);
     }
-    return __classPrivateFieldGet2(this, _TextStops_dottedDomain, "f");
+    return this.__p_dottedDomain;
   }
   textLength(rest) {
     var _a;
-    const root = __classPrivateFieldGet2(this, _TextStops_root, "f");
-    const end = __classPrivateFieldGet2(this, _TextStops_end, "f");
-    const pos = __classPrivateFieldGet2(this, _TextStops_src, "f").length - rest.length;
-    const at = __classPrivateFieldGet2(this, _TextStops_start, "f") + pos;
+    const root = this.__p_root;
+    const end = this.__p_end;
+    const pos = this.__p_src.length - rest.length;
+    const at = this.__p_start + pos;
     const from = at + 1;
     let next = Math.min(end, root.tokenCharFrom(from), root.schemeFrom(from, end), root.mailFrom(from, end), root.hardBreakFrom(from, end)) - at;
-    const lexer = __classPrivateFieldGet2(this, _TextStops_lexer, "f");
+    const lexer = this.__p_lexer;
     const extensions = lexer.extensions.inline;
     if (extensions.length !== 0) {
       for (const extension of extensions) {
-        const hint = extension.startFrom ? __classPrivateFieldGet2(this, _TextStops_instances, "m", _TextStops_startFrom).call(this, extension, extension.startFrom, pos) - pos : (_a = extension.start) === null || _a === undefined ? undefined : _a.call({ lexer }, rest);
+        const hint = extension.startFrom ? this.__p_startFrom(extension, extension.startFrom, pos) - pos : (_a = extension.start) === null || _a === undefined ? undefined : _a.call({ lexer }, rest);
         if (typeof hint === "number" && hint > 0 && hint < next)
           next = hint;
       }
     }
     return Math.trunc(next);
   }
+  __p_startFrom(extension, startFrom, pos) {
+    var _a, _b;
+    const root = this.__p_root;
+    const lexer = this.__p_lexer;
+    if (this.__p_isRoot)
+      return root.startFrom(extension, startFrom, lexer, pos);
+    const starts = (_a = this.__p_extensionStarts) !== null && _a !== undefined ? _a : this.__p_extensionStarts = new Map;
+    const cached = (_b = starts.get(extension)) !== null && _b !== undefined ? _b : UNSEARCHED;
+    if (cached >= pos)
+      return cached;
+    const candidate = root.startFrom(extension, startFrom, lexer, this.__p_start + pos) - this.__p_start;
+    const start = candidate < this.__p_src.length ? askStartFrom(extension, startFrom, lexer, this.__p_src, candidate) : Infinity;
+    starts.set(extension, start);
+    return start;
+  }
 }
-_TextStops_src = new WeakMap, _TextStops_lexer = new WeakMap, _TextStops_root = new WeakMap, _TextStops_start = new WeakMap, _TextStops_end = new WeakMap, _TextStops_isRoot = new WeakMap, _TextStops_domainAt = new WeakMap, _TextStops_dottedDomain = new WeakMap, _TextStops_extensionStarts = new WeakMap, _TextStops_instances = new WeakSet, _TextStops_startFrom = function _TextStops_startFrom2(extension, startFrom, pos) {
-  var _a, _b;
-  const root = __classPrivateFieldGet2(this, _TextStops_root, "f");
-  const lexer = __classPrivateFieldGet2(this, _TextStops_lexer, "f");
-  if (__classPrivateFieldGet2(this, _TextStops_isRoot, "f"))
-    return root.startFrom(extension, startFrom, lexer, pos);
-  const starts = __classPrivateFieldSet2(this, _TextStops_extensionStarts, (_a = __classPrivateFieldGet2(this, _TextStops_extensionStarts, "f")) !== null && _a !== undefined ? _a : new Map, "f");
-  const cached = (_b = starts.get(extension)) !== null && _b !== undefined ? _b : UNSEARCHED;
-  if (cached >= pos)
-    return cached;
-  const candidate = root.startFrom(extension, startFrom, lexer, __classPrivateFieldGet2(this, _TextStops_start, "f") + pos) - __classPrivateFieldGet2(this, _TextStops_start, "f");
-  const start = candidate < __classPrivateFieldGet2(this, _TextStops_src, "f").length ? askStartFrom(extension, startFrom, lexer, __classPrivateFieldGet2(this, _TextStops_src, "f"), candidate) : Infinity;
-  starts.set(extension, start);
-  return start;
-};
 
 class TextRun {
   constructor(src) {
-    _TextRun_src.set(this, undefined);
-    _TextRun_token.set(this, undefined);
-    _TextRun_start.set(this, 0);
-    _TextRun_end.set(this, 0);
-    _TextRun_value.set(this, "");
-    __classPrivateFieldSet2(this, _TextRun_src, src, "f");
+    this.__p_start = 0;
+    this.__p_end = 0;
+    this.__p_value = "";
+    this.__p_src = src;
   }
   append(tokens, start, end) {
     if (end <= start)
       return;
     const previous = tokens.at(-1);
     if ((previous === null || previous === undefined ? undefined : previous.type) === "text" && previous.tokens === undefined && previous.escaped === false) {
-      if (previous === __classPrivateFieldGet2(this, _TextRun_token, "f") && start === __classPrivateFieldGet2(this, _TextRun_end, "f") && previous.raw === __classPrivateFieldGet2(this, _TextRun_value, "f") && previous.text === __classPrivateFieldGet2(this, _TextRun_value, "f")) {
-        __classPrivateFieldSet2(this, _TextRun_end, end, "f");
-        __classPrivateFieldSet2(this, _TextRun_value, __classPrivateFieldGet2(this, _TextRun_src, "f").slice(__classPrivateFieldGet2(this, _TextRun_start, "f"), end), "f");
-        previous.raw = __classPrivateFieldGet2(this, _TextRun_value, "f");
-        previous.text = __classPrivateFieldGet2(this, _TextRun_value, "f");
+      if (previous === this.__p_token && start === this.__p_end && previous.raw === this.__p_value && previous.text === this.__p_value) {
+        this.__p_end = end;
+        this.__p_value = this.__p_src.slice(this.__p_start, end);
+        previous.raw = this.__p_value;
+        previous.text = this.__p_value;
         return;
       }
-      const raw2 = __classPrivateFieldGet2(this, _TextRun_src, "f").slice(start, end);
+      const raw2 = this.__p_src.slice(start, end);
       previous.raw += raw2;
       previous.text += raw2;
       return;
     }
-    const raw = __classPrivateFieldGet2(this, _TextRun_src, "f").slice(start, end);
-    __classPrivateFieldSet2(this, _TextRun_token, { type: "text", raw, text: raw, escaped: false }, "f");
-    __classPrivateFieldSet2(this, _TextRun_start, start, "f");
-    __classPrivateFieldSet2(this, _TextRun_end, end, "f");
-    __classPrivateFieldSet2(this, _TextRun_value, raw, "f");
-    tokens.push(__classPrivateFieldGet2(this, _TextRun_token, "f"));
+    const raw = this.__p_src.slice(start, end);
+    this.__p_token = { type: "text", raw, text: raw, escaped: false };
+    this.__p_start = start;
+    this.__p_end = end;
+    this.__p_value = raw;
+    tokens.push(this.__p_token);
   }
 }
-_TextRun_src = new WeakMap, _TextRun_token = new WeakMap, _TextRun_start = new WeakMap, _TextRun_end = new WeakMap, _TextRun_value = new WeakMap;
 
-// ../../../../../../../../../tmp/marked-qt-ctmHzO/out/marked/core.js
+// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/core.js
 function isKnownToken(token) {
   switch (token.type) {
     case "blockquote":
@@ -2112,36 +1996,7 @@ class Marked {
 var shared = new Marked;
 var lexer = Lexer.lex;
 var parser = Parser.parse;
-// ../../../../../../../../../tmp/marked-qt-ctmHzO/out/math-delimiters.js
-var __classPrivateFieldSet3 = function(receiver, state, value, kind, f) {
-  if (kind === "m")
-    throw new TypeError("Private method is not writable");
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a setter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot write private member to an object whose class did not declare it");
-  return kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value), value;
-};
-var __classPrivateFieldGet3 = function(receiver, state, kind, f) {
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a getter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot read private member from an object whose class did not declare it");
-  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
-var _MathSpans_instances;
-var _MathSpans_source;
-var _MathSpans_dollarOpen;
-var _MathSpans_dollarStop;
-var _MathSpans_dollarClose;
-var _MathSpans_dollarSolid;
-var _MathSpans_searchedFrom;
-var _MathSpans_closer;
-var _MathSpans_dollarCloser;
-var _MathSpans_closerFrom;
-var _MathBlockScan_source;
-var _MathBlockScan_unclosedDollarFrom;
-var _MathBlockScan_unclosedBracketFrom;
+// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/math-delimiters.js
 var MATH_BLOCK_DOLLAR = / {0,3}\$\$[ \t]*\r?\n([\s\S]+?)\r?\n {0,3}\$\$[ \t]*(?:\r?\n|$)/y;
 var MATH_BLOCK_BRACKET = / {0,3}\\\[[ \t]*\r?\n([\s\S]+?)\r?\n {0,3}\\\][ \t]*(?:\r?\n|$)/y;
 function mathStartIndex(source, from = 0) {
@@ -2166,60 +2021,59 @@ function mathOpenerAt(source, at) {
 }
 class MathSpans {
   constructor(source) {
-    _MathSpans_instances.add(this);
-    _MathSpans_source.set(this, undefined);
-    _MathSpans_dollarOpen.set(this, -1);
-    _MathSpans_dollarStop.set(this, -1);
-    _MathSpans_dollarClose.set(this, -1);
-    _MathSpans_dollarSolid.set(this, -1);
-    _MathSpans_searchedFrom.set(this, {
+    this.__p_dollarOpen = -1;
+    this.__p_dollarStop = -1;
+    this.__p_dollarClose = -1;
+    this.__p_dollarSolid = -1;
+    this.__p_searchedFrom = {
       $$: Infinity,
       "\\(": Infinity,
       "\\[": Infinity
-    });
-    _MathSpans_closer.set(this, { $$: -1, "\\(": -1, "\\[": -1 });
-    __classPrivateFieldSet3(this, _MathSpans_source, source, "f");
+    };
+    this.__p_closer = { $$: -1, "\\(": -1, "\\[": -1 };
+    this.__p_source = source;
   }
-  spanAt(at, end = __classPrivateFieldGet3(this, _MathSpans_source, "f").length) {
-    const source = __classPrivateFieldGet3(this, _MathSpans_source, "f");
+  spanAt(at, end = this.__p_source.length) {
+    const source = this.__p_source;
     const opener = mathOpenerAt(source, at);
     if (opener === undefined)
       return;
     const bodyStart = at + opener.length;
-    const close = opener === "$" ? __classPrivateFieldGet3(this, _MathSpans_instances, "m", _MathSpans_dollarCloser).call(this, at) : __classPrivateFieldGet3(this, _MathSpans_instances, "m", _MathSpans_closerFrom).call(this, opener, bodyStart);
+    const close = opener === "$" ? this.__p_dollarCloser(at) : this.__p_closerFrom(opener, bodyStart);
     if (close === -1 || close + opener.length > end)
       return;
     return spanOf(source, opener, bodyStart, close);
   }
+  __p_dollarCloser(open) {
+    const source = this.__p_source;
+    if (this.__p_dollarOpen < open && open < this.__p_dollarStop) {
+      if (this.__p_dollarClose === -1 || !dollarOpens(source, open))
+        return -1;
+      return this.__p_dollarSolid > open ? this.__p_dollarClose : -1;
+    }
+    const { close, stop } = scanDollar(source, open);
+    this.__p_dollarOpen = open;
+    this.__p_dollarStop = stop;
+    this.__p_dollarClose = close;
+    if (close !== -1) {
+      let solid = close - 1;
+      while (WHITESPACE.test(source[solid]))
+        solid--;
+      this.__p_dollarSolid = solid;
+    }
+    return close;
+  }
+  __p_closerFrom(opener, bodyStart) {
+    const found = this.__p_closer[opener];
+    if (this.__p_searchedFrom[opener] <= bodyStart && (found === -1 || bodyStart <= found))
+      return found;
+    const close = closerIndex(this.__p_source, opener, bodyStart);
+    this.__p_searchedFrom[opener] = bodyStart;
+    this.__p_closer[opener] = close;
+    return close;
+  }
 }
-_MathSpans_source = new WeakMap, _MathSpans_dollarOpen = new WeakMap, _MathSpans_dollarStop = new WeakMap, _MathSpans_dollarClose = new WeakMap, _MathSpans_dollarSolid = new WeakMap, _MathSpans_searchedFrom = new WeakMap, _MathSpans_closer = new WeakMap, _MathSpans_instances = new WeakSet, _MathSpans_dollarCloser = function _MathSpans_dollarCloser2(open) {
-  const source = __classPrivateFieldGet3(this, _MathSpans_source, "f");
-  if (__classPrivateFieldGet3(this, _MathSpans_dollarOpen, "f") < open && open < __classPrivateFieldGet3(this, _MathSpans_dollarStop, "f")) {
-    if (__classPrivateFieldGet3(this, _MathSpans_dollarClose, "f") === -1 || !dollarOpens(source, open))
-      return -1;
-    return __classPrivateFieldGet3(this, _MathSpans_dollarSolid, "f") > open ? __classPrivateFieldGet3(this, _MathSpans_dollarClose, "f") : -1;
-  }
-  const { close, stop } = scanDollar(source, open);
-  __classPrivateFieldSet3(this, _MathSpans_dollarOpen, open, "f");
-  __classPrivateFieldSet3(this, _MathSpans_dollarStop, stop, "f");
-  __classPrivateFieldSet3(this, _MathSpans_dollarClose, close, "f");
-  if (close !== -1) {
-    let solid = close - 1;
-    while (WHITESPACE.test(source[solid]))
-      solid--;
-    __classPrivateFieldSet3(this, _MathSpans_dollarSolid, solid, "f");
-  }
-  return close;
-}, _MathSpans_closerFrom = function _MathSpans_closerFrom2(opener, bodyStart) {
-  const found = __classPrivateFieldGet3(this, _MathSpans_closer, "f")[opener];
-  if (__classPrivateFieldGet3(this, _MathSpans_searchedFrom, "f")[opener] <= bodyStart && (found === -1 || bodyStart <= found))
-    return found;
-  const close = closerIndex(__classPrivateFieldGet3(this, _MathSpans_source, "f"), opener, bodyStart);
-  __classPrivateFieldGet3(this, _MathSpans_searchedFrom, "f")[opener] = bodyStart;
-  __classPrivateFieldGet3(this, _MathSpans_closer, "f")[opener] = close;
-  return close;
-};
-var spansByContext = new WeakMap;
+var spansByContext = new KeyedCache;
 function mathSpanInContext(context, src) {
   var _a, _b;
   const source = (_a = context.source) !== null && _a !== undefined ? _a : src;
@@ -2252,33 +2106,31 @@ var MATH_BLOCK_OPENER_LINE_RE = / {0,3}(\$\$|\\\[)[ \t]*(\r?\n|$)/y;
 
 class MathBlockScan {
   constructor(source) {
-    _MathBlockScan_source.set(this, undefined);
-    _MathBlockScan_unclosedDollarFrom.set(this, Number.POSITIVE_INFINITY);
-    _MathBlockScan_unclosedBracketFrom.set(this, Number.POSITIVE_INFINITY);
-    __classPrivateFieldSet3(this, _MathBlockScan_source, source, "f");
+    this.__p_unclosedDollarFrom = Number.POSITIVE_INFINITY;
+    this.__p_unclosedBracketFrom = Number.POSITIVE_INFINITY;
+    this.__p_source = source;
   }
   at(from) {
     MATH_BLOCK_OPENER_LINE_RE.lastIndex = from;
-    const line = MATH_BLOCK_OPENER_LINE_RE.exec(__classPrivateFieldGet3(this, _MathBlockScan_source, "f"));
+    const line = MATH_BLOCK_OPENER_LINE_RE.exec(this.__p_source);
     if (line === null || line[2] === "")
       return;
     const dollar = line[1] === "$$";
-    if (from >= (dollar ? __classPrivateFieldGet3(this, _MathBlockScan_unclosedDollarFrom, "f") : __classPrivateFieldGet3(this, _MathBlockScan_unclosedBracketFrom, "f")))
+    if (from >= (dollar ? this.__p_unclosedDollarFrom : this.__p_unclosedBracketFrom))
       return;
     const grammar = dollar ? MATH_BLOCK_DOLLAR : MATH_BLOCK_BRACKET;
     grammar.lastIndex = from;
-    const match = grammar.exec(__classPrivateFieldGet3(this, _MathBlockScan_source, "f"));
+    const match = grammar.exec(this.__p_source);
     if (match === null) {
       if (dollar)
-        __classPrivateFieldSet3(this, _MathBlockScan_unclosedDollarFrom, from, "f");
+        this.__p_unclosedDollarFrom = from;
       else
-        __classPrivateFieldSet3(this, _MathBlockScan_unclosedBracketFrom, from, "f");
+        this.__p_unclosedBracketFrom = from;
     }
     return blockOf(match);
   }
 }
-_MathBlockScan_source = new WeakMap, _MathBlockScan_unclosedDollarFrom = new WeakMap, _MathBlockScan_unclosedBracketFrom = new WeakMap;
-var blockScansByContext = new WeakMap;
+var blockScansByContext = new KeyedCache;
 function mathBlockInContext(context, src) {
   var _a;
   const source = context.source;

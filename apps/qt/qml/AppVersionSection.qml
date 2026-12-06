@@ -13,7 +13,7 @@ ColumnLayout {
     property string serverVersion: ""
     property var checked: null
     property bool looking: false
-    property string confirming: ""
+    property bool busy: false
 
     readonly property PortCalls calls: PortCalls {}
     readonly property var followed: Update.parsed(session.serverUpdates)
@@ -46,10 +46,10 @@ ColumnLayout {
         read(false)
     }
 
-    spacing: 6
+    spacing: 0
 
     Label {
-        Layout.topMargin: 16
+        Layout.topMargin: 24
         text: "omp-app"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -57,24 +57,26 @@ ColumnLayout {
         Accessible.role: Accessible.Heading
     }
     Label {
+        Layout.topMargin: 8
         Layout.fillWidth: true
         text: section.serverVersion === "" ? " " : "This server runs " + section.versionWords(section.serverVersion) + "."
-        color: Theme.t1
+        color: Theme.t2
         font.pixelSize: Theme.body
     }
     Label {
         visible: session.appVersion !== ""
+        Layout.topMargin: 4
         Layout.fillWidth: true
         text: "This desktop app is " + section.versionWords(session.appVersion) + "."
         color: Theme.t2
         font.pixelSize: Theme.body
     }
-
     // A newer release for the server.
     RowLayout {
-        visible: section.phase.kind === "offer"
+        visible: section.updates !== null
         Layout.fillWidth: true
-        spacing: 12
+        Layout.topMargin: 8
+        spacing: 16
         Label {
             Layout.fillWidth: true
             text: section.phase.kind !== "offer" ? ""
@@ -84,9 +86,11 @@ ColumnLayout {
             font.pixelSize: Theme.body
             wrapMode: Text.Wrap
         }
-        SettingRow.Plain {
-            visible: section.updates !== null && section.updates.install.possible
-            filled: true
+        AppButton {
+            visible: section.phase.kind === "offer" && section.updates.install.possible
+            size: "sm"
+            variant: "outline"
+            enabled: !section.jobOn && section.confirming === ""
             text: "Update server"
             onClicked: section.confirming = section.phase.version
         }
@@ -111,12 +115,13 @@ ColumnLayout {
     }
     // The newest already.
     Label {
-        visible: section.updates !== null && section.phase.kind === "none" && !section.jobOn
+        visible: section.updates !== null && section.phase.kind === "none" && !section.jobOn && (section.updates.latest !== null || section.updates.checkProblem !== undefined)
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: section.updates === null ? ""
               : section.updates.checkProblem ? section.updates.checkProblem
               : "This is the newest release" + (section.updates.checkedAt ? ", as of " + section.timeOf(section.updates.checkedAt) : "") + "."
-        color: section.updates !== null && section.updates.checkProblem ? Theme.bad : Theme.t2
+        color: section.updates !== null && section.updates.checkProblem ? Theme.bad : Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
     }
@@ -161,65 +166,81 @@ ColumnLayout {
     Rectangle {
         visible: section.confirming !== ""
         Layout.fillWidth: true
-        implicitHeight: confirmColumn.implicitHeight + 20
-        radius: Theme.radius(8)
+        Layout.topMargin: 8
+        implicitHeight: confirmColumn.implicitHeight + 24
+        radius: Theme.radius(6)
         color: Theme.l1
         border.color: Theme.l2
         Accessible.role: Accessible.Dialog
         Accessible.name: "Install omp-app"
         ColumnLayout {
             id: confirmColumn
-            x: 10
-            y: 10
-            width: parent.width - 20
-            spacing: 6
+            x: 12
+            y: 12
+            width: parent.width - 24
+            spacing: 8
             Label { text: "Install omp-app " + section.confirming + " on the server now?"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
             Label {
                 Layout.fillWidth: true
                 text: "The server restarts with it: every chat reconnects, and opening a chat is slow for about a minute."
-                color: Theme.t2
+                color: Theme.t3
                 font.pixelSize: Theme.small
                 wrapMode: Text.Wrap
             }
             RowLayout {
                 spacing: 8
-                SettingRow.Plain {
-                    filled: true
+                AppButton {
+                    size: "sm"
+                    variant: "default"
+                    enabled: !section.busy
                     text: "Install omp-app " + section.confirming
                     onClicked: {
                         session.updateServer(section.confirming)
                         section.confirming = ""
                     }
                 }
-                SettingRow.Plain { text: "Cancel"; onClicked: section.confirming = "" }
+                AppButton { size: "sm"; variant: "ghost"; enabled: !section.busy; text: "Cancel"; onClicked: section.confirming = "" }
             }
         }
     }
     // This desktop app's own update.
-    RowLayout {
+    ColumnLayout {
         visible: session.appUpdate !== ""
         Layout.fillWidth: true
-        spacing: 12
-        Label {
+        Layout.topMargin: 8
+        spacing: 4
+        RowLayout {
             Layout.fillWidth: true
-            text: session.appUpdateProgress !== ""
-                  ? "Downloading omp-app " + session.appUpdate + "; Ubuntu asks your password to install it, then the app restarts."
-                  : "This desktop app can update to omp-app " + session.appUpdate + "."
-            color: Theme.t1
-            font.pixelSize: Theme.body
-            wrapMode: Text.Wrap
+            spacing: 16
+            Label {
+                Layout.fillWidth: true
+                text: "This desktop app can update to omp-app " + session.appUpdate + "."
+                color: Theme.t1
+                font.pixelSize: Theme.body
+                wrapMode: Text.Wrap
+            }
+            AppButton {
+                visible: session.appUpdateProgress === ""
+                size: "sm"
+                variant: "outline"
+                text: "Update this app"
+                onClicked: session.updateApp()
+            }
         }
-        SettingRow.Plain {
-            visible: session.appUpdateProgress === ""
-            filled: true
-            text: "Update this app"
-            onClicked: session.updateApp()
+        Label {
+            visible: session.appUpdateProgress !== ""
+            Layout.fillWidth: true
+            text: "Downloading omp-app " + session.appUpdate + "; Ubuntu asks your password to install it, then the app restarts."
+            color: Theme.t2
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
+            Accessible.role: Accessible.StatusBar
         }
     }
-    // Why an update did not happen (with the command to run by hand, selectable).
     TextEdit {
         visible: session.updateProblem !== ""
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: session.updateProblem
         readOnly: true
         selectByMouse: true
@@ -227,9 +248,11 @@ ColumnLayout {
         color: Theme.bad
         font.pixelSize: Theme.small
     }
-    SettingRow.Plain {
-        Layout.topMargin: 2
-        outlined: true
+    AppButton {
+        Layout.topMargin: 0
+        visible: section.updates !== null
+        size: "sm"
+        variant: "ghost"
         enabled: !section.looking
         text: section.looking ? "Looking…" : "Look for a newer release"
         onClicked: section.read(true)
