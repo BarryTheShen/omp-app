@@ -111,7 +111,7 @@ ColumnLayout {
                             Icon {
                                 visible: entry.modelData.checked
                                 anchors.centerIn: parent
-                                name: "check"
+                                shape: "check"
                                 size: 10
                                 color: "#ffffff"
                             }
