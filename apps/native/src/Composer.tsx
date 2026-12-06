@@ -19,7 +19,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   Image,
@@ -647,6 +647,18 @@ export function Composer({
     }
   }
 
+  // What voice input heard, put in the box at the caret; Send now sends it at once. The recording keeps the handler it
+  // started with, so it goes through a ref to this render's `send` and `working` (attachments added meanwhile go too).
+  const sendNow = useRef<(text: string) => void>(() => undefined);
+  sendNow.current = (value: string) => void send(working ? "followUp" : "steer", value);
+  const spoken = useCallback((words: string, andSend: boolean) => {
+    const next = spokenAt(textNow.current, caretNow.current, words);
+    setText(next.text);
+    setCaret(next.caret);
+    setPlaceCaret({ start: next.caret, end: next.caret });
+    if (andSend) sendNow.current(next.text);
+  }, []);
+
   async function stop() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProblem(null);
@@ -798,13 +810,7 @@ export function Composer({
         <RecordingRow
           client={client}
           owner="chat"
-          onText={(spoken, sendNow) => {
-            const next = spokenAt(textNow.current, caretNow.current, spoken);
-            setText(next.text);
-            setCaret(next.caret);
-            setPlaceCaret({ start: next.caret, end: next.caret });
-            if (sendNow) void send(working ? "followUp" : "steer", next.text);
-          }}
+          onText={spoken}
         />
         <View style={styles.bar}>
           <Pressable
@@ -845,12 +851,7 @@ export function Composer({
               jumps.tag("voice");
               Keyboard.dismiss();
             }}
-            onText={(spoken) => {
-              const next = spokenAt(textNow.current, caretNow.current, spoken);
-              setText(next.text);
-              setCaret(next.caret);
-              setPlaceCaret({ start: next.caret, end: next.caret });
-            }}
+            onText={spoken}
           />
           <Pressable
             accessibilityRole="button"
