@@ -7,7 +7,7 @@ import {
 import { useAudioStream } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -18,7 +18,7 @@ import {
   Text,
   View,
 } from "react-native";
-import Svg, { Line } from "react-native-svg";
+import Svg, { Rect } from "react-native-svg";
 import { follow } from "../../ui/src/follow";
 import { Icon, type IconName } from "./chrome";
 import { colors, translucent } from "./theme";
@@ -127,21 +127,31 @@ export function RecentRecordings({
   const [recordings, setRecordings] = useState<readonly SpeechRecording[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const refresh = () =>
+  // Read again on each opening and after each change (`refresh`).
+  const [reads, setReads] = useState(0);
+  const refresh = () => setReads((n) => n + 1);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` asks for a fresh list after a change.
+  useEffect(() => {
+    if (!visible) {
+      setDeleting(null);
+      return;
+    }
+    let live = true;
     client
       .port(SpeechToTextPort)
       .list({})
       .then(
         ({ recordings: rows }) => {
+          if (!live) return;
           setRecordings(rows);
           setError(null);
         },
-        () => setError("Could not load recent recordings."),
+        () => live && setError("Could not load recent recordings."),
       );
-  useEffect(() => {
-    if (visible) void refresh();
-    else setDeleting(null);
-  }, [visible, client]);
+    return () => {
+      live = false;
+    };
+  }, [visible, client, reads]);
   const voice = voiceFor(client);
   return (
     <Modal
@@ -511,40 +521,86 @@ function RoundButton({
   );
 }
 
+/** The level line's bars: their width and the space between, in points, and how fast they slide left (the web's). */
+const BAR = 2.5;
+const STEP = 5;
+const SLIDE_PER_S = 42;
+/** How fast a bar's height follows the voice: up at once, down slowly, as iOS's recording lines do (seconds). */
+const RISE_S = 0.03;
+const FALL_S = 0.16;
+/** Frames drawn per second while the microphone runs. */
+const FPS = 30;
+
+/**
+ * The level line, as the web's and iOS's own: thin round bars growing out of a middle line, newest at the right,
+ * sliding left and fading out over the left third; still and greyed while the microphone is off.
+ */
 function LevelLine({ voice, running }: { voice: NativeVoice; running: boolean }) {
-  const [values, setValues] = useState<number[]>([]);
+  const [width, setWidth] = useState(0);
+  const [, setFrame] = useState(0);
+  // The heights drawn so far, kept across Pause and Resume, and the newest one growing in.
+  const bars = useRef<number[]>([]);
+  const envelope = useRef(0);
+  const slid = useRef(0);
   useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setValues((old) => [...old.slice(-48), voice.levelNow()]), 50);
+    if (!running || width === 0) return;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const seconds = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const target = voice.levelNow();
+      const pace = target > envelope.current ? RISE_S : FALL_S;
+      envelope.current += (target - envelope.current) * (1 - Math.exp(-seconds / pace));
+      slid.current += SLIDE_PER_S * seconds;
+      while (slid.current >= STEP) {
+        slid.current -= STEP;
+        bars.current.push(envelope.current);
+      }
+      const room = Math.ceil(width / STEP) + 2;
+      if (bars.current.length > room) bars.current.splice(0, bars.current.length - room);
+      setFrame((n) => n + 1);
+    }, 1000 / FPS);
     return () => clearInterval(timer);
-  }, [voice, running]);
-  const width = 160;
-  const mid = 12;
-  const step = width / Math.max(1, values.length);
+  }, [voice, running, width]);
+  const height = 28;
+  const heights = running ? [...bars.current, envelope.current] : bars.current;
+  const fade = width * 0.3;
   return (
-    <Svg width="100%" height={24} viewBox={`0 0 ${width} 24`}>
-      <Line x1="0" x2={width} y1={mid} y2={mid} stroke={colors.border} strokeWidth={1} />
-      {values.map((value, index) => (
-        <Line
-          key={index}
-          x1={(index + 0.5) * step}
-          x2={(index + 0.5) * step}
-          y1={mid - Math.max(1, value * 10)}
-          y2={mid + Math.max(1, value * 10)}
-          stroke={colors.text}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          opacity={0.15 + 0.85 * (index / Math.max(1, values.length - 1))}
-        />
-      ))}
-    </Svg>
+    <View
+      style={styles.levelLine}
+      onLayout={({ nativeEvent }) => setWidth(Math.round(nativeEvent.layout.width))}
+    >
+      {width === 0 ? null : (
+        <Svg width={width} height={height}>
+          {heights.map((value, at) => {
+            const x = width - BAR - (heights.length - 1 - at) * STEP - (running ? slid.current : 0);
+            if (x < -BAR) return null;
+            const h = Math.max(BAR, value * height * 0.94);
+            return (
+              <Rect
+                // biome-ignore lint/suspicious/noArrayIndexKey: a bar is its place from the right, which slides.
+                key={heights.length - at}
+                x={x}
+                y={(height - h) / 2}
+                width={BAR}
+                height={h}
+                rx={BAR / 2}
+                fill={running ? colors.text : colors.muted}
+                opacity={Math.max(0, Math.min(1, x / fade))}
+              />
+            );
+          })}
+        </Svg>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   mic: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
-  bar: { minHeight: 120 },
-  textArea: { maxHeight: 260, flexGrow: 0 },
+  bar: { minWidth: 0 },
+  textArea: { maxHeight: 320, flexGrow: 0 },
   textInner: { paddingHorizontal: 14, paddingTop: 12 },
   placeholder: { color: colors.muted, fontSize: 16, lineHeight: 24 },
   spoken: { color: colors.text, fontSize: 16, lineHeight: 24 },
@@ -556,6 +612,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8, padding: 3, paddingTop: 8 },
   middle: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 },
   levelWrap: { flex: 1, minWidth: 0, height: 28 },
+  levelLine: { flex: 1, height: 28 },
   time: { flexDirection: "row", alignItems: "center", gap: 6 },
   timeText: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#ef4444" },
