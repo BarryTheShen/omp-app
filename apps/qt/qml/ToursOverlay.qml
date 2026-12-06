@@ -183,23 +183,32 @@ Item {
             onTapped: overlay.advance()
         }
     }
-    // The popover (`.driver-popover.omp-tour`): 320 px at most, under the element when there is room, else over it,
-    // its start at the element's start less the room; centred when there is no element or the step says so; the arrow
-    // in its colour pointing at the element.
+    // The popover (`.driver-popover.omp-tour`): 320 px at most, placed as driver.js tries the sides: under the element
+    // when there is room, else over it, else to its left, else to its right (a tall element such as the chat list: beside
+    // it, level with its top); its start at the element's start less the room; centred when there is no element or the
+    // step says so; the arrow in its colour pointing at the element.
     Rectangle {
         id: popover
         readonly property bool placed: overlay.targetItem !== null && overlay.step !== null && !overlay.step.centred
         readonly property point at: placed ? overlay.targetItem.mapToItem(overlay, 0, 0) : Qt.point(0, 0)
         readonly property bool below: placed && at.y + overlay.targetItem.height + overlay.pad + 10 + height + 10 <= overlay.height
         readonly property bool above: placed && !below && at.y - overlay.pad - 10 - height >= 10
-        /** Too tall an element for either side: driver keeps the popover in the window, at its foot, without the arrow. */
-        readonly property bool over: placed && !below && !above
+        readonly property bool toLeft: placed && !below && !above && at.x - overlay.pad - 10 - width >= 10
+        readonly property bool toRight: placed && !below && !above && !toLeft
+                                        && at.x + overlay.targetItem.width + overlay.pad + 10 + width + 10 <= overlay.width
+        /** Too big an element for any side: driver keeps the popover in the window, at its foot, without the arrow. */
+        readonly property bool over: placed && !below && !above && !toLeft && !toRight
+        readonly property bool beside: toLeft || toRight
         width: Math.min(320, overlay.width - 20)
         height: body.implicitHeight + 30
-        x: !placed ? (overlay.width - width) / 2 : Math.max(10, Math.min(overlay.width - width - 10, at.x - overlay.pad))
+        x: !placed ? (overlay.width - width) / 2
+            : toLeft ? at.x - overlay.pad - 10 - width
+            : toRight ? at.x + overlay.targetItem.width + overlay.pad + 10
+            : Math.max(10, Math.min(overlay.width - width - 10, at.x - overlay.pad))
         y: !placed ? (overlay.height - height) / 2
             : below ? at.y + overlay.targetItem.height + overlay.pad + 10
             : above ? at.y - overlay.pad - 10 - height
+            : beside ? Math.max(10, Math.min(overlay.height - height - 10, at.y - overlay.pad))
             : Math.min(overlay.height - height - 10, at.y + overlay.targetItem.height - height)
         radius: Theme.radius(12)
         color: Theme.pop
@@ -211,11 +220,13 @@ Item {
             height: 10
             rotation: 45
             color: Theme.pop
-            // At the element's middle, no further than the popover's own middle (driver's arrow for a popover aligned to
-            // the element's start).
-            x: Math.max(16, Math.min(popover.width / 2 - 5,
-                popover.at.x + (overlay.targetItem ? overlay.targetItem.width / 2 : 0) - popover.x - 5))
-            y: popover.below ? -5 : popover.height - 5
+            // Above or under: at the element's middle, no further than the popover's own middle (driver's arrow for a
+            // popover aligned to the element's start). Beside: near the popover's top, where it is level with the element.
+            x: popover.toLeft ? popover.width - 5
+               : popover.toRight ? -5
+               : Math.max(16, Math.min(popover.width / 2 - 5,
+                    popover.at.x + (overlay.targetItem ? overlay.targetItem.width / 2 : 0) - popover.x - 5))
+            y: popover.beside ? 16 : popover.below ? -5 : popover.height - 5
             z: -1
         }
         ColumnLayout {

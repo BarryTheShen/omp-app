@@ -857,7 +857,7 @@ Item {
                                                     Label {
                                                         visible: eventWords !== null
                                                         Layout.fillWidth: true
-                                                        text: eventWords === null ? "" : T.authorName(modelData.by, workThreadPanel.summary.owner) + " " + eventWords.text + " · " + T.sinceText(modelData.at, dashboard.now)
+                                                        text: eventWords === null ? "" : T.authorName(modelData.by, workThreadPanel.summary === null ? null : workThreadPanel.summary.owner) + " " + eventWords.text + " · " + T.sinceText(modelData.at, dashboard.now)
                                                         color: Theme.t3
                                                         font.pixelSize: Theme.small
                                                         wrapMode: Text.Wrap
@@ -866,7 +866,7 @@ Item {
                                                         visible: (modelData.text !== undefined && modelData.text !== "") || modelData.type === "question"
                                                         Layout.fillWidth: true
                                                         spacing: 8
-                                                        Label { Layout.fillWidth: true; text: T.authorName(modelData.by, workThreadPanel.summary.owner); color: Theme.t1; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                                                        Label { Layout.fillWidth: true; text: T.authorName(modelData.by, workThreadPanel.summary === null ? null : workThreadPanel.summary.owner); color: Theme.t1; font.pixelSize: Theme.small; font.weight: Font.Medium }
                                                         Label { text: T.sinceText(modelData.at, dashboard.now); color: Theme.t3; font.pixelSize: Theme.small }
                                                     }
                                                     Rectangle {
