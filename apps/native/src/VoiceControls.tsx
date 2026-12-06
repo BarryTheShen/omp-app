@@ -339,7 +339,10 @@ export function RecordingBar({
   const stopped = snapshot.phase === "stopped";
   const finishing = snapshot.phase === "finishing";
   const failed = snapshot.phase === "error";
-  const pieces = snapshot.recording?.pieces ?? [];
+  // A part heard as silence has no words: it shows nothing, so "Listening…" or the status stays until words come.
+  const pieces = (snapshot.recording?.pieces ?? []).filter(
+    (piece) => !(piece.state === "done" && piece.text === ""),
+  );
   const status =
     snapshot.phase === "starting"
       ? "Starting the microphone…"

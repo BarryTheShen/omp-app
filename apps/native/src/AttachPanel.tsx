@@ -275,7 +275,7 @@ export function AttachPanel({
         <Row
           icon="key"
           title="Secret"
-          detail="Its placeholder goes in the message, never the secret"
+          detail="The message gets its placeholder"
           onPress={onSecret}
         />
         {onRecent === undefined ? null : (

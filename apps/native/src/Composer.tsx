@@ -604,9 +604,11 @@ export function Composer({
         attached
           .filter((each) => each.kind === "image")
           .findIndex((each) => each.key === item.key) + 1;
-      setText((now) =>
-        renumberImageMarkers(now, (n) => (n === gone ? null : n > gone ? n - 1 : n)),
-      );
+      // Only spaces left once the last marker went: the box is empty again, its placeholder back.
+      setText((now) => {
+        const next = renumberImageMarkers(now, (n) => (n === gone ? null : n > gone ? n - 1 : n));
+        return next.trim() === "" ? "" : next;
+      });
     }
     setAttached((list) => list.filter((each) => each.key !== item.key));
     if (item.kind === "file" && item.done)
