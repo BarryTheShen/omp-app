@@ -13,8 +13,9 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends "/deb/$deb" xvfb xdotool imagemagick dbus dbus-x11 gnome-keyring \
   fonts-dejavu-core dunst x11-utils curl xclip >/dev/null 2>&1
 mkdir -p /out
-export DISPLAY=:99 QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=Basic
-Xvfb :99 -screen 0 1280x860x24 >/dev/null 2>&1 &
+display=${QT_DISPLAY:-:120}
+export DISPLAY=$display QT_QPA_PLATFORM=xcb QT_QUICK_CONTROLS_STYLE=Basic
+Xvfb "$display" -screen 0 1280x860x24 >/dev/null 2>&1 &
 sleep 1
 
 # The update step's releases (needs the server's Bun in this folder, as the look step): this .deb served as this app's
@@ -34,21 +35,36 @@ fi
 
 # Each screenshot is also marked in the app's log, so what the app logged lines up with the steps.
 shot() { import -window root "/out/$1.png"; echo "shot $1"; echo "== shot $1" >> /out/app.log; }
+open_palette_command() {
+  xdotool key ctrl+k
+  sleep 0.5
+  xdotool type --delay 10 "$1"
+  sleep 0.5
+  xdotool key Return
+  sleep 2
+}
+open_chat_by_search() {
+  xdotool key ctrl+k
+  sleep 0.5
+  xdotool type --delay 10 "$1"
+  sleep 4
+  xdotool key Return
+  sleep 4
+}
 run_app() {
   omp-desktop >>/out/app.log 2>&1 &
-  app=$!
   for _ in $(seq 1 50); do xdotool search --name "omp app" >/dev/null 2>&1 && break; sleep 0.2; done
   sleep "${1:-2}"
 }
 
-dbus-run-session -- bash -c '
+export origin code chat
+export -f shot run_app open_palette_command open_chat_by_search
+dbus-run-session -- bash -s <<'INNER'
   set -euo pipefail
-  printf "test\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+  eval "$(printf "test\n" | gnome-keyring-daemon --unlock --components=secrets)"
   # The desktop notifications: dunst shows them on the screen, and each Notify call is logged.
   dunst >/dev/null 2>&1 &
   dbus-monitor --session "interface=org.freedesktop.Notifications,member=Notify" >/out/notify.log 2>&1 &
-  '"$(declare -f shot run_app)"'
-  origin='"'$origin'"' code='"'$code'"' chat='"'$chat'"'
 
   run_app 2
   shot 1-pairing
@@ -67,9 +83,9 @@ dbus-run-session -- bash -c '
   shot 4-new-chat-reply
   # Edit the message (under it, while the pointer is on it): omp goes back to before it, its text is in the box;
   # sent again, omp answers anew.
-  xdotool mousemove 983 47
+  xdotool mousemove 950 80
   sleep 0.5
-  xdotool mousemove 1064 83
+  xdotool mousemove 1037 112
   sleep 0.3
   shot 4a-message-actions
   xdotool click 1
@@ -96,8 +112,8 @@ dbus-run-session -- bash -c '
   shot 4c4-file-menu
   xdotool key Escape ctrl+a BackSpace
   sleep 0.3
-  # The model menu, from the chip under the text (Alt+P opens it too): the fake server has several models.
-  xdotool mousemove 380 762 click 1
+  # The model menu is available by Alt+P; no chip coordinate is needed.
+  xdotool key alt+p
   sleep 3
   shot 4d-model-menu
   # Found by its name and picked with Enter: the chip names Claude Fable 5 once omp took it.
@@ -107,14 +123,13 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 3
   shot 4e-model-chosen
-  # The thinking levels omp offers for it.
-  xdotool mousemove 500 752 click 1
+  # Alt+P reopens the model menu; its thinking levels are shown alongside the available models.
+  xdotool key alt+p
   sleep 2
   shot 4f-thinking-levels
   xdotool key Escape
   sleep 0.5
-  # Shift+Tab in the box: the next thinking level, as omp does (the chip says it).
-  xdotool mousemove 700 717 click 1
+  # Shift+Tab in the box cycles to the next thinking level.
   xdotool key shift+Tab
   sleep 2
   shot 4f2-thinking-cycled
@@ -140,19 +155,12 @@ dbus-run-session -- bash -c '
   shot 4j-tool-open
   xdotool key alt+o
   sleep 1
-  # The first row of the chat list, the chat just made: opened again from its file.
-  xdotool key ctrl+o
-  sleep 1
-  xdotool mousemove 120 151 click 1
-  sleep 4
+  # The chat just made is reopened through palette chat search rather than a fixed list-row coordinate.
+  open_chat_by_search "hello from the desktop"
   shot 5-opened-from-list
   # The long chat (long-chat.py <folder> "Older test", put on the server before the run; listed by its first
   # question): found by search, opened at its end; scrolled to the top, its older messages are read in front.
-  xdotool mousemove 120 85 click 1
-  xdotool type --delay 20 "Older test 1:"
-  sleep 1
-  xdotool mousemove 120 151 click 1
-  sleep 6
+  open_chat_by_search "Older test 1:"
   shot 6-long-chat-end
   # The look every device shares, changed on the server as Settings on another device would (set-look.js, with the
   # Bun and instance record of the server put in this folder; skipped without them): the window follows it live,
@@ -205,14 +213,9 @@ dbus-run-session -- bash -c '
   shot 7-long-chat-older
   # A chat omp cannot resume (a file whose header it refuses, put there before the run, listed as "Question 1: …"):
   # its messages, then why it could not open, with what to do.
-  xdotool mousemove 120 85 click 1
-  xdotool key ctrl+a
-  xdotool type --delay 20 "Question 1:"
-  # Its title is past the newest chats the list reads (the test server keeps the chats of every run): it is the first chat found
-  # by meaning, under the empty Chats section.
-  sleep 4
-  xdotool mousemove 120 176 click 1
-  sleep 6
+  # Search the refused session in the palette by its first question, then open its result.
+  open_chat_by_search "Question 1:"
+  sleep 2
   shot 8-could-not-open
   # omp asks (the fake model asks on cue): its card above the message box. One question, then two (a tab each).
   xdotool key ctrl+o
@@ -228,9 +231,9 @@ dbus-run-session -- bash -c '
   xdotool key alt+h
   sleep 1
   # Answered on the card (omp sends its form): SQLite, then Submit; omp goes on with the answer.
-  xdotool mousemove 380 634 click 1
+  xdotool mousemove 380 564 click 1
   sleep 0.5
-  xdotool mousemove 367 699 click 1
+  xdotool mousemove 380 630 click 1
   sleep 6
   shot 9b-ask-one-answered
   xdotool key ctrl+o
@@ -240,14 +243,14 @@ dbus-run-session -- bash -c '
   sleep 8
   shot 10-ask-two
   # A round mark and two tick boxes, then Submit.
-  xdotool mousemove 380 461 click 1
+  xdotool mousemove 356 415 click 1
   sleep 0.3
-  xdotool mousemove 375 578 click 1
+  xdotool mousemove 356 505 click 1
   sleep 0.3
-  xdotool mousemove 375 634 click 1
+  xdotool mousemove 356 535 click 1
   sleep 0.5
   shot 10a-ask-two-picked
-  xdotool mousemove 367 699 click 1
+  xdotool mousemove 380 630 click 1
   sleep 6
   shot 10b-ask-two-answered
   # A long tool call: the button is Stop while omp works. Esc in the message box does not stop it (a stray Esc stopped
@@ -272,7 +275,7 @@ dbus-run-session -- bash -c '
   xdotool key Escape
   sleep 2
   shot 11b-esc-keeps-working
-  xdotool mousemove 1056 752 click 1
+  xdotool mousemove 1026 752 click 1
   sleep 4
   shot 12-stopped
   # Workbench (Alt+W): this chat has no threads yet. What is typed in its message box opens a thread of its own,
@@ -280,7 +283,8 @@ dbus-run-session -- bash -c '
   xdotool key alt+w
   sleep 2
   shot 13-workbench
-  xdotool mousemove 960 744 click 1
+  # Alt+N focuses the Workbench new-thread composer without relying on the resized pane's coordinates.
+  xdotool key alt+n
   sleep 0.5
   xdotool type --delay 20 "Fix the scroll bar in the Qt app"
   xdotool key Return
@@ -302,7 +306,7 @@ dbus-run-session -- bash -c '
   xdotool type --delay 20 "Nothing else"
   sleep 0.5
   shot 16a-thread-ask-filled
-  xdotool mousemove 870 697 click 1
+  xdotool key ctrl+Return
   sleep 6
   shot 16b-thread-answered
   xdotool mousemove 1000 400 click 1
@@ -346,7 +350,7 @@ dbus-run-session -- bash -c '
   # Search by meaning (the throwaway server indexes with a stand-in embedder, fake-embed.ts): under the title matches,
   # "By meaning" lists the chats whose talk has the words, each with its passage and folder (the web app lists two
   # chats for these words).
-  xdotool mousemove 120 85 click 1
+  xdotool mousemove 120 60 click 1
   xdotool key ctrl+a
   xdotool type --delay 20 "hello desktop"
   sleep 4
@@ -414,12 +418,12 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 6
   shot 26-sent-with-attachments
-  xdotool mousemove 700 60
+  xdotool mousemove 700 270
   sleep 0.6
   shot 26b-message-hover
   # Edit gives the message back with what went with it: its text with the marker in the box, its picture and its file
   # as chips again (the file stays in the chat folder; nothing uploads again). Edit is under the message, at its end.
-  xdotool mousemove 753 339
+  xdotool mousemove 803 393
   sleep 0.3
   xdotool click 1
   sleep 3
@@ -438,19 +442,18 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 4
   shot 27b-steered-with-picture
-  # The box is a chat s own: text typed in one chat stays with it while another opens, and comes back with it (the
-  # two chats are the first two found by meaning in the list, as step 18 left it).
-  xdotool mousemove 120 176 click 1
+  # The box is chat-specific: switch between the first two filtered sidebar matches from step 18.
+  xdotool mousemove 120 240 click 1
   sleep 3
   # The server keeps the draft between runs: the box starts empty.
   xdotool key ctrl+a BackSpace
   sleep 0.5
   xdotool type --delay 20 "kept draft words"
   sleep 1.5
-  xdotool mousemove 120 229 click 1
+  xdotool mousemove 120 305 click 1
   sleep 3
   shot 28a-other-chat-box
-  xdotool mousemove 120 176 click 1
+  xdotool mousemove 120 240 click 1
   sleep 3
   shot 28b-draft-back
   # A thread the fake model opens: its reply names the new thread by id, which the transcript links (Workbench lists it).
@@ -465,44 +468,43 @@ dbus-run-session -- bash -c '
   xdotool mousemove 520 180 click 1
   sleep 3
   shot 28d-thread-opened-from-link
-  # The chat list as the web app has it: sections (Needs you, Pinned, Chats), each chat with its mark, and a menu per
-  # row (a right click, or its button while hovered). A chat made here (the newest, so the first under Chats once
-  # Needs you is folded) is pinned, renamed, then deleted after the dialog asks.
+  # Fold Needs you so the newest chat row under Chats is visible for its pin, rename and delete actions.
   xdotool key ctrl+o
   xdotool type --delay 20 "A chat for the list menu"
   xdotool key Return
   sleep 6
-  xdotool mousemove 120 85 click 1
+  xdotool mousemove 120 60 click 1
   xdotool key ctrl+a BackSpace
   sleep 1
-  xdotool mousemove 60 121 click 1
+  xdotool mousemove 60 171 click 1
   sleep 1
   shot 29a-needs-you-folded
-  xdotool mousemove 120 183 click 3
+  xdotool mousemove 120 236 click 3
   sleep 1
   shot 29b-row-menu
-  xdotool mousemove 140 201 click 1
+  xdotool key Escape
+  xdotool mousemove 175 236 click 1
   sleep 2
   shot 29c-pinned
-  xdotool mousemove 120 183 click 3
+  xdotool mousemove 120 236 click 3
   sleep 1
-  xdotool mousemove 140 231 click 1
+  xdotool key Home Return
   sleep 1
   xdotool key ctrl+a
   xdotool type --delay 20 "Renamed by the list"
   xdotool key Return
   sleep 3
   shot 29d-renamed
-  xdotool mousemove 120 183 click 3
+  xdotool mousemove 120 236 click 3
   sleep 1
   shot 29e-menu-of-pinned
-  xdotool mousemove 140 321 click 1
+  xdotool key End Return
   sleep 1
   shot 29f-delete-asks
-  xdotool mousemove 748 434 click 1
+  xdotool key Return
   sleep 3
   shot 29g-deleted
-  xdotool mousemove 60 121 click 1
+  xdotool mousemove 60 171 click 1
   sleep 1
   # A reply as the web shows it (the long chat ends with it): your words as Markdown, its code in the code colours
   # with Copy over a block under the pointer; a file link opens the file beside the chat (Markdown as Markdown, a
@@ -514,18 +516,18 @@ dbus-run-session -- bash -c '
   xdotool mousemove 500 400
   sleep 1
   shot 30b-code-hover
-  xdotool mousemove 290 597 click 1
+  xdotool mousemove 290 537 click 1
   sleep 3
   shot 30c-file-markdown
-  xdotool mousemove 290 615 click 1
+  xdotool mousemove 290 566 click 1
   sleep 3
   shot 30d-file-picture
   xdotool mousemove 1130 30 click 1
   sleep 1
-  xdotool mousemove 290 633 click 1
+  xdotool mousemove 290 594 click 1
   sleep 1
   shot 30e-outside-said
-  xdotool mousemove 290 651 click 1
+  xdotool mousemove 290 622 click 1
   sleep 2
   shot 30f-anchor-up
   # Away from the end, Jump to latest (the pill at the foot of the transcript) takes the reader back and follows again.
@@ -541,7 +543,7 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 4
   shot 31a-working-line
-  xdotool mousemove 740 681 click 1
+  xdotool mousemove 1008 677 click 1
   sleep 2
   shot 31b-paused
   xdotool key Escape
@@ -562,17 +564,16 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 3
   shot 31f-enter-resumed
-  # The side panels (#10): Progress with the todo list omp keeps and a goal set from its dialog, Agents with a subagent,
-  # Jobs with a background job and, opened, its command and output. The rail: Agents, Progress, Jobs, Workbench, access.
+  # Progress and goal are opened through palette commands; this avoids the old rail and dialog coordinates.
   xdotool key ctrl+o
   sleep 2
   xdotool type --delay 10 "make_todos"
   xdotool key Return
   sleep 6
-  xdotool mousemove 1180 96 click 1
+  open_palette_command "Side panel: Progress"
   sleep 2
   shot 32a-progress-todos
-  xdotool mousemove 856 91 click 1
+  open_palette_command "Set a goal for this chat"
   sleep 1
   xdotool type --delay 10 "Make the shelf tests pass"
   xdotool key Tab
@@ -584,27 +585,29 @@ dbus-run-session -- bash -c '
   xdotool type --delay 10 "spawn_subagent"
   xdotool key Return
   sleep 10
-  xdotool mousemove 1180 60 click 1
+  open_palette_command "Side panel: Agents"
   sleep 2
   shot 32c-agents
   xdotool mousemove 500 717 click 1
   xdotool type --delay 10 "run_background_job"
   xdotool key Return
   sleep 6
-  xdotool mousemove 1180 132 click 1
+  open_palette_command "Side panel: Jobs"
   sleep 3
   shot 32d-jobs
   xdotool mousemove 900 106 click 1
   sleep 3
   shot 32e-job-open
-  # The Usage panel (#10b, the rail button at the top): this chat numbers, its pause and budget, the accounts.
-  xdotool mousemove 1180 24 click 1
+  # Select each panel by its palette row; rail width and vertical offsets changed.
+  open_palette_command "Side panel: Usage"
   sleep 4
   shot 33a-usage
   # Marked to pause at 95 percent, and given its own budget of 40: both switches show what the server keeps.
-  xdotool mousemove 1105 523 click 1
+  xdotool mousemove 1132 588 click 1
   sleep 3
-  xdotool mousemove 1105 728 click 1
+  xdotool mousemove 980 400
+  for _ in $(seq 1 12); do xdotool click 5; done
+  xdotool mousemove 1132 539 click 1
   sleep 3
   shot 33c-usage-switches-on
   xdotool mousemove 980 400
@@ -627,24 +630,20 @@ dbus-run-session -- bash -c '
   xdotool key Return
   sleep 8
   shot 34b-follow-up
-  # The Ports panel (#10e, the rail button under Files): the services listening on the server, the others folded.
-  xdotool mousemove 1180 276 click 1
+  # Ports is selected from the palette instead of the old fixed rail coordinate.
+  open_palette_command "Side panel: Ports"
   sleep 4
   shot 35a-ports
-  # A share left from an earlier run stops here (Stop sharing of the first shared row; with nothing shared, the click
-  # lands on empty space), then the other services unfold. Share itself was checked once: it changes the server for the
-  # next run, so it stays out of this scenario.
-  xdotool mousemove 1007 121 click 1
+  # No service is shared after the prior scenario; expand the collapsed list of other local services.
+  # The Share action remains out because it changes the server for the next run.
+  xdotool mousemove 930 192 click 1
   sleep 3
-  xdotool mousemove 930 139 click 1
-  sleep 2
   shot 35b-ports-others
-  # The Files panel (#10d1, the rail button under Questions): the tree of the folder; a click on the folder row (src)
-  # opens it and Left closes it again, typing jumps to a name and Enter opens that file in the preview under the tree.
-  xdotool mousemove 1180 240 click 1
+  # Files is selected from the palette instead of the old fixed rail coordinate.
+  open_palette_command "Side panel: Files"
   sleep 4
   shot 36a-files
-  xdotool mousemove 900 60 click 1
+  xdotool mousemove 870 87 click 1
   sleep 2
   shot 36b-files-folder
   xdotool key Left
@@ -664,7 +663,7 @@ dbus-run-session -- bash -c '
   shot 36d-files-watched
   # Changing files (#10d2): + File makes one (it opens), F2 renames it, Delete puts it in the trash with Undo, and Undo
   # puts it back. The rows then: src, long.txt, outside-the-plan.txt, pixel.png, qt-picture.png, README.md, renamed.txt.
-  xdotool mousemove 990 27 click 1
+  xdotool mousemove 1064 55 click 1
   sleep 1
   xdotool type --delay 20 "made-here.txt"
   xdotool key Return
@@ -684,9 +683,9 @@ dbus-run-session -- bash -c '
   sleep 3
   shot 37d-files-undone
   # The row menu of qt-picture.png (its row, then the dots at its end): Mention in chat puts @qt-picture.png into the box.
-  xdotool mousemove 900 200 click 1
+  xdotool mousemove 900 229 click 1
   sleep 2
-  xdotool mousemove 1131 200 click 1
+  xdotool mousemove 1131 229 click 1
   sleep 1
   shot 37e-files-row-menu
   for _ in 1 2 3 4 5 6; do xdotool key Down; done
@@ -696,14 +695,14 @@ dbus-run-session -- bash -c '
   # Upload opens the system file dialog (here the dialog of Qt itself) in the home folder: its only file uploads into the
   # folder. Uploaded again, the name is there already: Keep both makes "upload me (1).txt".
   printf "uploaded\n" > "$HOME/upload me.txt"
-  xdotool mousemove 1123 27 click 1
+  xdotool mousemove 1132 55 click 1
   sleep 2
   shot 37g-files-upload-dialog
   xdotool mousemove 490 298 click 1
   xdotool mousemove 717 636 click 1
   sleep 3
   shot 37h-files-uploaded
-  xdotool mousemove 1123 27 click 1
+  xdotool mousemove 1132 55 click 1
   sleep 2
   xdotool mousemove 490 298 click 1
   xdotool mousemove 717 636 click 1
@@ -714,11 +713,11 @@ dbus-run-session -- bash -c '
   shot 37j-files-kept-both
   # Download (#110): the row menu of qt-picture.png (its row, its dots), Download, then the save dialog (the dialog of
   # Qt itself) in the home folder with the name filled in: Save writes it there, and the panel says where.
-  xdotool mousemove 900 200 click 1
+  xdotool mousemove 900 229 click 1
   sleep 1
-  xdotool mousemove 1131 200 click 1
+  xdotool mousemove 1131 229 click 1
   sleep 1
-  xdotool mousemove 1050 414 click 1
+  xdotool mousemove 1050 444 click 1
   sleep 2
   shot 37k-files-download-dialog
   xdotool mousemove 718 681 click 1
@@ -728,10 +727,10 @@ dbus-run-session -- bash -c '
   # Resizing (#112): the side panel dragged wider at its left edge, and the chat list at its right edge; both are kept in
   # the window state file. A double click on each gives the layout its own widths back (the steps below count on them),
   # and the file forgets them.
-  xdotool mousemove 799 300 mousedown 1 mousemove 780 300 mousemove 740 300 mousemove 700 300
+  xdotool mousemove 833 300 mousedown 1 mousemove 780 300 mousemove 740 300 mousemove 700 300
   sleep 0.3
   xdotool mouseup 1
-  xdotool mousemove 244 300 mousedown 1 mousemove 260 300 mousemove 290 300 mousemove 300 300
+  xdotool mousemove 224 300 mousedown 1 mousemove 260 300 mousemove 290 300 mousemove 300 300
   sleep 0.3
   xdotool mouseup 1
   sleep 1
@@ -743,10 +742,10 @@ dbus-run-session -- bash -c '
   shot 37n-resize-undone
   echo "after double clicks: $(cat "$HOME/.local/state/omp-desktop/window.json" 2>/dev/null)"
   # Editing (10d3): notes.txt (one, two, three; written fresh by the runner) opened, Edit, typed, Ctrl+S saves.
-  xdotool mousemove 900 116 click 1
+  xdotool mousemove 900 144 click 1
   sleep 3
   shot 38a-edit-opened
-  xdotool mousemove 886 537 click 1
+  xdotool mousemove 912 518 click 1
   sleep 1
   xdotool key ctrl+End
   xdotool type --delay 40 "four"
@@ -759,14 +758,14 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+End
   xdotool type --delay 40 " five"
   sleep 3
-  xdotool mousemove 1120 495 click 1
+  xdotool mousemove 1014 518 click 1
   sleep 1
-  xdotool mousemove 900 116 click 1
+  xdotool mousemove 900 144 click 1
   sleep 3
   shot 38d-edit-restored
   # The file replaced on disk meanwhile (an upload with Replace): the banner says so; Save meets the conflict.
   printf "one\nTWO\nthree\n" > "$HOME/notes.txt"
-  xdotool mousemove 1123 27 click 1
+  xdotool mousemove 1132 55 click 1
   sleep 2
   xdotool mousemove 490 298 click 1
   xdotool mousemove 717 636 click 1
@@ -774,7 +773,7 @@ dbus-run-session -- bash -c '
   xdotool mousemove 737 426 click 1
   sleep 3
   shot 38e-edit-changed-on-disk
-  xdotool mousemove 886 537 click 1
+  xdotool key ctrl+s
   sleep 2
   shot 38f-edit-conflict
   # Compare: the disk on the left, mine on the right to merge; Save merged writes the right side.
@@ -790,13 +789,13 @@ dbus-run-session -- bash -c '
   shot 38h-edit-merged-saved
   # HTML and PDF (10d4): web-page.html shows its source with Share as a page; shared, Open in browser takes its place.
   # sample.pdf is drawn by Qt PDF. Both are put in the folder by the runner.
-  xdotool mousemove 900 368 click 1
+  xdotool mousemove 870 396 click 1
   sleep 3
   shot 39a-html-source
   xdotool mousemove 865 537 click 1
   sleep 3
   shot 39b-html-shared
-  xdotool mousemove 900 284 click 1
+  xdotool mousemove 870 312 click 1
   sleep 4
   shot 39c-pdf
   # The window keys from the web table: Ctrl+B hides the chat list and shows it again; Ctrl+Alt+B hides the side panel
@@ -889,40 +888,53 @@ dbus-run-session -- bash -c '
   # search field takes the keys again.
   shot 43-app-tab
   xdotool mousemove 700 450
-  for i in 1 2 3 4 5 6 7 8; do xdotool click 5; done
+  xdotool click --repeat 8 --delay 60 5
   sleep 1
   shot 43-app-tab-2
-  for i in 1 2 3 4 5 6 7 8; do xdotool click 5; done
+  xdotool click --repeat 8 --delay 60 5
   sleep 1
   shot 43-app-tab-3
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool click 5; done
+  xdotool click --repeat 12 --delay 60 5
   sleep 1
   shot 43-app-tab-4
-  for i in $(seq 1 120); do xdotool click 5; done
+  xdotool click --repeat 500 --delay 20 5
   sleep 1
   shot 43-app-tab-end
-  # The App tab parts above Keys (Sharing, Debug log, Devices): ten wheel clicks up from the end.
-  for i in 1 2 3 4 5 6 7 8 9 10; do xdotool click 4; done
+  # Focus the App page list, jump to its end, then move up to the Sharing section.
+  xdotool mousemove 600 400 click 1
+  xdotool key End
+  xdotool key Page_Up
+  xdotool key Page_Up
   sleep 1
   shot 43-app-tab-foot
-  # Sharing: off, then on again as it was (the switch at the right of Share services that chats start).
-  xdotool mousemove 1018 293 click 1
+  xdotool mousemove 1104 170 click 1
   sleep 2
   shot 43b-sharing-off
-  xdotool mousemove 1018 293 click 1
+  xdotool mousemove 1104 170 click 1
   sleep 2
-  # Save debug log: written into Downloads, the line says where.
-  xdotool mousemove 401 432 click 1
+  # Save the debug log from the palette instead of the old Settings-row coordinate.
+  xdotool key Escape
+  sleep 1
+  open_palette_command "Save debug log"
   sleep 3
   shot 43c-debug-log-saved
   echo "debug logs: $(ls $HOME/Downloads 2>/dev/null | grep -c omp-app)"
-  # Pair a new device: its one-time code and QR code, shown under the button.
-  xdotool mousemove 407 223 click 1
+  # Reopen App settings, focus its page, jump to the end, then page up to Pair a new device.
+  xdotool key ctrl+comma
+  sleep 3
+  xdotool mousemove 600 400 click 1
+  xdotool key End
+  xdotool key Page_Up
+  xdotool key Page_Up
+  xdotool key Page_Up
+  xdotool key Page_Up
+  sleep 1
+  xdotool mousemove 400 740 click 1
   sleep 3
   shot 43d-pair-new-device
-  xdotool mousemove 151 153 click 1
+  xdotool mousemove 110 180 click 1
   sleep 1
-  xdotool mousemove 384 66 click 1
+  xdotool mousemove 140 76 click 1
   sleep 0.5
   shot 43a-settings
   xdotool type --delay 20 "retry"
@@ -930,29 +942,29 @@ dbus-run-session -- bash -c '
   shot 43b-settings-search
   xdotool key Escape
   sleep 1
-  xdotool mousemove 913 416 click 1
+  xdotool mousemove 749 472 click 1
   sleep 2
   shot 43c-settings-changed
-  xdotool mousemove 990 410 click 1
+  xdotool mousemove 978 472 click 1
   sleep 2
   shot 43c2-settings-reset
-  xdotool mousemove 153 183 click 1
+  xdotool mousemove 110 213 click 1
   sleep 1
   shot 43d-settings-model
-  xdotool mousemove 170 213 click 1
+  xdotool mousemove 110 213 click 1
   sleep 1
-  xdotool mousemove 955 649 click 1
+  xdotool mousemove 833 291 click 1
   sleep 1
   shot 43f-settings-picker
   xdotool key Escape
   sleep 0.5
-  xdotool mousemove 985 67 click 1
+  xdotool mousemove 440 46 click 1
   sleep 2
   shot 43e-settings-this-folder
-  xdotool mousemove 899 67 click 1
+  xdotool mousemove 350 46 click 1
   sleep 1
   # The Providers tab: sign-in first (through the open chat), with the providers signed in and the menu to sign in.
-  xdotool mousemove 164 423 click 1
+  xdotool mousemove 110 469 click 1
   sleep 3
   shot 43g-settings-providers
   # Saved secrets under sign-in (12b2): Add a secret opens its dialog (the name field focused); a name, Tab, a value,
@@ -968,7 +980,7 @@ dbus-run-session -- bash -c '
   shot 43i-secret-added
   # MCP servers at the top of the Tools tab (12c): Add a server opens its editor, the name field focused; a name, Tab,
   # the command, Enter adds it, and the list shows it, kept for every folder, with its command.
-  xdotool mousemove 151 363 click 1
+  xdotool mousemove 110 405 click 1
   sleep 3
   shot 43j-settings-tools
   xdotool mousemove 1005 190 click 1
@@ -1055,12 +1067,12 @@ dbus-run-session -- bash -c '
   # Settings, Model tab: its first part sends to the Models dialog; the model menu ends with the same link.
   xdotool key ctrl+comma
   sleep 2
-  xdotool mousemove 151 183 click 1
+  xdotool mousemove 110 213 click 1
   sleep 2
   shot 46a-model-tab
   xdotool key Escape
   sleep 1
-  xdotool mousemove 350 752 click 1
+  xdotool key alt+p
   sleep 2
   shot 46b-model-menu
   xdotool key Escape
@@ -1068,7 +1080,7 @@ dbus-run-session -- bash -c '
   # Search engines (12b2b): the Providers tab line under sign-in opens the Models dialog at Web search, its engines.
   xdotool key ctrl+comma
   sleep 2
-  xdotool mousemove 164 423 click 1
+  xdotool mousemove 110 469 click 1
   sleep 2
   shot 47a-search-keys-line
   xdotool mousemove 1000 321 click 1
@@ -1084,24 +1096,24 @@ dbus-run-session -- bash -c '
   sleep 1
   xdotool key Escape
   sleep 1
-  # The inbox (#13): the bell left of the gear in the sidebar foot, its popover above it; Escape closes it.
-  xdotool mousemove 170 779 click 1
+  # The inbox is opened through its palette command, not the relocated sidebar button.
+  open_palette_command "Inbox"
   sleep 1
   shot 48a-inbox
   xdotool key Escape
   sleep 1
   # Add a secret in the box (#17): the key button right of the paperclip opens the dialog; Escape closes it.
-  xdotool mousemove 316 752 click 1
+  xdotool mousemove 385 752 click 1
   sleep 1
   shot 48b-add-secret
   xdotool key Escape
   sleep 1
   # The folder menu (#22): the folder at the top of the sidebar opens Folders with chats; its last row opens the
   # Open a folder dialog; Escape closes each.
-  xdotool mousemove 110 22 click 1
+  xdotool mousemove 24 22 click 1
   sleep 2
   shot 48c-folder-menu
-  xdotool mousemove 95 171 click 1
+  xdotool key End Return
   sleep 1
   shot 48d-open-folder
   xdotool key Escape
@@ -1112,8 +1124,8 @@ dbus-run-session -- bash -c '
   shot 48e-dashboard
   xdotool key Escape
   sleep 1
-  # The list of updates (#21): the sparkles button left of the bell; Escape closes it.
-  xdotool mousemove 139 779 click 1
+  # The updates view is opened through its palette command, not the relocated sidebar button.
+  open_palette_command "What"
   sleep 2
   shot 48f-whats-new
   xdotool key Escape
@@ -1152,13 +1164,11 @@ dbus-run-session -- bash -c '
   xdotool key ctrl+w
   sleep 3
   shot 48m-workspace-closed
-  # The Agent access panel (the rail button under Ports): the computers the server lists, and the recent activity
-  # (this computer has no agent access parts here, so its own section stays away).
-  # The Browser panel (#19, the rail button under Ports): the server has no browser running here, so it says so.
-  xdotool mousemove 1180 312 click 1
+  # The Agent access and Browser panels are selected by palette commands, not old fixed rail coordinates.
+  open_palette_command "Side panel: Browser"
   sleep 3
   shot 48g-browser-panel
-  xdotool mousemove 1180 348 click 1
+  open_palette_command "Side panel: Agent access"
   sleep 3
   shot 23b-access-panel
   # The update card at the foot of the chat list: the newer omp-app the server read (this server cannot install it
@@ -1179,12 +1189,13 @@ dbus-run-session -- bash -c '
   sleep 6
   echo "windows named omp app: $(xdotool search --onlyvisible --name "^omp app$" | wc -l)"
   shot 24-new-window
-  kill $app; wait $app 2>/dev/null || true
+  # Shut down every app instance from the new-window step before checking persistence across a fresh launch.
+  pkill -x omp-desktop 2>/dev/null || true
+  sleep 0.5
 
   run_app 5
   shot 3-after-restart
-  kill $app; wait $app 2>/dev/null || true
-'
+  pkill -x omp-desktop 2>/dev/null || true
+INNER
 echo "app log:"; tail -20 /out/app.log
-echo "asked: $(head -c 200 /out/ask.json 2>/dev/null)"
-echo "notifications (summary, body):"; grep -E '^ *string "' /out/notify.log | grep -v -E 'string "(omp app|omp-desktop|desktop-entry)"' || true
+echo "notifications (summary, body):"; grep -E "^ *string \"" /out/notify.log | grep -v -E "string \"(omp app|omp-desktop|desktop-entry)\"" || true
