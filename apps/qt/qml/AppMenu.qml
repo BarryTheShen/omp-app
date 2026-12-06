@@ -6,6 +6,17 @@ import QtQuick.Controls
 Menu {
     id: menu
     padding: 4
+    /** As wide as its widest item when it opens (a menu that sets its own width turns this off). */
+    property bool autoWidth: true
+    function widest() {
+        let most = 0
+        for (let i = 0; i < count; i++) {
+            const item = itemAt(i)
+            if (item) most = Math.max(most, item.implicitWidth)
+        }
+        return most
+    }
+    onAboutToShow: if (autoWidth) width = Math.max(128, widest() + leftPadding + rightPadding)
     background: Rectangle {
         implicitWidth: 128
         radius: Theme.radius(8)

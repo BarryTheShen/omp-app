@@ -221,11 +221,25 @@ ScrollView {
                         { id: "edge", text: "Your own browser" }
                     ]
                     delegate: PanelButton {
+                        id: choiceButton
                         required property var modelData
                         Layout.fillWidth: true
                         text: modelData.text
                         pressedLook: panel.chosen === modelData.id
                         enabled: panel.statusValue !== null && (modelData.id !== "app" || panel.statusValue.app.available)
+                        implicitHeight: Math.max(28, choiceLabel.implicitHeight + 8)
+                        leftPadding: 2
+                        rightPadding: 2
+                        contentItem: Label {
+                            id: choiceLabel
+                            text: choiceButton.text
+                            color: choiceButton.pressedLook || choiceButton.hovered ? Theme.t1 : Theme.t2
+                            font.pixelSize: Theme.px(12)
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            elide: Text.ElideNone
+                        }
                         onClicked: panel.choose(modelData.id)
                     }
                 }

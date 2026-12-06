@@ -372,7 +372,12 @@ Item {
             font.pixelSize: Theme.small
             wrapMode: TextEdit.NoWrap
             Accessible.name: row.def.label
-            background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: Theme.l2 }
+            // The web's Textarea: at least 64 px tall (`min-h-16`), 10 × 8 px inside.
+            leftPadding: 10
+            rightPadding: 10
+            topPadding: 8
+            bottomPadding: 8
+            background: Rectangle { implicitHeight: 64; radius: Theme.radius(6); color: "transparent"; border.color: Theme.l2 }
             onCurrentChanged: text = current
             onActiveFocusChanged: {
                 if (activeFocus) return
@@ -404,7 +409,11 @@ Item {
                 font.pixelSize: Theme.small
                 wrapMode: TextEdit.NoWrap
                 Accessible.name: row.def.label
-                background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: json.wrong !== "" ? Theme.bad : Theme.l2 }
+                leftPadding: 10
+                rightPadding: 10
+                topPadding: 8
+                bottomPadding: 8
+                background: Rectangle { implicitHeight: 64; radius: Theme.radius(6); color: "transparent"; border.color: json.wrong !== "" ? Theme.bad : Theme.l2 }
                 onCurrentChanged: { text = current; wrong = "" }
                 onTextChanged: if (text !== current) wrong = ""
                 onActiveFocusChanged: {

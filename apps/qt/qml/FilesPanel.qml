@@ -396,17 +396,42 @@ Item {
             }
             Item { Layout.fillWidth: true }
             PanelButton {
-                text: "+ File"
+                id: newFileButton
                 tip: "New file"
+                Accessible.name: "New file"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "file-plus"
+                    size: 16
+                    color: newFileButton.hovered ? Theme.t1 : Theme.t2
+                }
                 onClicked: panel.startNaming({ kind: "file", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
             }
             PanelButton {
-                text: "+ Folder"
+                id: newFolderButton
                 tip: "New folder"
+                Accessible.name: "New folder"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "folder-plus"
+                    size: 16
+                    color: newFolderButton.hovered ? Theme.t1 : Theme.t2
+                }
                 onClicked: panel.startNaming({ kind: "folder", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
             }
             PanelButton {
-                text: "Upload"
+                id: uploadButton
+                tip: "Upload"
+                Accessible.name: "Upload"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "upload"
+                    size: 16
+                    color: uploadButton.hovered ? Theme.t1 : Theme.t2
+                }
                 onClicked: {
                     panel.uploadInto = ""
                     uploadDialog.open()

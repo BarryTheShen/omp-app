@@ -33,6 +33,11 @@ ColumnLayout {
     readonly property var remote: servers === null ? [] : servers.servers.filter((each) => !isLocal(each.origin))
     readonly property var localKnown: servers === null ? undefined : servers.servers.find((each) => isLocal(each.origin))
 
+    function openAdd() { opened(); addServer.open() }
+    function openLocal() {
+        if (localKnown !== undefined) session.switchServer(localKnown.origin)
+        else session.useThisComputer()
+    }
     function opened() {
         problem = ""
         reach = ({})
@@ -117,7 +122,8 @@ ColumnLayout {
     // server…, Manage servers… and Reconnect now.
     AppMenu {
         id: menu
-        width: Math.min(384, Math.max(256, implicitWidth))
+        autoWidth: false
+        width: Math.min(384, Math.max(256, widest() + leftPadding + rightPadding))
         Label {
             leftPadding: 6
             topPadding: 4
@@ -142,11 +148,7 @@ ColumnLayout {
             height: visible ? implicitHeight : 0
             text: "This computer"
             chosen: serverMenu.isLocal(session.server)
-            onTriggered: {
-                if (chosen) return
-                if (serverMenu.localKnown !== undefined) session.switchServer(serverMenu.localKnown.origin)
-                else session.useThisComputer()
-            }
+            onTriggered: if (!chosen) serverMenu.openLocal()
         }
         Repeater {
             model: serverMenu.remote

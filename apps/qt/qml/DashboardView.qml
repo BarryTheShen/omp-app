@@ -6,9 +6,11 @@ import "dashboard.mjs" as D
 // Dashboard: overview, chats, questions, tasks, to-dos and usage, read from the same server ports as the web page.
 Item {
     id: dashboard
+    objectName: "dashboard"
     property var appSession
     property var runningModels: []
     property var running: []
+    property bool runningReady: false
     property var stats: null
     property var weekStats: null
     property var shares: null
@@ -17,6 +19,12 @@ Item {
     property var questions: null
     property var tasks: null
     property var board: null
+    property var todoMirror: null
+    property bool mirrorOpen: false
+    property string mirrorAddress: "http://127.0.0.1:6806"
+    property string mirrorToken: ""
+    property string mirrorTarget: ""
+    property bool mirrorSaving: false
     property string folder: ""
     property bool taskForm: false
     property string taskDraft: ""
@@ -37,6 +45,14 @@ Item {
     }
     property string activeTab: "overview"
     property var workThreads: null
+    property string workThreadSearch: ""
+    property string workThreadChat: ""
+    property string workThreadFilter: "Open"
+    property string selectedWorkThread: ""
+    property var workThreadDetail: null
+    property bool workThreadFilters: false
+    property bool workThreadWaitingOnly: false
+    property string workThreadKind: ""
     function showTab(id) {
         activeTab = id
         const positions = {
@@ -48,7 +64,34 @@ Item {
             statistics: statisticsSection.y,
             todo: todoSection.y
         }
-        scroll.contentY = Math.max(0, positions[id] === undefined ? 0 : positions[id] - 8)
+        scroll.contentY = Math.max(0, body.y + (positions[id] === undefined ? 0 : positions[id]) - 8)
+    }
+    function openWorkThread(threadId) {
+        selectedWorkThread = threadId
+        workThreadDetail = null
+        showTab("workbench")
+        calls.call("A0.threads", "read", { id: threadId }, (answer) => { dashboard.workThreadDetail = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+    }
+    function workThreadMatches(thread) {
+        if (thread.state !== (workThreadFilter === "Open" ? "open" : "closed")) return false
+        if (workThreadChat !== "" && thread.owner !== workThreadChat) return false
+        if (workThreadWaitingOnly && thread.unanswered === 0) return false
+        if (workThreadKind !== "" && thread.kind !== workThreadKind) return false
+        const words = workThreadSearch.trim().toLowerCase()
+        if (words === "") return true
+        const terms = words.split(" ")
+        for (const term of terms) {
+            if (term === "") continue
+            if (term.startsWith("kind:")) {
+                if (thread.kind !== term.slice(5)) return false
+            } else if (term.startsWith("tag:")) {
+                if (thread.tags === undefined || thread.tags.indexOf(term.slice(4)) === -1) return false
+            } else if (term === "is:waiting") {
+                if (thread.unanswered === 0) return false
+            } else if (thread.title.toLowerCase().indexOf(term) === -1
+                       && (thread.last === null || thread.last.text.toLowerCase().indexOf(term) === -1)) return false
+        }
+        return true
     }
     property string todoEditTitle: ""
     property string problem: ""
@@ -60,6 +103,8 @@ Item {
     property string statsRange: "7d"
     signal workbenchWanted()
     property var statsDetail: null
+    property var statsShare: null
+    property bool statsStarting: false
     property var usageScopes: null
     property bool activityAll: false
     property var ruleDraft: null
@@ -73,11 +118,16 @@ Item {
     readonly property PortCalls calls: PortCalls {}
 
     function read() {
-        calls.call("A0.runningChats", "list", {}, (answer) => { dashboard.running = answer.chats; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        calls.call("A0.runningChats", "list", {}, (answer) => { dashboard.running = answer.chats; dashboard.runningReady = true; dashboard.stamp++ }, (words) => { dashboard.runningReady = true; dashboard.problem = words })
         calls.call("A0.stats", "summary", { range: "24h" }, (answer) => { dashboard.stats = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        calls.call("A0.todos", "mirror", {}, (answer) => {
+            dashboard.todoMirror = answer
+            if (answer.address !== null) dashboard.mirrorAddress = answer.address
+            if (answer.target !== null) dashboard.mirrorTarget = answer.target
+        }, (words) => dashboard.problem = words)
         calls.call("A1.usageLimitStore", "history", {}, (answer) => { dashboard.history = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "runningModels", {}, (answer) => { dashboard.runningModels = answer.chats; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.stats", "summary", { range: "7d" }, (answer) => { dashboard.weekStats = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
@@ -88,10 +138,44 @@ Item {
         calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.workThreads", "list", {}, (answer) => { dashboard.workThreads = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        calls.call("A0.threads", "list", {}, (answer) => { dashboard.workThreads = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
     }
     function readStatsDetail() {
         calls.call("A0.stats", "summary", { range: dashboard.statsRange }, (answer) => { dashboard.statsDetail = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+    }
+    function todoMirrorWords() {
+        if (todoMirror === null || todoMirror.target === null) return "Off."
+        if (todoMirror.lastWrite === null) return "Set; it is written after the next change."
+        return todoMirror.lastWrite.ok
+            ? "Written at " + Qt.formatTime(new Date(todoMirror.lastWrite.at), "hh:mm AP") + "."
+            : "The last write failed at " + Qt.formatTime(new Date(todoMirror.lastWrite.at), "hh:mm AP") + ": " + (todoMirror.lastWrite.problem || "no reason given") + "."
+    }
+    function saveTodoMirror() {
+        const args = { address: mirrorAddress.trim(), target: mirrorTarget.trim() }
+        if (mirrorToken.trim() !== "") args.token = mirrorToken.trim()
+        mirrorSaving = true
+        calls.call("A0.todos", "setMirror", args, (answer) => {
+            todoMirror = answer
+            mirrorToken = ""
+            mirrorSaving = false
+            if (answer.lastWrite !== null && answer.lastWrite.ok) mirrorOpen = false
+        }, (words) => { mirrorSaving = false; problem = words })
+    }
+    function turnOffTodoMirror() {
+        calls.call("A0.todos", "setMirror", { off: true }, (answer) => { todoMirror = answer; mirrorOpen = false }, (words) => problem = words)
+    }
+    function openStats() {
+        statsStarting = true
+        problem = ""
+        const openShare = (share) => {
+            statsShare = share
+            calls.call("A0.shares", "open", { id: share.id }, (answer) => {
+                statsStarting = false
+                Qt.openUrlExternally(answer.url)
+            }, (words) => { statsStarting = false; problem = words })
+        }
+        if (statsShare === null) calls.call("A0.shares", "shareStats", {}, (share) => openShare(share), (words) => { statsStarting = false; problem = words })
+        else openShare(statsShare)
     }
     function ruleScopeWords(rule) {
         const scope = usageScopes === null ? null : usageScopes.scopes.find((each) => each.id === rule.id)
@@ -115,7 +199,7 @@ Item {
         }
         const adding = ruleDraft === null
         const rule = adding
-            ? { id: Qt.createUuid(), name: ruleName.trim(), chats: [], fiveHourAt: percent, weeklyAt: null, paceAt: null, hours: null, enabled: true }
+            ? { id: Date.now().toString(36) + Math.random().toString(36).slice(2), name: ruleName.trim(), chats: [], fiveHourAt: percent, weeklyAt: null, paceAt: null, hours: null, enabled: true }
             : JSON.parse(JSON.stringify(ruleDraft))
         rule.name = ruleName.trim()
         rule.fiveHourAt = percent
@@ -152,7 +236,7 @@ Item {
             Layout.preferredHeight: 44
             Layout.maximumHeight: 44
             spacing: 8
-            Label { text: "Dashboard"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; leftPadding: 8 }
+            Label { text: "Dashboard"; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.Medium; leftPadding: 16; rightPadding: 8 }
             Flickable {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -174,12 +258,24 @@ Item {
                             { id: "statistics", label: "Statistics" },
                             { id: "todo", label: "To do" }
                         ]
-                        delegate: AppButton {
+                        delegate: Item {
                             required property var modelData
-                            text: modelData.label
-                            size: "sm"
-                            variant: dashboard.activeTab === modelData.id ? "secondary" : "ghost"
-                            onClicked: dashboard.showTab(modelData.id)
+                            implicitWidth: tabText.implicitWidth + 20
+                            implicitHeight: 28
+                            Label {
+                                id: tabText
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: dashboard.activeTab === modelData.id || tabMouse.containsMouse ? Theme.t1 : Theme.t2
+                                font.pixelSize: Theme.body
+                            }
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: dashboard.showTab(modelData.id)
+                            }
                         }
                     }
                 }
@@ -191,48 +287,63 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: body.implicitHeight
+            contentHeight: body.height + 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             ColumnLayout {
                 id: body
-                width: scroll.width
-                spacing: 0
-                SectionTitle { id: overviewSection; title: "Overview"; hint: "What was spent and used today, the running chats by what they do, and each provider's windows." }
+                x: Math.max(0, (scroll.width - 1400) / 2) + 16
+                y: 16
+                width: Math.min(scroll.width, 1400) - 32
+                height: implicitHeight
+                spacing: 16
                 GridLayout {
+                    id: overviewSection
                     Layout.fillWidth: true
-                    Layout.margins: 14
-                    columns: width > 760 ? 5 : 2
-                    rowSpacing: 8
-                    columnSpacing: 8
-                    DashboardTile { title: "Spent in 24 hours"; value: dashboard.stats === null ? "…" : D.dollars(dashboard.stats.totals.cost); note: dashboard.stats === null ? "Reading omp's statistics" : D.requestWords(dashboard.stats.totals.requests) }
+                    rowSpacing: 12
+                    columnSpacing: 12
+                    columns: width >= 1400 ? 5 : width >= 672 ? 3 : 2
+                    DashboardTile { title: "Spent in 24 hours"; value: dashboard.stats === null ? "…" : D.dollars(dashboard.stats.totals.cost); note: dashboard.stats === null ? "Reading omp's statistics" : D.requestWords(dashboard.stats.totals.requests); valueInk: Theme.accentInk }
                     DashboardTile { title: "Spent in 7 days"; value: dashboard.weekStats === null ? "…" : D.dollars(dashboard.weekStats.totals.cost); note: dashboard.weekStats === null ? "" : D.requestWords(dashboard.weekStats.totals.requests) }
                     DashboardTile { title: "Tokens in 24 hours"; value: dashboard.stats === null ? "…" : D.compact(dashboard.stats.totals.inputTokens + dashboard.stats.totals.cacheReadTokens + dashboard.stats.totals.outputTokens); note: dashboard.stats === null ? "" : D.percent(dashboard.stats.totals.cacheRate) + " from the cache" }
                     DashboardTile { title: "Failed in 24 hours"; value: dashboard.stats === null ? "…" : D.percent(dashboard.stats.totals.errorRate); note: dashboard.stats === null ? "" : dashboard.stats.totals.failed + " of " + D.requestWords(dashboard.stats.totals.requests) }
-                    DashboardTile { title: "Chats running"; value: String(dashboard.running.length); note: D.runningSummary(dashboard.running) }
-                }
-                SectionTitle { id: briefingSection; title: "Briefing"; hint: "Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread." }
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
-                    Layout.bottomMargin: 14
-                    text: dashboard.workThreads === null ? "Reading the briefing…" : dashboard.workThreads.briefing === null ? "No briefing yet: the first is written at 9:00 in the morning, server time." : "Written " + Qt.formatDateTime(new Date(dashboard.workThreads.briefing.at), "ddd MMM d, h:mm AP") + "\n" + dashboard.workThreads.briefing.text
-                    color: Theme.t1
-                    font.pixelSize: Theme.body
-                    wrapMode: Text.Wrap
-                }
-                SectionTitle { title: "Workbench"; hint: "Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it." }
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
-                    Layout.bottomMargin: 14
-                    text: dashboard.workThreads === null ? "Reading the threads…" : dashboard.workThreads.threads.length === 0 ? "No open threads." : dashboard.workThreads.threads.map((thread) => thread.title + " · " + (thread.owner === null ? "No chat" : (dashboard.running.find((chat) => chat.threadId === thread.owner)?.title || "A chat"))).join("\n")
-                    color: Theme.t1
-                    font.pixelSize: Theme.body
-                    wrapMode: Text.Wrap
+                    Rectangle {
+                        Layout.fillWidth: true
+                        radius: Theme.radius(8)
+                        color: Theme.panel
+                        border.color: Theme.l2
+                        implicitHeight: runningCard.implicitHeight + 20
+                        ColumnLayout {
+                            id: runningCard
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            anchors.topMargin: 10
+                            anchors.bottomMargin: 10
+                            spacing: 2
+                            Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.small }
+                            Label { text: String(dashboard.running.length); color: Theme.t1; font.pixelSize: Math.round(20 * Theme.rem); font.weight: Font.Medium }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                Repeater {
+                                    model: [
+                                        { state: "working", label: "working", color: Theme.live },
+                                        { state: "waiting", label: "wait for you", color: Theme.warn },
+                                        { state: "paused", label: "paused", color: Theme.warn },
+                                        { state: "idle", label: "idle", color: Theme.t4 }
+                                    ]
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        spacing: 6
+                                        Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: modelData.color }
+                                        Label { text: dashboard.running.filter((chat) => chat.state === modelData.state).length + " " + modelData.label; color: Theme.t2; font.pixelSize: Theme.small }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Repeater {
                     model: dashboard.limits !== null && dashboard.limits.state === "ready" ? dashboard.limits.providers : []
@@ -270,34 +381,212 @@ Item {
                         }
                     }
                 }
-                SectionTitle { id: chatsSection; title: "Chats"; hint: "Every chat running now: what it does, the model it answers with, and its part of its window." }
-                ColumnLayout {
+                Rectangle {
+                    id: workbenchPart
                     Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
-                    Layout.bottomMargin: 14
-                    spacing: 4
-                    Label { visible: dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
-                    Repeater {
-                        model: dashboard.running
-                        delegate: RowLayout {
-                            required property var modelData
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: workbenchContent.implicitHeight
+                    ColumnLayout {
+                        id: workbenchContent
+                        anchors.fill: parent
+                        spacing: 0
+                        SectionTitle { id: briefingSection; title: "Briefing"; hint: "Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread." }
+                        Label {
+                            visible: dashboard.workThreads === null || dashboard.workThreads.briefing === null
                             Layout.fillWidth: true
-                            Accessible.role: Accessible.ListItem
-                            Accessible.name: (modelData.title || "New chat") + ", " + (D.STATE_WORDS[modelData.state] || modelData.state)
-                            Label { Layout.fillWidth: true; text: modelData.title || "New chat"; color: Theme.t1; font.pixelSize: Theme.body; elide: Text.ElideRight }
-                            Label {
-                                text: ((D.STATE_WORDS[modelData.state] || modelData.state)
-                                      + (dashboard.runningModels.find((each) => each.threadId === modelData.threadId) === undefined
-                                         ? "" : " · " + dashboard.runningModels.find((each) => each.threadId === modelData.threadId).name)
-                                      + dashboard.chatUsage(modelData.threadId))
-                                color: Theme.t2; font.pixelSize: Theme.small
-                            }
-                            SettingRow.Plain { text: "Open"; onClicked: dashboard.appSession.openChat(modelData.threadId, modelData.sessionFile || "") }
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 16
+                            text: dashboard.workThreads === null ? "Reading the briefing…" : "No briefing yet: the first is written at 9:00 in the morning, server time."
+                            color: Theme.t3
+                            font.pixelSize: Theme.body
+                            wrapMode: Text.Wrap
                         }
-                    }
-                }
-                SectionTitle { title: "Questions"; hint: "Chats omp stopped to ask you something. Answered here, the chat goes on." }
+                        Label {
+                            visible: dashboard.workThreads !== null && dashboard.workThreads.briefing !== null
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            text: dashboard.workThreads === null || dashboard.workThreads.briefing === null ? "" : "Written " + Qt.formatDateTime(new Date(dashboard.workThreads.briefing.at), "ddd, MMM d, h:mm AP")
+                            color: Theme.t3
+                            font.pixelSize: Theme.small
+                        }
+                        MarkdownText {
+                            visible: dashboard.workThreads !== null && dashboard.workThreads.briefing !== null
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 16
+                            markdown: dashboard.workThreads === null || dashboard.workThreads.briefing === null ? "" : dashboard.workThreads.briefing.text
+                            knownIds: dashboard.workThreads === null ? [] : dashboard.workThreads.threads.map((thread) => thread.id)
+                            fontSize: Theme.body
+                            onOpenThread: (threadId) => dashboard.openWorkThread(threadId)
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                        SectionTitle { title: "Workbench"; hint: "Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it." }
+                        GridLayout {
+                            id: workbenchGrid
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 16
+                            Layout.preferredHeight: 704
+                            columns: width >= 700 ? 2 : 1
+                            columnSpacing: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignTop
+                                Layout.preferredWidth: (workbenchPart.width - 44) / 3
+                                spacing: 8
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    AppButton {
+                                        size: "sm"
+                                        Layout.preferredHeight: 26
+                                        variant: dashboard.workThreadFilter === "Open" ? "secondary" : "ghost"
+                                        text: "Open " + (dashboard.workThreads === null ? 0 : dashboard.workThreads.threads.filter((thread) => thread.state === "open").length)
+                                        onClicked: dashboard.workThreadFilter = "Open"
+                                    }
+                                    AppButton {
+                                        size: "sm"
+                                        Layout.preferredHeight: 26
+                                        variant: dashboard.workThreadFilter === "Closed" ? "secondary" : "ghost"
+                                        text: "Closed " + (dashboard.workThreads === null ? 0 : dashboard.workThreads.threads.filter((thread) => thread.state === "closed").length)
+                                        onClicked: dashboard.workThreadFilter = "Closed"
+                                    }
+                                }
+                                AppSelect {
+                                    Layout.preferredWidth: 192
+                                    Layout.alignment: Qt.AlignLeft
+                                    model: ["Every chat"].concat(dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? [] : dashboard.workThreads.chats.map((chat) => chat.title || "A chat"))
+                                    currentIndex: dashboard.workThreadChat === "" ? 0 : Math.max(0, (dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? [] : dashboard.workThreads.chats).findIndex((chat) => chat.threadId === dashboard.workThreadChat) + 1)
+                                    Accessible.name: "Chat"
+                                    onActivated: dashboard.workThreadChat = index === 0 || dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? "" : dashboard.workThreads.chats[index - 1].threadId
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    AppField {
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: 228
+                                        Layout.preferredHeight: 28
+                                        placeholderText: "Search, or kind:bug tag:ios"
+                                        Accessible.name: "Search threads"
+                                        text: dashboard.workThreadSearch
+                                        onTextChanged: dashboard.workThreadSearch = text
+                                    }
+                                    AppButton {
+                                        id: threadFilterButton
+                                        size: "sm"
+                                        variant: "outline"
+                                        shape: "list-filter"
+                                        Accessible.name: "Filter"
+                                        onClicked: threadFilterMenu.open()
+                                        AppMenu {
+                                            id: threadFilterMenu
+                                            AppMenuItem {
+                                                text: "Waiting on me"
+                                                checkable: true
+                                                checked: dashboard.workThreadWaitingOnly
+                                                onTriggered: dashboard.workThreadWaitingOnly = checked
+                                            }
+                                            MenuSeparator {}
+                                            AppMenuItem {
+                                                text: "Bug"
+                                                checkable: true
+                                                checked: dashboard.workThreadKind === "bug"
+                                                onTriggered: dashboard.workThreadKind = checked ? "bug" : ""
+                                            }
+                                            AppMenuItem {
+                                                text: "Feature"
+                                                checkable: true
+                                                checked: dashboard.workThreadKind === "feature"
+                                                onTriggered: dashboard.workThreadKind = checked ? "feature" : ""
+                                            }
+                                            AppMenuItem {
+                                                text: "Task"
+                                                checkable: true
+                                                checked: dashboard.workThreadKind === "task"
+                                                onTriggered: dashboard.workThreadKind = checked ? "task" : ""
+                                            }
+                                            AppMenuItem {
+                                                text: "Question"
+                                                checkable: true
+                                                checked: dashboard.workThreadKind === "question"
+                                                onTriggered: dashboard.workThreadKind = checked ? "question" : ""
+                                            }
+                                            AppMenuItem {
+                                                text: "New (not sorted)"
+                                                checkable: true
+                                                checked: dashboard.workThreadKind === "new"
+                                                onTriggered: dashboard.workThreadKind = checked ? "new" : ""
+                                            }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    visible: dashboard.workThreads === null || dashboard.workThreads.threads.filter((thread) => dashboard.workThreadMatches(thread)).length === 0
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 8
+                                    text: dashboard.workThreads === null ? "Reading the threads…" : dashboard.workThreadSearch.trim() !== "" ? "No " + dashboard.workThreadFilter.toLowerCase() + " thread matches." : dashboard.workThreadFilter === "Open" ? "No open threads." : "No closed threads."
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.body
+                                }
+                                Repeater {
+                                    model: dashboard.workThreads === null ? [] : dashboard.workThreads.threads.filter((thread) => dashboard.workThreadMatches(thread))
+                                    delegate: AppButton {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        variant: dashboard.selectedWorkThread === modelData.id ? "secondary" : "ghost"
+                                        text: modelData.title
+                                        onClicked: dashboard.openWorkThread(modelData.id)
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: (workbenchPart.width - 44) * 2 / 3
+                                radius: Theme.radius(8)
+                                color: Theme.page
+                                border.color: Theme.l2
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 16
+                                    visible: dashboard.workThreadDetail !== null
+                                    Label { Layout.fillWidth: true; text: dashboard.workThreadDetail === null ? "" : dashboard.workThreadDetail.summary.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.Medium; wrapMode: Text.Wrap }
+                                    Repeater {
+                                        model: dashboard.workThreadDetail === null ? [] : dashboard.workThreadDetail.entries
+                                        delegate: ColumnLayout {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { visible: modelData.text !== undefined; Layout.fillWidth: true; text: modelData.text || ""; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+                                            Label { visible: modelData.type === "progress"; Layout.fillWidth: true; text: modelData.progress === undefined ? "" : modelData.progress.done + "/" + modelData.progress.total + " steps"; color: Theme.t3; font.pixelSize: Theme.small }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: dashboard.workThreadDetail === null && dashboard.selectedWorkThread === ""
+                                    text: "Pick a thread to read it here."
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.body
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: dashboard.workThreadDetail === null && dashboard.selectedWorkThread !== ""
+                                    text: "Reading the thread…"
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.body
+                                }
+                            }
+                        }
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
+                        SectionTitle { title: "Questions"; hint: "Chats omp stopped to ask you something. Answered here, the chat goes on." }
+                        Label { visible: dashboard.questions === null; Layout.leftMargin: 16; Layout.bottomMargin: 16; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
@@ -336,7 +625,110 @@ Item {
                         }
                     }
                 }
+                    }
+                }
+                Rectangle {
+                    id: chatsPart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: chatsContent.implicitHeight
+                    ColumnLayout {
+                        id: chatsContent
+                        anchors.fill: parent
+                        spacing: 0
+                SectionTitle { id: chatsSection; title: "Chats"; hint: "Every chat running now: what it does, the model it answers with, and its part of its window." }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 14
+                    spacing: 4
+                    Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
+                    Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
+                    Repeater {
+                        model: dashboard.running
+                        delegate: ColumnLayout {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: (modelData.title || "New chat") + ", " + (D.STATE_WORDS[modelData.state] || modelData.state)
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Rectangle {
+                                            Layout.preferredWidth: 8
+                                            Layout.preferredHeight: 8
+                                            radius: 4
+                                            color: modelData.state === "working" ? Theme.live : modelData.state === "idle" ? Theme.t4 : Theme.warn
+                                        }
+                                        Label { Layout.fillWidth: true; text: modelData.title || "New chat"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; elide: Text.ElideRight }
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        leftPadding: 16
+                                        text: (D.STATE_WORDS[modelData.state] || modelData.state)
+                                              + (dashboard.runningModels.find((each) => each.threadId === modelData.threadId) === undefined
+                                                 ? "" : " · " + dashboard.runningModels.find((each) => each.threadId === modelData.threadId).name)
+                                              + dashboard.chatUsage(modelData.threadId)
+                                        color: Theme.t3
+                                        font.pixelSize: Theme.small
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                RowLayout {
+                                    spacing: 4
+                                    AppButton {
+                                        size: "sm"
+                                        variant: "ghost"
+                                        shape: modelData.state === "paused" ? "play" : "pause"
+                                        text: modelData.state === "paused" ? "Continue" : "Pause"
+                                        Accessible.name: (modelData.state === "paused" ? "Continue " : "Pause ") + (modelData.title || "New chat")
+                                        onClicked: dashboard.calls.call(
+                                            "A0.chatSession",
+                                            modelData.state === "paused" ? "resume" : "pause",
+                                            { threadId: modelData.threadId },
+                                            () => dashboard.read(),
+                                            (words) => dashboard.problem = words,
+                                        )
+                                    }
+                                    AppButton {
+                                        size: "sm"
+                                        variant: "ghost"
+                                        text: "Open"
+                                        onClicked: dashboard.appSession.openChat(modelData.threadId, modelData.sessionFile || "")
+                                    }
+                                }
+                            }
+                            Rectangle { visible: index < dashboard.running.length - 1; Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: Theme.l2 }
+                        }
+                }
+                }
+            }
+                Rectangle {
+                    id: tasksPart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: tasksContent.implicitHeight
+                    ColumnLayout {
+                        id: tasksContent
+                        anchors.fill: parent
+                        spacing: 0
+                }
                 SectionTitle { id: tasksSection; title: "Tasks"; hint: "Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time." }
+                    Label { visible: dashboard.tasks === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label {
@@ -344,8 +736,10 @@ Item {
                         text: "No task waits. A task is a message for a chat, sent as soon as the chat is free, after its window resets, or at a time."
                         color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
                     }
-                    SettingRow.Plain {
+                    AppButton {
                         visible: !dashboard.taskForm
+                        variant: "secondary"
+                        shape: "plus"
                         text: "New task"
                         onClicked: {
                             dashboard.taskDraft = ""
@@ -489,13 +883,27 @@ Item {
                         }
                     }
                 }
+                }
+            }
+                Rectangle {
+                    id: todoPart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: todoContent.implicitHeight
+                    ColumnLayout {
+                        id: todoContent
+                        anchors.fill: parent
+                        spacing: 0
                 SectionTitle { id: todoSection; title: "To-do list"; hint: "For you and your chats' agents, kept across chats; each chat keeps its own todos too." }
+                    Label { visible: dashboard.board === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label { visible: dashboard.board !== null && dashboard.board.items.length === 0; text: "Nothing to do. Add what's next above; your chats can add to it too."; color: Theme.t3; font.pixelSize: Theme.body }
                     RowLayout {
                         Layout.fillWidth: true
-                        TextField {
+                        AppField {
                             id: newTodo
                             Layout.fillWidth: true
                             placeholderText: "Add a to-do"
@@ -503,15 +911,15 @@ Item {
                             text: dashboard.todoDraft
                             onTextChanged: dashboard.todoDraft = text
                         }
-                        TextField {
-                            Layout.preferredWidth: 120
+                        AppField {
+                            Layout.preferredWidth: 200
                             placeholderText: "To the list"
                             Accessible.name: "To the list"
                             text: dashboard.todoList
                             onTextChanged: dashboard.todoList = text
                         }
-                        SettingRow.Plain {
-                            filled: true
+                        AppButton {
+                            variant: "default"
                             text: "Add"
                             enabled: dashboard.todoDraft.trim() !== ""
                             onClicked: dashboard.calls.call(
@@ -529,7 +937,7 @@ Item {
                         AppButton { size: "xs"; variant: dashboard.todoShow === "open" ? "secondary" : "ghost"; text: "To do"; onClicked: dashboard.todoShow = "open" }
                         AppButton { size: "xs"; variant: dashboard.todoShow === "done" ? "secondary" : "ghost"; text: "Done"; onClicked: dashboard.todoShow = "done" }
                         AppButton { size: "xs"; variant: dashboard.todoShow === "all" ? "secondary" : "ghost"; text: "All"; onClicked: dashboard.todoShow = "all" }
-                        TextField {
+                        AppField {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
                             placeholderText: "Search"
@@ -675,7 +1083,106 @@ Item {
                         }
                     }
                 }
-                SectionTitle { id: usageSection; title: "Usage"; hint: "Your accounts' windows as omp reports them." }
+                Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: Theme.l2 }
+                RowLayout {
+                    visible: dashboard.todoMirror !== null
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    spacing: 8
+                    Label { Layout.fillWidth: true; text: "Copy in SiYuan: " + dashboard.todoMirrorWords(); color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                    AppButton {
+                        size: "xs"
+                        variant: "ghost"
+                        text: dashboard.mirrorOpen ? "Close" : dashboard.todoMirror !== null && dashboard.todoMirror.target !== null ? "Change" : "Set it up"
+                        onClicked: dashboard.mirrorOpen = !dashboard.mirrorOpen
+                    }
+                }
+                Rectangle {
+                    visible: dashboard.mirrorOpen
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 16
+                    radius: Theme.radius(6)
+                    color: Theme.raise
+                    border.color: Theme.l2
+                    implicitHeight: mirrorForm.implicitHeight + 24
+                    ColumnLayout {
+                        id: mirrorForm
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            text: "The list is copied to the end of a SiYuan page as one block, rewritten after each change; ticks made there count here. The API token is in SiYuan's Settings, under About; it stays on this server."
+                            color: Theme.t3
+                            font.pixelSize: Theme.small
+                            wrapMode: Text.Wrap
+                        }
+                        Label { text: "SiYuan's address"; color: Theme.t3; font.pixelSize: Theme.small }
+                        AppField { Layout.fillWidth: true; text: dashboard.mirrorAddress; onTextChanged: dashboard.mirrorAddress = text }
+                        Label { text: "API token"; color: Theme.t3; font.pixelSize: Theme.small }
+                        AppField {
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            autoScroll: false
+                            placeholderText: dashboard.todoMirror !== null && dashboard.todoMirror.tokenSaved ? "Saved; type a new one to change it" : ""
+                            text: dashboard.mirrorToken
+                            onTextChanged: dashboard.mirrorToken = text
+                        }
+                        Label { text: "The page's id (its block id, as Copy ID gives it)"; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                        AppField { Layout.fillWidth: true; placeholderText: "20240101120000-abcdefg"; text: dashboard.mirrorTarget; onTextChanged: dashboard.mirrorTarget = text }
+                        RowLayout {
+                            AppButton {
+                                size: "sm"
+                                text: dashboard.mirrorSaving ? "Writing…" : "Save and write it"
+                                enabled: !dashboard.mirrorSaving && dashboard.mirrorAddress.trim() !== "" && dashboard.mirrorTarget.trim() !== "" && (dashboard.todoMirror.tokenSaved || dashboard.mirrorToken.trim() !== "")
+                                onClicked: dashboard.saveTodoMirror()
+                            }
+                            AppButton { size: "sm"; variant: "ghost"; visible: dashboard.todoMirror !== null && dashboard.todoMirror.target !== null; text: "Turn it off"; onClicked: dashboard.turnOffTodoMirror() }
+                        }
+                    }
+                }
+                }
+            }
+                Rectangle {
+                    id: usagePart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: usageContent.implicitHeight
+                    ColumnLayout {
+                        id: usageContent
+                        anchors.fill: parent
+                        spacing: 0
+                SectionTitle { id: usageSection; title: "Usage windows"; hint: "Your accounts' windows as omp reports them." }
+                Label {
+                    visible: dashboard.limits === null
+                    Layout.leftMargin: 16
+                    text: "Reading…"
+                    color: Theme.t3
+                    font.pixelSize: Theme.body
+                }
+                Label {
+                    visible: dashboard.limits !== null && dashboard.limits.state === "ready" && dashboard.limits.providers.length === 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    text: "omp reports no usage limits for your accounts."
+                    color: Theme.t3
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    visible: dashboard.limits !== null && dashboard.limits.state === "ready"
+                    Layout.leftMargin: 16
+                    text: dashboard.limits === null || dashboard.limits.state !== "ready" ? "" : "Updated " + Qt.formatDateTime(new Date(dashboard.limits.fetchedAt), "hh:mm AP")
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Over the day"; hint: "Each window's use over the last day, from the server's readings." }
                 Label {
                     visible: dashboard.history === null
@@ -724,6 +1231,7 @@ Item {
                     }
                     Connections { target: dashboard; function onStampChanged() { chart.requestPaint() } }
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Each chat's part"; hint: "Each provider's 5-hour window, split among the chats that used it." }
                 Label {
                     visible: dashboard.shares === null
@@ -787,6 +1295,7 @@ Item {
                         }
                     }
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Pace"; hint: "From the server's readings of the last hour." }
                 Label {
                     visible: dashboard.usagePace === null
@@ -801,6 +1310,7 @@ Item {
                         color: Theme.t1; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                     }
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Rules"; hint: "Pause chats while a condition holds, and continue them once none does." }
                 Label {
                     visible: dashboard.usageRules === null
@@ -815,20 +1325,14 @@ Item {
                 ColumnLayout {
                     visible: dashboard.ruleForm
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
-                    TextField {
+                    AppField {
                         Layout.fillWidth: true
                         placeholderText: "Name"
                         Accessible.name: "Name"
                         text: dashboard.ruleName
                         onTextChanged: dashboard.ruleName = text
                     }
-                    TextField {
-                        Layout.fillWidth: true
-                        placeholderText: "5-hour window percent (1 to 100)"
-                        Accessible.name: "5-hour window percent"
-                        text: dashboard.ruleFiveHour
-                        onTextChanged: dashboard.ruleFiveHour = text
-                    }
+                    AppField { Layout.fillWidth: true; placeholderText: "5-hour window percent (1 to 100)"; Accessible.name: "5-hour window percent"; text: dashboard.ruleFiveHour; onTextChanged: dashboard.ruleFiveHour = text }
                     Label { text: dashboard.ruleDraft === null ? "This rule pauses every chat while its 5-hour window reaches this percent." : "Change the rule's name and 5-hour threshold; its other conditions and chat scope stay as they are."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
                     RowLayout {
                         SettingRow.Plain { filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
@@ -869,6 +1373,7 @@ Item {
                     }
                 }
                 Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Queue"; hint: "The chats the rules hold, in the order they continue." }
                 Label {
                     visible: dashboard.usageQueue === null
@@ -929,6 +1434,7 @@ Item {
                     text: "Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused for you to resume."
                     color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap; Layout.leftMargin: 16
                 }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Activity"; hint: "What the rules did, newest first." }
                 Label {
                     visible: dashboard.usageActivity === null
@@ -955,16 +1461,51 @@ Item {
                     text: dashboard.usageActivity === null ? "" : "Show all " + dashboard.usageActivity.entries.length
                     onClicked: dashboard.activityAll = true
                 }
+                }
+            }
+                Rectangle {
+                    id: statisticsPart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: statisticsContent.implicitHeight
+                    ColumnLayout {
+                        id: statisticsContent
+                        anchors.fill: parent
+                        spacing: 0
                 SectionTitle { id: statisticsSection; title: "Statistics"; hint: "omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces." }
-                AppSelect {
-                    Layout.leftMargin: 16; Layout.rightMargin: 16
-                    model: ["24 hours", "7 days", "30 days"]
-                    currentIndex: dashboard.statsRange === "24h" ? 0 : dashboard.statsRange === "30d" ? 2 : 1
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.preferredHeight: 30
+                    radius: Theme.radius(8)
+                    color: "transparent"
+                    border.color: Theme.l2
                     Accessible.name: "Over the last"
-                    onActivated: {
-                        dashboard.statsRange = index === 0 ? "24h" : index === 2 ? "30d" : "7d"
-                        dashboard.statsDetail = null
-                        dashboard.readStatsDetail()
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        spacing: 2
+                        AppButton {
+                            size: "xs"
+                            variant: dashboard.statsRange === "24h" ? "secondary" : "ghost"
+                            text: "24 hours"
+                            onClicked: { dashboard.statsRange = "24h"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
+                        }
+                        AppButton {
+                            size: "xs"
+                            variant: dashboard.statsRange === "7d" ? "secondary" : "ghost"
+                            text: "7 days"
+                            onClicked: { dashboard.statsRange = "7d"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
+                        }
+                        AppButton {
+                            size: "xs"
+                            variant: dashboard.statsRange === "30d" ? "secondary" : "ghost"
+                            text: "30 days"
+                            onClicked: { dashboard.statsRange = "30d"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
+                        }
                     }
                 }
                 Label {
@@ -975,14 +1516,18 @@ Item {
                 }
                 GridLayout {
                     visible: dashboard.statsDetail !== null
-                    Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 14
-                    columns: width > 700 ? 3 : 2
-                    DashboardTile { title: "Requests"; value: dashboard.statsDetail === null ? "…" : D.requestWords(dashboard.statsDetail.totals.requests); note: "" }
-                    DashboardTile { title: "Cost"; value: dashboard.statsDetail === null ? "…" : D.dollars(dashboard.statsDetail.totals.cost); note: "" }
-                    DashboardTile { title: "Tokens in / out"; value: dashboard.statsDetail === null ? "…" : D.compact(dashboard.statsDetail.totals.inputTokens + dashboard.statsDetail.totals.cacheReadTokens) + " / " + D.compact(dashboard.statsDetail.totals.outputTokens); note: "" }
-                    DashboardTile { title: "Read from the cache"; value: dashboard.statsDetail === null ? "…" : D.percent(dashboard.statsDetail.totals.cacheRate); note: "" }
-                    DashboardTile { title: "Failed"; value: dashboard.statsDetail === null ? "…" : D.percent(dashboard.statsDetail.totals.errorRate); note: "" }
-                    DashboardTile { title: "A reply takes"; value: dashboard.statsDetail === null ? "…" : D.durationWords(dashboard.statsDetail.totals.averageDuration); note: "" }
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    rowSpacing: 12
+                    columnSpacing: 12
+                    columns: width >= 672 ? 3 : 2
+                    DashboardTile { compact: true; title: "Requests"; value: dashboard.statsDetail === null ? "…" : D.requestWords(dashboard.statsDetail.totals.requests); note: "" }
+                    DashboardTile { compact: true; title: "Cost"; value: dashboard.statsDetail === null ? "…" : D.dollars(dashboard.statsDetail.totals.cost); note: "" }
+                    DashboardTile { compact: true; title: "Tokens in / out"; value: dashboard.statsDetail === null ? "…" : D.compact(dashboard.statsDetail.totals.inputTokens + dashboard.statsDetail.totals.cacheReadTokens) + " / " + D.compact(dashboard.statsDetail.totals.outputTokens); note: "" }
+                    DashboardTile { compact: true; title: "Read from the cache"; value: dashboard.statsDetail === null ? "…" : D.percent(dashboard.statsDetail.totals.cacheRate); note: "" }
+                    DashboardTile { compact: true; title: "Failed"; value: dashboard.statsDetail === null ? "…" : D.percent(dashboard.statsDetail.totals.errorRate); note: "" }
+                    DashboardTile { compact: true; title: "A reply takes"; value: dashboard.statsDetail === null ? "…" : D.durationWords(dashboard.statsDetail.totals.averageDuration); note: "" }
                 }
                 Canvas {
                     id: statsChart
@@ -1027,6 +1572,15 @@ Item {
                         Label { text: D.dollars(modelData.cost); color: Theme.t1; font.pixelSize: Theme.small }
                     }
                 }
+                RowLayout {
+                    visible: dashboard.statsDetail !== null && dashboard.statsDetail.models.length > 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Label { Layout.fillWidth: true; text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
+                    Label { text: "Requests"; color: Theme.t2; font.pixelSize: Theme.small }
+                    Label { text: "Cost"; color: Theme.t2; font.pixelSize: Theme.small }
+                }
                 Repeater {
                     model: dashboard.statsDetail === null ? [] : dashboard.statsDetail.models
                     delegate: RowLayout {
@@ -1038,42 +1592,59 @@ Item {
                         Label { text: D.dollars(modelData.cost); color: Theme.t1; font.pixelSize: Theme.small }
                     }
                 }
+                AppButton {
+                    Layout.leftMargin: 16
+                    Layout.bottomMargin: 16
+                    variant: "secondary"
+                    shape: "external-link"
+                    text: dashboard.statsStarting ? "Starting omp's statistics…" : dashboard.statsShare === null ? "Show omp's statistics" : "Open omp's statistics"
+                    onClicked: dashboard.openStats()
+                }
+                }
+            }
                 Label { visible: dashboard.problem !== ""; Layout.fillWidth: true; Layout.margins: 16; text: dashboard.problem; color: Theme.bad; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Accessible.role: Accessible.AlertMessage }
                 Item { Layout.preferredHeight: 12 }
             }
         }
     }
 
+
     component SectionTitle: ColumnLayout {
         property string title
         property string hint
         Layout.fillWidth: true
-        Layout.topMargin: 10
+        Layout.topMargin: 16
         Layout.leftMargin: 16
         Layout.rightMargin: 16
+        // The web's Section: `gap-3` between its title block and what it holds; `gap-0.5` inside the block.
+        Layout.bottomMargin: 12
         spacing: 2
-        Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.Medium }
+        Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
         Label { Layout.fillWidth: true; text: parent.hint; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-        Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; implicitHeight: 1; color: Theme.l2 }
     }
 
     component DashboardTile: Rectangle {
         property string title
         property string value
         property string note
+        property color valueInk: Theme.t1
+        property bool compact: false
         Layout.fillWidth: true
-        implicitHeight: tileColumn.implicitHeight + 20
-        radius: Theme.radius(8)
-        color: Theme.panel
-        border.color: Theme.l2
+        implicitHeight: compact ? tileColumn.implicitHeight : tileColumn.implicitHeight + 20
+        radius: compact ? 0 : Theme.radius(8)
+        color: compact ? "transparent" : Theme.panel
+        border.color: compact ? "transparent" : Theme.l2
         ColumnLayout {
             id: tileColumn
             anchors.fill: parent
-            anchors.margins: 10
+            anchors.leftMargin: parent.parent.compact ? 0 : 12
+            anchors.rightMargin: parent.parent.compact ? 0 : 12
+            anchors.topMargin: parent.parent.compact ? 0 : 10
+            anchors.bottomMargin: parent.parent.compact ? 0 : 10
             spacing: 2
             Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
-            Label { text: parent.parent.value; color: Theme.t1; font.pixelSize: Theme.px(20); font.weight: Font.Medium }
-            Label { visible: parent.parent.note !== ""; text: parent.parent.note; color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight }
+            Label { text: parent.parent.value; color: parent.parent.valueInk; font.pixelSize: parent.parent.compact ? Math.round(16 * Theme.rem) : Math.round(20 * Theme.rem); font.weight: Font.Medium; elide: Text.ElideRight }
+            Label { visible: !parent.parent.compact && parent.parent.note !== ""; text: parent.parent.note; color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight }
         }
     }
 }

@@ -11,6 +11,8 @@ import "keys.mjs" as KeyTable
 import "panekeep.mjs" as PaneKeep
 import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
+import "dashboard.mjs" as Dash
+import "threads.mjs" as Threads
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -499,7 +501,7 @@ ApplicationWindow {
         rows.push({ key: "app:shortcuts", group: "Commands", label: KeyTable.binding("shortcuts").label, keys: keycap("shortcuts"),
                     run: () => keysSheet.open() })
         rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
-                    detail: "Every update, newest first, with the tours that show it", run: () => whatsNewDialog.open() })
+                    detail: "Every update and its tours", run: () => whatsNewDialog.open() })
         rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
                     run: () => {
                         settingsSheet.tabId = "app"
@@ -559,6 +561,17 @@ ApplicationWindow {
             if (tour.supported)
                 rows.push({ key: "tour:" + tour.id, group: "Commands", label: "Tour: " + tour.title, detail: tour.minutes + " min", typed: true,
                             run: () => tourOverlay.start(tour) })
+        // The window's servers (the web desktop's `windowServers`): Add a server…, this computer's server when another
+        // shows, and each other paired server.
+        rows.push({ key: "server:add", group: "Commands", label: "Add a server…", run: () => serverLine.openAdd() })
+        if (serverLine.servers !== null) {
+            if (!serverLine.isLocal(session.server) && (session.localAvailable || serverLine.localKnown !== undefined))
+                rows.push({ key: "server:local", group: "Commands", label: "Use this computer's server", run: () => serverLine.openLocal() })
+            for (const known of serverLine.remote)
+                if (known.origin !== session.server)
+                    rows.push({ key: "server:" + known.origin, group: "Commands", label: "Open the server on " + serverLine.labelOf(known.origin),
+                                run: () => session.switchServer(known.origin) })
+        }
         // omp's commands, found by typing; each goes into the box.
         const commands = parsed(session.commands) || []
         for (const command of commands)
@@ -870,7 +883,6 @@ ApplicationWindow {
 
         Rectangle {
             id: sidebar
-            objectName: "chat-list"
             visible: root.listShown
             Layout.fillHeight: true
             Layout.preferredWidth: root.listWidth
@@ -969,6 +981,8 @@ ApplicationWindow {
 
                 ListView {
                     id: chatList
+                    // The tours' "chat-list": the list under the search, as the web's `data-tour="chat-list"`.
+                    objectName: "chat-list"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -1264,6 +1278,7 @@ ApplicationWindow {
                     spacing: 4
                     // The window's server and its link (`ServerMenu`): which server, connected or not, and the others.
                     ServerMenu {
+                        id: serverLine
                         objectName: "connection"
                         Layout.fillWidth: true
                     }
@@ -1750,6 +1765,55 @@ Rectangle {
                     }
                 }
             }
+            // Window mode's keys while it is on (the web's `pane-mode` status): a popover-coloured card 48 px from the
+            // frame's top, over the dividers, under the windows' titles' reach, letting every click through.
+            Rectangle {
+                visible: root.paneMode
+                z: 30
+                anchors.top: parent.top
+                anchors.topMargin: 48
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width - 24, paneModeRow.implicitWidth + 24)
+                height: paneModeRow.implicitHeight + 16
+                radius: Theme.radius(8)
+                color: Theme.pop
+                border.color: Theme.l2
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: "Window mode"
+                Row {
+                    id: paneModeRow
+                    anchors.centerIn: parent
+                    spacing: 12
+                    Label { text: "Window mode"; color: Theme.t1; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                    Repeater {
+                        model: [
+                            { keys: ["← → ↑ ↓"], does: "go" },
+                            { keys: ["Shift + arrow"], does: "resize" },
+                            { keys: ["="], does: "share the space" },
+                            { keys: ["[", "]"], does: "previous, next" },
+                            { keys: ["Esc"], does: "done" }
+                        ]
+                        delegate: Row {
+                            required property var modelData
+                            spacing: 4
+                            Repeater {
+                                model: modelData.keys
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: keyWords.implicitWidth + 8
+                                    height: keyWords.implicitHeight + 2
+                                    radius: 2
+                                    color: "transparent"
+                                    border.color: Theme.l2
+                                    Label { id: keyWords; anchors.centerIn: parent; text: modelData; color: Theme.t1; font.family: Theme.mono; font.pixelSize: 11 }
+                                }
+                            }
+                            Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.does; color: Theme.t2; font.pixelSize: Theme.small }
+                        }
+                    }
+                }
+            }
             // The frame's corners: the page's colour outside each arc, over what the windows draw there, then the line.
             Repeater {
                 model: 4
@@ -1914,22 +1978,64 @@ Rectangle {
                 implicitHeight: 1
                 color: Theme.l2
             }
+            // The dashboard, with what waits on it as a count in its corner (the web's `useDashboardWaiting`): omp's
+            // questions that stop a chat, Workbench's threads that wait on you and the to-dos due today or before; read
+            // again at each change of the questions or the to-do list, and each hour (a new day counts the next day's).
             ToolButton {
                 id: dashboardButton
                 objectName: "dashboard-button"
+                property int questions: 0
+                property int due: 0
+                readonly property int threadsWaiting: {
+                    if (session.threads === "") return 0
+                    const listed = JSON.parse(session.threads)
+                    return (listed.threads || []).filter(Threads.waitsOnYou).length
+                }
+                readonly property int waiting: questions + due + threadsWaiting
+                readonly property PortCalls calls: PortCalls {}
+                function readQuestions() {
+                    calls.call("A0.questions", "list", {}, (listed) => dashboardButton.questions = Dash.openQuestionsIn(listed), () => {})
+                }
+                function readTodos() {
+                    calls.call("A0.todos", "list", {}, (board) => dashboardButton.due = Dash.dueIn(board), () => {})
+                }
+                Connections {
+                    target: session
+                    function onWaitingChanged() { dashboardButton.readQuestions(); dashboardButton.readTodos() }
+                }
+                Timer { interval: 3600000; repeat: true; running: root.paired; onTriggered: dashboardButton.readTodos() }
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28
                 focusPolicy: Qt.TabFocus
-                Accessible.name: "Dashboard"
+                Accessible.name: Dash.dashboardLabel(waiting)
                 ToolTip.visible: hovered
-                ToolTip.text: "Dashboard: questions, the to-do list, usage and statistics · " + KeyTable.keycap(KeyTable.binding("dashboard").hotkey)
+                ToolTip.text: (waiting > 0 ? "Dashboard: " + waiting + " waiting (questions, to-dos due)"
+                    : "Dashboard: questions, the to-do list, usage and statistics") + " · " + KeyTable.keycap(KeyTable.binding("dashboard").hotkey)
                 onClicked: root.openDashboard()
                 contentItem: Item {
                     Icon {
                         anchors.centerIn: parent
                         shape: "gauge"
                         color: dashboardButton.hovered ? Theme.t1 : Theme.t3
+                    }
+                    // `absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4`.
+                    Rectangle {
+                        visible: dashboardButton.waiting > 0
+                        x: parent.width - width + 2
+                        y: -2
+                        width: Math.max(16, waitingWords.implicitWidth + 8)
+                        height: 16
+                        radius: 8
+                        color: Theme.accentFill
+                        Label {
+                            id: waitingWords
+                            anchors.centerIn: parent
+                            text: dashboardButton.waiting
+                            color: "white"
+                            font.pixelSize: 10
+                            font.weight: Font.Medium
+                        }
                     }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: dashboardButton.hovered ? Theme.l1 : "transparent" }

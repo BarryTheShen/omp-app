@@ -319,6 +319,12 @@ pub mod qobject {
         #[cxx_name = "serversRead"]
         fn servers_read(self: Pin<&mut Session>, servers: QString);
 
+        /// omp's questions or the to-do list changed (and once on each connection): what waits on the dashboard is read
+        /// again (`A0.questions`, `A0.todos` changed).
+        #[qsignal]
+        #[cxx_name = "waitingChanged"]
+        fn waiting_changed(self: Pin<&mut Session>);
+
         /// Whether a server answered `checkServer`.
         #[qsignal]
         #[cxx_name = "serverChecked"]
@@ -2039,6 +2045,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
         let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
@@ -5502,6 +5509,32 @@ async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, 
         }
     }
     connection.unsubscribe(&stream);
+}
+
+/// What waits on the dashboard (the web's `useDashboardWaiting`): told once on connecting, then at each change of omp's
+/// questions or of the to-do list; the page reads them and counts.
+async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    const STREAMS: [&str; 2] = ["A0.questions/changed", "A0.todos/changed"];
+    let tell = |qt: &Qt| {
+        let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.waiting_changed());
+    };
+    tell(&qt);
+    let (Ok(mut questions), Ok(mut todos)) = (connection.subscribe(STREAMS[0], None), connection.subscribe(STREAMS[1], None)) else {
+        return;
+    };
+    loop {
+        let more = tokio::select! {
+            event = questions.recv() => event.is_some(),
+            event = todos.recv() => event.is_some(),
+        };
+        if !more || generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        tell(&qt);
+    }
+    for stream in STREAMS {
+        connection.unsubscribe(stream);
+    }
 }
 
 /// A failure from a server older than the call, in words a person acts on (the web's `olderServer`); else its own words.

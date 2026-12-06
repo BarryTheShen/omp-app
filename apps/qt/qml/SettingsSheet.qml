@@ -150,6 +150,7 @@ Popup {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     leftPadding: 28
+                    rightPadding: text === "" ? 8 : 28
                     placeholderText: "Search"
                     Accessible.name: "Search settings"
                     onTextChanged: sheet.query = text
@@ -162,6 +163,20 @@ Popup {
                         color: "transparent"
                         border.color: search.activeFocus ? Theme.accent : Theme.l2
                         Icon { x: 8; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 14; color: Theme.t3 }
+                    }
+                    // The search field's clear mark while it holds text (a search input's own ×, as the browser draws it).
+                    ToolButton {
+                        visible: search.text !== ""
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: 20
+                        implicitHeight: 20
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: "Clear the search"
+                        onClicked: { search.text = ""; search.forceActiveFocus() }
+                        contentItem: Item { Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: parent.parent.hovered ? Theme.t1 : Theme.t3 } }
+                        background: Item {}
                     }
                 }
                 ListView {
@@ -222,10 +237,11 @@ Popup {
                     leftPadding: 4
                     text: sheet.listed === null ? "" : ["omp " + sheet.listed.omp,
                         sheet.serverVersion !== "" ? "omp-app " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
-                        "desktop " + (Qt.application.version === "0.0.0" ? "dev" : Qt.application.version)].filter((part) => part !== "").join(" · ")
+                        session.appVersion === "" ? "" : "desktop " + (session.appVersion === "0.0.0" ? "dev" : session.appVersion)].filter((part) => part !== "").join(" · ")
                     color: Theme.t3
                     font.pixelSize: Theme.small
-                    elide: Text.ElideRight
+                    // Wrapped, as the web's line (`whitespace: normal`), so all three versions show.
+                    wrapMode: Text.Wrap
                 }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Theme.l2 }

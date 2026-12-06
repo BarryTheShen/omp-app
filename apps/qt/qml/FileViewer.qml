@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import org.kde.syntaxhighlighting
 import "segments.mjs" as Seg
 import "attach.mjs" as Attach
@@ -89,6 +90,85 @@ Rectangle {
     property string keptText: ""
     property bool keptAny: false
     readonly property bool dirty: ready && textual && mine !== baseText
+    readonly property var sourceLineStarts: {
+        const starts = [0]
+        for (let at = mine.indexOf("\n"); at !== -1; at = mine.indexOf("\n", at + 1)) starts.push(at + 1)
+        return starts
+    }
+    readonly property int sourceLineCount: sourceLineStarts.length
+    readonly property var sourceRuns: {
+        if (file === null) return null
+        const runs = file.runs ?? null
+        if (typeof runs !== "string") return runs
+        try {
+            return runs === "" ? null : JSON.parse(runs)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property var sourceRunStarts: {
+        if (!Array.isArray(sourceRuns)) return []
+        const starts = []
+        let offset = 0
+        for (const run of sourceRuns) {
+            starts.push(offset)
+            offset += run[1].length
+        }
+        return starts
+    }
+    readonly property real sourceUnwrappedWidth: {
+        if (wrap) return 0
+        let longest = 0
+        for (let index = 0; index < sourceLineCount; index++) {
+            const start = sourceLineStarts[index]
+            let end = index + 1 < sourceLineCount ? sourceLineStarts[index + 1] - 1 : mine.length
+            if (end > start && mine.charAt(end - 1) === "\r") end--
+            longest = Math.max(longest, end - start)
+        }
+        return (longest + String(sourceLineCount).length) * sourceTextMetrics.advanceWidth + 18
+    }
+
+    TextMetrics {
+        id: sourceTextMetrics
+        font.family: Theme.mono
+        font.pixelSize: Theme.px(13)
+        text: "M"
+    }
+
+    function sourceLineAt(index) {
+        const start = sourceLineStarts[index]
+        let end = index + 1 < sourceLineCount ? sourceLineStarts[index + 1] - 1 : mine.length
+        if (end > start && mine.charAt(end - 1) === "\r") end--
+        return mine.slice(start, end)
+    }
+    function sourceLineHtml(index) {
+        const start = sourceLineStarts[index]
+        const end = start + sourceLineAt(index).length
+        const text = mine.slice(start, end)
+        if (!Array.isArray(sourceRuns)) return Seg.codeHtml(null, text, colours)
+        let low = 0
+        let high = sourceRuns.length
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2)
+            if (sourceRunStarts[middle] + sourceRuns[middle][1].length <= start) low = middle + 1
+            else high = middle
+        }
+        const parts = []
+        for (let at = low; at < sourceRuns.length && sourceRunStarts[at] < end; at++) {
+            const offset = sourceRunStarts[at]
+            const run = sourceRuns[at]
+            const from = Math.max(0, start - offset)
+            const to = Math.min(run[1].length, end - offset)
+            if (to > from) parts.push([run[0], run[1].slice(from, to)])
+        }
+        return Seg.codeHtml(parts, text, colours)
+    }
+    readonly property string sourceLineNumbers: {
+        let rows = ""
+        for (let number = 1; number <= sourceLineCount; number++)
+            rows += (number === 1 ? "" : "\n") + number
+        return rows
+    }
 
     function setMine(text) {
         editor.text = text
@@ -177,6 +257,12 @@ Rectangle {
         busy = true
         sent = mine
         session.settleConflict(file.folder, file.path, choice, mine)
+    }
+
+    function download() {
+        if (!ready) return
+        downloadDialog.selectedFile = session.homeFolder() + "/" + encodeURIComponent(file.name)
+        downloadDialog.open()
     }
 
     Connections {
@@ -272,51 +358,26 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 8
+        anchors.margins: 8
+        spacing: 4
 
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
-            ColumnLayout {
+            Label {
                 Layout.fillWidth: true
-                spacing: 2
-                Label {
-                    Layout.fillWidth: true
-                    text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
-                    textFormat: Text.StyledText
-                    color: Theme.t1
-                    font.pixelSize: Theme.px(14)
-                    font.weight: 600
-                    elide: Text.ElideMiddle
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: viewer.file ? viewer.file.path : ""
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(11)
-                    elide: Text.ElideMiddle
-                }
-            }
-            PanelButton {
-                visible: viewer.tabbable && viewer.file !== null
-                shape: "panel-top"
-                tip: "Open as tab"
-                Accessible.name: "Open as tab"
-                onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
-            }
-            PanelButton {
-                text: "Close"
-                Accessible.name: "Close the file"
-                onClicked: viewer.tabbed ? viewer.closeTab() : viewer.session.closeFile()
+                text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
+                textFormat: Text.StyledText
+                color: Theme.t1
+                font.pixelSize: Theme.px(14)
+                elide: Text.ElideRight
             }
         }
         // The file's actions, on as many rows as the panel's width needs.
         Flow {
             Layout.fillWidth: true
             visible: viewer.ready
-            spacing: 6
-            // An HTML file as a page of its own: its folder shared to the paired devices, then a one-time link to it.
+            spacing: 4
             PanelButton {
                 visible: viewer.kind === "html" && viewer.pageShare === null && viewer.sharesList !== null
                     && viewer.sharesList.address !== null
@@ -352,7 +413,6 @@ Rectangle {
                 text: viewer.fit ? "100%" : "Fit"
                 onClicked: viewer.fit = !viewer.fit
             }
-            // In the Rendered view too: Edit opens the source to type in.
             PanelButton {
                 visible: viewer.editable && viewer.textual && !viewer.editing
                 text: "Edit"
@@ -370,8 +430,50 @@ Rectangle {
                 onClicked: viewer.save(false)
             }
             PanelButton {
+                visible: viewer.ready && !viewer.textual
                 text: "Open with the system's app"
                 onClicked: viewer.session.openFileWithSystem()
+            }
+            PanelButton {
+                id: downloadButton
+                visible: viewer.ready
+                tip: "Download"
+                Accessible.name: "Download"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "arrow-down"
+                    size: 16
+                    color: downloadButton.hovered ? Theme.t1 : Theme.t2
+                }
+                onClicked: viewer.download()
+            }
+            PanelButton {
+                id: openTabButton
+                visible: viewer.tabbable && viewer.file !== null
+                tip: "Open as tab"
+                Accessible.name: "Open as tab"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "panel-top"
+                    size: 16
+                    color: openTabButton.hovered ? Theme.t1 : Theme.t2
+                }
+                onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
+            }
+            PanelButton {
+                id: closeButton
+                tip: "Close the file"
+                Accessible.name: "Close the file"
+                leftPadding: 6
+                rightPadding: 6
+                contentItem: Icon {
+                    shape: "x"
+                    size: 16
+                    color: closeButton.hovered ? Theme.t1 : Theme.t2
+                }
+                onClicked: viewer.tabbed ? viewer.closeTab() : viewer.session.closeFile()
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
@@ -487,29 +589,50 @@ Rectangle {
             Layout.fillHeight: true
             visible: viewer.showsSource && viewer.editing
             clip: true
-            TextArea {
-                id: editor
-                textFormat: TextEdit.PlainText
-                wrapMode: viewer.wrap ? TextEdit.WrapAnywhere : TextEdit.NoWrap
-                selectByMouse: true
-                persistentSelection: true
-                color: Theme.t1
-                font.family: Theme.mono
-                font.pixelSize: Theme.px(12)
-                selectionColor: Theme.accentFill
-                background: null
-                Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
-                onTextChanged: viewer.mine = text
-                Keys.onPressed: (event) => {
-                    if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
-                        event.accepted = true
-                        if (viewer.dirty || viewer.banner === "deleted") viewer.save(false)
+            RowLayout {
+                width: parent.availableWidth
+                spacing: 6
+                Text {
+                    text: viewer.sourceLineNumbers
+                    color: Theme.t3
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(13)
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignTop
+                    wrapMode: Text.NoWrap
+                    TextMetrics {
+                        id: editLineMetrics
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(13)
+                        text: String(viewer.sourceLineCount)
                     }
+                    Layout.preferredWidth: editLineMetrics.width + 6
                 }
-                SyntaxHighlighter {
-                    textEdit: editor
-                    definition: viewer.editing && viewer.file ? Tools.syntaxName(Tools.languageFromPath(viewer.file.path)) : ""
-                    theme: Repository.defaultTheme(Theme.dark ? Repository.DarkTheme : Repository.LightTheme)
+                TextArea {
+                    id: editor
+                    Layout.fillWidth: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: viewer.wrap ? TextEdit.Wrap : TextEdit.NoWrap
+                    selectByMouse: true
+                    persistentSelection: true
+                    color: Theme.t1
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(13)
+                    selectionColor: Theme.accentFill
+                    background: null
+                    Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
+                    onTextChanged: viewer.mine = text
+                    Keys.onPressed: (event) => {
+                        if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
+                            event.accepted = true
+                            if (viewer.dirty || viewer.banner === "deleted") viewer.save(false)
+                        }
+                    }
+                    SyntaxHighlighter {
+                        textEdit: editor
+                        definition: viewer.editing && viewer.file ? Tools.syntaxName(Tools.languageFromPath(viewer.file.path)) : ""
+                        theme: Repository.defaultTheme(Theme.dark ? Repository.DarkTheme : Repository.LightTheme)
+                    }
                 }
             }
         }
@@ -589,16 +712,42 @@ Rectangle {
     }
     Component {
         id: textFile
-        TextEdit {
-            readOnly: true
-            selectByMouse: true
-            wrapMode: viewer.wrap ? TextEdit.WrapAnywhere : TextEdit.NoWrap
-            textFormat: TextEdit.RichText
-            text: Seg.codeHtml(viewer.kind === "text" || viewer.kind === "html" ? viewer.file.runs ?? null : null, viewer.mine, viewer.colours)
-            color: Theme.t1
-            font.family: Theme.mono
-            font.pixelSize: Theme.px(12)
-            selectionColor: Theme.accentFill
+        ListView {
+            id: sourceList
+            clip: true
+            spacing: 0
+            boundsBehavior: Flickable.StopAtBounds
+            implicitWidth: viewer.wrap ? 0 : viewer.sourceUnwrappedWidth
+            implicitHeight: page.height
+            height: page.height
+            model: viewer.sourceLineCount
+            delegate: RowLayout {
+                width: sourceList.width
+                spacing: 6
+                Text {
+                    text: String(index + 1)
+                    color: Theme.t3
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(13)
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignTop
+                    wrapMode: Text.NoWrap
+                    Layout.preferredWidth: String(viewer.sourceLineCount).length * sourceTextMetrics.advanceWidth + 6
+                    // At the top of its line, beside its first row when the line wraps.
+                    Layout.alignment: Qt.AlignTop
+                }
+                Text {
+                    text: viewer.sourceLineHtml(index)
+                    textFormat: Text.RichText
+                    color: Theme.t1
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(13)
+                    wrapMode: viewer.wrap ? Text.WordWrap : Text.NoWrap
+                    verticalAlignment: Text.AlignTop
+                    Layout.fillWidth: true
+                }
+            }
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
         }
     }
     Component {
@@ -793,6 +942,18 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    FileDialog {
+        id: downloadDialog
+        title: "Download"
+        fileMode: FileDialog.SaveFile
+        currentFolder: viewer.session.homeFolder()
+        onAccepted: {
+            const local = Attach.copiedPaths(String(selectedFile), "")[0]
+            if (local !== undefined && viewer.file !== null)
+                viewer.session.downloadFile(viewer.file.folder, viewer.file.path, local)
         }
     }
 
