@@ -44,7 +44,7 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "message-box",
       title: "The message box",
-      text: "Write to omp here. While omp works, what you send steers the reply. ＋ attaches a photo or a file and holds the chat's settings.",
+      text: "Write to omp here. While omp works, what you send steers the reply. ＋ opens a panel under the box: the camera and your newest photos (a tap attaches one), Files, a secret and this chat's settings. With voice input on, the mic at the end of an empty box records.",
     },
     {
       target: "model",
