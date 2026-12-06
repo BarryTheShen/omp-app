@@ -875,7 +875,6 @@ ApplicationWindow {
 
     // —— Chat list and chat ——
     RowLayout {
-        objectName: "workspace"
         id: columns
         anchors.fill: parent
         visible: root.paired
@@ -991,6 +990,22 @@ ApplicationWindow {
                     // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
                     model: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+                    // The tours' "tabs": the Workspaces section (its header and rows, the web's `WorkspaceList`), an
+                    // empty item over them, placed again while a tour runs (rows are made and moved as the list scrolls).
+                    Item {
+                        id: workspacesArea
+                        objectName: "tabs"
+                        parent: chatList.contentItem
+                        visible: height > 0
+                        width: chatList.width
+                        function place() {
+                            const first = root.workspaceItems.length > 0 ? chatList.itemAtIndex(0) : null
+                            const last = root.workspaceItems.length > 0 ? chatList.itemAtIndex(root.workspaceItems.length - 1) : null
+                            y = first === null || last === null ? 0 : first.y
+                            height = first === null || last === null ? 0 : last.y + last.height - first.y
+                        }
+                        Timer { interval: 200; repeat: true; running: tourOverlay.visible; triggeredOnStart: true; onTriggered: workspacesArea.place() }
+                    }
                     delegate: Loader {
                         id: entry
                         required property var modelData
@@ -1364,6 +1379,8 @@ ApplicationWindow {
             /** Each window gets its header while the frame holds more than one (the side panel counts). */
             readonly property bool headed: (root.zoomedPane !== "" ? 1 : paneArea.paneList.length) + (root.panel !== "" ? 1 : 0) > 1
             RowLayout {
+                // The tours' "workspace": the frame's windows and side panel, as the web's `<main data-tour="workspace">`.
+                objectName: "workspace"
                 anchors.fill: parent
                 anchors.margins: 1
                 spacing: 0
@@ -2074,7 +2091,8 @@ Rectangle {
               ? "\u201c" + item.title + "\u201d and its files are deleted. This can't be undone."
               : "\u201c" + item.title + "\u201d is in the middle of a turn: it ends now, as the Stop button ends it. The chat stays in its folder's list, and opening it starts it again."
         action: kind === "delete" ? "Delete" : "Stop running"
-        danger: true
+        // Delete in the bad colour; Stop running is the dialog's plain action (the web's AlertDialogAction).
+        danger: kind === "delete"
         onAccepted: {
             if (kind === "delete") session.deleteChat(item.id)
             else session.stopRunning(item.id)

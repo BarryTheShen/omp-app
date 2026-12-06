@@ -22,6 +22,7 @@ fn main() {
         QmlFile::from("qml/dashboard.mjs"),
         QmlFile::from("qml/SettingsSheet.qml"),
         QmlFile::from("qml/SetupDialog.qml"),
+        QmlFile::from("qml/setup.mjs"),
         QmlFile::from("qml/voice.mjs"),
         QmlFile::from("qml/VoiceRecorder.qml"),
         QmlFile::from("qml/VoiceSettings.qml"),

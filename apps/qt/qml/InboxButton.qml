@@ -140,7 +140,7 @@ ToolButton {
                                 elide: Text.ElideRight
                             }
                             Label {
-                                text: Qt.formatTime(new Date(rowItem.modelData.at), "hh:mm")
+                                text: Qt.formatTime(new Date(rowItem.modelData.at), "hh:mm AP")
                                 color: Theme.t3
                                 font.pixelSize: Theme.small
                             }
