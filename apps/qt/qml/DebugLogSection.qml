@@ -7,6 +7,7 @@ import QtQuick.Layouts
 // issue. The server keeps prompts, file contents and keys out of it.
 ColumnLayout {
     id: debugLog
+    objectName: "debug-log"
     property bool saving: false
     property string said: ""
     property bool failed: false

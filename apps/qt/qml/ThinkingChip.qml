@@ -6,6 +6,7 @@ import QtQuick.Layouts
 // the levels omp offers for the model, read each time it opens.
 ToolButton {
     id: chip
+    objectName: "thinking"
     required property var session
     readonly property var levels: {
         try {
@@ -38,6 +39,7 @@ ToolButton {
 
     Popup {
         id: popup
+        objectName: "thinking-menu"
         y: -height - 6
         width: 180
         padding: 6

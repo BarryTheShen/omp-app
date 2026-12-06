@@ -11,6 +11,7 @@ import "search.mjs" as Search
 // page is shown instead. `owner` is the dialog (`ModelsDialog.qml`), `role` the Web search role.
 ColumnLayout {
     id: page
+    objectName: "search-engines"
     property var owner
     property var role
     property var listed: null
@@ -147,6 +148,7 @@ ColumnLayout {
 
     // What a search tries, in order.
     Rectangle {
+        objectName: "search-order"
         visible: page.listed !== null
         Layout.fillWidth: true
         implicitHeight: orderColumn.implicitHeight + 16

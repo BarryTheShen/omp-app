@@ -9,6 +9,7 @@ import "settings.mjs" as S
 // its page to open or copy, omp's question answered here (it is the chat's own question, shown there too), and Cancel.
 ColumnLayout {
     id: signIn
+    objectName: "provider-sign-in"
     spacing: 4
     readonly property bool chatOpen: session.chatId !== ""
     property var providers: null

@@ -5,6 +5,7 @@ import "browser.mjs" as Browser
 
 ScrollView {
     id: panel
+    objectName: "browser-panel"
     required property var session
     contentWidth: availableWidth
     clip: true

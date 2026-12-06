@@ -955,6 +955,8 @@ Rectangle {
             // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
             // thinking level, what went wrong (its status), and Send at its end.
             Rectangle {
+                // The tours' "message-box": the whole box, as the web's form carries `data-tour="message-box"`.
+                objectName: "message-box"
                 Layout.fillWidth: true
                 implicitHeight: boxColumn.implicitHeight + 2
                 radius: Theme.boxRadius
@@ -1107,7 +1109,6 @@ Rectangle {
                         Layout.preferredHeight: Math.min(200, Math.max(42, box.implicitHeight))
                         TextArea {
                             id: box
-                            objectName: "message-box"
                             placeholderText: view.session.chatState === "failed" ? "This chat could not be opened"
                                 : view.session.chatState === "opening" ? "Opening the chat…"
                                 : "Message omp"
@@ -1224,12 +1225,14 @@ Rectangle {
                         Layout.bottomMargin: 8
                         spacing: 4
                         BoxButton {
+                            objectName: "attach-files"
                             shape: "paperclip"
                             label: "Attach files"
                             tip: "Attach files, or drop them on the box"
                             onClicked: picker.open()
                         }
                         BoxButton {
+                            objectName: "add-secret"
                             shape: "key-round"
                             label: "Add a secret"
                             tip: "Add a secret: the AI sees only its placeholder"
@@ -1247,6 +1250,7 @@ Rectangle {
                         }
                         // The `!`/`$` mode the text is in, as the web box's badge.
                         Rectangle {
+                            objectName: "shell-mode"
                             visible: view.shell !== null
                             implicitWidth: shellLabel.implicitWidth + 16
                             implicitHeight: 22
@@ -1278,6 +1282,7 @@ Rectangle {
                         // Send; while omp works it steers the reply, and with nothing typed or attached it is Stop.
                         Button {
                             id: sendButton
+                            objectName: "send-button"
                             readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding
                             // The web's 28 px icon button (`icon-sm`): Send filled in the accent, half faded while there
                             // is nothing to send; Stop a secondary button with a filled square; Queue (omp works, words
@@ -2062,6 +2067,7 @@ Rectangle {
     // No chat in this window (the web's `BlankWindow`): the logo, "Start a new chat, or open one from the list.", New chat,
     // and the keys that start things, over the whole pane (no box).
     Rectangle {
+        objectName: "blank-window"
         anchors.fill: parent
         z: 50
         visible: view.session.chatId === "" && !view.session.fresh && view.session.chatState === "none"

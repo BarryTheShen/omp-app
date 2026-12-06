@@ -10,6 +10,7 @@ import QtQuick.Layouts
 // caret. A model that is a role's other than `default` shows with the role: "slow · Claude Opus".
 ToolButton {
     id: chip
+    objectName: "model"
     required property var session
     /** "Roles and models…" at the menu's foot: the Models dialog, at the chat's role. */
     signal hubWanted(string role)
@@ -100,6 +101,7 @@ ToolButton {
 
     Popup {
         id: popup
+        objectName: "model-menu"
         y: -height - 6
         width: 384
         height: Math.min(460, column.implicitHeight + 2)
@@ -209,6 +211,7 @@ ToolButton {
                 }
                 SettingRow.Plain {
                     id: rolesLink
+                    objectName: "model-roles-link"
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
                     anchors.rightMargin: 6
@@ -330,6 +333,7 @@ ToolButton {
                 // star always shows).
                 ToolButton {
                     visible: itemHover.hovered || item.lit || item.entry.starred
+                    objectName: "model-star"
                     implicitWidth: 24
                     implicitHeight: 24
                     Accessible.name: item.entry.starred ? "Unstar" : "Star"

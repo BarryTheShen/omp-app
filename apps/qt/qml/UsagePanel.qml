@@ -311,6 +311,7 @@ ScrollView {
             readonly property bool marked: panel.usagePause !== null && panel.usagePause.percent !== null && panel.usagePause.percent !== undefined
             readonly property var hold: panel.usagePause !== null && panel.usagePause.hold ? panel.usagePause.hold : null
             id: pauseBox
+            objectName: "usage-pause"
             SectionTitle { text: "Pause at the limit" }
             PercentSwitch {
                 label: "Pause this chat at its usage limit"
@@ -344,6 +345,7 @@ ScrollView {
             readonly property bool set: known && panel.parts.budget !== null
             readonly property var hold: panel.usagePause !== null && panel.usagePause.hold ? panel.usagePause.hold : null
             id: budgetBox
+            objectName: "usage-budget"
             SectionTitle { text: "Its own budget" }
             Label {
                 readonly property string line: U.partLine(panel.provider === "" ? null : panel.provider, panel.parts !== null && panel.parts.shares ? panel.parts.shares : null, panel.session.chatId)
@@ -391,6 +393,7 @@ ScrollView {
             spacing: 12
             readonly property var result: panel.limits !== null && panel.limits.result ? panel.limits.result : null
             id: accounts
+            objectName: "provider-accounts"
             SectionTitle { text: "Your accounts" }
             Label {
                 visible: accounts.result === null || accounts.result.state === "unavailable" || (accounts.result.providers || []).length === 0

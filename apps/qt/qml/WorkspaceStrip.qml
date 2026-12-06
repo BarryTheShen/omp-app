@@ -6,6 +6,7 @@ import QtQuick.Layouts
 // first pane's chat ("New workspace" while it has none), the active one raised, × to close it, and + for a new one.
 RowLayout {
     id: strip
+    objectName: "tabs"
     required property var appSession
     /** The window's chats, to name a workspace after its first pane's chat. */
     required property var chats
@@ -75,6 +76,7 @@ RowLayout {
     }
     ToolButton {
         id: addButton
+        objectName: "new-workspace"
         implicitWidth: 24
         implicitHeight: 24
         Accessible.name: "New workspace"

@@ -47,6 +47,7 @@ Rectangle {
 
     RowLayout {
         visible: card.hidden
+        objectName: "questions-hidden"
         anchors.fill: parent
         anchors.leftMargin: 14
         anchors.rightMargin: 8

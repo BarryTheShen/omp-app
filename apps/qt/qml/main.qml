@@ -849,6 +849,13 @@ ApplicationWindow {
                         border.color: Theme.l3
                     }
                 }
+                // The servers this computer paired with, each one click away (the web's `WindowServerChoice`).
+                ServerSection {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    choiceOnly: true
+                    visible: remote.length > 0 && session.state !== "starting"
+                }
             }
         }
     }

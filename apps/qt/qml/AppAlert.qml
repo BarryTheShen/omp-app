@@ -47,7 +47,7 @@ Popup {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: footer.implicitHeight + 32
-            color: Theme.faded(Theme.l1, 0.5)
+            color: Theme.alpha(Theme.l1, 0.5)
             bottomLeftRadius: Theme.radius(12)
             bottomRightRadius: Theme.radius(12)
             Rectangle { width: parent.width; height: 1; color: Theme.l2 }

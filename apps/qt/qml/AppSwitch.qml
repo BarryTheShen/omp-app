@@ -15,7 +15,7 @@ Switch {
         x: 0
         y: (control.height - height) / 2
         radius: height / 2
-        color: control.checked ? Theme.accentFill : Theme.faded(Theme.l3, 0.8)
+        color: control.checked ? Theme.accentFill : Theme.alpha(Theme.l3, 0.8)
         border.color: control.visualFocus ? Theme.accent : "transparent"
         Rectangle {
             width: 16

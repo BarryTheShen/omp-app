@@ -152,6 +152,10 @@ QtObject {
     function faded(a, p) {
         return Qt.rgba(a.r, a.g, a.b, p)
     }
+    /** A colour at `p` of its own opacity: Tailwind's `bg-input/30` (a colour with alpha, mixed with transparent). */
+    function alpha(a, p) {
+        return Qt.rgba(a.r, a.g, a.b, a.a * p)
+    }
     /** A tool card's tone (`tv-badge--<tone>`, `tv-note--<tone>`) as its ink; no tone, the muted text. */
     function toneInk(tone) {
         return tone === "accent" ? accentInk : tone === "ok" ? ok : tone === "err" ? bad : tone === "warn" ? warn : t2

@@ -8,6 +8,7 @@ import "voice.mjs" as Voice
 // Microphone recording in the composer. Qt records a 16 kHz mono PCM WAV, the exact format accepted by A1.speechToText.
 Item {
     id: voice
+    objectName: "voice-input"
     visible: ready || phase !== "idle"
     implicitHeight: phase === "idle" ? 32 : 112
     focus: phase !== "idle"

@@ -51,6 +51,7 @@ ColumnLayout {
     }
     // Light, dark or the system's (`py-3`).
     RowLayout {
+        objectName: "theme"
         Layout.fillWidth: true
         Layout.topMargin: 12
         Layout.bottomMargin: 12
@@ -84,6 +85,7 @@ ColumnLayout {
         }
     }
     GridLayout {
+        objectName: "style"
         id: styleGrid
         Layout.fillWidth: true
         Layout.topMargin: 12
@@ -133,6 +135,7 @@ ColumnLayout {
     }
     // Group tool calls (`py-3`).
     RowLayout {
+        objectName: "group-tools"
         Layout.fillWidth: true
         Layout.topMargin: 12
         Layout.bottomMargin: 12
@@ -158,6 +161,7 @@ ColumnLayout {
     // The themes, dark then light (`ThemeGallery`): cards at least 152 px wide, 12 apart, each the app in miniature in its
     // own colours over its name; the pointer on one shows the app in it, a click makes it the theme of its mode.
     ColumnLayout {
+        objectName: "theme-gallery"
         Layout.fillWidth: true
         spacing: 20
         Repeater {

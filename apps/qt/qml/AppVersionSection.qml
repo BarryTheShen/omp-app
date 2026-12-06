@@ -14,6 +14,8 @@ ColumnLayout {
     property var checked: null
     property bool looking: false
     property bool busy: false
+    /** The release Update server or Go back asked to install, while it is asked; empty otherwise. */
+    property string confirming: ""
 
     readonly property PortCalls calls: PortCalls {}
     readonly property var followed: Update.parsed(session.serverUpdates)

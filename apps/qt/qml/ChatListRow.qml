@@ -9,6 +9,7 @@ import "chatlist.mjs" as ChatList
 // hovered, the same menu on a right click, and the title edited in place to rename it.
 Rectangle {
     id: row
+    objectName: row.item.mark === "paused" ? "paused" : ""
     required property var item
     property var session
     /** A window of this workspace shows the chat: a small dot after its title (the web's `open`). */

@@ -83,8 +83,8 @@ ColumnLayout {
             Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: serverMenu.dotColour }
             Label {
                 visible: serverMenu.name !== ""
-                Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
+                // As wide as the name, cut short only where the line runs out (`truncate`).
+                Layout.preferredWidth: Math.min(implicitWidth, trigger.availableWidth - 14 - 6 - linkWords.implicitWidth)
                 text: serverMenu.name
                 textFormat: Text.PlainText
                 color: trigger.hovered ? Theme.t1 : Theme.t3
@@ -92,6 +92,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
             Label {
+                id: linkWords
                 text: serverMenu.name === "" ? serverMenu.connectionWords : "· " + serverMenu.connectionWords
                 color: trigger.hovered ? Theme.t1 : Theme.t3
                 font.pixelSize: Theme.small

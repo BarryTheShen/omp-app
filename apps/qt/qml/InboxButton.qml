@@ -58,6 +58,7 @@ ToolButton {
 
     Popup {
         id: inboxPopup
+        objectName: "inbox"
         // Above the bell, its left edge at the bell's (the web's side="top", align="start").
         x: 0
         y: -height - 6

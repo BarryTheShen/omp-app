@@ -25,6 +25,7 @@ ColumnLayout {
 
     // The web's ghost button (h-8, px-2, gap-2, 13 px medium): as wide as the folder's name, the chevrons right after it.
     PanelButton {
+        objectName: "folder"
         id: trigger
         Layout.fillWidth: true
         Layout.maximumWidth: implicitWidth
@@ -71,6 +72,7 @@ ColumnLayout {
 
     Menu {
         id: menu
+        objectName: "folder-menu"
         width: 288
         height: Math.min(implicitHeight, 320)
         background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }

@@ -7,6 +7,7 @@ import QtQuick.Layouts
 // menu away (`ChatView`); a click takes a row too.
 Rectangle {
     id: menu
+    objectName: "composer-menu"
     property var rows: []
     property int active: 0
     property string label: ""

@@ -9,6 +9,7 @@ import "omp.mjs" as Omp
 // new omp ready to move to, and why updates stopped. An Update now waiting, or the job at work, is read again every 10 s.
 ColumnLayout {
     id: omp
+    objectName: "omp-updates"
     property var version: undefined
     property var updates: null
     property bool saving: false

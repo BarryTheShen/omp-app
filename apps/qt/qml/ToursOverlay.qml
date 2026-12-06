@@ -1,88 +1,280 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "tours.mjs" as Tours
+import "keys.mjs" as KeyTable
 
 Item {
     id: overlay
     anchors.fill: parent
     visible: activeTour !== null
+    focus: visible
     z: 5000
     property var activeTour: null
+    property var visibleSteps: []
     property int stepIndex: 0
     property var hostWindow
     property var targetItem: null
-    readonly property var step: activeTour === null ? null : Tours.tourStep(activeTour, stepIndex)
+    readonly property var step: stepIndex >= 0 && stepIndex < visibleSteps.length ? visibleSteps[stepIndex] : null
+    readonly property bool blocksPage: step !== null && !step.throughOverlay
     signal completed(string id)
 
     function findNamed(item, wanted) {
         if (!item || !item.visible) return null
         if (item.objectName === wanted) return item
-        for (const child of item.childItems) {
-            const found = findNamed(child, wanted)
+        // `children`, QML's list of an item's child items, by index (Qt's JavaScript cannot walk a list property with
+        // for…of); a child that is no item has none.
+        const children = item.children || []
+        for (let i = 0; i < children.length; i++) {
+            const found = findNamed(children[i], wanted)
             if (found) return found
         }
         return null
     }
-    function start(tour) {
-        activeTour = tour
-        stepIndex = 0
-        locate()
+    // driver.js's look as the web's runner sets it: the page dimmed to 45 %, 6 px of room around the element.
+    readonly property color dim: Qt.rgba(0, 0, 0, 0.45)
+    readonly property real pad: 6
+    /** Where targets are looked for: the window's items and its popups (menus and dialogs a step points into). */
+    function searchRoot() { return hostWindow.contentItem.parent || hostWindow.contentItem }
+    function richText(value) {
+        const pieces = value.split(/(<b>|<\/b>|\{[^}]+\})/g)
+        let result = ""
+        for (const piece of pieces) {
+            if (piece === "<b>" || piece === "</b>") result += piece
+            else if (piece.length > 2 && piece[0] === "{" && piece[piece.length - 1] === "}") {
+                const key = piece.slice(1, -1)
+                const binding = KeyTable.binding(key)
+                const printed = binding ? KeyTable.keycap(binding.hotkey) : key
+                result += '<span style="border:1px solid ' + Theme.l1 + ';border-radius:4px;padding:0 4px;font-family:\'' + Theme.mono + '\';font-size:11px;color:' + Theme.t1 + '">' + escapeHtml(printed) + "</span>"
+            } else result += escapeHtml(piece)
+        }
+        return result
+    }
+    function escapeHtml(value) {
+        return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
     function locate() {
-        targetItem = step && step.target ? findNamed(hostWindow.contentItem, step.target) : null
+        const wanted = step ? (step.qtTarget || step.target) : null
+        targetItem = wanted ? findNamed(searchRoot(), wanted) : null
+        targetWait.restart()
+    }
+    function start(tour) {
+        activeTour = tour
+        visibleSteps = tour.steps.filter((item) => !item.phoneOnly && !item.tabletOnly)
+        stepIndex = 0
+        locate()
+        if (tour.sandbox && hostWindow && hostWindow.appSession) {
+            hostWindow.appSession.newWorkspace()
+            Qt.callLater(() => hostWindow.chatSession.newChat())
+        }
     }
     function move(delta) {
-        stepIndex = Math.max(0, Math.min(activeTour.steps.length - 1, stepIndex + delta))
+        const next = Math.max(0, Math.min(visibleSteps.length - 1, stepIndex + delta))
+        if (next === stepIndex && delta > 0) { finish(); return }
+        stepIndex = next
         locate()
+    }
+    function advance() {
+        if (stepIndex + 1 >= visibleSteps.length) finish()
+        else move(1)
+    }
+    function closeTour() {
+        targetWait.stop()
+        watchAction.stop()
+        activeTour = null
+        visibleSteps = []
+        targetItem = null
     }
     function finish() {
         const id = activeTour.id
-        activeTour = null
-        targetItem = null
+        closeTour()
         completed(id)
     }
     onStepIndexChanged: locate()
+    Keys.onEscapePressed: closeTour()
 
+    Timer {
+        id: targetWait
+        interval: 100
+        repeat: true
+        property int elapsed: 0
+        onTriggered: {
+            elapsed += interval
+            const wanted = overlay.step ? (overlay.step.qtTarget || overlay.step.target) : null
+            overlay.targetItem = wanted ? overlay.findNamed(overlay.searchRoot(), wanted) : null
+            if (overlay.targetItem !== null || elapsed >= 3000) stop()
+        }
+        onRunningChanged: if (running) elapsed = 0
+    }
+    Timer {
+        id: watchAction
+        interval: 100
+        repeat: true
+        running: overlay.visible && overlay.step
+                 && (overlay.step.action.kind === "appears" || overlay.step.action.kind === "disappears")
+        onTriggered: {
+            const action = overlay.step.action
+            const item = overlay.findNamed(overlay.searchRoot(), action.selector)
+            if ((action.kind === "appears" && item !== null)
+                    || (action.kind === "disappears" && item === null)) overlay.advance()
+        }
+    }
+    Shortcut {
+        enabled: overlay.visible && overlay.step && overlay.step.action.kind === "keys"
+        sequences: enabled ? KeyTable.qtSequences(KeyTable.binding(overlay.step.action.key).hotkey) : []
+        onActivated: overlay.advance()
+    }
+
+    // Four hit-testable scrims leave the highlighted item available to its own control. Through-overlay steps dim the
+    // same area but deliberately leave every control available for the drag/click the step describes.
     Rectangle {
+        visible: overlay.targetItem !== null
+        x: 0; y: 0
+        width: visible ? Math.max(0, overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad) : 0
+        height: overlay.height
+        color: overlay.dim
+        MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
+    }
+    Rectangle {
+        visible: overlay.targetItem !== null
+        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x + overlay.targetItem.width + overlay.pad : 0
+        y: 0
+        width: visible ? Math.max(0, overlay.width - x) : 0
+        height: overlay.height
+        color: overlay.dim
+        MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
+    }
+    Rectangle {
+        visible: overlay.targetItem !== null
+        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad : 0
+        y: 0
+        width: visible ? overlay.targetItem.width + 2 * overlay.pad : 0
+        height: visible ? Math.max(0, overlay.targetItem.mapToItem(overlay, 0, 0).y - overlay.pad) : 0
+        color: overlay.dim
+        MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
+    }
+    Rectangle {
+        visible: overlay.targetItem !== null
+        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad : 0
+        y: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).y + overlay.targetItem.height + overlay.pad : 0
+        width: visible ? overlay.targetItem.width + 2 * overlay.pad : 0
+        height: visible ? Math.max(0, overlay.height - y) : 0
+        color: overlay.dim
+        MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
+    }
+    Rectangle {
+        visible: overlay.blocksPage && overlay.targetItem === null
         anchors.fill: parent
-        color: "#99000000"
+        color: overlay.dim
         MouseArea { anchors.fill: parent }
     }
     Rectangle {
         visible: overlay.targetItem !== null
-        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - 4 : 0
-        y: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).y - 4 : 0
-        width: visible ? overlay.targetItem.width + 8 : 0
-        height: visible ? overlay.targetItem.height + 8 : 0
+        // The accent ring (`outline: 2px solid var(--primary); outline-offset: 3px`).
+        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - 5 : 0
+        y: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).y - 5 : 0
+        width: visible ? overlay.targetItem.width + 10 : 0
+        height: visible ? overlay.targetItem.height + 10 : 0
         color: "transparent"
-        border.color: Theme.accent
-        border.width: 3
-        radius: Theme.radius(8)
+        border.color: Theme.accentFill
+        border.width: 2
+        radius: Theme.radius(13)
+        TapHandler {
+            enabled: overlay.step && overlay.step.action.kind === "click"
+            onTapped: overlay.advance()
+        }
     }
+    // The popover (`.driver-popover.omp-tour`): 320 px at most, under the element when there is room, else over it,
+    // its start at the element's start less the room; centred when there is no element or the step says so; the arrow
+    // in its colour pointing at the element.
     Rectangle {
-        width: Math.min(440, overlay.width - 32)
-        height: content.implicitHeight + 28
-        x: (overlay.width - width) / 2
-        y: overlay.targetItem === null ? (overlay.height - height) / 2
-          : Math.min(overlay.height - height - 16,
-                     overlay.targetItem.mapToItem(overlay, 0, overlay.targetItem.height).y + 12)
+        id: popover
+        readonly property bool placed: overlay.targetItem !== null && overlay.step !== null && !overlay.step.centred
+        readonly property point at: placed ? overlay.targetItem.mapToItem(overlay, 0, 0) : Qt.point(0, 0)
+        readonly property bool below: placed && at.y + overlay.targetItem.height + overlay.pad + 10 + height + 10 <= overlay.height
+        width: Math.min(320, overlay.width - 20)
+        height: body.implicitHeight + 30
+        x: !placed ? (overlay.width - width) / 2 : Math.max(10, Math.min(overlay.width - width - 10, at.x - overlay.pad))
+        y: !placed ? (overlay.height - height) / 2
+            : below ? at.y + overlay.targetItem.height + overlay.pad + 10
+            : Math.max(10, at.y - overlay.pad - 10 - height)
         radius: Theme.radius(12)
-        color: Theme.card
-        border.color: Theme.l3
+        color: Theme.pop
+        border.color: Theme.l2
+        // The arrow: a square turned 45° half out of the popover's edge that faces the element.
+        Rectangle {
+            visible: popover.placed
+            width: 10
+            height: 10
+            rotation: 45
+            color: Theme.pop
+            // At the element's middle, no further than the popover's own middle (driver's arrow for a popover aligned to
+            // the element's start).
+            x: Math.max(16, Math.min(popover.width / 2 - 5,
+                popover.at.x + (overlay.targetItem ? overlay.targetItem.width / 2 : 0) - popover.x - 5))
+            y: popover.below ? -5 : popover.height - 5
+            z: -1
+        }
         ColumnLayout {
-            id: content
+            id: body
             anchors.fill: parent
-            anchors.margins: 14
-            spacing: 8
-            Label { text: overlay.step ? overlay.step.title : ""; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.DemiBold; wrapMode: Text.Wrap }
-            Label { Layout.fillWidth: true; text: overlay.step ? overlay.step.text : ""; color: Theme.t2; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
+            anchors.margins: 15
+            spacing: 0
+            Label {
+                Layout.fillWidth: true
+                rightPadding: 24
+                text: overlay.step ? overlay.step.title : ""
+                color: Theme.t1
+                font.pixelSize: Math.round(14 * Theme.rem)
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                textFormat: Text.RichText
+                text: overlay.step ? overlay.richText(overlay.step.text) : ""
+                color: Theme.t3
+                font.pixelSize: Theme.body
+                wrapMode: Text.Wrap
+                lineHeight: Math.round(Theme.body * 1.45)
+                lineHeightMode: Text.FixedHeight
+            }
             RowLayout {
                 Layout.fillWidth: true
-                Label { Layout.fillWidth: true; text: overlay.activeTour ? (overlay.stepIndex + 1) + " of " + overlay.activeTour.steps.length : ""; color: Theme.t3; font.pixelSize: Theme.px(12) }
-                PanelButton { text: "Back"; enabled: overlay.stepIndex > 0; onClicked: overlay.move(-1) }
-                PanelButton { text: overlay.activeTour && overlay.stepIndex + 1 === overlay.activeTour.steps.length ? "Done" : "Next"; onClicked: overlay.activeTour && overlay.stepIndex + 1 === overlay.activeTour.steps.length ? overlay.finish() : overlay.move(1) }
+                Layout.topMargin: 15
+                Label {
+                    Layout.fillWidth: true
+                    text: overlay.activeTour && overlay.step
+                        ? "Step " + (overlay.stepIndex + 1) + " of " + overlay.visibleSteps.length : ""
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
+                }
+                // Next, Skip or Done (`driver-popover-footer-btn`: the accent, radius 6, 4 × 10 px, 13 px).
+                ToolButton {
+                    id: nextButton
+                    readonly property bool last: overlay.stepIndex + 1 >= overlay.visibleSteps.length
+                    text: last ? "Done" : overlay.step && overlay.step.action.kind !== "next" ? "Skip" : "Next"
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 4
+                    bottomPadding: 4
+                    onClicked: last ? overlay.finish() : overlay.move(1)
+                    contentItem: Label { text: nextButton.text; color: "white"; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignHCenter }
+                    background: Rectangle { radius: Theme.radius(6); color: nextButton.hovered ? Qt.lighter(Theme.accentFill, 1.1) : Theme.accentFill }
+                }
             }
+        }
+        // The close mark (`driver-popover-close-btn`): muted, the text colour on hover.
+        ToolButton {
+            id: closeButton
+            anchors.right: parent.right
+            anchors.top: parent.top
+            implicitWidth: 32
+            implicitHeight: 28
+            Accessible.name: "Close tour"
+            onClicked: overlay.closeTour()
+            contentItem: Item { Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: closeButton.hovered ? Theme.t1 : Theme.t3 } }
+            background: Item {}
         }
     }
 }

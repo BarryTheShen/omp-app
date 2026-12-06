@@ -9,6 +9,7 @@ import "appwords.mjs" as Words
 // the tab shows.
 ColumnLayout {
     id: devices
+    objectName: "devices"
     property var overview: null
     property bool older: false
     property string problem: ""
@@ -261,6 +262,7 @@ ColumnLayout {
         }
         AppButton {
             visible: devices.overview !== null
+            objectName: "pair-new-device"
             Layout.topMargin: 12
             size: "sm"
             variant: "outline"

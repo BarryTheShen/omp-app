@@ -5,6 +5,7 @@ import QtQuick.Controls
 // pressed, so it can be seen and turned off; Alt+Shift+P turns it on or off. Shown only where omp offers plan mode.
 ToolButton {
     id: chip
+    objectName: "plan"
     required property var session
     readonly property var status: {
         try {

@@ -174,6 +174,8 @@ Popup {
                     Accessible.name: "Settings sections"
                     delegate: ItemDelegate {
                         id: tabRow
+                        objectName: !heading && modelData.id === "app" ? "settings-tab-app"
+                                   : !heading && modelData.id === "providers" ? "settings-tab-providers" : ""
                         required property var modelData
                         readonly property bool heading: modelData.group !== undefined
                         readonly property int changedCount: heading ? 0 : S.changedIn(sheet.shownDefs, modelData.id, sheet.entries, sheet.fileLayer)

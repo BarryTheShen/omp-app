@@ -39,9 +39,9 @@ Button {
         radius: Theme.radius(button.size === "default" ? 8 : 7)
         color: button.variant === "default" ? (button.hovered ? Theme.faded(Theme.accentFill, 0.8) : Theme.accentFill)
              : button.variant === "destructive" ? Theme.faded(Theme.badBase, button.hovered ? 0.2 : 0.1)
-             : button.variant === "outline" ? Theme.faded(Theme.l3, button.hovered ? 0.5 : 0.3)
+             : button.variant === "outline" ? Theme.alpha(Theme.l3, button.hovered ? 0.5 : 0.3)
              : button.variant === "secondary" ? (button.hovered ? Theme.l2 : Theme.l1)
-             : button.hovered || button.down ? Theme.faded(Theme.l1, 0.5) : "transparent"
+             : button.hovered || button.down ? Theme.alpha(Theme.l1, 0.5) : "transparent"
         border.color: button.variant === "outline" ? Theme.l3 : "transparent"
     }
 }

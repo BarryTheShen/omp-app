@@ -7,6 +7,7 @@ import QtQuick.Layouts
 // listed (`keys.mjs` `sheet`). Esc or a click outside closes it.
 Popup {
     id: sheet
+    objectName: "keys"
 
     modal: true
     focus: true

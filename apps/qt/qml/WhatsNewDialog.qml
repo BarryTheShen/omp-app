@@ -110,8 +110,11 @@ Popup {
             }
         }
     }
+    // The dialog's ×, at its top right over the title (the popup's own item: a child of the content's column would be
+    // laid out under the list).
     AppButton {
-        parent: dialog.contentItem
+        parent: dialog.contentItem.parent
+        z: 1
         x: dialog.width - width - 8
         y: 8
         implicitWidth: 28

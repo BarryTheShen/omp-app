@@ -127,6 +127,7 @@ ScrollView {
         // Todos
         ColumnLayout {
             visible: panel.session.chatId !== ""
+            objectName: "todos"
             Layout.fillWidth: true
             Layout.margins: 16
             spacing: 10

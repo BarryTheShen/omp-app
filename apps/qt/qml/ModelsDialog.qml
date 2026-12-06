@@ -10,6 +10,7 @@ import "hub.mjs" as H
 // writes them. The hub's logic is `hub.mjs`.
 Popup {
     id: hubDialog
+    objectName: "model-hub"
     property var hub: null
     property string problem: ""
     property string picked: "default"
@@ -266,6 +267,7 @@ Popup {
 
         // omp's model presets: the one the roles match, a switch to another, Save as… and Delete.
         Flow {
+            objectName: "model-presets"
             visible: hubDialog.hub !== null && hubDialog.hub.presets !== undefined
             Layout.fillWidth: true
             Layout.leftMargin: 14
@@ -587,6 +589,7 @@ Popup {
                 // entry with omp's line for what is typed; a limit that opens the model's larger window asks first.
                 // A search engine reads no context: it never compacts.
                 Rectangle {
+                    objectName: "compaction-limit"
                     visible: hubDialog.roleEntry !== undefined && hubDialog.roleEntry.compaction !== undefined
                              && hubDialog.roleEntry.kind !== "search"
                     Layout.fillWidth: true
@@ -700,6 +703,7 @@ Popup {
                 }
                 Rectangle {
                     id: fallbackBox
+                    objectName: "role-fallbacks"
                     visible: hubDialog.listedRole !== undefined && hubDialog.listedRole.fallbacks !== undefined && !hubDialog.searchShown
                     Layout.fillWidth: true
                     implicitHeight: fallbackColumn.implicitHeight + 16

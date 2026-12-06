@@ -8,6 +8,7 @@ import "appwords.mjs" as Words
 // again every 5 s while it is behind (`A0.chatSearch`).
 ColumnLayout {
     id: meaning
+    objectName: "search-by-meaning"
     property var searchState: null
     property string address: ""
     property string embeddingModel: ""
