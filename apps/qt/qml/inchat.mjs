@@ -106,3 +106,9 @@ export function beginningLine(began) {
   if (date === null || Number.isNaN(date.getTime())) return "Beginning of the chat";
   return "Beginning of the chat · " + MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
 }
+
+/** The end of a folder's path, which names it: `…/projects/omp-app` for a long one (the web's `folderTail`). */
+export function folderTail(folder) {
+  const parts = folder.split("/").filter((part) => part !== "");
+  return parts.length <= 2 ? folder : "…/" + parts.slice(-2).join("/");
+}

@@ -73,6 +73,7 @@ export const ICONS = [
   "moon",
   "monitor",
   "pause",
+  "square-pen",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */

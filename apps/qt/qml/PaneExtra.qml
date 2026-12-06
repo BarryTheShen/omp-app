@@ -72,9 +72,9 @@ Item {
                 onStateChanged: {
                     if (own.state !== "connected" || own.opened) return
                     own.opened = true
-                    // A blank pane starts a new chat, as New chat does, so its box names the model it will use.
+                    // A blank pane is a blank window until New chat (the web's `BlankWindow`).
                     if (pane.threadId !== "") own.openChat(pane.threadId, pane.sessionFile)
-                    else own.newChat()
+                    else own.blankChat()
                 }
                 // The pane keeps its chat once the chat has something in it: a new chat has no file until its first
                 // message, and is gone once this pane's session lets it go.

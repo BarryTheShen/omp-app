@@ -156,6 +156,8 @@ fn main() {
         "qml/fonts/source-serif-4-latin-wght-italic.woff2",
         "qml/fonts/source-serif-4-latin-wght-normal.woff2",
         "qml/icons/access-on.png",
+        "qml/icons/square-pen.svg",
+        "qml/logo.svg",
         "qml/icons/app-window.svg",
         "qml/icons/keyboard.svg",
         "qml/icons/monitor.svg",

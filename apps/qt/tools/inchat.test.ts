@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   beginningLine,
+  folderTail,
   cycleRole,
   GOAL_SAID,
   goalTime,
@@ -94,4 +95,9 @@ describe("beginningLine", () => {
     expect(beginningLine("")).toBe("Beginning of the chat");
     expect(beginningLine("not a date")).toBe("Beginning of the chat");
   });
+});
+
+test("folderTail names a long folder by its last two parts, as the web's welcome does", () => {
+  expect(folderTail("/home/me/projects/omp-app")).toBe("…/projects/omp-app");
+  expect(folderTail("/demo/folder")).toBe("/demo/folder");
 });

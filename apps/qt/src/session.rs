@@ -94,6 +94,9 @@ pub mod qobject {
         #[qproperty(QString, transcript)]
         /// "none", "opening", "open" or "failed".
         #[qproperty(QString, chat_state, cxx_name = "chatState")]
+        /// A new chat was asked for (New chat, Ctrl+O): with no chat open, the pane shows the new chat's welcome and box;
+        /// else it is a blank window ("Start a new chat, or open one from the list.", the web's `BlankWindow`).
+        #[qproperty(bool, fresh)]
         /// What went wrong with the open chat (opening it, sending), in words for the person.
         #[qproperty(QString, chat_problem, cxx_name = "chatProblem")]
         /// omp works in the open chat.
@@ -228,6 +231,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "newChat"]
         fn new_chat(self: Pin<&mut Session>);
+
+        /// Shows no chat: a blank window, until New chat or a chat from the list.
+        #[qinvokable]
+        #[cxx_name = "blankChat"]
+        fn blank_chat(self: Pin<&mut Session>);
 
         /// Sends a message to the open chat (a new chat when none is open); while omp works it steers the reply, or
         /// with `follow_up` waits behind it (Ctrl+Enter).
@@ -1484,6 +1492,7 @@ pub struct SessionRust {
     chat_id: QString,
     transcript: QString,
     chat_state: QString,
+    fresh: bool,
     chat_problem: QString,
     working: bool,
     has_older: bool,
@@ -2877,7 +2886,13 @@ impl qobject::Session {
 
     /// A new chat, open at once as the web app's New chat is (omp starts, so its model can be picked before the first
     /// message), in the chosen folder.
+    pub fn blank_chat(mut self: Pin<&mut Self>) {
+        self.as_mut().new_chat();
+        self.as_mut().set_fresh(false);
+    }
+
     pub fn new_chat(mut self: Pin<&mut Self>) {
+        self.as_mut().set_fresh(true);
         let (shared, chats) = self.handles();
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_transcript(QString::from("[]"));

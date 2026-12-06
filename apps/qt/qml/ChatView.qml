@@ -753,16 +753,38 @@ Rectangle {
                 }
             }
 
-            Label {
+            // A new chat's first screen (the web's `Welcome`): the logo, the greeting, where omp will work, the box's keys.
+            ColumnLayout {
                 anchors.centerIn: parent
-                visible: rowsModel.count === 0 && view.session.chatState !== "failed"
                 width: Math.min(view.column, parent.width - 48)
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                color: Theme.t3
-                font.pixelSize: Theme.body
-                text: view.session.chatState === "opening" && view.session.chatId !== "" ? "Opening the chat…"
-                    : "A new chat: write what you want below."
+                visible: rowsModel.count === 0 && view.session.chatState === "none" && view.session.fresh
+                spacing: 12
+                Image {
+                    Layout.alignment: Qt.AlignHCenter
+                    source: "logo.svg"
+                    sourceSize: Qt.size(36, 36)
+                    opacity: 0.9
+                }
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "What are we working on?"
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(16)
+                    font.weight: Font.Medium
+                }
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: parent.width
+                    text: Inchat.folderTail(view.chatFolder)
+                    color: Theme.t3
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(12)
+                    elide: Text.ElideMiddle
+                }
+                KeyHints {
+                    Layout.alignment: Qt.AlignHCenter
+                    hints: [["/", "commands"], ["@", "files"], ["!", "shell"], ["Enter", "send"]]
+                }
             }
 
             // Only for a reader who left the end: a pill at the transcript's foot that goes back to the end and follows it
@@ -2021,6 +2043,95 @@ Rectangle {
 
     // A message's small button: its sign, its words as a tooltip and for screen readers. "copy" is drawn (two
     // overlapping sheets, the web app's icon): no font on a plain desktop has a sign for it.
+    // No chat in this window (the web's `BlankWindow`): the logo, "Start a new chat, or open one from the list.", New chat,
+    // and the keys that start things, over the whole pane (no box).
+    Rectangle {
+        anchors.fill: parent
+        z: 50
+        visible: view.session.chatId === "" && !view.session.fresh && view.session.chatState === "none"
+        color: Theme.panel
+        radius: view.radius
+        Accessible.role: Accessible.Pane
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: parent.width - 48
+            spacing: 12
+            Image {
+                Layout.alignment: Qt.AlignHCenter
+                source: "logo.svg"
+                sourceSize: Qt.size(36, 36)
+                opacity: 0.9
+            }
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: "Start a new chat, or open one from the list."
+                color: Theme.t1
+                font.pixelSize: Theme.px(16)
+                font.weight: Font.Medium
+            }
+            Button {
+                id: blankNewChat
+                Layout.alignment: Qt.AlignHCenter
+                Accessible.name: "New chat"
+                onClicked: view.session.newChat()
+                leftPadding: 10
+                rightPadding: 10
+                contentItem: RowLayout {
+                    spacing: 4
+                    Icon { shape: "square-pen"; size: 14; color: "#ffffff" }
+                    Label { text: "New chat"; color: "#ffffff"; font.pixelSize: Theme.px(12.8); font.weight: Font.Medium }
+                }
+                background: Rectangle {
+                    implicitHeight: 28
+                    radius: Theme.radius(8)
+                    color: blankNewChat.hovered ? Qt.darker(Theme.accentFill, 1.2) : Theme.accentFill
+                }
+            }
+            KeyHints {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: parent.width
+                hints: ["newChat", "palette", "shortcuts", "settings"].map((id) => [KeyTable.keycap(KeyTable.binding(id).hotkey), KeyTable.binding(id).label.toLowerCase()])
+            }
+        }
+    }
+
+    /** Keys and what they do, as the web's hint rows: each key in a bordered mono chip, its words after it, 16 px apart. */
+    component KeyHints: Flow {
+        property var hints: []
+        spacing: 16
+        Repeater {
+            model: parent.hints
+            Row {
+                required property var modelData
+                spacing: 4
+                Rectangle {
+                    width: hintKey.implicitWidth + 8
+                    height: hintKey.implicitHeight + 2
+                    radius: Theme.radius(3)
+                    color: "transparent"
+                    border.color: Theme.l2
+                    Label {
+                        id: hintKey
+                        anchors.centerIn: parent
+                        text: parent.parent.modelData[0]
+                        color: Theme.t2
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: parent.modelData[1]
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(12)
+                }
+            }
+        }
+    }
+
     component MessageButton: ToolButton {
         id: action
         /** The web's icon (`Icon.qml`): "copy", "check", "pencil". */

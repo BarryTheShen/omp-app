@@ -78,7 +78,7 @@ ApplicationWindow {
             if (!problem) listSaidFor.restart()
         }
         // A window that shows the deleted chat moves on to a new chat.
-        onChatDeleted: (id) => { if (session.chatId === id) session.newChat() }
+        onChatDeleted: (id) => { if (session.chatId === id) session.blankChat() }
         // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows,
         // the file opens in its preview instead, under the tree.
         onViewedFileChanged: {
@@ -1234,13 +1234,20 @@ ApplicationWindow {
                     if (at < 0) paneModel.append(values)
                     else for (const key in values) paneModel.setProperty(at, key, values[key])
                 })
-                // The window's own chat follows the first pane's.
+                // The window's own chat follows the first pane's; another workspace whose first pane has no chat shows a
+                // blank window (a new chat asked for in the one before stays there).
+                let tab = ""
+                try { tab = (JSON.parse(session.workspaces || "[]").find((each) => each.active) || {}).id || "" } catch (error) { tab = "" }
+                const otherTab = tab !== paneArea.shownTab
+                paneArea.shownTab = tab
                 if (firstPane !== null && (firstPane.threadId || "") !== session.chatId) {
                     if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
-                    else if (session.chatId !== "") session.newChat()
-                }
+                    else session.blankChat()
+                } else if (firstPane !== null && !firstPane.threadId && otherTab && session.fresh) session.blankChat()
                 sessionsChanged++
             }
+            /** The workspace the panes show now, to tell a switch of workspace from a change inside one. */
+            property string shownTab: ""
             ListModel { id: paneModel }
             ListModel { id: handleModel }
             // The first pane keeps the window's chat once it has something in it (`PaneKeep.keptChat`).
