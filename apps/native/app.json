@@ -50,7 +50,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "omp attaches the photos you pick to your message.",
+          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
           "cameraPermission": "omp attaches the photos you take to your message.",
           "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
         }
