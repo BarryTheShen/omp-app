@@ -79,10 +79,11 @@ export const ICONS = [
   "circle-stop",
   "list-plus",
   "trash",
+  "grip-vertical",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */
-export const FILLED = ["star"] as const;
+export const FILLED = ["star", "pin"] as const;
 
 /** Every file this writes, by name: each icon, and the filled ones. */
 export const FILES: readonly string[] = [...ICONS, ...FILLED.map((name) => `${name}-filled`)];

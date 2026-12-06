@@ -89,9 +89,8 @@ Rectangle {
         }
     }
 
-    radius: Theme.radius(10)
-    color: Theme.panel
-    border.color: Theme.l1
+    // The frame around the windows draws their surface and edge (`main` in the web's App).
+    color: "transparent"
 
     readonly property int column: Theme.style.column
     /** When the chat began (its first entry), once the window reaches its beginning; "" before. */
@@ -661,7 +660,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.top: parent.top
                     anchors.topMargin: 10
-                    width: Math.min(view.column, parent.width - 48)
+                    width: Math.min(view.column, parent.width - 32)
                     height: failureRowItems.implicitHeight + 16
                     radius: Theme.radius(8)
                     color: Theme.raise
@@ -734,7 +733,7 @@ Rectangle {
                 Loader {
                     id: body
                     y: 10
-                    width: Math.min(view.column, slot.width - 48)
+                    width: Math.min(view.column, slot.width - 32)
                     anchors.horizontalCenter: parent.horizontalCenter
                     property var row: slot.row
                     sourceComponent: {
@@ -759,7 +758,7 @@ Rectangle {
             // A new chat's first screen (the web's `Welcome`): the logo, the greeting, where omp will work, the box's keys.
             ColumnLayout {
                 anchors.centerIn: parent
-                width: Math.min(view.column, parent.width - 48)
+                width: Math.min(view.column, parent.width - 32)
                 visible: rowsModel.count === 0 && view.session.chatState === "none" && view.session.fresh
                 spacing: 12
                 Image {
@@ -832,8 +831,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.maximumWidth: view.column
             Layout.alignment: Qt.AlignHCenter
-            Layout.leftMargin: 24
-            Layout.rightMargin: 24
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             Layout.bottomMargin: 16
             spacing: 6
 

@@ -1086,6 +1086,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "stepWorkspace"]
         fn step_workspace(self: Pin<&mut Session>, step: i32);
+        /// Moves the shown workspace one place left (`step` < 0) or right in the list (Ctrl+Shift+, and .).
+        #[qinvokable]
+        #[cxx_name = "moveWorkspace"]
+        fn move_workspace(self: Pin<&mut Session>, step: i32);
+        /// Names a workspace; an empty name gives it back its first chat's title.
+        #[qinvokable]
+        #[cxx_name = "renameWorkspace"]
+        fn rename_workspace(self: Pin<&mut Session>, id: &QString, title: &QString);
         #[qinvokable]
         #[cxx_name = "reopenWorkspace"]
         fn reopen_workspace(self: Pin<&mut Session>);
@@ -4792,7 +4800,10 @@ impl qobject::Session {
                     let first = tab.layout.as_ref().and_then(|layout| {
                         layout.panes().first().and_then(|id| layout.chat_of(id)).map(|chat| chat.thread_id)
                     });
-                    json!({ "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned })
+                    json!({
+                        "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned,
+                        "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview,
+                    })
                 })
                 .collect();
             (active_layout(&tabs).view().to_string(), Value::Array(strip).to_string())
@@ -4825,6 +4836,15 @@ impl qobject::Session {
 
     pub fn step_workspace(self: Pin<&mut Self>, step: i32) {
         self.change_workspaces(|tabs| tabs.step(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn move_workspace(self: Pin<&mut Self>, step: i32) {
+        self.change_workspaces(|tabs| tabs.move_active(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn rename_workspace(self: Pin<&mut Self>, id: &QString, title: &QString) {
+        let (id, title) = (id.to_string(), title.to_string());
+        self.change_workspaces(|tabs| tabs.rename(&id, &title));
     }
 
     pub fn reopen_workspace(self: Pin<&mut Self>) {

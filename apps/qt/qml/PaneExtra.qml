@@ -12,7 +12,13 @@ Item {
     required property string paneId
     required property bool first
     required property bool focused
-    required property bool framed
+    /** The frame holds more than one window: this one shows its header. */
+    required property bool headed
+    /** The chat list, for the header's title. */
+    property var chats: []
+    /** The side panel has the focus: no window's title is the bright one. */
+    property bool sideFocused: false
+    signal pressedIn()
     required property string threadId
     required property string sessionFile
     /** A file this pane shows instead of a chat (the file viewer's Open as tab); empty for a chat. */
@@ -30,10 +36,20 @@ Item {
 
     visible: !first
 
+    PaneHeader {
+        id: header
+        visible: pane.headed
+        width: parent.width
+        title: pane.filePath !== "" ? pane.filePath.split("/").pop()
+             : (pane.paneSession !== null ? ((pane.chats.find((chat) => chat.id === pane.paneSession.chatId) || {}).title || "New chat") : "New chat")
+        active: pane.focused && !pane.sideFocused
+        onPressed: if (!pane.focused) pane.windowSession.focusPane(pane.paneId)
+        onCloseWanted: pane.windowSession.closePane(pane.paneId)
+    }
     Loader {
         id: loader
         anchors.fill: parent
-        anchors.margins: pane.framed ? 2 : 0
+        anchors.topMargin: pane.headed ? header.height : 0
         active: !pane.first
         sourceComponent: pane.filePath !== "" ? fileContent : chatContent
     }
@@ -95,20 +111,12 @@ Item {
             }
         }
     }
-    // The focused pane's ring, drawn over its edge.
-    Rectangle {
-        anchors.fill: parent
-        visible: pane.framed && pane.focused
-        color: "transparent"
-        radius: Theme.radius(10)
-        border.color: Theme.accent
-        border.width: 1
-    }
     // A press anywhere in the pane focuses it, and goes on to what was pressed.
     MouseArea {
         anchors.fill: parent
         propagateComposedEvents: true
         onPressed: (mouse) => {
+            pane.pressedIn()
             if (!pane.focused) pane.windowSession.focusPane(pane.paneId)
             mouse.accepted = false
         }

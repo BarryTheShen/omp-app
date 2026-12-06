@@ -78,6 +78,7 @@ fn main() {
         QmlFile::from("qml/AppAlert.qml"),
         QmlFile::from("qml/AppDialog.qml"),
         QmlFile::from("qml/AppField.qml"),
+        QmlFile::from("qml/PaneHeader.qml"),
         QmlFile::from("qml/FolderMenu.qml"),
         QmlFile::from("qml/CodeBlock.qml"),
         QmlFile::from("qml/FileViewer.qml"),
@@ -237,6 +238,8 @@ fn main() {
         "qml/icons/circle-stop.svg",
         "qml/icons/list-plus.svg",
         "qml/icons/trash.svg",
+        "qml/icons/pin-filled.svg",
+        "qml/icons/grip-vertical.svg",
     ])
     .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
