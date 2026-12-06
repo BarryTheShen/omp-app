@@ -121,8 +121,8 @@ ColumnLayout {
                         Layout.fillWidth: true
                         source: "MdBlocks.qml"
                         onLoaded: {
-                            item.blocks = entry.modelData.blocks
                             item.owner = list.owner
+                            item.blocks = entry.modelData.blocks
                         }
                     }
                 }
@@ -158,8 +158,8 @@ ColumnLayout {
                 Layout.bottomMargin: 2
                 source: "MdBlocks.qml"
                 onLoaded: {
-                    item.blocks = quoted.held.blocks
                     item.owner = quoteMd
+                    item.blocks = quoted.held.blocks
                 }
             }
             // The quote's words in the muted text, the rest as the reply's.
