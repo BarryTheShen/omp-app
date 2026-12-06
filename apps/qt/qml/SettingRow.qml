@@ -32,7 +32,8 @@ Item {
         write(def.key, "unset")
     }
 
-    implicitHeight: body.implicitHeight + 20
+    // `py-3`, a line of l1 under it.
+    implicitHeight: body.implicitHeight + 24
     Accessible.role: Accessible.Grouping
     Accessible.name: def.label
 
@@ -49,12 +50,12 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 10
-        spacing: 6
+        anchors.topMargin: 12
+        spacing: 8
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 16
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
@@ -71,7 +72,7 @@ Item {
                         width: 6
                         height: 6
                         radius: 3
-                        color: Theme.accent
+                        color: Theme.accentInk
                         Accessible.role: Accessible.Graphic
                         Accessible.name: "Changed from default: " + S.valueText(row.def, row.def.default)
                         HoverHandler { id: dotHover }
@@ -79,21 +80,32 @@ Item {
                         ToolTip.text: Accessible.name
                     }
                 }
+                // 54 of the face's "0" a line at most, the leading relaxed (1.625), "Terminal only." in t2.
                 Label {
                     Layout.fillWidth: true
-                    Layout.maximumWidth: 520
-                    text: (row.def.terminalOnly === true ? "Terminal only. " : "") + row.def.description
+                    Layout.maximumWidth: zeroWidth.advanceWidth * 54
+                    textFormat: Text.StyledText
+                    text: (row.def.terminalOnly === true ? '<font color="' + Theme.t2 + '">Terminal only. </font>' : "")
+                          + S.escapeHtml(row.def.description)
                     color: Theme.t3
                     font.pixelSize: Theme.small
+                    lineHeight: 1.625
                     wrapMode: Text.Wrap
+                    TextMetrics { id: zeroWidth; font.family: Theme.sans; font.pixelSize: Theme.small; text: "0" }
                 }
-                Label {
+                RowLayout {
                     visible: row.def.warning !== undefined
                     Layout.fillWidth: true
-                    text: row.def.warning || ""
-                    color: Theme.warn
-                    font.pixelSize: Theme.small
-                    wrapMode: Text.Wrap
+                    Layout.topMargin: 2
+                    spacing: 4
+                    Icon { shape: "triangle-exclamation-point"; size: 14; color: Theme.warn }
+                    Label {
+                        Layout.fillWidth: true
+                        text: row.def.warning || ""
+                        color: Theme.warn
+                        font.pixelSize: Theme.small
+                        wrapMode: Text.Wrap
+                    }
                 }
                 Label {
                     visible: row.variable !== ""

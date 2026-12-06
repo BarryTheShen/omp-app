@@ -74,6 +74,7 @@ export const ICONS = [
   "monitor",
   "pause",
   "square-pen",
+  "triangle-exclamation-point",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */

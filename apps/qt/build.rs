@@ -226,6 +226,7 @@ fn main() {
         "qml/icons/star-filled.svg",
         "qml/icons/tag.svg",
         "qml/icons/x.svg",
+        "qml/icons/triangle-exclamation-point.svg",
     ])
     .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).

@@ -30,7 +30,7 @@ try {
 	);
 	const built = await Bun.build({ entrypoints: [join(work, "entry.js")], target: "browser", format: "esm" });
 	if (!built.success) throw new Error(built.logs.join("\n"));
-	const code = await built.outputs[0].text();
+	let code = await built.outputs[0].text();
 	const polyfills = `// Made by tools/marked-qt.ts from @oh-my-pi/pi-utils's marked and math-delimiters: do not edit.
 // Qt's JavaScript lacks these later built-ins, which the sources call.
 const define = (proto, name, value) => { if (!proto[name]) Object.defineProperty(proto, name, { value, writable: true, configurable: true }); };
@@ -42,9 +42,26 @@ define(String.prototype, "replaceAll", function (a, b) { return typeof a === "st
 define(String.prototype, "trimStart", function () { return this.replace(/^\\s+/, ""); });
 define(String.prototype, "trimEnd", function () { return this.replace(/\\s+$/, ""); });
 `;
+	// Qt's regular expressions read no Unicode property escapes (`/[\p{L}\p{N}]/u` matched nothing there, so `snake_case`
+	// came out as emphasis): the sources' letter-or-digit test becomes the same set spelled as ranges of the Basic
+	// Multilingual Plane, which is all it ever tests (one UTF-16 unit before or after a delimiter).
+	const alnum = /[\p{L}\p{N}]/u;
+	let ranges = "";
+	for (let at = 0; at <= 0xffff; at++) {
+		if (!alnum.test(String.fromCharCode(at))) continue;
+		let end = at;
+		while (end < 0xffff && alnum.test(String.fromCharCode(end + 1))) end++;
+		const hex = (n: number) => `\\u${n.toString(16).padStart(4, "0")}`;
+		ranges += end === at ? hex(at) : `${hex(at)}-${hex(end)}`;
+		at = end;
+	}
+	const escapes = code.split("/[\\p{L}\\p{N}]/u").length - 1;
+	if (escapes === 0 || /\\p\{/.test(code.split("/[\\p{L}\\p{N}]/u").join(""))) throw new Error("the sources' Unicode escapes changed: update marked-qt.ts");
+	code = code.split("/[\\p{L}\\p{N}]/u").join("LETTER_OR_DIGIT");
+	const letters = `const LETTER_OR_DIGIT = /[${ranges}]/;\n`;
 	const out = join(import.meta.dir, "../qml/vendor/marked.mjs");
 	mkdirSync(dirname(out), { recursive: true });
-	writeFileSync(out, polyfills + code);
+	writeFileSync(out, polyfills + letters + code);
 	console.log(`${out}: ${readFileSync(out).length} bytes`);
 } finally {
 	rmSync(work, { recursive: true, force: true });

@@ -269,3 +269,8 @@ export function otherSecretsWords(list) {
     return (list.others === 1 ? "1 more entry" : list.others + " more entries") + " of " + list.path + " " +
         (list.others === 1 ? "is" : "are") + " not listed: patterns, or secrets written there without a name.";
 }
+
+/** Text made safe to show in a styled label. */
+export function escapeHtml(text) {
+    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}

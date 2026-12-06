@@ -216,7 +216,7 @@ ApplicationWindow {
     // for the next start; the layout's own until one is dragged, and again after a double click.
     // The web's 244 px, 224 px in a window narrower than 1360 (`App.tsx`'s grid).
     readonly property real listOwn: width > 1360 ? 244 : 224
-    readonly property real panelOwn: 360
+    readonly property real panelOwn: 320
     readonly property real fileOwn: 560
     property real listWidth: keptWidth("list", listOwn)
     property real panelWidth: keptWidth("panel", panelOwn)
@@ -774,7 +774,8 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    FolderMenu { Layout.fillWidth: true }
+                    // Its own maximum, not its button's (a layout takes its children's): the × stays at the row's end.
+                    FolderMenu { Layout.fillWidth: true; Layout.maximumWidth: Number.POSITIVE_INFINITY }
                     ToolButton {
                         id: hideListButton
                         Accessible.name: "Hide the chat list"
@@ -1541,7 +1542,7 @@ ApplicationWindow {
             objectName: "side-panel-rail"
             Layout.fillHeight: true
             Layout.preferredWidth: 40
-            Layout.topMargin: 8
+            Layout.topMargin: 6
             spacing: 4
             Repeater {
                 model: [
@@ -1563,13 +1564,13 @@ ApplicationWindow {
                 id: workbenchButton
                 readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 32
-                implicitHeight: 32
+                implicitWidth: 28
+                implicitHeight: 28
                 Accessible.name: lit === "waits" ? "Workbench, " + workbench.waitingCount + " waiting for you"
                                : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
                 Accessible.checked: root.panel === "workbench"
                 ToolTip.visible: hovered
-                ToolTip.text: Accessible.name + "  Ctrl+Alt+B"
+                ToolTip.text: Accessible.name + " · Ctrl+Alt+B shows or hides the panel"
                 onClicked: root.togglePanel("workbench")
                 contentItem: Item {
                     Icon {
@@ -1579,7 +1580,7 @@ ApplicationWindow {
                              : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
                     }
                 }
-                background: Rectangle { radius: Theme.radius(8); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
+                background: Rectangle { radius: Theme.radius(6); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
                     visible: workbench.waitingCount > 0
                     anchors.right: parent.right
@@ -1631,12 +1632,12 @@ ApplicationWindow {
             ToolButton {
                 id: accessButton
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 32
-                implicitHeight: 32
+                implicitWidth: 28
+                implicitHeight: 28
                 Accessible.name: session.accessTray !== "" ? "Agent access, on" : "Agent access"
                 Accessible.checked: root.panel === "access"
                 ToolTip.visible: hovered
-                ToolTip.text: session.accessTray !== "" ? session.accessTray : "Agent access"
+                ToolTip.text: (session.accessTray !== "" ? session.accessTray : "Agent access") + " · Ctrl+Alt+B shows or hides the panel"
                 onClicked: root.togglePanel("access")
                 contentItem: Item {
                     Icon {
@@ -1645,7 +1646,7 @@ ApplicationWindow {
                         color: root.panel === "access" || accessButton.hovered ? Theme.t1 : Theme.t3
                     }
                 }
-                background: Rectangle { radius: Theme.radius(8); color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
+                background: Rectangle { radius: Theme.radius(6); color: root.panel === "access" ? Theme.l2 : accessButton.hovered ? Theme.l1 : "transparent" }
                 Rectangle {
                     visible: session.accessTray !== ""
                     anchors.right: parent.right
@@ -1655,6 +1656,34 @@ ApplicationWindow {
                     radius: Theme.radius(4)
                     color: Theme.badBase
                 }
+            }
+            // Under a short rule, the Dashboard (Ctrl+Shift+D), which opens as its own page, not on the panel.
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
+                implicitWidth: 20
+                implicitHeight: 1
+                color: Theme.l2
+            }
+            ToolButton {
+                id: dashboardButton
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 28
+                implicitHeight: 28
+                focusPolicy: Qt.TabFocus
+                Accessible.name: "Dashboard"
+                ToolTip.visible: hovered
+                ToolTip.text: "Dashboard: questions, the to-do list, usage and statistics · " + KeyTable.keycap(KeyTable.binding("dashboard").hotkey)
+                onClicked: dashboardPage.opened ? dashboardPage.close() : dashboardPage.open()
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        shape: "gauge"
+                        color: dashboardButton.hovered ? Theme.t1 : Theme.t3
+                    }
+                }
+                background: Rectangle { radius: Theme.radius(6); color: dashboardButton.hovered ? Theme.l1 : "transparent" }
             }
             Item { Layout.fillHeight: true }
         }

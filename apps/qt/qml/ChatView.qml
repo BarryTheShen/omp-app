@@ -1355,15 +1355,17 @@ Rectangle {
             readonly property bool atLeft: turn === "quote" || turn === "rule" || turn === "prompt"
             readonly property bool across: turn === "rule" || turn === "prompt"
             readonly property bool filled: turn === "pill" || turn === "messages"
-            readonly property real padY: turn === "quote" ? 2 : turn === "rule" ? 1 : 10
+            // Tern's bubble: 8 by 14 (`.tr-row--user .tr-body`).
+            readonly property real padY: turn === "quote" ? 2 : turn === "rule" ? 1 : turn === "bubble" ? 8 : 10
             readonly property real padLeft: turn === "quote" ? 19 : turn === "rule" ? 14 : turn === "prompt" ? 30
-                                            : turn === "pill" ? 18 : 16
+                                            : turn === "pill" ? 18 : turn === "bubble" ? 14 : 16
             readonly property real padRight: turn === "quote" || turn === "rule" ? 0 : turn === "prompt" ? 14
-                                             : turn === "pill" ? 18 : 16
+                                             : turn === "pill" ? 18 : turn === "bubble" ? 14 : 16
             readonly property real widest: across ? width : width * 0.8
             property bool copied: false
             width: parent ? parent.width : 0
-            height: sentColumn.height + 30
+            // The row's 10 px above and under the message, then Copy and Edit's 24 px row pulled 8 px up into it.
+            height: sentColumn.height + 36
             HoverHandler { id: messageHover }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
             Row {
@@ -1395,6 +1397,7 @@ Rectangle {
             ColumnLayout {
                 id: sentColumn
                 x: r.atLeft ? 0 : parent.width - width
+                y: 10
                 width: r.widest
                 spacing: 6
                 // Over the message, quiet tags for what was added to it, not inside it (`SentContext`): what was open in the
@@ -1437,7 +1440,7 @@ Rectangle {
                     Layout.preferredWidth: r.across ? r.widest
                         : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
                     Layout.preferredHeight: bubbleColumn.implicitHeight + 2 * r.padY
-                    radius: r.turn === "bubble" ? Theme.radius(14) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
+                    radius: r.turn === "bubble" ? Theme.radius(12) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
                         : r.turn === "messages" ? 20 : 0
                     bottomRightRadius: r.filled ? 6 : radius
                     color: r.turn === "bubble" ? Theme.raise : r.turn === "prompt" ? Theme.codeBg
@@ -2137,8 +2140,9 @@ Rectangle {
         /** The web's icon (`Icon.qml`): "copy", "check", "pencil". */
         property string shape: ""
         property string label: ""
-        implicitWidth: 28
-        implicitHeight: 26
+        // The web's `icon-xs` ghost button: 24 px, a 12 px icon.
+        implicitWidth: 24
+        implicitHeight: 24
         Accessible.name: label
         ToolTip.visible: hovered
         ToolTip.text: label

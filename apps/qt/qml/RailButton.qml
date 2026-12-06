@@ -17,13 +17,14 @@ ToolButton {
 
     readonly property bool pressedNow: shown === panelName
     Layout.alignment: Qt.AlignHCenter
-    implicitWidth: 32
-    implicitHeight: 32
+    // The web's `icon-sm` ghost button: 28 px, 6 px corners.
+    implicitWidth: 28
+    implicitHeight: 28
     focusPolicy: Qt.TabFocus
     Accessible.name: title
     Accessible.checked: pressedNow
     ToolTip.visible: hovered
-    ToolTip.text: title + "  Ctrl+Alt+B shows or hides the panel"
+    ToolTip.text: title + " · Ctrl+Alt+B shows or hides the panel"
     onClicked: toggle(panelName)
     contentItem: Item {
         Icon {
@@ -33,7 +34,7 @@ ToolButton {
         }
     }
     background: Rectangle {
-        radius: Theme.radius(8)
+        radius: Theme.radius(6)
         color: button.pressedNow ? Theme.l2 : button.hovered ? Theme.l1 : "transparent"
     }
 }

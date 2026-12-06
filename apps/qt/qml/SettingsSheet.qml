@@ -106,128 +106,178 @@ Popup {
     modal: true
     focus: true
     padding: 0
-    width: Math.min(960, (parent ? parent.width : 1000) - 48)
-    height: Math.min(720, (parent ? parent.height : 760) - 48)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+    // min(1080 px, 96% of the window) by min(780 px, 94%), as the web's sheet; its popover surface, 12 px corners, and
+    // a ring of the text colour at a tenth.
+    width: Math.min(1080, (parent ? parent.width : 1000) * 0.96)
+    height: Math.min(780, (parent ? parent.height : 760) * 0.94)
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? Math.round((parent.height - height) / 2) : 0
+    background: Rectangle { radius: 12; color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+
+    /** The server's omp-app, for the versions line under the sections. */
+    property string serverVersion: ""
+    readonly property PortCalls calls: PortCalls {}
+    onAboutToShow: calls.call("A0.app", "serverInfo", {}, (answer) => { sheet.serverVersion = answer.serverVersion }, () => {})
 
     // A popup is no Item, so its content carries the dialog's role and name.
-    contentItem: ColumnLayout {
-        spacing: 0
+    contentItem: Item {
         objectName: "settings-sheet"
         Accessible.role: Accessible.Dialog
         Accessible.name: "Settings"
 
         RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: 12
-            spacing: 10
-            Label {
-                text: "Settings"
-                color: Theme.t1
-                font.pixelSize: Theme.title
-                font.weight: Font.Medium
-            }
-            SettingRow.Field {
-                id: search
-                Layout.fillWidth: true
-                Layout.maximumWidth: 360
-                placeholderText: "Search"
-                Accessible.name: "Search settings"
-                onTextChanged: sheet.query = text
-                Keys.onEscapePressed: (event) => {
-                    if (text === "") { event.accepted = false; return }
-                    text = ""
-                }
-            }
-            Item { Layout.fillWidth: true }
-            // Where the changes go: every folder's settings file, or this folder's own (the web's toggle).
-            Rectangle {
-                // The App tab's settings are the app's and the server's, not a folder's.
-                visible: sheet.folder !== "" && (sheet.tabId !== "app" || sheet.needle !== "")
-                implicitWidth: scopes.implicitWidth + 4
-                implicitHeight: scopes.implicitHeight + 4
-                radius: Theme.radius(8)
-                color: "transparent"
-                border.color: Theme.l2
-                Accessible.role: Accessible.Grouping
-                Accessible.name: "Where changes are saved"
-                Row {
-                    id: scopes
-                    anchors.centerIn: parent
-                    spacing: 2
-                    Repeater {
-                        model: [{ here: false, label: "Every folder" }, { here: true, label: "This folder" }]
-                        delegate: SettingRow.Segment {
-                            required property var modelData
-                            text: modelData.label
-                            picked: sheet.thisFolder === modelData.here
-                            onClicked: sheet.thisFolder = modelData.here
-                        }
-                    }
-                }
-            }
-            SettingRow.Plain {
-                shape: "x"
-                Accessible.name: "Close"
-                onClicked: sheet.close()
-            }
-        }
-        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
             spacing: 0
 
-            // The tabs, each with how many settings this scope's file changes in it.
-            ListView {
-                id: tabs
-                Layout.preferredWidth: 200
+            // The sections (`nav`, 224 px): the title, the search, App, then omp's tabs under their label, each with how
+            // many settings this scope's file changes; what runs at the foot.
+            ColumnLayout {
+                Layout.preferredWidth: 224
+                Layout.maximumWidth: 224
                 Layout.fillHeight: true
-                Layout.topMargin: 8
-                clip: true
-                model: sheet.listed === null ? [] : [{ id: "app", label: "App" }].concat(sheet.listed.tabs)
-                Accessible.role: Accessible.List
-                Accessible.name: "Settings sections"
-                delegate: ItemDelegate {
-                    id: tabRow
-                    required property var modelData
-                    readonly property int changedCount: S.changedIn(sheet.shownDefs, modelData.id, sheet.entries, sheet.fileLayer)
-                    readonly property bool current: sheet.needle === "" && sheet.tabId === modelData.id
-                    width: tabs.width - 8
-                    x: 8
-                    height: 30
-                    Accessible.name: modelData.label + (changedCount > 0 ? ", " + changedCount + " changed" : "")
-                    Accessible.selected: current
-                    onClicked: {
-                        search.text = ""
-                        sheet.tabId = modelData.id
+                Layout.margins: 12
+                spacing: 8
+                Label {
+                    leftPadding: 4
+                    text: "Settings"
+                    color: Theme.t1
+                    font.pixelSize: Theme.body
+                    font.weight: Font.Medium
+                }
+                SettingRow.Field {
+                    id: search
+                    Layout.fillWidth: true
+                    implicitHeight: 32
+                    leftPadding: 28
+                    placeholderText: "Search"
+                    Accessible.name: "Search settings"
+                    onTextChanged: sheet.query = text
+                    Keys.onEscapePressed: (event) => {
+                        if (text === "") { event.accepted = false; return }
+                        text = ""
                     }
                     background: Rectangle {
                         radius: Theme.radius(6)
-                        color: tabRow.current ? Theme.l2 : tabRow.hovered ? Theme.l1 : "transparent"
+                        color: "transparent"
+                        border.color: search.activeFocus ? Theme.accent : Theme.l2
+                        Icon { x: 8; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 14; color: Theme.t3 }
                     }
-                    contentItem: RowLayout {
-                        spacing: 6
-                        Label {
-                            Layout.fillWidth: true
-                            text: tabRow.modelData.label
-                            color: tabRow.current ? Theme.t1 : Theme.t2
-                            font.pixelSize: Theme.body
-                            elide: Text.ElideRight
+                }
+                ListView {
+                    id: tabs
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: sheet.listed === null ? [] : [{ id: "app", label: "App" }, { group: "omp" }].concat(sheet.listed.tabs)
+                    Accessible.role: Accessible.List
+                    Accessible.name: "Settings sections"
+                    delegate: ItemDelegate {
+                        id: tabRow
+                        required property var modelData
+                        readonly property bool heading: modelData.group !== undefined
+                        readonly property int changedCount: heading ? 0 : S.changedIn(sheet.shownDefs, modelData.id, sheet.entries, sheet.fileLayer)
+                        readonly property bool current: !heading && sheet.needle === "" && sheet.tabId === modelData.id
+                        width: tabs.width
+                        height: heading ? 32 : 32
+                        enabled: !heading
+                        leftPadding: 8
+                        rightPadding: 8
+                        topPadding: heading ? 12 : 0
+                        bottomPadding: heading ? 4 : 0
+                        Accessible.name: heading ? modelData.group : modelData.label + (changedCount > 0 ? ", " + changedCount + " changed" : "")
+                        Accessible.selected: current
+                        onClicked: {
+                            search.text = ""
+                            sheet.tabId = modelData.id
                         }
-                        Label {
-                            visible: tabRow.changedCount > 0
-                            text: tabRow.changedCount
-                            color: Theme.accentInk
-                            font.pixelSize: Theme.small
+                        background: Rectangle {
+                            radius: Theme.radius(6)
+                            color: tabRow.heading ? "transparent" : tabRow.current ? Theme.l2 : tabRow.hovered ? Theme.l1 : "transparent"
+                        }
+                        contentItem: RowLayout {
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: tabRow.heading ? tabRow.modelData.group : tabRow.modelData.label
+                                color: tabRow.heading ? Theme.t3 : tabRow.current || tabRow.hovered ? Theme.t1 : Theme.t2
+                                font.pixelSize: tabRow.heading ? Theme.small : Theme.body
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                visible: tabRow.changedCount > 0
+                                text: tabRow.changedCount + " changed"
+                                color: Theme.accentInk
+                                font.pixelSize: Theme.small
+                            }
                         }
                     }
                 }
+                // What runs, at a glance for troubleshooting: omp, the server's omp-app, and this desktop app.
+                Label {
+                    visible: sheet.listed !== null
+                    Layout.fillWidth: true
+                    leftPadding: 4
+                    text: sheet.listed === null ? "" : ["omp " + sheet.listed.omp,
+                        sheet.serverVersion !== "" ? "omp-app " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
+                        "desktop " + (Qt.application.version === "0.0.0" ? "dev" : Qt.application.version)].filter((part) => part !== "").join(" · ")
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
+                    elide: Text.ElideRight
+                }
             }
-            Rectangle { Layout.fillHeight: true; width: 1; color: Theme.l2 }
+            Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Theme.l2 }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 0
+                // Whose settings a change goes to: omp's own for every folder, or this folder's (the web's header,
+                // `px-5 py-2.5 pr-12`, clear of the ×).
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 48
+                    Layout.topMargin: 10
+                    Layout.bottomMargin: 10
+                    Layout.minimumHeight: 28
+                    spacing: 8
+                    Rectangle {
+                        visible: sheet.folder !== ""
+                        implicitWidth: scopes.implicitWidth + 4
+                        implicitHeight: scopes.implicitHeight + 4
+                        radius: Theme.radius(8)
+                        color: "transparent"
+                        border.color: Theme.l2
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: "Whose settings"
+                        Row {
+                            id: scopes
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Repeater {
+                                model: [{ here: false, label: "Every folder" }, { here: true, label: "This folder" }]
+                                delegate: SettingRow.Segment {
+                                    required property var modelData
+                                    text: modelData.label
+                                    picked: sheet.thisFolder === modelData.here
+                                    onClicked: sheet.thisFolder = modelData.here
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        visible: sheet.folder !== ""
+                        Layout.fillWidth: true
+                        text: sheet.thisFolder
+                              ? "Saved in " + (sheet.folder.split("/").filter((part) => part !== "").pop() || sheet.folder) + "/.omp, for this folder only"
+                              : "Saved in omp's settings file, for every folder"
+                        color: Theme.t3
+                        font.pixelSize: Theme.small
+                        elide: Text.ElideRight
+                    }
+                    Item { Layout.fillWidth: true; visible: sheet.folder === "" }
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
             // A list, so only the rows in view are made: a search over every tab can find hundreds.
             ListView {
@@ -236,15 +286,15 @@ Popup {
                 Layout.fillHeight: true
                 clip: true
                 // The page's side margins: the list places its rows at its own left, so they come from here.
-                leftMargin: 24
-                rightMargin: 24
+                leftMargin: 20
+                rightMargin: 20
                 model: sheet.lines
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: sheet.needle !== "" ? "Search results" : "Settings"
                 header: Item {
-                    width: page.width - 48
+                    width: page.width - 40
                     height: problemText.visible ? problemText.implicitHeight + 24 : 16
                     Label {
                         id: problemText
@@ -257,11 +307,11 @@ Popup {
                         wrapMode: Text.Wrap
                     }
                 }
-                footer: Item { width: page.width - 48; height: 16 }
+                footer: Item { width: page.width - 40; height: 32 }
                 delegate: Loader {
                             id: line
                             required property var modelData
-                            width: page.width - 48
+                            width: page.width - 40
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
                                            : modelData.kind === "signIn" ? signInLine
@@ -518,6 +568,18 @@ Popup {
                             }
                         }
             }
+            }
+        }
+        // The sheet's × (`top-2 right-2`, a 28 px ghost button).
+        SettingRow.Plain {
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 8
+            implicitWidth: 28
+            implicitHeight: 28
+            shape: "x"
+            Accessible.name: "Close"
+            onClicked: sheet.close()
         }
     }
 }

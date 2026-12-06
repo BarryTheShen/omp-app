@@ -676,9 +676,10 @@ Item {
                 }
                 ToolButton {
                     id: moreButton
-                    visible: rowHover.hovered || rowBox.info.path === panel.selected || rowMenu.visible
-                    implicitWidth: 22
-                    implicitHeight: 22
+                    // Shown while the pointer is on the row or its menu is open (the web's opacity: it keeps its room).
+                    opacity: rowHover.hovered || rowMenu.visible || activeFocus ? 1 : 0
+                    implicitWidth: 24
+                    implicitHeight: 24
                     focusPolicy: Qt.NoFocus
                     Accessible.name: "More for " + rowBox.info.entry.name
                     contentItem: Item {
