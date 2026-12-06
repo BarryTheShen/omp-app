@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  beginningLine,
   cycleRole,
   GOAL_SAID,
   goalTime,
@@ -84,5 +85,13 @@ describe("extension widgets", () => {
     expect(widgetsAt(widgets, "aboveEditor", "current").map((widget) => widget.key)).toEqual([
       "global",
     ]);
+  });
+});
+
+describe("beginningLine", () => {
+  test("names the day the chat began, as the web's band does", () => {
+    expect(beginningLine("2026-12-05T20:00:01.000Z")).toMatch(/^Beginning of the chat · Dec [56], 2026$/);
+    expect(beginningLine("")).toBe("Beginning of the chat");
+    expect(beginningLine("not a date")).toBe("Beginning of the chat");
   });
 });

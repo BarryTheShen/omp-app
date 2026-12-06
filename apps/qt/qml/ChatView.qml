@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
+import "inchat.mjs" as Inchat
 import "btw.mjs" as Btw
 import "keys.mjs" as KeyTable
 import "sent.mjs" as Sent
@@ -93,6 +94,8 @@ Rectangle {
     border.color: Theme.l1
 
     readonly property int column: Theme.style.column
+    /** When the chat began (its first entry), once the window reaches its beginning; "" before. */
+    property string firstBegan: ""
     // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
     // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
     // `FoldContext`.
@@ -443,6 +446,7 @@ Rectangle {
         } catch (error) {
             rows = []
         }
+        view.firstBegan = rows.length > 0 && rows[0].began ? String(rows[0].began) : ""
         const held = new Set()
         for (let index = 0; index < rowsModel.count; index++) held.add(rowsModel.get(index).key)
         const firstBefore = rowsModel.count > 0 ? rowsModel.get(0).key : null
@@ -614,15 +618,26 @@ Rectangle {
                     wrapMode: Text.Wrap
                 }
             }
+            // The band at the top (the web's `TranscriptList` edge, 44 px): the chat's beginning and the day it began, or
+            // the earlier messages loading.
             header: Item {
                 width: ListView.view.width
-                height: view.session.hasOlder ? 32 : 0
-                Label {
+                height: transcript.count > 0 ? 44 : 0
+                RowLayout {
                     anchors.centerIn: parent
-                    visible: view.session.hasOlder
-                    text: view.session.loadingOlder ? "Loading older messages…" : "Older messages"
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(12)
+                    visible: transcript.count > 0
+                    spacing: 8
+                    BusyIndicator {
+                        visible: view.session.hasOlder
+                        running: visible
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                    }
+                    Label {
+                        text: view.session.hasOlder ? "Loading earlier messages…" : Inchat.beginningLine(view.firstBegan)
+                        color: Theme.t3
+                        font.pixelSize: Theme.px(12)
+                    }
                 }
             }
             // Why the chat could not open, under its messages, with what to do: Try again, or New chat when opening it
@@ -1525,29 +1540,47 @@ Rectangle {
             // Kept by the view (a streaming row is drawn anew), and Alt+T opens or folds them all.
             readonly property bool thinkingOpen: view.thinkingOpen(row.key)
 
+            // The thinking's head and, opened, its words (`.tr-think-head`, `.tr-think-body`): "thinking" in faint italics,
+            // the words muted and italic beside a line of the border.
             RowLayout {
                 visible: r.row.thinking !== ""
-                spacing: 6
+                spacing: 4
                 Icon {
                     shape: "chevron-right"
                     size: 11
                     rotation: r.thinkingOpen ? 90 : 0
-                    color: Theme.t3
+                    color: thinkHover.hovered ? Theme.t2 : Theme.t3
                 }
                 Label {
-                    text: "Thinking"
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(13)
+                    text: "thinking"
+                    color: thinkHover.hovered ? Theme.t2 : Theme.t3
+                    font.pixelSize: Theme.px(12)
+                    font.italic: true
                 }
+                HoverHandler { id: thinkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: view.toggleThinking(r.row.key) }
             }
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
+                Layout.topMargin: -6
                 visible: r.row.thinking !== "" && r.thinkingOpen
-                text: r.row.thinking
-                color: Theme.t3
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
+                spacing: 0
+                Rectangle {
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 2
+                    color: Theme.l2
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.topMargin: 2
+                    Layout.bottomMargin: 2
+                    text: r.row.thinking
+                    color: Theme.t2
+                    font.pixelSize: Theme.px(12)
+                    font.italic: true
+                    wrapMode: Text.Wrap
+                }
             }
             // The reply's words as Markdown, its code blocks with Copy and colours, its links as the web's.
             MarkdownText {

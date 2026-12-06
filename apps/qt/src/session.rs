@@ -1882,11 +1882,18 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bo
     let snapshot = state.snapshot();
     let results = call_results(&snapshot.entries, &snapshot.active_tools);
     // What the web app's transcript does not draw (a tool's result, a message omp keeps from view) comes back null.
-    let rows: Vec<Value> = transcript(&snapshot, keys, grouping)
+    let mut rows: Vec<Value> = transcript(&snapshot, keys, grouping)
         .iter()
         .map(|row| view_row(row, &results))
         .filter(|row| !row.is_null())
         .collect();
+    // The chat's first entry's time on its first row, for the band at the top ("Beginning of the chat · Dec 5, 2026"),
+    // once the window reaches the chat's beginning (the web's `TranscriptList`, `entries[0].timestamp`).
+    if !state.has_older() {
+        if let (Some(first), Some(began)) = (rows.first_mut(), snapshot.entries.first().map(|entry| entry["timestamp"].clone())) {
+            first["began"] = began;
+        }
+    }
     Value::Array(rows).to_string()
 }
 

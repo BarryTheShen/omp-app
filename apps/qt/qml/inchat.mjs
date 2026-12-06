@@ -94,3 +94,15 @@ export function widgetsAt(widgets, placement, host) {
       widget.placement === placement && (widget.host === undefined || widget.host === host),
   );
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The band at the top of a chat that reached its beginning (the web's `TranscriptList`): "Beginning of the chat", and
+ * " · Dec 5, 2026" from the first entry's time (an ISO date) when it reads as one.
+ */
+export function beginningLine(began) {
+  const date = began === "" ? null : new Date(began);
+  if (date === null || Number.isNaN(date.getTime())) return "Beginning of the chat";
+  return "Beginning of the chat · " + MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
+}
