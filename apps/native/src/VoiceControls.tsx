@@ -14,9 +14,11 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Text,
   View,
+  type ViewStyle,
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
 import { follow } from "../../ui/src/follow";
@@ -64,11 +66,14 @@ export function MicButton({
   owner,
   onText,
   onStart,
+  style,
 }: {
   client: AppClient;
   owner: string;
   onText: (text: string, send: boolean) => void;
   onStart?: () => void;
+  /** The key's shape where the box draws its keys alike (the main box's end key); else a plain round mic. */
+  style?: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -87,7 +92,7 @@ export function MicButton({
         void voice.start(owner, onText);
       }}
       hitSlop={8}
-      style={({ pressed }) => [styles.mic, pressed && styles.dim]}
+      style={({ pressed }) => [style ?? styles.mic, pressed && styles.dim]}
     >
       <Icon name="mic" size={17} color={colors.text} />
     </Pressable>

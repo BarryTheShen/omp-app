@@ -881,15 +881,6 @@ export function Composer({
                 onRoles={onRoles}
               />
               <View style={styles.grow} />
-              <MicButton
-                client={client}
-                owner="chat"
-                onStart={() => {
-                  jumps.tag("voice");
-                  Keyboard.dismiss();
-                }}
-                onText={spoken}
-              />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
@@ -914,34 +905,50 @@ export function Composer({
                   />
                 </Pressable>
               ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                disabled={!action.enabled}
-                onPress={action.run}
-                onLongPress={stopping ? undefined : queueLater}
-                accessibilityHint={
-                  stopping
-                    ? undefined
-                    : working
-                      ? "Touch and hold to send it after this reply, or later"
-                      : "Touch and hold to queue it for later"
-                }
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.button,
-                  stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Icon
-                  name={stopping ? "stop.fill" : "arrow.up"}
-                  size={stopping ? 13 : 16}
-                  color={
-                    stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                  }
+              {/* One key at the end, as the web's phone box: the mic for an empty box, else Send; while omp works
+                  with an empty box, the mic beside Stop, so a message can be spoken while the reply runs. */}
+              {voiceOn && !typed ? (
+                <MicButton
+                  client={client}
+                  owner="chat"
+                  style={[styles.button, styles.idle]}
+                  onStart={() => {
+                    jumps.tag("voice");
+                    Keyboard.dismiss();
+                  }}
+                  onText={spoken}
                 />
-              </Pressable>
+              ) : null}
+              {typed || !voiceOn || working ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  disabled={!action.enabled}
+                  onPress={action.run}
+                  onLongPress={stopping ? undefined : queueLater}
+                  accessibilityHint={
+                    stopping
+                      ? undefined
+                      : working
+                        ? "Touch and hold to send it after this reply, or later"
+                        : "Touch and hold to queue it for later"
+                  }
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.button,
+                    stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Icon
+                    name={stopping ? "stop.fill" : "arrow.up"}
+                    size={stopping ? 13 : 16}
+                    color={
+                      stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
+                    }
+                  />
+                </Pressable>
+              ) : null}
             </View>
           </>
         )}
