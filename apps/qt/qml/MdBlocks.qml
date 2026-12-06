@@ -1,0 +1,259 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "mdblocks.mjs" as Md
+
+// Blocks of a reply's Markdown (`mdblocks.mjs`), drawn as the web's transcript draws them (`transcript.css`, `.tr-md`):
+// paragraphs, headings, lists (a list item holds blocks of its own, drawn by another of these), task boxes, code,
+// quotes, tables, rules and equations, each with the web's sizes, colours and the space above it the web leaves.
+ColumnLayout {
+    id: list
+    /** The blocks (`Md.blocks`). */
+    property var blocks: []
+    /** The MarkdownText these belong to (or a quote's stand-in for it): its faces, colours and link handling. */
+    property var owner: null
+    spacing: 0
+
+    Repeater {
+        model: list.blocks
+        delegate: Loader {
+            id: block
+            required property var modelData
+            required property int index
+            Layout.fillWidth: true
+            Layout.topMargin: modelData.gap
+            sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, quote: quote, table: table,
+                                hr: rule, math: equation })[modelData.kind] || paragraph
+        }
+    }
+
+    /** A run of rich text: selectable, its links followed by the MarkdownText. */
+    component Rich: TextEdit {
+        property string html: ""
+        property real size: list.owner.fontSize
+        property real leading: list.owner.leading
+        readOnly: true
+        selectByMouse: true
+        wrapMode: Text.Wrap
+        textFormat: TextEdit.RichText
+        // CSS's line-height in pixels (Qt's own percentage is of the face's line, not of its size).
+        text: '<p style="margin:0; line-height:' + Math.round(size * leading) + 'px;">' + html + "</p>"
+        color: list.owner.color
+        font.family: list.owner.fontFamily
+        font.pixelSize: size
+        font.italic: list.owner.italic
+        font.weight: list.owner.weight
+        selectionColor: Theme.accentFill
+        onLinkActivated: (link) => list.owner.follow(link)
+        HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+    }
+
+    Component {
+        id: paragraph
+        Rich { html: parent ? parent.modelData.html : "" }
+    }
+
+    Component {
+        id: heading
+        Rich {
+            readonly property var head: parent ? parent.modelData : ({ level: 2, html: "" })
+            objectName: "heading"
+            property string slug: head.slug || ""
+            html: head.html
+            // collab-web's 17, 15, 14 and 13 px to its 14, scaled with the text (`index.css`), semibold, 1.3 apart.
+            size: Math.round(list.owner.fontSize * (head.level === 1 ? 17 : head.level === 2 ? 15 : head.level === 3 ? 14 : 13) / 14)
+            leading: 1.3
+            font.weight: Font.DemiBold
+        }
+    }
+
+    Component {
+        id: itemList
+        ColumnLayout {
+            id: items
+            readonly property var listing: parent ? parent.modelData : ({ items: [], ordered: false, start: 1 })
+            // A list item's 2 px margins, collapsed between neighbours (`.tr-md li`).
+            spacing: 2
+            Repeater {
+                model: items.listing.items
+                delegate: RowLayout {
+                    id: entry
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 0
+                    // The marker in the list's 22 px of padding: a bullet or a number at its right; a task's box (the web's
+                    // checkbox, 13 px, the done one filled) at the column's edge, its words 24 px in.
+                    Item {
+                        Layout.preferredWidth: entry.modelData.task ? 24 : 22
+                        Layout.preferredHeight: Math.round(list.owner.fontSize * 1.55)
+                        Layout.alignment: Qt.AlignTop
+                        Label {
+                            visible: !entry.modelData.task
+                            anchors.right: parent.right
+                            anchors.rightMargin: items.listing.ordered ? 5 : 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Md.marker(items.listing.ordered, items.listing.start, entry.index)
+                            color: list.owner.color
+                            font.family: list.owner.fontFamily
+                            font.pixelSize: list.owner.fontSize
+                        }
+                        Rectangle {
+                            visible: entry.modelData.task
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 1
+                            width: 13
+                            height: 13
+                            radius: 3
+                            color: entry.modelData.checked ? Theme.accentFill : "transparent"
+                            border.width: entry.modelData.checked ? 0 : 1
+                            border.color: Theme.t3
+                            Icon {
+                                visible: entry.modelData.checked
+                                anchors.centerIn: parent
+                                name: "check"
+                                size: 10
+                                color: "#ffffff"
+                            }
+                        }
+                    }
+                    Loader {
+                        Layout.fillWidth: true
+                        source: "MdBlocks.qml"
+                        onLoaded: {
+                            item.blocks = entry.modelData.blocks
+                            item.owner = list.owner
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: codeBlock
+        CodeBlock {
+            code: parent ? parent.modelData.code : ""
+            language: parent ? parent.modelData.language : ""
+            session: list.owner.session
+        }
+    }
+
+    Component {
+        id: quote
+        RowLayout {
+            id: quoted
+            readonly property var held: parent ? parent.modelData : ({ blocks: [] })
+            spacing: 0
+            // A bar in the accent at the left, the words muted (`.tr-md blockquote`), 2 px above and under.
+            Rectangle {
+                Layout.fillHeight: true
+                Layout.preferredWidth: 2
+                color: Theme.accentInk
+            }
+            Loader {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
+                source: "MdBlocks.qml"
+                onLoaded: {
+                    item.blocks = quoted.held.blocks
+                    item.owner = quoteMd
+                }
+            }
+            // The quote's words in the muted text, the rest as the reply's.
+            QtObject {
+                id: quoteMd
+                readonly property color color: Theme.t2
+                readonly property string fontFamily: list.owner.fontFamily
+                readonly property real fontSize: list.owner.fontSize
+                readonly property real leading: list.owner.leading
+                readonly property bool italic: list.owner.italic
+                readonly property int weight: list.owner.weight
+                readonly property var session: list.owner.session
+                function follow(link) { list.owner.follow(link) }
+            }
+        }
+    }
+
+    Component {
+        id: table
+        // As wide as its words, up to the column; a wider one scrolls sideways (`.tr-md table`): 12.5 px words, the head
+        // on the raised fill at weight 550, 3 × 8 px cells, the border's lines.
+        Flickable {
+            id: tableView
+            readonly property var grid: parent ? parent.modelData : ({ head: [], rows: [], align: [] })
+            implicitHeight: cells.implicitHeight
+            contentWidth: cells.implicitWidth
+            contentHeight: cells.implicitHeight
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            interactive: contentWidth > width
+            GridLayout {
+                id: cells
+                columns: tableView.grid.head.length
+                // Neighbouring cells share their line, as `border-collapse` draws it.
+                columnSpacing: -1
+                rowSpacing: -1
+                Repeater {
+                    model: tableView.grid.head.length * (tableView.grid.rows.length + 1)
+                    delegate: Rectangle {
+                        required property int index
+                        readonly property int row: Math.floor(index / cells.columns)
+                        readonly property int column: index % cells.columns
+                        readonly property bool header: row === 0
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitWidth: Math.min(cellText.implicitWidth, 360) + 16
+                        implicitHeight: cellText.implicitHeight + 6
+                        color: header ? Theme.card : "transparent"
+                        border.width: 1
+                        border.color: Theme.l2
+                        TextEdit {
+                            id: cellText
+                            x: 8
+                            y: 3
+                            width: parent.width - 16
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: Text.Wrap
+                            textFormat: TextEdit.RichText
+                            horizontalAlignment: tableView.grid.align[parent.column] === "right" ? Text.AlignRight
+                                : tableView.grid.align[parent.column] === "center" ? Text.AlignHCenter : Text.AlignLeft
+                            readonly property string html: parent.header ? tableView.grid.head[parent.column]
+                                : tableView.grid.rows[parent.row - 1][parent.column]
+                            text: '<p style="margin:0; line-height:' + Math.round(12.5 * 1.55) + 'px;">' + html + "</p>"
+                            color: Theme.t1
+                            font.family: list.owner.fontFamily
+                            font.pixelSize: Math.round(list.owner.fontSize * 12.5 / 14)
+                            font.weight: parent.header ? 550 : Font.Normal
+                            selectionColor: Theme.accentFill
+                            onLinkActivated: (link) => list.owner.follow(link)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: rule
+        Rectangle {
+            implicitHeight: 1
+            color: Theme.l2
+        }
+    }
+
+    Component {
+        id: equation
+        // A display equation on its own line, in its own font (KaTeX's in the web), scrolling sideways when wide.
+        Rich {
+            html: '<i style="font-family:\'' + Theme.sourceSerif + '\';">' + Md.escapeHtml(parent ? parent.modelData.tex : "") + "</i>"
+            horizontalAlignment: Text.AlignHCenter
+            topPadding: 7
+            bottomPadding: 7
+        }
+    }
+}

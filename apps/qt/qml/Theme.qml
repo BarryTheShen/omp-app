@@ -50,17 +50,17 @@ QtObject {
     // tool cards and the message box. Tern's are this app's own sizes, so Tern draws as before.
     property string styleId: "tern"
     readonly property var styles: ({
-        tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 760, prose: "sans-serif", proseSize: 15,
+        tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 720, prose: "sans-serif", proseSize: 14, proseLeading: 1.55,
                 turn: "bubble", tool: "card", box: 14 },
-        paper: { text: 15, chip: 8, ctl: 10, card: 14, panel: 18, column: 680, prose: "serif", proseSize: 18,
+        paper: { text: 15, chip: 8, ctl: 10, card: 14, panel: 18, column: 680, prose: "serif", proseSize: 17.5, proseLeading: 1.68,
                  turn: "quote", tool: "note", box: 24 },
-        console: { text: 13.5, chip: 4, ctl: 5, card: 6, panel: 8, column: 860, prose: "sans-serif", proseSize: 14,
+        console: { text: 13.5, chip: 4, ctl: 5, card: 6, panel: 8, column: 860, prose: "sans-serif", proseSize: 13.5, proseLeading: 1.55,
                    turn: "rule", tool: "rule", box: 6 },
-        blocks: { text: 14, chip: 2, ctl: 3, card: 3, panel: 4, column: 820, prose: "sans-serif", proseSize: 15,
+        blocks: { text: 14, chip: 2, ctl: 3, card: 3, panel: 4, column: 820, prose: "sans-serif", proseSize: 14, proseLeading: 1.55,
                   turn: "prompt", tool: "block", box: 3 },
-        glass: { text: 14.5, chip: 999, ctl: 14, card: 18, panel: 24, column: 760, prose: "sans-serif", proseSize: 16,
+        glass: { text: 14.5, chip: 999, ctl: 14, card: 18, panel: 24, column: 720, prose: "sans-serif", proseSize: 14.5, proseLeading: 1.55,
                  turn: "pill", tool: "glass", box: 26 },
-        roomy: { text: 17, chip: 10, ctl: 12, card: 14, panel: 16, column: 760, prose: "sans-serif", proseSize: 18,
+        roomy: { text: 17, chip: 10, ctl: 12, card: 14, panel: 16, column: 720, prose: "sans-serif", proseSize: 17, proseLeading: 1.47,
                  turn: "messages", tool: "round", box: 24 }
     })
     readonly property var style: styles[styleId] || styles.tern

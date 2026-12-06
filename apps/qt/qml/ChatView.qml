@@ -1561,6 +1561,7 @@ Rectangle {
                 // The agent's prose in the style's face and size (Paper's serif reading column).
                 fontFamily: Theme.prose
                 fontSize: Theme.style.proseSize
+                leading: Theme.style.proseLeading
                 onOpenThread: (id) => view.openThread(id)
                 onAnchorAt: (item, y) => view.reveal(item, y)
                 onSaid: (text) => view.say(text)

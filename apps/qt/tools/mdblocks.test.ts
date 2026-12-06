@@ -1,0 +1,71 @@
+// The transcript's Markdown read into blocks as the web reads it (`qml/mdblocks.mjs`, the web's own parser): the kinds,
+// the nesting and the web's spacing between blocks, and inline text as Qt's rich text.
+import { describe, expect, test } from "bun:test";
+import { blocks, inlineHtml, marker } from "../qml/mdblocks.mjs";
+
+const STYLE = { link: "#9dbcff", codeFill: "#161619", codeInk: "#a5d6ff", mono: "Geist Mono", codeSize: 12, serif: "Source Serif 4" };
+
+describe("blocks", () => {
+  test("paragraphs, a heading and a list keep the web's collapsed margins", () => {
+    const out = blocks("One\n\n## Two\n\nThree\n\n- a\n- b\n", null, STYLE);
+    expect(out.map((each) => [each.kind, each.gap])).toEqual([["p", 0], ["h", 14], ["p", 6], ["list", 6]]);
+    expect(out[1]).toMatchObject({ level: 2, slug: "two", text: "Two" });
+    expect(out[3].items.map((item) => item.blocks[0].html)).toEqual(["a", "b"]);
+  });
+
+  test("a nested list sits inside its item, 6 px under the item's words", () => {
+    const out = blocks("- outer\n  - inner\n", null, STYLE);
+    const item = out[0].items[0];
+    expect(item.blocks.map((each) => [each.kind, each.gap])).toEqual([["p", 0], ["list", 6]]);
+    expect(item.blocks[1].items[0].blocks[0].html).toBe("inner");
+  });
+
+  test("tasks, tables, quotes, rules, code and equations", () => {
+    const out = blocks("- [x] done\n- [ ] open\n\n| a | b |\n|:-|-:|\n| 1 | 2 |\n\n> said\n\n---\n\n```ts\nlet x\n```\n\n$$\nx^2\n$$\n", null, STYLE);
+    expect(out.map((each) => each.kind)).toEqual(["list", "table", "quote", "hr", "code", "math"]);
+    expect(out[0].items.map((item) => [item.task, item.checked])).toEqual([[true, true], [true, false]]);
+    expect(out[1]).toMatchObject({ align: ["left", "right"], head: ["a", "b"], rows: [["1", "2"]] });
+    expect(out[4]).toMatchObject({ code: "let x", language: "ts" });
+    expect(out[5].tex.trim()).toBe("x^2");
+  });
+
+  test("a single newline is a line break, as the web's `breaks` option makes it", () => {
+    expect(blocks("one\ntwo", null, STYLE)[0].html).toBe("one<br/>two");
+  });
+
+  test("a known thread id links, an unknown word stays text", () => {
+    const html = blocks("see mx772rugka1b7v and abcdefgh", { mx772rugka1b7v: true }, STYLE)[0].html;
+    expect(html).toContain('href="omp-thread:mx772rugka1b7v"');
+    expect(html).not.toContain("omp-thread:abcdefgh");
+  });
+});
+
+describe("inline text", () => {
+  test("marks, code, links and escapes", () => {
+    const [p] = blocks("**b** *i* ~~s~~ `c <x>` [l](https://e.com) 1 < 2", null, STYLE);
+    expect(p.html).toContain("<b>b</b>");
+    expect(p.html).toContain("<i>i</i>");
+    expect(p.html).toContain("<s>s</s>");
+    expect(p.html).toContain("c&nbsp;&lt;x&gt;");
+    expect(p.html).toContain('<a href="https://e.com" style="color:#9dbcff; text-decoration:none;">l</a>');
+    expect(p.html).toContain("1 &lt; 2");
+  });
+
+  test("an image is a link to it, never fetched; a secret placeholder is a chip with its name", () => {
+    const [p] = blocks("![shot](https://e.com/a.png) $$TOKEN_ABCDEFGH12$$", null, STYLE);
+    expect(p.html).toContain('<a href="https://e.com/a.png"');
+    expect(p.html).toContain("Image: shot");
+    expect(p.html).toContain("TOKEN");
+    expect(p.html).not.toContain("ABCDEFGH12");
+  });
+
+  test("no link inside a link's words", () => {
+    expect(inlineHtml([{ type: "link", href: "https://a", tokens: [{ type: "link", href: "https://b", tokens: [{ type: "text", text: "x" }] }] }], STYLE, false))
+      .toBe('<a href="https://a" style="color:#9dbcff; text-decoration:none;">x</a>');
+  });
+});
+
+test("markers", () => {
+  expect(marker(true, 3, 1)).toBe("4.");
+  expect(marker(false, 1, 0)).toBe("\u2022");
+});

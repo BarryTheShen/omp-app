@@ -1,0 +1,341 @@
+// A reply's Markdown read as the web's transcript reads it (`vendor/collab-web/components/transcript/Markdown.tsx`): the
+// same parser (`vendor/marked.mjs`, from the web's own `@oh-my-pi/pi-utils/marked`), the same options (GFM, a line break
+// for each newline) and the same extensions (math, Hide Secrets placeholders, Workbench thread ids). It gives the blocks
+// `MarkdownText.qml` draws one by one, each with the web's spacing (`transcript.css`, `.tr-md`), and each block's inline
+// text as Qt's rich text.
+import * as M from "./vendor/marked.mjs";
+import { headingSlug } from "./links.mjs";
+
+/** A Hide Secrets placeholder (`secretPlaceholders.ts`): `$$NAME_CODE:L$$`, or the code alone. */
+const PLACEHOLDER = /^\$\$(?:([A-Z0-9]+)_)?([A-Z0-9]{8,})(?::[ULCM])?\$\$/;
+const PLACEHOLDER_LINE = /^ {0,3}(\$\$(?:[A-Z0-9]+_)?[A-Z0-9]{8,}(?::[ULCM])?\$\$)[ \t]*(?:\n|$)/;
+/** A word that could be a thread's id: 6 to 32 lower-case letters and digits, not inside a longer word. */
+const THREAD_WORD = /[a-z0-9]{6,32}/g;
+// A letter, digit or `_` of any script (Qt's engine has no `\p{…}`: every character past ASCII counts).
+const WORD_CHAR = /[A-Za-z0-9_\u00aa-\uffff]/;
+/** An own-line display opener, `$$` or `\[` alone on its line (`math.ts`). */
+const OPENER_LINE = /^ {0,3}(?:\$\$|\\\[)[ \t]*\n?$/;
+
+/** The thread ids the text being read links (a set as `threads.mjs` `knownIds` gives it, or null). */
+let known = null;
+
+function lineAt(source, start) {
+    if (start >= source.length) return "";
+    const end = source.indexOf("\n", start);
+    return end === -1 ? source.slice(start) : source.slice(start, end + 1);
+}
+
+/** Whether a line may start a block (`math.ts` `mayStartBlock`). */
+function mayStartBlock(line, next) {
+    if (line.trim() === "") return true;
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) return true;
+    if (/^ {0,3}#{1,6}(?:\s|$)/.test(line)) return true;
+    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\n?$/.test(line)) return true;
+    if (/^ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|\n|$)/.test(line)) return true;
+    if (/^ {0,3}[>[<]/.test(line)) return true;
+    if (/^ {4}\S/.test(line)) return true;
+    if (/^ {0,3}(?:=+|-+)[ \t]*\n?$/.test(next)) return true;
+    return line.indexOf("|") !== -1 && /^[\s|:-]*-[\s|:-]*$/.test(next);
+}
+
+/** The paragraph right above an own-line display equation, ended at its opener (`math.ts` `paragraphAboveMath`). */
+function paragraphAboveMath(context, source) {
+    const first = lineAt(source, 0);
+    if (/^ {4}/.test(first) || OPENER_LINE.test(first) || mayStartBlock(first, lineAt(source, first.length)))
+        return undefined;
+    let start = first.length;
+    for (;;) {
+        const line = lineAt(source, start);
+        if (line === "") return undefined;
+        if (OPENER_LINE.test(line) && M.mathBlockInContext(context, source.slice(start))) {
+            const raw = source.slice(0, start);
+            const text = raw.slice(0, -1);
+            return { type: "paragraph", raw: raw, text: text, tokens: context.lexer.inline(text, []) };
+        }
+        const indented = line.trim() !== "" && /^ {4}/.test(line);
+        if (!indented && mayStartBlock(line, lineAt(source, start + line.length))) return undefined;
+        start += line.length;
+    }
+}
+
+const parser = new M.Marked({ gfm: true, breaks: true });
+parser.use({
+    extensions: [
+        {
+            name: "math",
+            level: "block",
+            tokenizer: function (source) {
+                const block = M.mathBlockInContext(this, source);
+                if (!block) return undefined;
+                return { type: "math", raw: block.raw, text: block.body, display: true };
+            },
+        },
+        { name: "mathLeadIn", level: "block", tokenizer: function (source) { return paragraphAboveMath(this, source); } },
+        {
+            name: "math",
+            level: "inline",
+            startFrom: M.mathStartIndex,
+            tokenizer: function (source) {
+                const span = M.mathSpanInContext(this, source);
+                // A backtick inside means prose that merely looks like math (`typesettable`).
+                if (!span || span.body.indexOf("`") !== -1) return undefined;
+                return { type: "math", raw: source.slice(0, span.end), text: span.body, display: span.display };
+            },
+        },
+    ],
+});
+// After math: marked tries the newest extension first, and a placeholder would read as an equation.
+parser.use({
+    extensions: [
+        {
+            name: "secretPlaceholderLine",
+            level: "block",
+            tokenizer: function (source) {
+                const match = PLACEHOLDER_LINE.exec(source);
+                return match ? { type: "secretPlaceholderLine", raw: match[0], text: match[1] } : undefined;
+            },
+        },
+        {
+            name: "secretPlaceholder",
+            level: "inline",
+            startFrom: function (source, from) {
+                const index = source.indexOf("$$", from);
+                return index === -1 ? undefined : index;
+            },
+            tokenizer: function (source) {
+                const match = PLACEHOLDER.exec(source);
+                return match ? { type: "secretPlaceholder", raw: match[0] } : undefined;
+            },
+        },
+    ],
+});
+parser.use({
+    extensions: [
+        {
+            name: "threadId",
+            level: "inline",
+            startFrom: function (source, from) {
+                if (known === null) return undefined;
+                THREAD_WORD.lastIndex = from;
+                for (let match = THREAD_WORD.exec(source); match !== null; match = THREAD_WORD.exec(source)) {
+                    const before = match.index === 0 ? "" : source.charAt(match.index - 1);
+                    const after = source.charAt(match.index + match[0].length);
+                    if (known[match[0]] === true && !WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return match.index;
+                }
+                return undefined;
+            },
+            tokenizer: function (source) {
+                const word = /^[a-z0-9]{6,32}/.exec(source);
+                if (word === null || known === null || known[word[0]] !== true) return undefined;
+                if (WORD_CHAR.test(source.charAt(word[0].length))) return undefined;
+                return { type: "threadId", raw: word[0] };
+            },
+        },
+    ],
+});
+
+export function escapeHtml(text) {
+    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** marked's entities back to text (`Markdown.tsx` `unescapeHtml`). */
+function unescapeHtml(raw) {
+    return raw.replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);/gi, function (match, entity) {
+        const lower = entity.toLowerCase();
+        if (lower === "nbsp") return " ";
+        if (lower === "lt") return "<";
+        if (lower === "gt") return ">";
+        if (lower === "quot") return '"';
+        if (lower === "apos") return "'";
+        if (lower === "amp") return "&";
+        const code = lower.charAt(1) === "x" ? parseInt(lower.slice(2), 16) : parseInt(lower.slice(1), 10);
+        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    });
+}
+
+/**
+ * The colours and faces inline text is drawn in: `link` (the accent's ink), `codeFill` and `codeInk` (a code span's chip
+ * and words, `syntax.css`), `mono` (code's face), `codeSize` (0.86 of the text's size, in pixels), `serif` (math's face).
+ */
+function codeChip(text, style) {
+    return '<span style="font-family:\'' + style.mono + '\'; font-size:' + style.codeSize + 'px; color:' + style.codeInk
+        + '; background-color:' + style.codeFill + ';">&#8202;' + escapeHtml(text).replace(/ /g, "&nbsp;") + '&#8202;</span>';
+}
+
+function threadLink(id, inner, style) {
+    return '<a href="omp-thread:' + escapeHtml(id) + '" style="color:' + style.link + '; text-decoration:none;">' + inner + "</a>";
+}
+
+/** Inline tokens as Qt's rich text, as the web's renderer draws them. `inLink`: inside a link's words (no link in it). */
+export function inlineHtml(tokens, style, inLink) {
+    let out = "";
+    for (const token of tokens || []) {
+        switch (token.type) {
+        case "text":
+            out += token.tokens ? inlineHtml(token.tokens, style, inLink) : escapeHtml(unescapeHtml(token.text)).replace(/\n/g, "<br/>");
+            break;
+        case "escape":
+            out += escapeHtml(unescapeHtml(token.text));
+            break;
+        case "strong":
+            out += "<b>" + inlineHtml(token.tokens, style, inLink) + "</b>";
+            break;
+        case "em":
+            out += "<i>" + inlineHtml(token.tokens, style, inLink) + "</i>";
+            break;
+        case "del":
+            out += "<s>" + inlineHtml(token.tokens, style, inLink) + "</s>";
+            break;
+        case "br":
+            out += "<br/>";
+            break;
+        case "codespan": {
+            const text = unescapeHtml(token.text);
+            const chip = codeChip(text, style);
+            out += !inLink && known !== null && known[text] === true ? threadLink(text, chip, style) : chip;
+            break;
+        }
+        case "link": {
+            const inner = inlineHtml(token.tokens, style, true);
+            const href = token.href.trim();
+            if (inLink || href === "" || /^javascript:/i.test(href)) out += inner;
+            else out += '<a href="' + escapeHtml(href) + '" style="color:' + style.link + '; text-decoration:none;">' + inner + "</a>";
+            break;
+        }
+        case "image": {
+            // An image is a link, never fetched by itself (`Markdown.tsx`): a reply's address may hold a secret.
+            const label = escapeHtml(token.text.trim() === "" ? "Image" : "Image: " + token.text);
+            out += inLink ? label : '<a href="' + escapeHtml(token.href.trim()) + '" style="color:' + style.link + '; text-decoration:none;">' + label + "</a>";
+            break;
+        }
+        case "html": {
+            const cleaned = token.text.replace(/<\/?(?:advisory|span|text)\b(?:\s[^>]*)?\s*\/?>/gi, "");
+            out += escapeHtml(unescapeHtml(cleaned));
+            break;
+        }
+        case "math":
+            out += '<span style="font-family:\'' + style.serif + '\'; font-style:italic;">' + escapeHtml(token.text) + "</span>";
+            break;
+        case "secretPlaceholder": {
+            const match = PLACEHOLDER.exec(token.raw);
+            const name = match && match[1] ? match[1] : "secret";
+            out += codeChip("\uD83D\uDD12 " + name, style);
+            break;
+        }
+        case "threadId":
+            out += inLink ? escapeHtml(token.raw) : threadLink(token.raw, escapeHtml(token.raw), style);
+            break;
+        default:
+            out += escapeHtml(token.raw || "");
+        }
+    }
+    return out;
+}
+
+/** The web's margins around each kind of block, in pixels (`transcript.css`), above and under. */
+const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4] };
+
+/** The text of inline tokens, without marks (a heading's words for its anchor). */
+function plain(tokens) {
+    let out = "";
+    for (const token of tokens || []) {
+        if (token.tokens) out += plain(token.tokens);
+        else if (token.type === "br") out += " ";
+        else out += unescapeHtml(token.text || token.raw || "");
+    }
+    return out;
+}
+
+function blocksOf(tokens, style, inItem) {
+    const out = [];
+    for (const token of tokens) {
+        switch (token.type) {
+        case "space":
+        case "def":
+            break;
+        case "paragraph":
+            out.push({ kind: "p", html: inlineHtml(token.tokens, style, false) });
+            break;
+        case "text":
+            // A tight list item's words: a paragraph without the paragraph's own margins.
+            out.push({ kind: "p", html: inlineHtml(token.tokens || [{ type: "text", text: token.text }], style, false), tight: true });
+            break;
+        case "heading": {
+            const words = plain(token.tokens);
+            out.push({ kind: "h", level: token.depth, html: inlineHtml(token.tokens, style, false), slug: headingSlug(words), text: words });
+            break;
+        }
+        case "code": {
+            const language = /^\S*/.exec(token.lang || "")[0];
+            out.push({ kind: "code", code: token.text.replace(/\n$/, ""), language: language });
+            break;
+        }
+        case "blockquote":
+            out.push({ kind: "quote", blocks: blocksOf(token.tokens, style, false) });
+            break;
+        case "list":
+            out.push({
+                kind: "list",
+                ordered: token.ordered,
+                start: token.start === "" || token.start === undefined ? 1 : Number(token.start),
+                items: token.items.map(function (item) {
+                    return { task: item.task === true, checked: item.checked === true,
+                             blocks: blocksOf(item.tokens.filter(function (each) { return each.type !== "checkbox"; }), style, true) };
+                }),
+            });
+            break;
+        case "table":
+            out.push({
+                kind: "table",
+                align: token.align.map(function (each) { return each || "left"; }),
+                head: token.header.map(function (cell) { return inlineHtml(cell.tokens, style, false); }),
+                rows: token.rows.map(function (row) { return row.map(function (cell) { return inlineHtml(cell.tokens, style, false); }); }),
+            });
+            break;
+        case "hr":
+            out.push({ kind: "hr" });
+            break;
+        case "math":
+            out.push({ kind: "math", tex: token.text });
+            break;
+        case "secretPlaceholderLine":
+            out.push({ kind: "p", html: inlineHtml([{ type: "secretPlaceholder", raw: token.text }], style, false) });
+            break;
+        case "html": {
+            const cleaned = token.text.replace(/<\/?(?:advisory|span|text)\b(?:\s[^>]*)?\s*\/?>/gi, "");
+            if (cleaned.trim() !== "") out.push({ kind: "p", html: escapeHtml(unescapeHtml(cleaned)) });
+            break;
+        }
+        default:
+            if (token.raw && token.raw.trim() !== "") out.push({ kind: "p", html: escapeHtml(token.raw) });
+        }
+    }
+    // Each block's space above: the larger of its own margin and the one before's (CSS's margins collapse), none for the
+    // first. In a list item a paragraph's margins are 2 px (`.tr-md li > p`) and a tight item's words have none.
+    const margin = function (block, side) {
+        if (inItem && block.kind === "p") return block.tight ? 0 : 2;
+        return MARGINS[block.kind][side];
+    };
+    for (let index = 0; index < out.length; index++) {
+        const block = out[index];
+        block.gap = index === 0 ? 0 : Math.max(margin(out[index - 1], 1), margin(block, 0));
+    }
+    return out;
+}
+
+/** The blocks of `markdown`, with the thread ids in `ids` (or null) as links, in `style` (see `codeChip`). */
+export function blocks(markdown, ids, style) {
+    known = ids;
+    try {
+        return blocksOf(parser.lexer(markdown), style, false);
+    } catch (error) {
+        return [{ kind: "p", html: escapeHtml(markdown).replace(/\n/g, "<br/>"), gap: 0 }];
+    } finally {
+        known = null;
+    }
+}
+
+/** An ordered list's marker for its `index`th item from `start`; a bullet for any other list. */
+export function marker(ordered, start, index) {
+    return ordered ? String(start + index) + "." : "\u2022";
+}
