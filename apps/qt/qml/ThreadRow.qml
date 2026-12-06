@@ -28,10 +28,13 @@ Rectangle {
     property bool renaming: false
     // The keys are on this row (Workbench's Up and Down): an outline, as the web's focus ring.
     property bool keyed: false
+    // The thread shown beside the list (Dashboard's Workbench): marked as a list marks where you are, a filled row with
+    // a bar at its edge (`DashboardWorkbench.tsx`).
+    property bool reading: false
 
     implicitHeight: column.implicitHeight + 16
     radius: Theme.radius(6)
-    color: hover.hovered && !renaming ? Theme.l1 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
+    color: hover.hovered && !renaming ? Theme.l1 : reading ? Theme.l2 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
     border.width: keyed ? 1 : 0
     border.color: Theme.accent
     Accessible.role: Accessible.Button
@@ -39,8 +42,9 @@ Rectangle {
                      + (waiting ? ", waiting on you: " + questions : "") + (fresh ? ", new since you read it" : "")
                      + (partOf !== "" ? ", sub-thread of " + partOf : "")
 
-    // What waits on you, as a bar on the row's left edge.
-    Rectangle { visible: row.waiting; width: 2; height: parent.height; color: Theme.warn }
+    // What waits on you, as a bar on the row's left edge; the thread being read has one in the accent (the web's
+    // waiting bar is drawn over it).
+    Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warn : Theme.accent }
     Rectangle { visible: row.under; x: -8; width: 1; height: parent.height; color: Theme.l2 }
 
     HoverHandler { id: hover }

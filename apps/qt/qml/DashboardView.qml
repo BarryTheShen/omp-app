@@ -687,7 +687,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 bench: dashboard
                                                 thread: modelData
-                                                keyed: dashboard.selectedWorkThread === modelData.id
+                                                reading: dashboard.selectedWorkThread === modelData.id
                                                 subs: T.subsOf(dashboard.workThreads.threads, modelData.id)
                                                 partOf: T.titleOf(dashboard.workThreads.threads, modelData.parent) ?? ""
                                                 onOpened: dashboard.openWorkThread(modelData.id)
