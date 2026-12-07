@@ -84,9 +84,11 @@ import { useBoxMenu } from "./useBoxMenu";
 import {
   MicButton,
   RecentRecordings,
-  RecordingBar,
+  RecordingKeys,
+  RecordingLine,
   useRecordingHere,
   useSpeechSettings,
+  VoicePanel,
 } from "./VoiceControls";
 import { voiceUsable } from "./voice";
 import { keptEdit, snappedSelection } from "./wholePointers";
@@ -251,8 +253,12 @@ export function Composer({
   // The ⚡ panel or ＋'s attach panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
   // While the keyboard comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move
   // (`panelStyle`); `shownPanel` is what it shows meanwhile.
-  const [panel, setPanel] = useState<"quick" | "attach" | null>(null);
-  const shownPanel = useRef<"quick" | "attach">("quick");
+  const [panel, setPanel] = useState<"quick" | "attach" | "voice" | null>(null);
+  const shownPanel = useRef<"quick" | "attach" | "voice">("quick");
+  /** Whether the keyboard was up when recording began: it comes back when the recording ends. */
+  const voiceFromKeyboard = useRef(false);
+  // While this box records, it shows the recording in place of its text and keys (`RecordingLine`, `RecordingKeys`).
+  const recording = useRecordingHere(client, "chat");
   if (panel !== null) shownPanel.current = panel;
   const quick = panel === "quick";
   const [closing, setClosing] = useState(false);
@@ -352,8 +358,20 @@ export function Composer({
    */
   const panelOpen = useSharedValue(0);
   useEffect(() => {
-    if (panel !== null) panelOpen.value = withTiming(1, PANEL_TIMING);
-  }, [panel, panelOpen]);
+    if (panel === null) return;
+    // With the keyboard up the panel takes exactly the room it leaves, frame by frame, so the box stays put; with none,
+    // it rises over the keyboard's own time.
+    panelOpen.value = room.height.value > 0 ? 1 : withTiming(1, PANEL_TIMING);
+  }, [panel, panelOpen, room.height]);
+  // A recording that ended takes its display away: the keyboard comes back when it was up before, else the box settles.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the recording's end closes its display.
+  useEffect(() => {
+    if (recording || panel !== "voice") return;
+    if (voiceFromKeyboard.current) {
+      closePanel();
+      box.current?.focus();
+    } else leavePanel();
+  }, [recording]);
   useEffect(() => {
     if (!closing) return;
     // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
@@ -682,7 +700,6 @@ export function Composer({
 
   // What voice input heard, put in the box at the caret; Send now sends it at once. The recording keeps the handler it
   // started with, so it goes through a ref to this render's `send` and `working` (attachments added meanwhile go too).
-  const recording = useRecordingHere(client, "chat");
   const sendNow = useRef<(text: string) => void>(() => undefined);
   sendNow.current = (value: string) => void send(working ? "followUp" : "steer", value);
   const spoken = useCallback((words: string, andSend: boolean) => {
@@ -742,68 +759,69 @@ export function Composer({
         />
       )}
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.card}>
-        {/* While this box records, the recording bar takes its place (the earlier app's, as the web's on a phone). */}
-        {recording ? (
-          <RecordingBar client={client} owner="chat" onText={spoken} />
-        ) : (
-          <>
-            {attached.length === 0 ? null : (
-              <ScrollView
-                automaticallyAdjustsScrollIndicatorInsets={false}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chips}
-              >
-                {attached.map((item, index) => (
-                  <View key={item.key} style={styles.attachment}>
-                    {item.kind === "image" ? (
-                      <Image
-                        source={{ uri: item.picked.uri }}
-                        style={styles.thumb}
-                        accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
-                      />
-                    ) : (
-                      <View style={styles.fileChip}>
-                        <Text style={styles.fileName} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text
-                          style={[styles.fileState, item.failed !== null && styles.failed]}
-                          numberOfLines={1}
-                        >
-                          {item.failed !== null
-                            ? "Failed"
-                            : item.done
-                              ? sizeText(item.size)
-                              : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
-                        </Text>
-                      </View>
-                    )}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
-                      onPress={() => detach(item)}
-                      hitSlop={8}
-                      style={styles.remove}
+        {/* While this box records it keeps its shape: the words heard take the typed text's place, the recording's keys
+            the usual keys', and the big voice display opens in the keyboard's place (`VoicePanel`). */}
+        {attached.length === 0 ? null : (
+          <ScrollView
+            automaticallyAdjustsScrollIndicatorInsets={false}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            {attached.map((item, index) => (
+              <View key={item.key} style={styles.attachment}>
+                {item.kind === "image" ? (
+                  <Image
+                    source={{ uri: item.picked.uri }}
+                    style={styles.thumb}
+                    accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
+                  />
+                ) : (
+                  <View style={styles.fileChip}>
+                    <Text style={styles.fileName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text
+                      style={[styles.fileState, item.failed !== null && styles.failed]}
+                      numberOfLines={1}
                     >
-                      <Icon name="xmark" size={9} color={colors.background} />
-                    </Pressable>
+                      {item.failed !== null
+                        ? "Failed"
+                        : item.done
+                          ? sizeText(item.size)
+                          : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
+                    </Text>
                   </View>
-                ))}
-              </ScrollView>
-            )}
-            {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
-            <Animated.View style={inputHeightStyle}>
-              {/* The text's own height, laid out unseen in the field's font and width: a field whose height is set from
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${item.kind === "image" ? "image" : item.name}`}
+                  onPress={() => detach(item)}
+                  hitSlop={8}
+                  style={styles.remove}
+                >
+                  <Icon name="xmark" size={9} color={colors.background} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+        {/* The box's height eases to its text's, so it shrinks over a few frames after a send rather than at once. */}
+        <Animated.View style={inputHeightStyle}>
+          {/* The text's own height, laid out unseen in the field's font and width: a field whose height is set from
               outside no longer reports its content's size, so the box stayed one line (2026-12-04). A last empty line
               counts as a line. */}
-              <Text
-                pointerEvents="none"
-                style={[styles.input, styles.measure]}
-                onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
-              >
-                {text === "" || text.endsWith("\n") ? `${text} ` : text}
-              </Text>
+          <Text
+            pointerEvents="none"
+            style={[styles.input, styles.measure]}
+            onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
+          >
+            {text === "" || text.endsWith("\n") ? `${text} ` : text}
+          </Text>
+          {recording ? (
+            <RecordingLine client={client} owner="chat" textStyle={styles.input} />
+          ) : (
+            <>
               <BoxMarks
                 text={text}
                 known={taken.keys()}
@@ -850,114 +868,125 @@ export function Composer({
                 accessibilityLabel="Message"
                 testID="message-box"
               />
-            </Animated.View>
-            <View style={styles.bar}>
+            </>
+          )}
+        </Animated.View>
+        {recording ? (
+          <View style={styles.bar}>
+            <RecordingKeys client={client} owner="chat" onText={spoken} keyStyle={styles.button} />
+          </View>
+        ) : (
+          <View style={styles.bar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={panel === "attach" ? "Close attach" : "Attach"}
+              onPress={() => togglePanel("attach")}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
+            >
+              <Icon name={panel === "attach" ? "xmark" : "plus"} size={16} color={colors.text} />
+            </Pressable>
+            {planMode?.enabled === true ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={panel === "attach" ? "Close attach" : "Attach"}
-                onPress={() => togglePanel("attach")}
+                accessibilityLabel="Plan mode on; turn it off"
+                onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
                 hitSlop={8}
-                style={({ pressed }) => [styles.button, styles.plus, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
               >
-                <Icon name={panel === "attach" ? "xmark" : "plus"} size={16} color={colors.text} />
+                <Text style={styles.chipText}>Plan</Text>
               </Pressable>
-              {planMode?.enabled === true ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Plan mode on; turn it off"
-                  onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-                >
-                  <Text style={styles.chipText}>Plan</Text>
-                </Pressable>
-              ) : null}
-              <ModelChip
-                chat={chat}
-                model={model}
-                thinking={thinking}
-                onAllModels={() => {
-                  setSheetPicking(true);
-                  setSheet(true);
-                }}
-                onRoles={onRoles}
-              />
-              <View style={styles.grow} />
+            ) : null}
+            <ModelChip
+              chat={chat}
+              model={model}
+              thinking={thinking}
+              onAllModels={() => {
+                setSheetPicking(true);
+                setSheet(true);
+              }}
+              onRoles={onRoles}
+            />
+            <View style={styles.grow} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+              onPress={() => togglePanel("quick")}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+            >
+              <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+            </Pressable>
+            {working || pausedAt !== null ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
-                onPress={() => togglePanel("quick")}
+                accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
+                onPress={pauseOrResume}
                 hitSlop={8}
                 style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
               >
-                <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
-              </Pressable>
-              {working || pausedAt !== null ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
-                  onPress={pauseOrResume}
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
-                >
-                  <Icon
-                    name={pausedAt === null ? "pause.fill" : "play.fill"}
-                    size={13}
-                    color={colors.text}
-                  />
-                </Pressable>
-              ) : null}
-              {/* One key at the end, as the web's phone box: the mic for an empty box, else Send; while omp works
-                  with an empty box, the mic beside Stop, so a message can be spoken while the reply runs. */}
-              {voiceOn && !typed ? (
-                <MicButton
-                  client={client}
-                  owner="chat"
-                  style={[styles.button, styles.idle]}
-                  onStart={() => {
-                    jumps.tag("voice");
-                    Keyboard.dismiss();
-                  }}
-                  onText={spoken}
+                <Icon
+                  name={pausedAt === null ? "pause.fill" : "play.fill"}
+                  size={13}
+                  color={colors.text}
                 />
-              ) : null}
-              {typed || !voiceOn || working ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  disabled={!action.enabled}
-                  onPress={action.run}
-                  onLongPress={stopping ? undefined : queueLater}
-                  accessibilityHint={
-                    stopping
-                      ? undefined
-                      : working
-                        ? "Touch and hold to send it after this reply, or later"
-                        : "Touch and hold to queue it for later"
+              </Pressable>
+            ) : null}
+            {/* One key at the end, as the web's phone box: the mic for an empty box, else Send; while omp works
+                  with an empty box, the mic beside Stop, so a message can be spoken while the reply runs. */}
+            {voiceOn && !typed ? (
+              <MicButton
+                client={client}
+                owner="chat"
+                style={[styles.button, styles.idle]}
+                onStart={() => {
+                  jumps.tag("voice");
+                  // The big voice display takes the keyboard's place, so the box stays where it is.
+                  voiceFromKeyboard.current = Keyboard.isVisible();
+                  Keyboard.dismiss();
+                  setPanel("voice");
+                }}
+                onText={spoken}
+              />
+            ) : null}
+            {typed || !voiceOn || working ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                disabled={!action.enabled}
+                onPress={action.run}
+                onLongPress={stopping ? undefined : queueLater}
+                accessibilityHint={
+                  stopping
+                    ? undefined
+                    : working
+                      ? "Touch and hold to send it after this reply, or later"
+                      : "Touch and hold to queue it for later"
+                }
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.button,
+                  stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Icon
+                  name={stopping ? "stop.fill" : "arrow.up"}
+                  size={stopping ? 13 : 16}
+                  color={
+                    stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
                   }
-                  hitSlop={8}
-                  style={({ pressed }) => [
-                    styles.button,
-                    stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Icon
-                    name={stopping ? "stop.fill" : "arrow.up"}
-                    size={stopping ? 13 : 16}
-                    color={
-                      stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                    }
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-          </>
+                />
+              </Pressable>
+            ) : null}
+          </View>
         )}
       </Animated.View>
       {panel !== null || closing ? (
         <Animated.View style={panelStyle}>
-          {shownPanel.current === "quick" ? (
+          {shownPanel.current === "voice" ? (
+            <VoicePanel client={client} owner="chat" />
+          ) : shownPanel.current === "quick" ? (
             <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
           ) : (
             <AttachPanel

@@ -35,7 +35,7 @@ import { Icon } from "./chrome";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
-import { MicButton, RecordingBar, useRecordingHere } from "./VoiceControls";
+import { MicButton, RecordingKeys, RecordingLine, useRecordingHere } from "./VoiceControls";
 import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
@@ -191,6 +191,8 @@ export function ThreadBox({
   // What voice input heard, at the caret; Send now sends it at once, through this render's `send` (the recording keeps
   // the handler it started with).
   const recording = useRecordingHere(client, box);
+  // The text field's height, which the recording's words take while it records.
+  const [fieldHeight, setFieldHeight] = useState(33);
   const sendLatest = useRef(send);
   sendLatest.current = send;
   const spoken = (words: string, andSend: boolean) => {
@@ -240,11 +242,20 @@ export function ThreadBox({
         </ScrollView>
       )}
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.box}>
+        {/* While it records the box keeps its shape: the words heard where the text was, the recording's keys in its
+            row, so the box does not move. */}
         {recording ? (
-          <RecordingBar client={client} owner={box} onText={spoken} />
+          <>
+            <View style={[styles.heard, { height: fieldHeight }]}>
+              <RecordingLine client={client} owner={box} textStyle={styles.input} />
+            </View>
+            <View style={styles.bar}>
+              <RecordingKeys client={client} owner={box} onText={spoken} keyStyle={styles.key} />
+            </View>
+          </>
         ) : (
           <>
-            <View>
+            <View onLayout={({ nativeEvent }) => setFieldHeight(nativeEvent.layout.height)}>
               <BoxMarks
                 text={text}
                 known={taken.keys()}
@@ -378,5 +389,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   off: { opacity: 0.35 },
+  heard: { justifyContent: "center", overflow: "hidden" },
+  key: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   problem: { color: colors.danger, fontSize: 12, paddingHorizontal: 8 },
 });

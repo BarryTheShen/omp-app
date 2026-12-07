@@ -17,6 +17,7 @@ import {
   type StyleProp,
   StyleSheet,
   Text,
+  type TextStyle,
   View,
   type ViewStyle,
 } from "react-native";
@@ -303,7 +304,7 @@ function SmallButton({
   );
 }
 
-/** Whether `owner`'s box is recording now: the box shows the recording bar in its place (`RecordingBar`). */
+/** Whether `owner`'s box is recording now: the box shows the recording's line and keys (`RecordingLine`, `RecordingKeys`). */
 export function useRecordingHere(client: AppClient, owner: string): boolean {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -315,20 +316,98 @@ function clock(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+type Snapshot = ReturnType<NativeVoice["getSnapshot"]>;
+
+/** What is going on, in the web's words, when there is something to say. */
+function statusOf(snapshot: Snapshot): string | null {
+  switch (snapshot.phase) {
+    case "starting":
+      return "Starting the microphone…";
+    case "paused":
+      return "Paused: the microphone is off. Resume to go on in the same recording.";
+    case "stopped":
+      return "The microphone stopped (the phone locked, or another app took it). Resume to go on.";
+    case "error":
+      return snapshot.error ?? "The microphone could not start.";
+    case "finishing":
+      return snapshot.unsent > 0
+        ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… they are saved on this device`
+        : "Writing out the last part…";
+    case "review":
+      return "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio.";
+    default:
+      return snapshot.unsent > 1
+        ? `${snapshot.unsent} parts saved on this device; they go when the connection is back`
+        : null;
+  }
+}
+
+/** The recording's parts with words or still being written: a part heard as silence shows nothing. */
+function partsOf(snapshot: Snapshot) {
+  return (snapshot.recording?.pieces ?? []).filter(
+    (piece) => !(piece.state === "done" && piece.text === ""),
+  );
+}
+
+/** The words heard so far, as one text. */
+function wordsOf(snapshot: Snapshot): string {
+  return partsOf(snapshot)
+    .flatMap((piece) => (piece.state === "done" && piece.text ? [piece.text] : []))
+    .join(" ");
+}
+
 /**
- * The message box while recording, as the earlier app's (the web's `RecordingBar` on a phone): it takes the box's place.
- * Above, each part's text as it comes ("Listening…" before the first), and what is going on in a line under it; below,
- * one row: ✕ Cancel, Pause (Resume once paused or stopped), the sliding level line and the timer with iOS's red dot, ✓
- * Done and, last and highlighted, ↑ Send now. The long words are the buttons' names for VoiceOver, never shown.
+ * The box's text area while it records: the words heard so far, their newest end in view, or "Listening…" before the
+ * first. It fills the place the typed text had, at its height, so the box keeps its size and does not move, not
+ * even for voice; the whole recording shows in `VoicePanel`.
  */
-export function RecordingBar({
+export function RecordingLine({
+  client,
+  owner,
+  textStyle,
+}: {
+  client: AppClient;
+  owner: string;
+  textStyle: StyleProp<TextStyle>;
+}) {
+  const voice = voiceFor(client);
+  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  const words = wordsOf(snapshot);
+  return (
+    <View style={styles.line} accessibilityLabel={words === "" ? "Voice input" : `Heard: ${words}`}>
+      <Text style={[textStyle, words === "" && styles.lineQuiet]}>
+        {words !== ""
+          ? words
+          : snapshot.phase === "recording"
+            ? "Listening…"
+            : snapshot.phase === "paused"
+              ? "Paused"
+              : snapshot.phase === "stopped"
+                ? "Stopped: Resume to go on"
+                : snapshot.phase === "error"
+                  ? "The microphone could not start"
+                  : "Writing it out…"}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The box's keys while it records, in the places and sizes of its usual keys, so the box keeps its height: ✕ Cancel,
+ * Pause (Resume once paused or stopped, Try again after a failure), the red dot and the timer, ✓ Done and, last and in
+ * the accent, ↑ Send now. Their long words are VoiceOver's, never shown. `keyStyle` is the box's key shape.
+ */
+export function RecordingKeys({
   client,
   owner,
   onText,
+  keyStyle,
 }: {
   client: AppClient;
   owner: string;
   onText?: (text: string, send: boolean) => void;
+  keyStyle: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -339,28 +418,6 @@ export function RecordingBar({
   const stopped = snapshot.phase === "stopped";
   const finishing = snapshot.phase === "finishing";
   const failed = snapshot.phase === "error";
-  // A part heard as silence has no words: it shows nothing, so "Listening…" or the status stays until words come.
-  const pieces = (snapshot.recording?.pieces ?? []).filter(
-    (piece) => !(piece.state === "done" && piece.text === ""),
-  );
-  const status =
-    snapshot.phase === "starting"
-      ? "Starting the microphone…"
-      : paused
-        ? "Paused: the microphone is off. Resume to go on in the same recording."
-        : stopped
-          ? "The microphone stopped (the phone locked, or another app took it). Resume to go on."
-          : failed
-            ? (snapshot.error ?? "The microphone could not start.")
-            : finishing
-              ? snapshot.unsent > 0
-                ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… they are saved on this device`
-                : "Writing out the last part…"
-              : snapshot.phase === "review"
-                ? "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio."
-                : snapshot.unsent > 1
-                  ? `${snapshot.unsent} parts saved on this device; they go when the connection is back`
-                  : null;
   const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   const finish = (send: boolean) => {
     if (finishing) return;
@@ -369,138 +426,80 @@ export function RecordingBar({
     // In review a part failed and was shown: Done now takes the rest (the part stays in Recent recordings).
     void voice.done(send, snapshot.phase === "review");
   };
-  const pauseOrResume = () => {
-    tap();
-    if (running) voice.pause();
-    else if (paused || stopped) void voice.resume();
-  };
   return (
-    <View accessibilityLabel="Voice input" style={styles.bar}>
-      <ScrollView style={styles.textArea} contentContainerStyle={styles.textInner}>
-        {pieces.length === 0 ? (
-          <Text style={styles.placeholder}>
-            {running ? "Listening… the text comes in as you pause." : (status ?? " ")}
-          </Text>
-        ) : (
-          <Text style={styles.spoken}>
-            {pieces.map((piece) =>
-              piece.state === "done" ? (
-                piece.text === "" ? null : (
-                  <Text key={piece.index}>{piece.text} </Text>
-                )
-              ) : piece.state === "failed" ? (
-                <Text key={piece.index} style={styles.failedPart}>
-                  {` Couldn't transcribe ${Math.round(piece.ms / 1000)} s · `}
-                  <Text
-                    style={styles.retry}
-                    onPress={() => void voice.retry(piece.index)}
-                    accessibilityRole="button"
-                  >
-                    Retry
-                  </Text>{" "}
-                </Text>
-              ) : (
-                <Text
-                  key={piece.index}
-                  style={styles.waitingPart}
-                  accessibilityLabel="being transcribed"
-                >
-                  …{" "}
-                </Text>
-              ),
-            )}
-            {running ? <Text style={styles.waitingPart}>…</Text> : null}
-          </Text>
-        )}
-      </ScrollView>
-      {status !== null && pieces.length > 0 ? (
-        <Text accessibilityRole="text" style={[styles.status, failed && styles.statusBad]}>
-          {status}
-        </Text>
-      ) : null}
-      <View style={styles.row}>
-        <RoundButton
-          label="Cancel: keep the recording in Recent recordings"
-          icon="xmark"
-          kind="ghost"
-          disabled={finishing}
+    <>
+      <Key
+        label="Cancel: keep the recording in Recent recordings"
+        icon="xmark"
+        style={[keyStyle, styles.keyOutline]}
+        disabled={finishing}
+        onPress={() => {
+          tap();
+          void voice.cancel();
+        }}
+      />
+      {failed ? (
+        <Key
+          label="Try again"
+          icon="arrow.clockwise"
+          style={[keyStyle, styles.keyQuiet]}
+          onPress={() => void voice.start(owner, onText ?? (() => undefined))}
+        />
+      ) : (
+        <Key
+          label={running ? "Pause" : "Resume"}
+          icon={running ? "pause.fill" : "mic.fill"}
+          style={[keyStyle, styles.keyQuiet]}
+          disabled={!(running || paused || stopped)}
           onPress={() => {
             tap();
-            void voice.cancel();
+            if (running) voice.pause();
+            else void voice.resume();
           }}
         />
-        <View style={styles.middle}>
-          {running ? (
-            <RoundButton label="Pause" icon="pause" kind="ghost" onPress={pauseOrResume} />
-          ) : null}
-          {paused || stopped ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Resume"
-              onPress={pauseOrResume}
-              style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
-            >
-              <Icon name="mic" size={15} color={colors.text} />
-              <Text style={styles.resumeText}>Resume</Text>
-            </Pressable>
-          ) : failed ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Try again"
-              onPress={() => void voice.start(owner, onText ?? (() => undefined))}
-              style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
-            >
-              <Icon name="mic" size={15} color={colors.text} />
-              <Text style={styles.resumeText}>Try again</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.levelWrap}>
-              <LevelLine voice={voice} running={running} />
-            </View>
-          )}
-          <View accessibilityLabel={`Recorded ${clock(snapshot.ms)}`} style={styles.time}>
-            {running ? <View style={styles.dot} /> : null}
-            <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
-          </View>
-        </View>
-        <RoundButton
-          label="Done: put the text in the box"
-          icon="checkmark"
-          kind="outline"
-          busy={finishing && !sendAfter}
-          disabled={finishing || failed}
-          onPress={() => finish(false)}
-        />
-        <RoundButton
-          label="Send now"
-          icon="arrow.up"
-          kind="send"
-          busy={finishing && sendAfter}
-          disabled={finishing || failed}
-          onPress={() => finish(true)}
-        />
+      )}
+      <View accessibilityLabel={`Recorded ${clock(snapshot.ms)}`} style={styles.keysTime}>
+        {running ? <View style={styles.dot} /> : null}
+        <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
       </View>
-    </View>
+      <Key
+        label="Done: put the text in the box"
+        icon="checkmark"
+        style={[keyStyle, styles.keyQuiet]}
+        busy={finishing && !sendAfter}
+        disabled={finishing || failed}
+        onPress={() => finish(false)}
+      />
+      <Key
+        label="Send now"
+        icon="arrow.up"
+        style={[keyStyle, styles.keySend]}
+        ink={colors.onAccent}
+        busy={finishing && sendAfter}
+        disabled={finishing || failed}
+        onPress={() => finish(true)}
+      />
+    </>
   );
 }
 
-/** A recording bar button: 44 pt (Send 56, round, in the accent), its icon only, its words for VoiceOver. */
-function RoundButton({
+function Key({
   label,
   icon,
-  kind,
+  style,
   onPress,
+  ink = colors.text,
   disabled = false,
   busy = false,
 }: {
   label: string;
   icon: IconName;
-  kind: "ghost" | "outline" | "send";
+  style: StyleProp<ViewStyle>;
   onPress: () => void;
+  ink?: string;
   disabled?: boolean;
   busy?: boolean;
 }) {
-  const send = kind === "send";
   return (
     <Pressable
       accessibilityRole="button"
@@ -508,24 +507,70 @@ function RoundButton({
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={4}
-      style={({ pressed }) => [
-        send ? styles.send : styles.square,
-        kind === "outline" && styles.outline,
-        disabled && !busy && styles.dim,
-        pressed && styles.pressed,
-      ]}
+      hitSlop={8}
+      style={({ pressed }) => [style, disabled && !busy && styles.dim, pressed && styles.pressed]}
     >
       {busy ? (
-        <ActivityIndicator size="small" color={send ? colors.onAccent : colors.text} />
+        <ActivityIndicator size="small" color={ink} />
       ) : (
-        <Icon
-          name={icon}
-          size={send ? 20 : 17}
-          color={send ? colors.onAccent : kind === "ghost" ? colors.muted : colors.text}
-        />
+        <Icon name={icon} size={14} color={ink} />
       )}
     </Pressable>
+  );
+}
+
+/**
+ * The big voice display, in the keyboard's place under the box while it records: the level line drawn large, the
+ * timer, what is going on, and every word heard so far, with Retry for a part that could not be written out.
+ */
+export function VoicePanel({ client, owner }: { client: AppClient; owner: string }) {
+  const voice = voiceFor(client);
+  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  const running = snapshot.phase === "recording";
+  const status = statusOf(snapshot);
+  const parts = partsOf(snapshot);
+  return (
+    <ScrollView style={styles.panel} contentContainerStyle={styles.panelInner}>
+      <View style={styles.panelHead}>
+        {running ? <View style={styles.dotBig} /> : null}
+        <Text style={styles.panelTime}>{clock(snapshot.ms)}</Text>
+      </View>
+      <View style={styles.panelLevel}>
+        <LevelLine voice={voice} running={running} height={96} />
+      </View>
+      <Text style={[styles.panelStatus, snapshot.phase === "error" && styles.statusBad]}>
+        {status ?? (running ? "Listening… the text comes in as you pause." : " ")}
+      </Text>
+      {parts.length === 0 ? null : (
+        <Text style={styles.spoken}>
+          {parts.map((piece) =>
+            piece.state === "done" ? (
+              <Text key={piece.index}>{piece.text} </Text>
+            ) : piece.state === "failed" ? (
+              <Text key={piece.index} style={styles.failedPart}>
+                {` Couldn't transcribe ${Math.round(piece.ms / 1000)} s · `}
+                <Text
+                  style={styles.retry}
+                  onPress={() => void voice.retry(piece.index)}
+                  accessibilityRole="button"
+                >
+                  Retry
+                </Text>{" "}
+              </Text>
+            ) : (
+              <Text
+                key={piece.index}
+                style={styles.waitingPart}
+                accessibilityLabel="being transcribed"
+              >
+                …{" "}
+              </Text>
+            ),
+          )}
+        </Text>
+      )}
+    </ScrollView>
   );
 }
 
@@ -543,7 +588,18 @@ const FPS = 30;
  * The level line, as the web's and iOS's own: thin round bars growing out of a middle line, newest at the right,
  * sliding left and fading out over the left third; still and greyed while the microphone is off.
  */
-function LevelLine({ voice, running }: { voice: NativeVoice; running: boolean }) {
+function LevelLine({
+  voice,
+  running,
+  height = 28,
+}: {
+  voice: NativeVoice;
+  running: boolean;
+  height?: number;
+}) {
+  // Drawn large, the bars are wider too, so the line keeps iOS's proportions.
+  const bar = height > 40 ? BAR * 1.6 : BAR;
+  const step = height > 40 ? STEP * 1.6 : STEP;
   const [width, setWidth] = useState(0);
   const [, setFrame] = useState(0);
   // The heights drawn so far, kept across Pause and Resume, and the newest one growing in.
@@ -561,39 +617,38 @@ function LevelLine({ voice, running }: { voice: NativeVoice; running: boolean })
       const pace = target > envelope.current ? RISE_S : FALL_S;
       envelope.current += (target - envelope.current) * (1 - Math.exp(-seconds / pace));
       slid.current += SLIDE_PER_S * seconds;
-      while (slid.current >= STEP) {
-        slid.current -= STEP;
+      while (slid.current >= step) {
+        slid.current -= step;
         bars.current.push(envelope.current);
       }
-      const room = Math.ceil(width / STEP) + 2;
+      const room = Math.ceil(width / step) + 2;
       if (bars.current.length > room) bars.current.splice(0, bars.current.length - room);
       setFrame((n) => n + 1);
     }, 1000 / FPS);
     return () => clearInterval(timer);
-  }, [voice, running, width]);
-  const height = 28;
+  }, [voice, running, width, step]);
   const heights = running ? [...bars.current, envelope.current] : bars.current;
   const fade = width * 0.3;
   return (
     <View
-      style={styles.levelLine}
+      style={[styles.levelLine, { height }]}
       onLayout={({ nativeEvent }) => setWidth(Math.round(nativeEvent.layout.width))}
     >
       {width === 0 ? null : (
         <Svg width={width} height={height}>
           {heights.map((value, at) => {
-            const x = width - BAR - (heights.length - 1 - at) * STEP - (running ? slid.current : 0);
-            if (x < -BAR) return null;
-            const h = Math.max(BAR, value * height * 0.94);
+            const x = width - bar - (heights.length - 1 - at) * step - (running ? slid.current : 0);
+            if (x < -bar) return null;
+            const h = Math.max(bar, value * height * 0.94);
             return (
               <Rect
                 // biome-ignore lint/suspicious/noArrayIndexKey: a bar is its place from the right, which slides.
                 key={heights.length - at}
                 x={x}
                 y={(height - h) / 2}
-                width={BAR}
+                width={bar}
                 height={h}
-                rx={BAR / 2}
+                rx={bar / 2}
                 fill={running ? colors.text : colors.muted}
                 opacity={Math.max(0, Math.min(1, x / fade))}
               />
@@ -607,30 +662,33 @@ function LevelLine({ voice, running }: { voice: NativeVoice; running: boolean })
 
 const styles = StyleSheet.create({
   mic: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
-  bar: { minWidth: 0 },
-  textArea: { maxHeight: 320, flexGrow: 0 },
-  textInner: { paddingHorizontal: 14, paddingTop: 12 },
-  placeholder: { color: colors.muted, fontSize: 16, lineHeight: 24 },
+  line: { flex: 1, overflow: "hidden", justifyContent: "flex-end" },
+  lineQuiet: { color: colors.muted },
   spoken: { color: colors.text, fontSize: 16, lineHeight: 24 },
   waitingPart: { color: colors.muted },
   failedPart: { color: colors.danger, fontSize: 13 },
   retry: { color: colors.danger, fontSize: 13, textDecorationLine: "underline" },
-  status: { color: colors.muted, fontSize: 12, paddingHorizontal: 14, paddingTop: 4 },
   statusBad: { color: colors.danger },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, padding: 3, paddingTop: 8 },
-  middle: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 },
-  levelWrap: { flex: 1, minWidth: 0, height: 28 },
-  levelLine: { flex: 1, height: 28 },
-  time: { flexDirection: "row", alignItems: "center", gap: 6 },
-  timeText: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#ef4444" },
-  square: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
+  levelLine: { flex: 1 },
+  keysTime: {
+    flex: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
   },
+  timeText: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#ef4444" },
+  keyOutline: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  keyQuiet: { backgroundColor: colors.border },
+  keySend: { backgroundColor: colors.accent },
+  panel: { flex: 1 },
+  panelInner: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 24, gap: 14 },
+  panelHead: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  dotBig: { width: 12, height: 12, borderRadius: 6, backgroundColor: "#ef4444" },
+  panelTime: { color: colors.text, fontSize: 34, fontWeight: "300", fontVariant: ["tabular-nums"] },
+  panelLevel: { height: 96 },
+  panelStatus: { color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: "center" },
   outline: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
@@ -644,18 +702,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.accent,
   },
-  resume: {
-    height: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: translucent(colors.text, 0.05),
-  },
-  resumeText: { color: colors.text, fontSize: 14, fontWeight: "500" },
   pressed: { opacity: 0.6 },
   problem: { color: colors.danger, fontSize: 13 },
   sheet: { flex: 1, backgroundColor: colors.background },

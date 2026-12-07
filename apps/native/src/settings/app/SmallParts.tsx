@@ -172,7 +172,7 @@ export function DebugPart({ client }: { client: AppClient }) {
       </View>
       <Line
         title="Watch the message box for jumps"
-        detail="Each time a message box moves by itself (not with the keyboard), a line goes to the server's log. For finding layout bugs; leave it off otherwise."
+        detail="Each time a message box moves by itself (not with the keyboard or a panel in its place), a line goes to the server's log, so a box that jumps is found and fixed. On unless you turn it off."
       >
         <Switch
           accessibilityLabel="Watch the message box for jumps"
