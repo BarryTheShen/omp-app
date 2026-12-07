@@ -46,6 +46,7 @@ import { stepDone } from "./appTimes";
 import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
+import { chatActions } from "./chatActions";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
 import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
@@ -75,6 +76,7 @@ import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { TourTarget, useTourAction } from "./tours/targets";
+import type { ChatList } from "./useChatList";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
@@ -104,12 +106,10 @@ export function ChatScreen({
   onMenu,
   onNew,
   onThread,
-  onWorkbench,
-  onFiles,
   onOpenFile,
   onOpenThread,
   onOpenChat,
-  onServer,
+  chats,
   onRoles,
   draft,
   onDraft,
@@ -130,16 +130,14 @@ export function ChatScreen({
   onNew: () => void;
   /** The chat's id once the server gave it (a new chat gets one when it opens). */
   onThread: (threadId: ThreadId) => void;
-  onWorkbench: (threadId: ThreadId) => void;
-  /** The chat folder's files (Files in the chat's menu). */
-  onFiles: (folder: FolderPath) => void;
   /** A link in the chat to one of its folder's files. */
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** A Workbench thread (from the details' Workbench tab). */
   onOpenThread: (thread: WorkThreadSummary) => void;
   /** Another chat (from the details' Agent access tab). */
   onOpenChat: (threadId: ThreadId) => void;
-  onServer: () => void;
+  /** The chats of the list, for this chat's own actions in its title menu (`chatActions`). */
+  chats: ChatList;
   /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
   onRoles: () => void;
   /** What was typed in this chat before, and where what is typed now is kept. */
@@ -438,39 +436,32 @@ export function ChatScreen({
   }, [boxHeight, pinEnd]);
   const topHeight = insets.top + 58;
 
-  // The chat-name menu: the app's own (`PopMenu`), under the title.
+  // The chat-name menu (`PopMenu`, under the title): this chat's own actions, as the web's chat menu and the list's
+  // touch-and-hold; headed by its folder. A new chat has none until omp knows it; its name then opens the details.
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuItems: PopMenuItem[] = [
-    { icon: "sidebar.right", label: "Details", onPress: () => setDetails(firstTab) },
-    ...(chat.threadId === null
+  const row =
+    chat.threadId === null
+      ? undefined
+      : [...chats.rows, ...chats.elsewhere].find((each) => each.id === chat.threadId);
+  const runAction = (what: string, action: () => Promise<void>) => {
+    action().then(
+      () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+      (error: unknown) => Alert.alert(what, error instanceof Error ? error.message : String(error)),
+    );
+  };
+  const menuItems: PopMenuItem[] =
+    row === undefined
       ? []
-      : [
-          {
-            icon: "tray.full" as const,
-            label: "Workbench",
-            onPress: () => {
-              if (chat.threadId !== null) onWorkbench(chat.threadId);
-            },
-          },
-        ]),
-    ...(target.folder === null
-      ? []
-      : [
-          {
-            icon: "folder" as const,
-            label: "Files",
-            onPress: () => {
-              if (target.folder !== null) onFiles(target.folder);
-            },
-          },
-        ]),
-    {
-      icon: "rectangle.portrait.and.arrow.right",
-      label: "Forget server…",
-      onPress: onServer,
-      destructive: true,
-    },
-  ];
+      : chatActions(row, chats, runAction, onNew).map((action) => ({
+          icon: action.icon,
+          label: action.label,
+          onPress: action.act,
+          ...(action.destructive === true ? { destructive: true } : {}),
+        }));
+  const menuTitle =
+    target.folder === null
+      ? "This chat"
+      : (target.folder.split("/").filter(Boolean).pop() ?? target.folder);
   const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
   // This chat's Workbench threads that wait on you (amber, counted) or have news (an accent dot), on the Details button,
   // as the web's Workbench button shows them.
@@ -706,7 +697,13 @@ export function ChatScreen({
                                         ? `${status ?? title}, tap to reconnect now`
                                         : `${status ?? title}, chat menu`
                                     }
-                                    onPress={onReconnect ?? (() => setMenuOpen(true))}
+                                    onPress={
+                                      onReconnect ??
+                                      (() =>
+                                        row === undefined
+                                          ? setDetails(firstTab)
+                                          : setMenuOpen(true))
+                                    }
                                     style={({ pressed }) => [
                                       styles.chipPress,
                                       pressed && styles.pressed,
@@ -849,7 +846,7 @@ export function ChatScreen({
             <PopMenu
               open={menuOpen}
               top={insets.top + 54}
-              title={title}
+              title={menuTitle}
               items={menuItems}
               onClose={() => setMenuOpen(false)}
             />

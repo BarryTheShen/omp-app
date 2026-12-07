@@ -16,7 +16,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -28,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
@@ -116,76 +116,12 @@ export function ChatDrawer({
   const togglePin = (row: ChatRow) =>
     run("Could not pin it", () => list.setPinned(row.id, !row.pinned));
   /** Delete, after asking: the menu's last item, and a row's swipe action. */
-  const askDelete = (row: ChatRow) =>
-    Alert.alert("Delete this chat?", row.title, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => run("Could not delete it", () => list.remove(row)),
-      },
-    ]);
+  const askDelete = (row: ChatRow) => confirmDelete(row, list, run);
 
   /** A chat's menu, as the omp app's touch-and-hold on a phone. */
   const openMenu = (row: ChatRow) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const options: { label: string; act: () => void; destructive?: boolean }[] = [
-      { label: row.pinned ? "Unpin" : "Pin", act: () => togglePin(row) },
-      {
-        label: "Rename",
-        act: () =>
-          Alert.prompt(
-            "Rename",
-            undefined,
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Rename",
-                onPress: (typed: string | undefined) => {
-                  const name = (typed ?? "").trim();
-                  if (name !== "" && name !== row.title)
-                    run("Could not rename it", () => list.rename(row.id, name));
-                },
-              },
-            ],
-            "plain-text",
-            row.title,
-          ),
-      },
-      ...(row.running
-        ? [
-            {
-              label: "Stop running",
-              act: () => {
-                // A chat in the middle of a turn (or waiting, or paused) asks first: the stop ends that turn.
-                if (row.mark === null) {
-                  run("Could not stop it", () => list.stop(row.id));
-                  return;
-                }
-                Alert.alert(
-                  "Stop running?",
-                  `"${row.title}" ends its current turn. It stays in the list.`,
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Stop",
-                      style: "destructive",
-                      onPress: () => run("Could not stop it", () => list.stop(row.id)),
-                    },
-                  ],
-                );
-              },
-            },
-          ]
-        : []),
-      {
-        label: "Add to the to-do list",
-        act: () => run("Could not add it", () => list.addTodo(row)),
-      },
-      ...(row.file === null
-        ? []
-        : [{ label: "Delete…", destructive: true, act: () => askDelete(row) }]),
-    ];
+    const options = chatActions(row, list, run);
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
     ActionSheetIOS.showActionSheetWithOptions(

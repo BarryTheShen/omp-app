@@ -514,13 +514,6 @@ export function Navigator({
                                 was?.key === current.key ? { ...was, threadId } : was,
                               )
                             }
-                            onWorkbench={(chatId) =>
-                              navigation.push("Workbench", {
-                                chatId,
-                                folder: current.target.folder,
-                              })
-                            }
-                            onFiles={(folder) => navigation.push("Files", { folder, dir: "" })}
                             onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
                             onOpenThread={(thread) =>
                               navigation.push("Thread", {
@@ -531,7 +524,7 @@ export function Navigator({
                               })
                             }
                             onOpenChat={showChat}
-                            onServer={onForget}
+                            chats={list}
                             onRoles={() => navigation.push("SettingsRoles")}
                             draft={drafts.get(current.key) ?? ""}
                             onDraft={(text) => {
