@@ -77,8 +77,8 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
       </p>
       {list !== null && !list.hidden && (
         <p className="mt-2 text-xs text-pretty text-warn-ink">
-          Hide Secrets (under Privacy, below) is off, so chats see secrets as they are. Adding a
-          secret turns it on.
+          Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they
+          are. Adding a secret turns it on.
         </p>
       )}
       {list === null ? (

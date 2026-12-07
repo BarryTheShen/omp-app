@@ -1,5 +1,5 @@
 {
-  "omp": "19.4.1",
+  "omp": "19.4.5",
   "tabs": [
     {
       "id": "appearance",
@@ -427,13 +427,13 @@
       "terminalOnly": true
     },
     {
-      "key": "images.autoResize",
+      "key": "images.noAutoResize",
       "tab": "appearance",
       "group": "Images",
       "type": "boolean",
-      "label": "Auto-Resize Images",
-      "description": "Resize large images to 2000x2000 max for better model compatibility",
-      "default": true
+      "label": "Keep Original Image Size",
+      "description": "Stop resizing large images to 1568px max for model compatibility: attached and @file images keep their original size, which a provider may reject. Images from extension before_agent_start payloads and custom messages stay capped either way. Images that extension context hooks add are not resized, except WebP a model cannot decode, which is re-encoded at full size when on.",
+      "default": false
     },
     {
       "key": "images.blockImages",
@@ -696,6 +696,15 @@
       "description": "Show the agent run state in the terminal title's separator — an animated spinner while working (a static ':' under WSL and VS Code), '>' when it's your turn, '!' when the agent is waiting on you",
       "default": true,
       "terminalOnly": true
+    },
+    {
+      "key": "tui.titlePrefix",
+      "tab": "appearance",
+      "group": "Display",
+      "type": "string",
+      "label": "Terminal Title Prefix",
+      "description": "Text put before omp's terminal title (e.g. an emoji per profile, '🔵 π > project'); empty for none. An extension's own title is shown as is",
+      "default": ""
     },
     {
       "key": "tui.titleSpinner",
@@ -1238,6 +1247,15 @@
       "default": "@smol"
     },
     {
+      "key": "prewalk.escalateTimeoutMs",
+      "tab": "model",
+      "group": "Prewalk",
+      "type": "number",
+      "label": "Escalate judge timeout",
+      "description": "Milliseconds (default 1000) Auto Prewalk's Escalate mode waits for the judge before setup; a slower answer leaves the task on the active model. Raise it for a judge that routinely answers in more than a second.",
+      "default": 1000
+    },
+    {
       "key": "images.describeForTextModels",
       "tab": "model",
       "group": "Vision",
@@ -1341,6 +1359,15 @@
       "default": false
     },
     {
+      "key": "thinkingProgressUpdates",
+      "tab": "model",
+      "group": "Thinking",
+      "type": "boolean",
+      "label": "Progress updates instead of summaries",
+      "description": "Show the short progress notes a model writes between tool calls instead of thinking summaries (Claude Fable 5, Mythos 5.1+, Opus 5.5, Sonnet 5.5)",
+      "default": false
+    },
+    {
       "key": "externalThinking",
       "tab": "model",
       "group": "Thinking",
@@ -1374,7 +1401,7 @@
       "group": "Thinking",
       "type": "boolean",
       "label": "Loop Guard Tool-Call Reminder",
-      "description": "When a Gemini reasoning stream emits many consecutive planning headers without calling a tool, interrupt it and inject a reminder to issue a tool call (requires Loop Guard)",
+      "description": "When a Gemini reasoning stream emits many consecutive planning headers without calling a tool, cut the reasoning and continue with a reminder to issue a tool call (requires Loop Guard)",
       "default": true
     },
     {
@@ -2265,6 +2292,15 @@
       "default": false
     },
     {
+      "key": "providers.anthropic.cacheKeepalive",
+      "tab": "model",
+      "group": "Retry & Fallback",
+      "type": "boolean",
+      "label": "Anthropic Cache Keepalive",
+      "description": "Keep a Claude subscription session's 1-hour prompt cache warm while you are active, renewing it every 30 seconds (Anthropic `cache-keepalive-2026-09-03` beta, when your account offers it). While renewed, the cache expires about 5 minutes after the last renewal instead of 1 hour after the last request.",
+      "default": false
+    },
+    {
       "key": "providers.autoThinkingMaxEffort",
       "tab": "model",
       "group": "Thinking",
@@ -3081,6 +3117,43 @@
       "terminalOnly": true
     },
     {
+      "key": "input.confirmExit",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "enum",
+      "label": "Exit Confirmation",
+      "description": "What Ctrl+D on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation",
+      "default": "off",
+      "values": [
+        "off",
+        "double",
+        "confirm"
+      ]
+    },
+    {
+      "key": "input.confirmClear",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "enum",
+      "label": "Clear Confirmation",
+      "description": "What Ctrl+C on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation",
+      "default": "off",
+      "values": [
+        "off",
+        "double",
+        "confirm"
+      ]
+    },
+    {
+      "key": "input.confirmInterrupt",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "boolean",
+      "label": "Confirm Stopping a Turn",
+      "description": "⎋ on a running main-agent turn asks before stopping it; the stop control still stops at once",
+      "default": false
+    },
+    {
       "key": "input.bareSlashCommands",
       "tab": "interaction",
       "group": "Input",
@@ -3097,8 +3170,9 @@
       "type": "enum",
       "label": "Session Tree Filter",
       "description": "Default filter mode when opening the session tree",
-      "default": "default",
+      "default": "branches",
       "values": [
+        "branches",
         "default",
         "no-tools",
         "user-only",
@@ -3715,6 +3789,31 @@
           "value": "yolo",
           "label": "Yolo",
           "description": "Auto-approve read, write, and exec tools. User policy can still require confirmation or block calls."
+        }
+      ]
+    },
+    {
+      "key": "tools.approvalKeys",
+      "tab": "interaction",
+      "group": "Approvals",
+      "type": "enum",
+      "label": "Approval Keys",
+      "description": "Keys that answer an approval prompt. 'Strict' ignores Enter and leaves the arrow keys to the editor, so a habitual Enter cannot approve, deny, or send a half-written draft; approve with a click or the approve key (Ctrl+Enter), deny with Esc.",
+      "default": "default",
+      "values": [
+        "default",
+        "strict"
+      ],
+      "choices": [
+        {
+          "value": "default",
+          "label": "Default",
+          "description": "Enter takes the highlighted choice; with a draft, Enter sends it and denies the pending calls."
+        },
+        {
+          "value": "strict",
+          "label": "Strict",
+          "description": "Only a click, the approve key (Ctrl+Enter) and Esc answer; Enter does nothing and the arrows stay with the editor."
         }
       ]
     },
@@ -5481,6 +5580,36 @@
       "default": true
     },
     {
+      "key": "lsp.projectConfig",
+      "tab": "files",
+      "group": "LSP",
+      "type": "boolean",
+      "label": "Project LSP Config",
+      "description": "Load language-server definitions from the project (lsp.json/.lsp.* in the working directory, lsp.* under .omp/, .claude/ and other project config dirs, project-scoped plugins). Off: only user-level config applies. Project settings cannot set this",
+      "default": true,
+      "condition": "lspProjectConfigNotProject"
+    },
+    {
+      "key": "lsp.localBinaries",
+      "tab": "files",
+      "group": "LSP",
+      "type": "boolean",
+      "label": "Project-Local LSP Binaries",
+      "description": "Prefer language-server binaries from project directories (node_modules/.bin, .venv/bin, venv/bin, vendor/bundle/bin, bin, …) over PATH. Off: servers resolve from PATH only. Project settings cannot set this",
+      "default": true,
+      "condition": "lspLocalBinariesNotProject"
+    },
+    {
+      "key": "lsp.workspaceDiagnostics",
+      "tab": "files",
+      "group": "LSP",
+      "type": "boolean",
+      "label": "Workspace Diagnostics",
+      "description": "Let lsp diagnostics with file \"*\" run the project's checkers (cargo check, npx tsc --noEmit, go build, pyright), which execute project-controlled code and config. Project settings cannot set this",
+      "default": true,
+      "condition": "lspWorkspaceDiagnosticsNotProject"
+    },
+    {
       "key": "lsp.formatOnWrite",
       "tab": "files",
       "group": "LSP",
@@ -6063,7 +6192,7 @@
       "group": "Todos",
       "type": "boolean",
       "label": "Todo Reminders",
-      "description": "Remind the agent to complete todos before stopping",
+      "description": "Remind the agent about open todos before stopping and mid-run; off also disables mid-run nudges",
       "default": true
     },
     {
@@ -6099,7 +6228,7 @@
       "group": "Todos",
       "type": "enum",
       "label": "Mid-Run Todo Nudges",
-      "description": "How often a long turn is reminded to update its todo list while it keeps changing things",
+      "description": "Requires Todo Reminders. How often a long turn is reminded to update its todo list while it keeps changing things",
       "default": "capped",
       "values": [
         "off",
@@ -7813,6 +7942,15 @@
       "default": true
     },
     {
+      "key": "task.peerMessaging",
+      "tab": "tasks",
+      "group": "Subagents",
+      "type": "boolean",
+      "label": "Subagent Messaging",
+      "description": "Let subagents message peers and the main agent. Off, subagents get no peer roster and can only report through their final result",
+      "default": true
+    },
+    {
       "key": "task.maxRecursionDepth",
       "tab": "tasks",
       "group": "Subagents",
@@ -8216,6 +8354,40 @@
       "condition": "unpausedProvidersNotProject"
     },
     {
+      "key": "usage.refreshInterval",
+      "tab": "providers",
+      "group": "Services",
+      "type": "enum",
+      "label": "Usage Refresh",
+      "description": "How often omp polls provider usage endpoints for the status-line quota and account ranking. Off: no background polls; usage comes from response headers, /usage and resets. An auth broker polls on its own schedule",
+      "default": "5m",
+      "values": [
+        "30s",
+        "1m",
+        "5m",
+        "off"
+      ],
+      "choices": [
+        {
+          "value": "30s",
+          "label": "30 seconds"
+        },
+        {
+          "value": "1m",
+          "label": "1 minute"
+        },
+        {
+          "value": "5m",
+          "label": "5 minutes"
+        },
+        {
+          "value": "off",
+          "label": "Off",
+          "description": "Never poll usage endpoints in the background"
+        }
+      ]
+    },
+    {
       "key": "providers.maxInFlightRequests",
       "tab": "providers",
       "group": "Services",
@@ -8263,6 +8435,15 @@
           "label": "5 minutes"
         }
       ]
+    },
+    {
+      "key": "providers.openaiExternalWebAccess",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "OpenAI Live Web Search",
+      "description": "Let OpenAI API web search fetch live pages. Off, it searches only OpenAI's cached index; healthcare models search only their clinical index.",
+      "default": true
     },
     {
       "key": "providers.fireworksTier",
@@ -8990,6 +9171,37 @@
       "secret": true
     },
     {
+      "key": "live.sleepPrevention",
+      "tab": "providers",
+      "group": "Services",
+      "type": "enum",
+      "label": "Live Sleep Prevention",
+      "description": "Keep the machine awake for the whole connected live call, including while listening and between turns; manual locking still works",
+      "default": "off",
+      "values": [
+        "off",
+        "idle",
+        "display"
+      ],
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off",
+          "description": "Hold nothing beyond power.sleepPrevention during agent turns"
+        },
+        {
+          "value": "idle",
+          "label": "Prevent Idle Sleep",
+          "description": "Keep the system awake (macOS `caffeinate -i`)"
+        },
+        {
+          "value": "display",
+          "label": "Prevent Display Sleep",
+          "description": "Also keep the display from idle-sleeping (macOS `caffeinate -i -d`)"
+        }
+      ]
+    },
+    {
       "key": "tts.localVoice",
       "tab": "providers",
       "group": "Services",
@@ -9601,10 +9813,15 @@
       "key": "secrets.enabled",
       "tab": "providers",
       "group": "Privacy",
-      "type": "boolean",
+      "type": "enum",
       "label": "Hide Secrets",
-      "description": "Obfuscate configured secrets and redact credential-shaped tokens before sending to AI providers",
-      "default": false
+      "description": "auto: obfuscate pasted and @s: secrets; on: also scan env vars, secrets.yml, and built-in credential patterns; off: disabled",
+      "default": "auto",
+      "values": [
+        "auto",
+        "on",
+        "off"
+      ]
     },
     {
       "key": "stt.language",

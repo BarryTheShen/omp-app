@@ -331,7 +331,14 @@ function mapKeys(...maps: LayerValues[]): string[] {
   return [...keys].sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * Settings whose names look like credentials but whose values never are: omp's Hide Secrets switch sits under the
+ * `secrets` parent and takes `auto`, `on` or `off` since omp 19.4.2 (a boolean before).
+ */
+const PLAIN_SETTINGS: ReadonlySet<string> = new Set(["secrets.enabled"]);
+
 function credentialLike(key: string): boolean {
+  if (PLAIN_SETTINGS.has(key)) return false;
   const segments = key.split(".");
   if (segments.some((segment) => CREDENTIAL_PARENT.test(segment))) return true;
   return segments.some((segment) => CREDENTIAL_SEGMENT.test(segment));

@@ -63,8 +63,8 @@ export function SecretsPart({ client }: { client: AppClient }) {
       </View>
       {list !== null && !list.hidden ? (
         <Text style={kit.muted}>
-          Hide Secrets (under Privacy, below) is off, so chats see secrets as they are. Adding a
-          secret turns it on.
+          Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they
+          are. Adding a secret turns it on.
         </Text>
       ) : null}
       {list === null ? null : list.secrets.length === 0 ? (

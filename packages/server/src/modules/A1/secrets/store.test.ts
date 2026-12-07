@@ -57,7 +57,12 @@ async function setup(file?: string) {
   };
   /** What a chat's omp loads from these files, as the chat host builds it. */
   const chatObfuscator = async () => {
-    const built = await buildSecretObfuscator(join(root as string, "project"), agentDir, keyDir);
+    const built = await buildSecretObfuscator({
+      cwd: join(root as string, "project"),
+      agentDir,
+      keyDir,
+      includeScanner: true,
+    });
     if (built === undefined) throw new Error("omp loaded no secrets");
     return built;
   };

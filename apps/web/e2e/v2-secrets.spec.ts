@@ -54,7 +54,7 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       const page = await realApp.open({ path: "/" });
       await openProviders(page);
       const file = join(realApp.agentDir, "secrets.yml");
-      await expect(secrets(page)).toContainText("Hide Secrets (under Privacy, below) is off");
+      await expect(secrets(page)).toContainText("Hide Secrets (under Privacy, below) is not on");
 
       await secrets(page).getByRole("button", { name: "Add a secret" }).click();
       const dialog = page.getByRole("dialog", { name: "Add a secret" });
@@ -74,13 +74,13 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       await expect(row).toContainText(/\$\$DEPLOYTOKEN_[A-Z0-9]+(?::[ULCM])?\$\$/);
       // The value is not on the page until asked for.
       await expect(sheet(page)).not.toContainText("tok-0123456789abcdef");
-      await expect(secrets(page)).not.toContainText("Hide Secrets (under Privacy, below) is off");
+      await expect(secrets(page)).not.toContainText(
+        "Hide Secrets (under Privacy, below) is not on",
+      );
       expect(readText(file)).toContain("content: tok-0123456789abcdef");
       expect(readText(file)).toContain("friendlyName: DEPLOY_TOKEN");
       expect(statSync(file).mode & 0o777).toBe(0o600);
-      expect(readText(join(realApp.agentDir, "config.yml"))).toMatch(
-        /secrets:\s*\n\s+enabled: true/,
-      );
+      expect(readText(join(realApp.agentDir, "config.yml"))).toMatch(/secrets:\s*\n\s+enabled: on/);
 
       await row.getByRole("button", { name: "Show" }).click();
       await expect(row.getByRole("status", { name: "DEPLOY_TOKEN's value" })).toHaveText(

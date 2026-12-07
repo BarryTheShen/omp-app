@@ -16,7 +16,7 @@ export function secretsText(list: SecretsList): string {
   const lines = [
     list.hidden
       ? "Hide Secrets is on: a chat's AI sees each secret as its placeholder, and omp puts the value in a command that uses it."
-      : "Hide Secrets is off: a chat's AI sees secrets as they are. omp-app secret add turns it on, as does Settings → Providers → Secrets in the app.",
+      : "Hide Secrets is not on: a chat's AI sees your saved secrets as they are. omp-app secret add turns it on, as does Settings → Providers → Secrets in the app.",
     "",
   ];
   if (list.secrets.length === 0) {

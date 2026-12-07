@@ -172,7 +172,6 @@ class HostTool<TParams extends TSchema = TSchema> implements AgentTool<TParams, 
   declare description: string;
   declare parameters: TParams;
   readonly strict = true;
-  concurrency: "shared" | "exclusive" = "shared";
   readonly loadMode: ToolLoadMode;
   readonly #tools: HostTools;
 
