@@ -399,7 +399,13 @@ export function Composer({
       panelHeight.value = height;
     },
   );
-  const panelStyle = useAnimatedStyle(() => ({ height: panelHeight.value }));
+  // The panel is solid, as the keyboard it stands for: it spans the screen's width and reaches its bottom edge, over
+  // the room the box keeps under itself for the home indicator, so nothing of the chat shows through (2026-12-07: the
+  // ＋ panel's rows were drawn over the transcript).
+  const panelStyle = useAnimatedStyle(() => {
+    const under = panelHeight.value > 0 ? Math.max(bottomInset - room.height.value, 0) + 8 : 0;
+    return { height: panelHeight.value + under, marginBottom: -under, paddingBottom: under };
+  });
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
@@ -983,7 +989,7 @@ export function Composer({
         )}
       </Animated.View>
       {panel !== null || closing ? (
-        <Animated.View style={panelStyle}>
+        <Animated.View style={[styles.panel, panelStyle]}>
           {shownPanel.current === "voice" ? (
             <VoicePanel client={client} owner="chat" />
           ) : shownPanel.current === "quick" ? (
@@ -1057,6 +1063,7 @@ export function Composer({
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 10, paddingTop: 6, gap: 4 },
+  panel: { backgroundColor: colors.background, marginHorizontal: -10, paddingHorizontal: 10 },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
   problemAction: { color: colors.accent, fontWeight: "600" },
   card: {
