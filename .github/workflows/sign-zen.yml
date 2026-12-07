@@ -1,0 +1,67 @@
+# Signs a release's Firefox and Zen extension again, by hand, when its release could not have it signed (Mozilla
+# refused it, or its daily limit was reached): the release's own unsigned build goes to Mozilla, and the signed `.xpi`
+# and its checksum are added to that release. It runs only by hand, never from a pull request.
+name: sign-zen
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release whose extension to sign (0.3.N)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the release's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+
+      # Only GitHub-owned actions are allowed in this repository, so Bun comes straight from its official release.
+      - name: Install Bun 1.3.14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download bun-v1.3.14 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
+          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
+          unzip -q bun-linux-x64.zip
+          mkdir -p "$HOME/.bun/bin"
+          install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
+
+      - name: Have Mozilla sign the release's extension, and add it to the release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version: $VERSION"; exit 1; }
+          cd "$RUNNER_TEMP"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "omp-app-zen_${VERSION}_unsigned.zip" --pattern SHA256SUMS
+          grep " omp-app-zen_${VERSION}_unsigned.zip\$" SHA256SUMS | sha256sum -c -
+          mkdir unsigned && unzip -q "omp-app-zen_${VERSION}_unsigned.zip" -d unsigned
+          (cd "$GITHUB_WORKSPACE" && bun install --frozen-lockfile --cwd packaging/web-ext)
+          # The repository's source at the release goes along with the signing, for Mozilla's review.
+          (cd "$GITHUB_WORKSPACE" && git archive --format=zip -o "$RUNNER_TEMP/zen-source.zip" HEAD)
+          "$GITHUB_WORKSPACE/packaging/web-ext/node_modules/.bin/web-ext" sign --channel unlisted \
+            --source-dir unsigned --artifacts-dir signed --upload-source-code zen-source.zip --approval-timeout 900000
+          cp signed/*.xpi "omp-app-zen_${VERSION}.xpi"
+          sha256sum "omp-app-zen_${VERSION}.xpi" >>SHA256SUMS
+          gh release upload "v$VERSION" "omp-app-zen_${VERSION}.xpi" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
