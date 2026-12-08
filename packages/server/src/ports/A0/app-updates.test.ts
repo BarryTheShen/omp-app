@@ -240,7 +240,8 @@ test("an install the package system's lock held up says which process holds it a
   await writeFile(join(updates, "failed.json"), JSON.stringify({ version: 1, to: "0.3.1700" }));
   await writeFile(
     join(updates, "install-0.3.1700.log"),
-    "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4242 (apt)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?\n",
+    // apt's own words with DPkg::Lock::Timeout (apt 3.2.1, 2026-12-08), the lock held by another process.
+    "Waiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4242 (apt)...\nWaiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4242 (apt)...\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?\n",
   );
   const held = computer({ ps: { code: 0, output: "Sun Dec  6 17:39:00 2026 apt upgrade\n" } });
   const job = (await (await updater({ run: held.run })).updater.read()).job;
