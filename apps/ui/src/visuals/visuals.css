@@ -1,0 +1,707 @@
+/* Figures a reply writes (`Figure.tsx`), the chart under a table with numbers (`chartSvg`), and ` ```ui ` cards
+ * (`UiCard.tsx`), in the transcript's own colours and sizes. The build-up animates opacity, transform and stroke only;
+ * the one height change is a card's placeholder gliding to the card's height. Live-only: the classes that play it
+ * (`vc-live`, `vu-live`) are set only for figures drawn while their reply streams. */
+
+.tr-mdx {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vf {
+  margin: 10px 0;
+  min-width: 0;
+}
+
+.vf-frame {
+  position: relative;
+}
+
+.vf-placeholder {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.vf-placeholder > span {
+  animation: vf-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes vf-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.vf-open {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.vf-open > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.vf-source-button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.vf-frame:hover > .vf-source-button,
+.vf-source-button:focus-visible,
+.vf-source-button[aria-pressed="true"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .vf-source-button {
+    opacity: 0.8;
+  }
+}
+
+.vf figcaption {
+  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.vf-failed {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+.vf-failed button {
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vf-source {
+  position: relative;
+  margin-top: 6px;
+}
+
+.vf-source pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vf-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.vf-viewer {
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+
+.vf-viewer-figure {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+
+.vf-viewer-figure > img {
+  max-width: 100%;
+  height: auto;
+}
+
+.vf-widget {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+}
+
+/* The chart under a table: its own width (480 px) or the transcript's, if narrower; its room held while the table
+ * streams. */
+.tr-md .tr-chart {
+  width: 100%;
+  max-width: 480px;
+  margin: 6px 0 12px;
+}
+
+.tr-md .tr-chart > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tr-md .tr-chart.is-pending {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+@keyframes vc-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vc-grow {
+  from {
+    transform: scaleY(0);
+    transform-box: fill-box;
+    transform-origin: bottom;
+  }
+  to {
+    transform: none;
+    transform-box: fill-box;
+    transform-origin: bottom;
+  }
+}
+
+@keyframes vc-draw {
+  0% {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+  }
+  99.9% {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+.vc-live .vc-grid {
+  animation: vc-fade 0.35s ease-out both;
+  animation-delay: calc(0ms - var(--vc-elapsed, 0ms));
+}
+
+.vc-live .vc-bar {
+  animation: vc-grow 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--d) * 1ms - var(--vc-elapsed, 0ms));
+}
+
+.vc-live .vc-line {
+  animation: vc-draw 0.9s ease-in-out both;
+  animation-delay: calc(var(--d) * 1ms - var(--vc-elapsed, 0ms));
+}
+
+.vc-live .vc-dot,
+.vc-live .vc-axis,
+.vc-live .vc-key,
+.vc-live .vc-val {
+  animation: vc-fade 0.3s ease-out both;
+  animation-delay: calc(var(--d) * 1ms - var(--vc-elapsed, 0ms));
+}
+
+/* ` ```ui ` cards: the app's own look. */
+.vu {
+  overflow: hidden;
+  transition: height 0.25s var(--out, ease-out);
+  font-size: 13px;
+}
+
+.vu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card, 12px);
+  background: var(--card, var(--bg-raised));
+}
+
+.vu-card-title,
+.vu-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vu-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.vu-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--vu-columns), minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .vu-grid {
+    grid-template-columns: repeat(min(var(--vu-columns), 2), minmax(0, 1fr));
+  }
+}
+
+.vu-text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.vu-text[data-size="small"] {
+  font-size: 12px;
+}
+
+.vu-text[data-size="large"] {
+  font-size: 16px;
+}
+
+.vu-text[data-weight="bold"],
+.vu-text[data-weight="semibold"] {
+  font-weight: 600;
+}
+
+.vu-muted {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.vu-badge {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--chip-bg, var(--bg-raised));
+  font-size: 11.5px;
+}
+
+.vu-badge[data-tone="success"],
+.vu-badge[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.vu-badge[data-tone="warning"],
+.vu-badge[data-tone="warn"] {
+  color: var(--warn);
+}
+
+.vu-badge[data-tone="danger"],
+.vu-badge[data-tone="error"] {
+  color: var(--bad, var(--err));
+}
+
+.vu-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl, 8px);
+}
+
+.vu-stat-value {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vu-stat-unit {
+  margin-left: 4px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.vu-stat-delta {
+  color: var(--ok);
+  font-size: 12px;
+}
+
+.vu-stat-delta[data-down] {
+  color: var(--bad, var(--err));
+}
+
+.vu-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vu-progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.vu-progress-track {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--l2, var(--bg-inset));
+}
+
+.vu-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+.vu-table {
+  overflow-x: auto;
+}
+
+.vu-table table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.vu-table th,
+.vu-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.vu-list {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.vu-kv {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.vu-kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vu-kv dt {
+  color: var(--fg-muted);
+}
+
+.vu-kv dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.vu-steps,
+.vu-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vu-step {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+
+.vu-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 2px;
+  left: 10px;
+  width: 1px;
+  background: var(--border);
+}
+
+.vu-flow .vu-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 7px;
+  border: 4px solid transparent;
+  border-top-color: var(--fg-muted);
+}
+
+.vu-step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.vu-step[data-state="done"] .vu-step-mark {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.vu-step[data-state="current"] .vu-step-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--page, #fff);
+}
+
+.vu-step[data-state="next"] .vu-step-title {
+  color: var(--fg-muted);
+}
+
+.vu-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a step's title, after the state rules that dim it */
+.vu-step-title {
+  font-weight: 550;
+}
+
+.vu-callout {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-chip, 6px);
+  background: var(--bg-inset);
+}
+
+.vu-callout[data-tone="warning"],
+.vu-callout[data-tone="warn"] {
+  border-left-color: var(--warn);
+}
+
+.vu-callout[data-tone="danger"],
+.vu-callout[data-tone="error"] {
+  border-left-color: var(--bad, var(--err));
+}
+
+.vu-callout[data-tone="success"] {
+  border-left-color: var(--ok);
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a card's chart, not under a table */
+.vu-chart > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vu-spark {
+  width: 100%;
+  height: 30px;
+}
+
+.vu-spark polyline {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.vu-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vu-control-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.vu-control input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.vu-control select,
+.vu-control input[type="text"] {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl, 8px);
+  background: var(--bg-inset);
+  color: inherit;
+  font: inherit;
+}
+
+.vu-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.vu-toggle input {
+  accent-color: var(--accent);
+}
+
+.vu-segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl, 8px);
+}
+
+.vu-segmented button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: calc(var(--r-ctl, 8px) - 2px);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+}
+
+.vu-segmented button[aria-pressed="true"] {
+  background: var(--bg-raised);
+  color: inherit;
+}
+
+.vu-button {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl, 8px);
+  background: var(--bg-raised);
+  color: inherit;
+  font: inherit;
+}
+
+.vu-button[data-tone="primary"] {
+  border-color: var(--accent-fill, var(--accent));
+  background: var(--accent-fill, var(--accent));
+  color: #fff;
+}
+
+@media (pointer: coarse) {
+  .vu-button,
+  .vu-segmented button,
+  .vu-control select,
+  .vu-control input[type="text"],
+  .vf-source-button {
+    min-height: 44px;
+  }
+
+  .vu-control input[type="range"],
+  .vu-toggle {
+    min-height: 44px;
+  }
+}
+
+.vu-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: var(--r-ctl, 8px);
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.vu-icon {
+  color: var(--fg-muted);
+}
+
+.vu-unknown {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.vu-unknown-name {
+  padding: 0 6px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* A card drawn live: frame and title first, then its parts one after another (`--i`), progress bars fill. */
+@keyframes vu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes vu-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.vu-live .vu-in {
+  animation: vu-in 0.3s var(--out, ease-out) both;
+  animation-delay: calc(120ms + min(var(--i, 0), 24) * 70ms - var(--vu-elapsed, 0ms));
+}
+
+.vu-live .vu-progress-fill {
+  animation: vu-fill 0.6s var(--out, ease-out) both;
+  animation-delay: calc(300ms + min(var(--i, 0), 24) * 70ms - var(--vu-elapsed, 0ms));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-live *,
+  .vu-live *,
+  .vf-placeholder > span {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion wins over every build-up's own animation */
+    animation: none !important;
+  }
+}

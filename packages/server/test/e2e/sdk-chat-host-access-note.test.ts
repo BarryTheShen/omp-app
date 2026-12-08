@@ -56,6 +56,9 @@ describe("the computers a chat reaches through agent access", () => {
         expect(plain).not.toContain("omp-app agent access");
         expect(plain).toContain("## Messages in omp-app");
         expect(plain).toContain("`<host-context host=");
+        // The figures the app draws, told to every chat (`apps/ui/src/visuals`).
+        expect(plain).toContain("## Visual answers");
+        expect(plain).toContain("```ui for a card");
       },
       120_000,
     );

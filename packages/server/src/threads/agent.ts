@@ -39,8 +39,17 @@ function issues(error: z.ZodError): string {
     .join("; ");
 }
 
+/**
+ * A title a chat gives a thread: one line of plain text, the thread's name in the list. Tables, figures and formulas
+ * belong in its text, where the app draws them (`apps/ui/src/visuals`); in a title they show as their source.
+ */
+const AgentTitle = z.string().refine((title) => !/[\r\n]|```|~~~|\$\$|\|\s*:?-{3,}/.test(title), {
+  message:
+    "a thread's title is one line of plain text: put tables, figures and formulas in its text",
+});
+
 const OpenParams = z.object({
-  title: z.string(),
+  title: AgentTitle,
   kind: WorkThreadKind.exclude(["new", "briefing"]),
   // The person may open a thread with its title only; a chat says what it is about.
   text: z.string().trim().min(1),
@@ -63,7 +72,7 @@ const UpdateParams = z.object({
   id: WorkThreadId,
   kind: WorkThreadKind.exclude(["new", "briefing"]).optional(),
   tags: WorkThreadTags.optional(),
-  title: z.string().trim().min(1).max(WORK_THREAD_TITLE_MAX).optional(),
+  title: AgentTitle.pipe(z.string().trim().min(1).max(WORK_THREAD_TITLE_MAX)).optional(),
 });
 const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
 const ResolveParams = z.object({

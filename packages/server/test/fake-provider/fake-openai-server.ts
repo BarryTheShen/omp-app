@@ -177,6 +177,49 @@ const STREAMED_PIECE_CHARACTERS = 12;
 /** How long the server waits between two streamed pieces, short enough for several to coalesce. */
 const STREAMED_PIECE_DELAY_MS = 40;
 /** A fenced TypeScript block, streamed in pieces for the code-view e2e so the block grows while it is watched. */
+/**
+ * A reply with one of each figure the app draws (`stream_figures`, the new UI's `v2-figures` checks): a Mermaid
+ * flowchart, a table with numbers (its chart), an SVG with only a viewBox, a ui card with a slider, and a ui card whose
+ * program never ends. Streamed in pieces, so the spec can watch that no figure's source shows while it comes.
+ */
+export const FIGURES_REPLY = [
+  "Here is how the release runs.",
+  "",
+  "```mermaid flowchart TD",
+  "A[Build] --> B{Tests pass?}",
+  "B -->|yes| C[Package]",
+  "B -->|no| D[Fix]",
+  "D --> A",
+  "```",
+  "",
+  "| Model | Speed |",
+  "|---|---|",
+  "| Alpha | 12 ms |",
+  "| Beta | 30 ms |",
+  "| Gamma | 21 ms |",
+  "",
+  '```svg caption="Two boxes"',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120"><rect x="10" y="20" width="80" height="40" rx="6" fill="#2a5fe0"/><rect x="200" y="20" width="80" height="40" rx="6" fill="#137348"/><path d="M90 40 L200 40" stroke="#999" stroke-width="2" fill="none"/></svg>',
+  "```",
+  "",
+  "```ui",
+  "const [n, setN] = useState(4);",
+  '<Card title="Cost calculator">',
+  '  <Slider label="Machines" value={n} min={1} max={10} onChange={setN} />',
+  '  <Stat label="Per month" value={`$${n * 40}`} />',
+  '  <Steps items={["Order", "Install", "Run"]} current={1} />',
+  "</Card>",
+  "```",
+  "",
+  "```ui",
+  '<Card title="Loop">',
+  "  <Text>{(() => { while (true) {} })()}</Text>",
+  "</Card>",
+  "```",
+  "",
+  "That is every figure.",
+].join("\n");
+
 const STREAMED_CODE_REPLY = [
   "Here is the streamed block:",
   "",
@@ -871,6 +914,7 @@ function reply(request: Request): Reply {
     return { text: `Token: token-${"a1b2c3d4e5".repeat(30)} end of the token.` };
   if (prompt.includes("abort_slow")) return { text: "slow-stream", thinking: "working" };
   if (prompt.includes("stream_code")) return { text: STREAMED_CODE_REPLY, streamed: true };
+  if (prompt.includes("stream_figures")) return { text: FIGURES_REPLY, streamed: true };
   // A reply the spec holds open: it streams only after the spec writes release-held-reply into the agent folder.
   if (prompt.includes("stream_held")) return { text: STREAMED_LONG_CODE_REPLY, streamed: true };
   if (prompt.includes("stream_long_code"))
