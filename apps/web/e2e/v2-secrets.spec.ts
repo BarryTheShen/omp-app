@@ -89,6 +89,27 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       await row.getByRole("button", { name: "Hide" }).click();
       await expect(sheet(page)).not.toContainText("tok-0123456789abcdef");
 
+      // Replace… puts a new value in its place, under its name; the placeholder changes with the value.
+      const before = (await row.textContent()) ?? "";
+      await row.getByRole("button", { name: "Replace…" }).click();
+      const replacing = page.getByRole("dialog", { name: "Replace DEPLOY_TOKEN" });
+      await expect(replacing.getByLabel("Name", { exact: true })).toHaveValue("DEPLOY_TOKEN");
+      await replacing.getByLabel("Value", { exact: true }).fill("tok-fedcba9876543210-new");
+      await replacing.getByRole("button", { name: "Replace" }).click();
+      await expect(replacing).toHaveCount(0);
+      await expect(row).toContainText("24 characters", { timeout: 30_000 });
+      await expect(secrets(page)).toContainText("DEPLOY_TOKEN replaced.");
+      expect((await row.textContent()) ?? "").not.toBe(before);
+      expect(readText(file)).toContain("content: tok-fedcba9876543210-new");
+      expect(readText(file)).not.toContain("tok-0123456789abcdef");
+      // Adding under a name already saved (in any case) says so and offers Replace, not an error.
+      await secrets(page).getByRole("button", { name: "Add a secret" }).click();
+      const again = page.getByRole("dialog", { name: "Add a secret" });
+      await again.getByLabel("Name", { exact: true }).fill("deploy_token");
+      await expect(again).toContainText("DEPLOY_TOKEN is already saved: Replace saves this value");
+      await expect(again.getByRole("button", { name: "Replace" })).toBeVisible();
+      await again.getByRole("button", { name: "Cancel" }).click();
+
       await row.getByRole("button", { name: "Remove" }).click();
       await page
         .getByRole("alertdialog", { name: "Remove DEPLOY_TOKEN?" })
@@ -96,7 +117,7 @@ realTest.describe("new UI: secrets the AI never sees", () => {
         .click();
       await expect(row).toHaveCount(0);
       await expect(secrets(page)).toContainText("No secrets saved yet.");
-      expect(readText(file)).not.toContain("tok-0123456789abcdef");
+      expect(readText(file)).not.toContain("tok-fedcba9876543210-new");
     },
   );
 

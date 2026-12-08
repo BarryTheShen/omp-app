@@ -9,7 +9,8 @@ import type { SecretStoreService } from "../modules/A1/secrets";
 
 export type SecretCommand =
   | { readonly action: "list" }
-  | { readonly action: "add" | "remove"; readonly name: string };
+  | { readonly action: "add"; readonly name: string; readonly replace?: boolean }
+  | { readonly action: "remove"; readonly name: string };
 
 /** The saved secrets, one line each: the name, the placeholder a chat's AI sees, and the value's length. */
 export function secretsText(list: SecretsList): string {
@@ -48,7 +49,11 @@ export async function runSecretCommand(
     await store.remove({ name: command.name });
     return `Removed ${command.name}.`;
   }
-  const args = SecretAddArgs.safeParse({ name: command.name, value: (await readValue()).trim() });
+  const args = SecretAddArgs.safeParse({
+    name: command.name,
+    value: (await readValue()).trim(),
+    ...(command.replace === true ? { replace: true } : {}),
+  });
   if (!args.success) {
     throw new AppFailure({
       code: "invalid_args",
@@ -57,7 +62,7 @@ export async function runSecretCommand(
     });
   }
   const saved = await store.add(args.data);
-  return `Saved ${saved.name}. A chat's AI sees it as ${saved.placeholder}: a command with that placeholder gets the value.`;
+  return `${command.replace === true ? "Replaced" : "Saved"} ${saved.name}. A chat's AI sees it as ${saved.placeholder}: a command with that placeholder gets the value.`;
 }
 
 /** What a terminal's stdin gives one key at a time: enough of `process.stdin` to read a value without showing it. */

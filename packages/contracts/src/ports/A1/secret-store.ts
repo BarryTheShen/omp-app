@@ -45,7 +45,12 @@ export const SecretsList = z.strictObject({
 });
 export type SecretsList = z.infer<typeof SecretsList>;
 
-export const SecretAddArgs = z.strictObject({ name: SecretName, value: SecretValue });
+export const SecretAddArgs = z.strictObject({
+  name: SecretName,
+  value: SecretValue,
+  /** A secret of that name is replaced (its new value saved in its place); without it, a name already saved is refused. */
+  replace: z.boolean().optional(),
+});
 export type SecretAddArgs = z.infer<typeof SecretAddArgs>;
 
 export const SecretNameArgs = z.strictObject({ name: SecretName });

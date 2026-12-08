@@ -57,13 +57,18 @@ describe("omp-app secret", () => {
     expect(parseLauncherArgs(["secret", "add", "API_KEY"])).toMatchObject({
       args: { secret: { action: "add", name: "API_KEY" } },
     });
+    expect(parseLauncherArgs(["secret", "add", "API_KEY", "--replace"])).toMatchObject({
+      args: { secret: { action: "add", name: "API_KEY", replace: true } },
+    });
+    expect(parseLauncherArgs(["secret", "remove", "API_KEY", "--replace"]).ok).toBe(false);
     expect(parseLauncherArgs(["secret", "remove", "API_KEY"])).toMatchObject({
       args: { secret: { action: "remove", name: "API_KEY" } },
     });
     // A value on the command line would land in the shell's history: it comes in on stdin only.
     expect(parseLauncherArgs(["secret", "add", "API_KEY", "the-value"])).toEqual({
       ok: false,
-      message: "Use omp-app secret, omp-app secret add <name>, or omp-app secret remove <name>.",
+      message:
+        "Use omp-app secret, omp-app secret add <name> [--replace], or omp-app secret remove <name>.",
     });
     expect(parseLauncherArgs(["secret", "add", "my key"])).toEqual({
       ok: false,
@@ -91,6 +96,15 @@ describe("omp-app secret", () => {
     expect(listed).toContain("Hide Secrets is on");
     expect(listed).toContain(`  API_KEY  ${saved?.placeholder}  (32 characters)`);
     expect(listed).not.toContain(value);
+    // --replace puts a new value in its place.
+    expect(
+      await runSecretCommand(
+        { action: "add", name: "API_KEY", replace: true },
+        secrets,
+        async () => "a-new-value-of-the-key\n",
+      ),
+    ).toStartWith("Replaced API_KEY.");
+    expect(await secrets.reveal({ name: "API_KEY" })).toEqual({ value: "a-new-value-of-the-key" });
     expect(
       await runSecretCommand({ action: "remove", name: "API_KEY" }, secrets, async () => ""),
     ).toBe("Removed API_KEY.");

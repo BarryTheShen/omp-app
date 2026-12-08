@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { SecretAddArgs, type SecretInfo, SecretStore } from "@omp-app/contracts";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { markSavedHere } from "./useSecrets";
+import { markSavedHere, useSecrets } from "./useSecrets";
 
 /** A finger's 44 pt on a phone or tablet. */
 const TOUCH = "max-sm:h-11 tablet:h-11";
@@ -22,7 +22,9 @@ const words = (failure: unknown): string =>
 
 /**
  * Saves a secret for omp's Hide Secrets: its name and its value, pasted or typed into a hidden field. The value goes
- * to omp's secrets file on the server and nowhere else; `onSaved` gets the placeholder a chat's AI sees instead.
+ * to omp's secrets file on the server and nowhere else; `onSaved` gets the placeholder a chat's AI sees instead. A name
+ * already saved is replaced (the dialog says so before Save, which then reads Replace): opened for one secret
+ * (`replacing`), its name is filled in and kept.
  */
 export function AddSecretDialog({
   client,
@@ -30,6 +32,7 @@ export function AddSecretDialog({
   onOpenChange,
   onSaved,
   intro,
+  replacing,
 }: {
   readonly client: AppClient;
   readonly open: boolean;
@@ -37,6 +40,8 @@ export function AddSecretDialog({
   readonly onSaved: (saved: SecretInfo) => void;
   /** What saving does where the dialog opened (the message box: its placeholder goes in at the caret). */
   readonly intro: string;
+  /** A saved secret whose value the dialog replaces: its name filled in and kept. */
+  readonly replacing?: string;
 }): ReactNode {
   const nameId = useId();
   const valueId = useId();
@@ -44,6 +49,14 @@ export function AddSecretDialog({
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const { list } = useSecrets(client);
+  useEffect(() => {
+    if (open && replacing !== undefined) setName(replacing);
+  }, [open, replacing]);
+  // A name already saved (as omp compares them: whatever the case) is replaced, not refused.
+  const saved = list?.secrets.find(
+    (secret) => secret.name.toLowerCase() === name.trim().toLowerCase(),
+  );
 
   const reset = (): void => {
     setName("");
@@ -53,7 +66,11 @@ export function AddSecretDialog({
 
   const save = async (): Promise<void> => {
     // The client refuses arguments its contract does not take in general words: the contract's own say what to fix.
-    const args = SecretAddArgs.safeParse({ name: name.trim(), value });
+    const args = SecretAddArgs.safeParse({
+      name: saved?.name ?? name.trim(),
+      value,
+      ...(saved === undefined ? {} : { replace: true }),
+    });
     if (!args.success) {
       setProblem(args.error.issues[0]?.message ?? "This is not a secret omp can save.");
       return;
@@ -84,7 +101,9 @@ export function AddSecretDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add a secret</DialogTitle>
+          <DialogTitle>
+            {replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+          </DialogTitle>
           <DialogDescription className="text-pretty">
             The AI is shown its placeholder, not the value, and omp puts the value in a command that
             uses it. {intro}
@@ -108,8 +127,15 @@ export function AddSecretDialog({
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
+              readOnly={replacing !== undefined}
               onChange={(event) => setName(event.target.value)}
             />
+            {saved !== undefined && (
+              <p className="text-xs text-pretty text-warn-ink">
+                {saved.name} is already saved: Replace saves this value in its place, and its
+                placeholder changes with it.
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor={valueId} className="text-xs text-t3">
@@ -143,7 +169,7 @@ export function AddSecretDialog({
               className={TOUCH}
               disabled={saving || name.trim() === "" || value.trim() === ""}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : saved === undefined ? "Save" : "Replace"}
             </Button>
           </DialogFooter>
         </form>

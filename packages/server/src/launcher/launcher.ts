@@ -20,7 +20,7 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app pair
        omp-app devices [remove <device>]
        omp-app relay <app address> [--code <code>] [--port <n>]
-       omp-app secret [add <name> | remove <name>]
+       omp-app secret [add <name> [--replace] | remove <name>]
        omp-app logs [--lines <n>]
        omp-app debug-report
        omp-app maintenance status | hold <minutes> <reason> | release | pause | resume <chat id>... | open <chat id>...
@@ -71,6 +71,8 @@ Settings → Providers → Secrets):
                  save what comes in (a pipe, or typed into the terminal: it is not shown) as a
                  secret, and turn Hide Secrets on. A command a chat runs with its placeholder gets
                  the value. For example: openssl rand -hex 32 | omp-app secret add API_KEY
+  secret add <name> --replace
+                 the same, for a secret already saved: its new value takes the old one's place
   secret remove <name>
                  remove a saved secret
 
@@ -243,18 +245,28 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     if (action === "list" && argv.length <= 2) {
       return { ok: true, args: { ...NO_ARGS, command: "secret", secret: { action: "list" } } };
     }
-    if ((action === "add" || action === "remove") && name !== "" && rest.length === 0) {
+    const replace = action === "add" && rest.length === 1 && rest[0] === "--replace";
+    if (
+      (action === "add" || action === "remove") &&
+      name !== "" &&
+      (rest.length === 0 || replace)
+    ) {
       if (!SecretName.safeParse(name).success) {
         return {
           ok: false,
           message: `"${name}" cannot name a secret: use letters, digits, '_', '.' and '-', starting with a letter or digit.`,
         };
       }
-      return { ok: true, args: { ...NO_ARGS, command: "secret", secret: { action, name } } };
+      const secret: SecretCommand =
+        action === "add"
+          ? { action, name, ...(replace ? { replace: true } : {}) }
+          : { action, name };
+      return { ok: true, args: { ...NO_ARGS, command: "secret", secret } };
     }
     return {
       ok: false,
-      message: "Use omp-app secret, omp-app secret add <name>, or omp-app secret remove <name>.",
+      message:
+        "Use omp-app secret, omp-app secret add <name> [--replace], or omp-app secret remove <name>.",
     };
   }
   let command: LauncherArgs["command"] = "run";

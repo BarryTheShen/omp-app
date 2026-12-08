@@ -129,7 +129,7 @@ describe("the secrets of omp's Hide Secrets", () => {
     const { store } = await setup();
     await store.add({ name: "GITHUB_TOKEN", value: "ghp_aaaaaaaaaaaaaaaaaaaa" });
     expect(await failureOf(store.add({ name: "github_token", value: "another-value-123" }))).toBe(
-      "A secret named GITHUB_TOKEN is already saved: remove it first to replace it.",
+      "A secret named GITHUB_TOKEN is already saved: replace its value (Replace in Settings → Providers → Secrets, or omp-app secret add GITHUB_TOKEN --replace), or pick another name.",
     );
     expect(await failureOf(store.add({ name: "GITHUB-TOKEN", value: "another-value-123" }))).toBe(
       "GITHUB-TOKEN would read like GITHUB_TOKEN to the AI: pick another name.",
@@ -141,6 +141,38 @@ describe("the secrets of omp's Hide Secrets", () => {
       "omp hides secrets of 8 characters or more.",
     );
     expect((await store.list()).secrets.map((secret) => secret.name)).toEqual(["GITHUB_TOKEN"]);
+  });
+
+  test("replace saves a new value in a secret's place, under its name; a new name with replace is just saved", async () => {
+    const { store, fileText } = await setup(
+      YAML.stringify([{ type: "plain", content: "hand-written-secret" }]),
+    );
+    const first = await store.add({ name: "AMO_JWT_ISSUER", value: "user:1:111" });
+    await store.add({ name: "AFTER", value: "another-secret-value" });
+    const replaced = await store.add({
+      name: "amo_jwt_issuer",
+      value: "user:2:222",
+      replace: true,
+    });
+    expect(replaced.name).toBe("AMO_JWT_ISSUER");
+    expect(replaced.placeholder).not.toBe(first.placeholder);
+    expect(await store.reveal({ name: "AMO_JWT_ISSUER" })).toEqual({ value: "user:2:222" });
+    const entries = YAML.parse(await fileText()) as Record<string, unknown>[];
+    expect(entries.map((entry) => [entry.friendlyName, entry.content])).toEqual([
+      [undefined, "hand-written-secret"],
+      ["AMO_JWT_ISSUER", "user:2:222"],
+      ["AFTER", "another-secret-value"],
+    ]);
+    // Replacing still refuses a value saved under another name, and leaves the file as it was.
+    expect(
+      await failureOf(
+        store.add({ name: "AMO_JWT_ISSUER", value: "another-secret-value", replace: true }),
+      ),
+    ).toBe("This value is already saved, as AFTER.");
+    expect(await store.reveal({ name: "AMO_JWT_ISSUER" })).toEqual({ value: "user:2:222" });
+    expect(
+      (await store.add({ name: "NEW", value: "a-new-secret-value", replace: true })).name,
+    ).toBe("NEW");
   });
 
   test("reveal gives the value; remove takes out only that secret", async () => {
