@@ -38,6 +38,9 @@ jobs:
   ipa:
     runs-on: macos-26
     timeout-minutes: 60
+    # To put the build on the "iPhone app (latest)" pre-release (its last step).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,6 +149,30 @@ jobs:
             apps/native/ios/omp-native-watch.ipa
             apps/native/glance-renders/*.png
           if-no-files-found: error
+
+      # Each build of the app's own branches replaces the files of one fixed pre-release, "iPhone app (latest)": a plain
+      # download link to install from the phone (Safari, then Share → SideStore). A pre-release is never the newest
+      # release the server and the desktop app update to.
+      - name: Put the .ipa on the "iPhone app (latest)" pre-release
+        if: github.ref == 'refs/heads/rn-trial' || github.ref == 'refs/heads/main'
+        working-directory: apps/native/ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cp omp-native.ipa omp-app-iphone.ipa
+          cp omp-native-watch.ipa omp-app-iphone-with-watch.ipa
+          shasum -a 256 omp-app-iphone.ipa omp-app-iphone-with-watch.ipa >SHA256SUMS
+          notes="The newest build of the iPhone app (${SHA::7}, $(date -u '+%Y-%m-%d %H:%M') UTC). On the phone, open omp-app-iphone.ipa in Safari, then Share → SideStore. omp-app-iphone-with-watch.ipa also carries the Apple Watch app."
+          if gh release view iphone-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit iphone-latest --repo "$GITHUB_REPOSITORY" --notes "$notes" --prerelease
+          else
+            gh release create iphone-latest --repo "$GITHUB_REPOSITORY" --target "$SHA" --prerelease \
+              --title "iPhone app (latest)" --notes "$notes"
+          fi
+          gh release upload iphone-latest omp-app-iphone.ipa omp-app-iphone-with-watch.ipa SHA256SUMS \
+            --clobber --repo "$GITHUB_REPOSITORY"
 
   # The simulator app, built once for the four check jobs: for this runner's chip only (`ARCHS=arm64`; a Release build
   # for a generic simulator otherwise builds every simulator chip). Signed ad hoc: an unsigned app has no Keychain in
