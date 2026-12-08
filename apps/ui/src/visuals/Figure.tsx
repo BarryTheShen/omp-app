@@ -9,8 +9,7 @@ import {
   type VisualFence,
 } from "@omp-app/visuals";
 import { type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CodeCopyContext } from "@/vendor/collab-web/components/transcript/Markdown";
+import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { buildElapsed, notePlaceholder } from "./live";
 import { figureTheme, renderMermaid } from "./mermaid";
 import { UiCard } from "./UiCard";
@@ -30,18 +29,22 @@ import "./visuals.css";
 export function Figure({
   fence,
   streaming,
+  onOpen,
 }: {
   fence: VisualFence;
   streaming: boolean;
+  /**
+   * Opens a drawn diagram large (the page's viewer, `FigureViewer`); without it (the phone app's web view, which has
+   * the page's components but not its dialogs) the image is not a button.
+   */
+  onOpen?: (shown: { src: string; label: string; source: string }) => void;
 }): ReactNode {
   const key = useMemo(() => figureKey(fence.kind, fence.body), [fence.kind, fence.body]);
-  const [viewer, setViewer] = useState(false);
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const height = useReservedHeight(fence, key, frame);
   const label = fence.title ?? fence.caption ?? FIGURE_NAMES[fence.kind];
   let body: ReactNode;
-  let image: string | null = null;
   const drawn = useDrawnSvg(fence, key, streaming, frame);
   if (!fence.closed) {
     notePlaceholder(fence.kind, fence.body);
@@ -55,25 +58,29 @@ export function Figure({
   } else if (drawn.kind === "failed") {
     body = <Failed shown={source} onShow={() => setSource((shown) => !shown)} />;
   } else {
-    image = drawn.src;
-    body = (
-      <button
-        type="button"
-        className="vf-open"
-        onClick={() => setViewer(true)}
-        aria-label={`Open ${label}`}
-      >
-        <img
-          src={drawn.src}
-          alt={label}
-          onLoad={(event) =>
-            rememberHeight(key, event.currentTarget.getBoundingClientRect().height)
-          }
-          onError={drawn.retry}
-          draggable={false}
-        />
-      </button>
+    const shown = (
+      <img
+        src={drawn.src}
+        alt={label}
+        onLoad={(event) => rememberHeight(key, event.currentTarget.getBoundingClientRect().height)}
+        onError={drawn.retry}
+        draggable={false}
+      />
     );
+    const src = drawn.src;
+    body =
+      onOpen === undefined ? (
+        <div className="vf-open">{shown}</div>
+      ) : (
+        <button
+          type="button"
+          className="vf-open"
+          onClick={() => onOpen({ src, label, source: fence.body })}
+          aria-label={`Open ${label}`}
+        >
+          {shown}
+        </button>
+      );
   }
   return (
     <figure className="vf" data-kind={fence.kind} data-figure={key}>
@@ -94,17 +101,6 @@ export function Figure({
       </div>
       {source ? <SourceBlock source={fence.body} /> : null}
       {fence.caption ? <figcaption>{fence.caption}</figcaption> : null}
-      {image !== null ? (
-        <Dialog open={viewer} onOpenChange={setViewer}>
-          <DialogContent className="vf-viewer sm:max-w-[min(96vw,1100px)]">
-            <DialogTitle>{label}</DialogTitle>
-            <div className="vf-viewer-figure">
-              <img src={image} alt={label} />
-            </div>
-            <SourceBlock source={fence.body} />
-          </DialogContent>
-        </Dialog>
-      ) : null}
     </figure>
   );
 }
@@ -231,7 +227,8 @@ function Failed({ shown, onShow }: { shown: boolean; onShow: () => void }): Reac
   );
 }
 
-function SourceBlock({ source }: { source: string }): ReactNode {
+/** A figure's source with Copy (under the figure, and in the page's viewer). */
+export function SourceBlock({ source }: { source: string }): ReactNode {
   const copy = use(CodeCopyContext);
   const [copied, setCopied] = useState<string | null>(null);
   return (

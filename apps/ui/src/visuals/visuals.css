@@ -705,3 +705,8 @@
     animation: none !important;
   }
 }
+
+/* A diagram that does not open large (the phone app's web view has no viewer). */
+div.vf-open {
+  cursor: auto;
+}

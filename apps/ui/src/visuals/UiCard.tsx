@@ -40,7 +40,7 @@ import {
 import {
   CodeCopyContext,
   WEB_CHART_COLORS,
-} from "@/vendor/collab-web/components/transcript/Markdown";
+} from "../vendor/collab-web/components/transcript/Markdown";
 import { rememberHeight } from "./Figure";
 import { buildElapsed } from "./live";
 import { type CardRun, compileCard, runCard } from "./sandbox";
