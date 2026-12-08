@@ -1,9 +1,10 @@
 import {
-  splitUi,
-  UI_COMPONENTS,
+  CARD_COMPILE,
+  CARD_RUNTIME,
+  cardNames,
+  cardProgram,
   type UiCall,
   type UiReply,
-  uiComponentsNamed,
 } from "@omp-app/visuals";
 
 /**
@@ -21,120 +22,13 @@ export const ANSWER_MS = 2000;
 const POLICY =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'";
 
-/** The worker's runtime: hooks, `h`, the tree with handles, the effects a card may ask for. */
-const RUNTIME = String.raw`
-for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "indexedDB", "caches",
-  "Worker", "SharedWorker", "BroadcastChannel", "WebTransport", "Request", "Response", "navigator"]) {
-  try { delete self[name]; } catch {}
-  try { Object.defineProperty(self, name, { value: undefined, configurable: false, writable: false }); } catch {}
-}
-let program = null;
-let hooks = [];
-let at = 0;
-let handles = [];
-let pending = false;
-const post = (message) => self.postMessage(message);
-const Fragment = "Fragment";
-function h(type, props, ...children) {
-  const all = { ...(props || {}), children };
-  if (typeof type === "function") return type(all);
-  return { $el: true, type, props: props || {}, children };
-}
-function useState(initial) {
-  const index = at++;
-  if (!(index in hooks)) hooks[index] = typeof initial === "function" ? initial() : initial;
-  const set = (value) => {
-    const next = typeof value === "function" ? value(hooks[index]) : value;
-    if (Object.is(next, hooks[index])) return;
-    hooks[index] = next;
-    schedule();
-  };
-  return [hooks[index], set];
-}
-function useMemo(make, deps) {
-  const index = at++;
-  const last = hooks[index];
-  if (last && deps && last.deps && deps.length === last.deps.length && deps.every((d, i) => Object.is(d, last.deps[i]))) {
-    return last.value;
-  }
-  const value = make();
-  hooks[index] = { value, deps };
-  return value;
-}
-const useCallback = (fn, deps) => useMemo(() => fn, deps);
-function useRef(value) {
-  const index = at++;
-  if (!(index in hooks)) hooks[index] = { current: value };
-  return hooks[index];
-}
-function useEffect() {}
-function schedule() {
-  if (pending) return;
-  pending = true;
-  Promise.resolve().then(() => { pending = false; draw(); });
-}
-function flat(list, out) {
-  for (const item of list) {
-    if (Array.isArray(item)) flat(item, out);
-    else if (item !== null && item !== undefined && item !== false && item !== true && item !== "") out.push(item);
-  }
-  return out;
-}
-function tree(node) {
-  if (typeof node === "string") return node;
-  if (typeof node === "number") return Number.isFinite(node) ? String(node) : "";
-  if (!node || !node.$el) return "";
-  const props = {};
-  for (const key of Object.keys(node.props)) {
-    if (key === "children" || key === "key") continue;
-    props[key] = prop(node.props[key]);
-  }
-  const children = flat(node.children, []).map(tree).filter((child) => child !== "");
-  if (node.type === "Fragment") return { type: "Fragment", props: {}, children };
-  return { type: String(node.type), props, children };
-}
-function prop(value) {
-  if (typeof value === "function") { handles.push(value); return { $handle: handles.length - 1 }; }
-  if (Array.isArray(value)) return value.map(prop);
-  if (value && typeof value === "object") {
-    if (value.$el) return tree(value);
-    const out = {};
-    for (const key of Object.keys(value)) out[key] = prop(value[key]);
-    return out;
-  }
-  if (typeof value === "number" && !Number.isFinite(value)) return null;
-  return value === undefined ? null : value;
-}
-function draw() {
-  at = 0;
-  handles = [];
-  try {
-    post({ kind: "tree", tree: tree(program()) });
-  } catch (error) {
-    post({ kind: "error", message: String((error && error.message) || error) });
-  }
-}
-const effect = (kind) => (value) => post({ kind: "effect", effect: kind, value: String(value) });
+/** The worker: the shared runtime (`CARD_RUNTIME`), posting to the iframe, started and called by its messages. */
+const RUNTIME = `globalThis.__post = (message) => self.postMessage(message);
+${CARD_RUNTIME}
 self.onmessage = (event) => {
   const message = event.data;
-  if (message.kind === "start") {
-    try {
-      const names = message.names;
-      const make = new Function("h", "Fragment", "useState", "useMemo", "useCallback", "useRef", "useEffect",
-        "send", "copy", "open", ...names, message.code + "\nreturn Card$;");
-      program = make(h, Fragment, useState, useMemo, useCallback, useRef, useEffect,
-        effect("send"), effect("copy"), effect("open"), ...names);
-    } catch (error) {
-      post({ kind: "error", message: String((error && error.message) || error) });
-      return;
-    }
-    draw();
-  } else if (message.kind === "call") {
-    const fn = handles[message.handle];
-    try { if (fn) fn(...message.args); }
-    catch (error) { post({ kind: "error", message: String((error && error.message) || error) }); }
-    Promise.resolve().then(() => post({ kind: "idle" }));
-  }
+  if (message.kind === "start") __start(message.code, message.names);
+  else if (message.kind === "call") __call(message.handle, message.args);
 };
 `;
 
@@ -209,23 +103,15 @@ function sandbox(): Promise<Window> {
 
 let compiler: Promise<typeof import("sucrase")> | null = null;
 
-/** The card's body as a program the worker runs: `function Card$() { statements; return (markup); }`, compiled. */
+/** The card's body as the program the worker runs (`cardProgram`), compiled, and the names it can use. */
 export async function compileCard(source: string): Promise<{ code: string; names: string[] }> {
   compiler ??= import("sucrase");
   const { transform } = await compiler;
-  const { statements, markup } = splitUi(source);
-  if (markup.trim() === "") throw new Error("The card has no markup");
-  const text = `function Card$() {\n${statements}\nreturn (<>\n${markup}\n</>);\n}`;
-  const { code } = transform(text, {
-    transforms: ["jsx", "typescript"],
-    jsxRuntime: "classic",
-    jsxPragma: "h",
-    jsxFragmentPragma: "Fragment",
-    production: true,
+  const { code } = transform(cardProgram(source), {
+    ...CARD_COMPILE,
+    transforms: [...CARD_COMPILE.transforms],
   });
-  // Every component a card names is a name the program can use: the closed list's, and unknown ones (drawn as a chip).
-  const names = uiComponentsNamed(source).filter((name) => /^[A-Z][A-Za-z0-9]*$/.test(name));
-  return { code, names: [...new Set([...Object.keys(UI_COMPONENTS), ...names])] };
+  return { code, names: cardNames(source) };
 }
 
 /** A card's program, running: its replies go to `listen`; `call` sends a gesture; `stop` ends it. */
