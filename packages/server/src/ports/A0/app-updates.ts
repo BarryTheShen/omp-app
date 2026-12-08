@@ -96,9 +96,15 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
+/**
+ * How long an install waits for the package system's lock (held while the system or someone else installs): long enough
+ * for the system's own updates, which hold it a few minutes. A lock held past it is named in Settings (`busyDetail`).
+ */
+export const LOCK_WAIT_S = 600;
+
 /** The install unit's script: apt, then the service's restart; on a failure, the version it could not install. */
 const INSTALL_SCRIPT = [
-  'if sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades "$1" >"$2" 2>&1; then',
+  `if sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=${LOCK_WAIT_S} install -y -q --allow-downgrades "$1" >"$2" 2>&1; then`,
   `  systemctl --user daemon-reload; systemctl --user restart ${SERVICE}`,
   "else",
   `  printf '{"version":1,"to":"%s"}\\n' "$4" >"$3"`,
@@ -150,9 +156,33 @@ export class AppUpdater {
         at:
           (last.success && last.data.to === failed.data.to ? last.data.at : null) ??
           this.#now().toISOString(),
-        detail: `The package did not install${tail === "" ? "" : `: ${tail}`} (${log}).`,
+        detail:
+          (await this.#busyDetail(tail)) ??
+          `The package did not install${tail === "" ? "" : `: ${tail}`} (${log}).`,
       };
     }
+  }
+
+  /**
+   * Why an install found the package system busy, when that is why it failed: apt names the process holding the lock
+   * ("It is held by process N (apt)"). Says what that process is and since when, as one that ran on for hours has hung
+   * (a `sudo apt upgrade` whose terminal is gone, 2026-12-07) and blocks every install until it is ended. Null for any
+   * other failure.
+   */
+  async #busyDetail(tail: string): Promise<string | null> {
+    if (!tail.includes("lock")) return null;
+    const pid = /held by process (\d+)/.exec(tail)?.[1];
+    const waited = `The package system was busy: another install held its lock for the ${LOCK_WAIT_S / 60} minutes the update waited`;
+    if (pid === undefined) return `${waited}. Press Update again once it is done.`;
+    const seen = await this.#run("ps", ["-o", "lstart=,args=", "-p", pid]);
+    const line = seen.output.trim();
+    if (seen.code !== 0 || line === "") {
+      return `${waited} (process ${pid}). It has ended since: press Update again.`;
+    }
+    // `lstart` is 24 characters ("Sun Dec  6 17:39:00 2026"); the command follows.
+    const since = line.slice(0, 24).replace(/\s+/g, " ").trim();
+    const command = line.slice(24).trim();
+    return `${waited}: \`${command}\` (process ${pid}), running since ${since}. If it has hung, end it with \`sudo kill ${pid}\`, then press Update again.`;
   }
 
   /** The updates as Settings shows them; looks for the newest release first when asked or an hour after the last look. */
