@@ -104,7 +104,12 @@ import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore"
 import { startupReason } from "./startup-reason";
 import type { TaskDelivery } from "./tasks";
 import { UpdateHold, updateHoldFile } from "./update-hold";
-import { UsagePause, usagePauseExtrasFile, usagePauseFile } from "./usage-pause";
+import {
+  providerHoldSentence,
+  UsagePause,
+  usagePauseExtrasFile,
+  usagePauseFile,
+} from "./usage-pause";
 import { type ResumeOutcome, UsageResume, usageResumeFile } from "./usage-resume";
 
 interface ChatEntry {
@@ -128,6 +133,8 @@ interface ChatEntry {
   methods: readonly string[];
   /** The omp release the chat's host was built from (`hello.ompVersion`); undefined until its host has said hello. */
   ompVersion?: string;
+  /** The provider holds last sent to the chat's host (`set_provider_holds`, #108), as JSON; undefined: none yet. */
+  providerHolds?: string;
   /**
    * When the chat's host last said it paused (`pause_changed`, epoch ms), null once it resumed. Unlike the registry's,
    * it is kept through the process's exit, so the process that replaces it, after a crash too, is paused again.
@@ -593,13 +600,22 @@ export class ChatSessionPortRuntime {
           });
     const usagePause = this.#usagePause;
     const restored = usagePause?.restore() ?? Promise.resolve();
-    // The usage reads are judged once the kept marks and holds are back.
-    this.#stopUsageWatch =
+    // The usage reads are judged once the kept marks and holds are back. After each judgment, each running chat's
+    // host learns the providers its subagents may not use now (#108).
+    const stopUsageReads =
       usagePause === undefined || context.usageLimits === undefined
         ? () => undefined
         : context.usageLimits.subscribe((result) => {
             void restored.then(() => usagePause.onUsage(result));
           });
+    const stopProviderHolds =
+      usagePause?.onJudged(() => {
+        for (const entry of new Set(this.#entries.values())) void this.#sendProviderHolds(entry);
+      }) ?? (() => undefined);
+    this.#stopUsageWatch = () => {
+      stopUsageReads();
+      stopProviderHolds();
+    };
     context.processRegistry.setIdleHooks({
       // A chat the app continues after a usage limit keeps its omp until then, watched or not (#2781).
       isSettled: async (threadId) =>
@@ -1945,6 +1961,35 @@ export class ChatSessionPortRuntime {
           }),
         );
     this.#receive(entry, { kind: "process", status: "ready", startedAt: entry.startedAt });
+    // A new host knows no holds yet.
+    entry.providerHolds = undefined;
+    void this.#sendProviderHolds(entry);
+  }
+
+  /** Sends the chat's host the providers its usage pause holds now, when they changed since the last send (#108). */
+  async #sendProviderHolds(entry: ChatEntry): Promise<void> {
+    const usagePause = this.#usagePause;
+    if (
+      usagePause === undefined ||
+      !this.#isRunning(entry) ||
+      !entry.methods.includes("set_provider_holds")
+    )
+      return;
+    const threadId = entry.bootstrap.threadId;
+    const holds = usagePause.holdsFor(threadId).map((hold) => ({
+      providerId: hold.providerId,
+      reason: providerHoldSentence(hold, usagePause.timeZone),
+    }));
+    const sent = JSON.stringify(holds);
+    if (entry.providerHolds === sent) return;
+    entry.providerHolds = sent;
+    await entry.client.request("set_provider_holds", { holds }).catch((error: unknown) => {
+      entry.providerHolds = undefined;
+      this.#context.logger?.warn("chat_session.provider_holds_failed", {
+        threadId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   /**

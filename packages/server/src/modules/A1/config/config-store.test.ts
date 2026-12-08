@@ -483,6 +483,34 @@ describe("credential names and value types", () => {
       store.dispose();
     }
   });
+  test("Hide Secrets' word values (omp 19.4.2: auto, on, off) are plain, written and read as they are", async () => {
+    const root = await temporaryDirectory();
+    const store = createConfigStore({
+      agentDir: join(root, "agent"),
+      appDataDir: join(root, "app"),
+      defaultValues: { "secrets.enabled": "auto" },
+    });
+    try {
+      expect(await store.read({ key: "secrets.enabled", folder: null })).toMatchObject({
+        secret: false,
+        value: "auto",
+      });
+      const { revision } = await store.list({ folder: null });
+      await store.write({
+        key: "secrets.enabled",
+        layer: "global",
+        value: { secret: false, value: "on" },
+        folder: null,
+        expectedRevision: revision,
+      });
+      expect(await store.read({ key: "secrets.enabled", folder: null })).toMatchObject({
+        secret: false,
+        value: "on",
+      });
+    } finally {
+      store.dispose();
+    }
+  });
 });
 
 describe("ConfigStoreService defaults handed over after creation", () => {

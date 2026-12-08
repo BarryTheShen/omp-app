@@ -7,7 +7,9 @@ import {
   readPage,
   refuseApp,
   scrollPage,
+  type TranscriptReading,
   typeInto,
+  videoTranscript,
 } from "./page";
 
 /**
@@ -39,6 +41,9 @@ export const OFF_LIMITS = "omp app's own pages are off limits to this panel.";
 export const READ_DEFAULT_CHARS = 20_000;
 export const READ_MAX_CHARS = 100_000;
 const READ_LINKS = 100;
+/** How much of a video's transcript `video_transcript` reads when not told, and at most. */
+export const TRANSCRIPT_DEFAULT_CHARS = 30_000;
+export const TRANSCRIPT_MAX_CHARS = 200_000;
 /** The longest a `wait_for_text` waits. */
 export const WAIT_MAX_MS = 30_000;
 
@@ -149,6 +154,48 @@ function readingText(reading: PageReading): string {
   return parts.join("\n");
 }
 
+/** `m:ss` (or `h:mm:ss`) for a time in seconds. */
+function clockOf(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const [hours, minutes, rest] = [
+    Math.floor(whole / 3600),
+    Math.floor((whole % 3600) / 60),
+    whole % 60,
+  ];
+  const two = (value: number): string => String(value).padStart(2, "0");
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+}
+
+export function transcriptText(reading: TranscriptReading): string {
+  const where =
+    reading.duration === null
+      ? "no video on the page"
+      : `video ${clockOf(reading.duration)} long, the person at ${clockOf(reading.at ?? 0)}`;
+  const parts = [
+    `Title: ${reading.title || "(none)"}`,
+    `Address: ${reading.url}`,
+    `(${where})`,
+    "",
+  ];
+  if (reading.source === "")
+    parts.push(
+      "No transcript could be read here: the page shows none and the video has no caption track. The screenshot tool sees the video's picture.",
+    );
+  else if (reading.lines.length === 0)
+    parts.push(
+      `The transcript (${reading.source}, ${reading.total} lines) has none in that range.`,
+    );
+  else {
+    parts.push(
+      `Transcript (${reading.source}), ${reading.lines.length} of ${reading.total} lines:`,
+      ...reading.lines,
+    );
+    if (reading.truncated)
+      parts.push("", "(The range has more; ask for a later from_seconds, or more max_chars.)");
+  }
+  return parts.join("\n");
+}
+
 /** Waits until the tab has loaded, or for 30 seconds, whichever comes first. */
 async function loaded(api: TabsApi, tabId: number): Promise<browser.tabs.Tab> {
   for (let waited = 0; waited < 30_000; waited += 250) {
@@ -183,6 +230,41 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         const chars = Math.min(READ_MAX_CHARS, Math.max(1_000, Math.round(asked)));
         return readingText(
           await api.run(tabOf(scope, args), readPage, [blocked, chars, READ_LINKS]),
+        );
+      },
+    },
+    {
+      name: "video_transcript",
+      description:
+        "Reads the transcript of the video on the person's page, with times ([m:ss] words): YouTube's own, or the video's captions. A stretch of it with from_seconds and to_seconds; all of it without.",
+      parameters: objectOf({
+        from_seconds: {
+          type: "number",
+          minimum: 0,
+          description: "Where to start; the video's start if left out.",
+        },
+        to_seconds: {
+          type: "number",
+          minimum: 0,
+          description: "Where to stop; the video's end if left out.",
+        },
+        max_chars: {
+          type: "integer",
+          minimum: 1_000,
+          maximum: TRANSCRIPT_MAX_CHARS,
+          description: `How much of it to read; ${TRANSCRIPT_DEFAULT_CHARS} if left out.`,
+        },
+      }),
+      run: async (args) => {
+        const asked = numberArg(args, "max_chars") ?? TRANSCRIPT_DEFAULT_CHARS;
+        const chars = Math.min(TRANSCRIPT_MAX_CHARS, Math.max(1_000, Math.round(asked)));
+        return transcriptText(
+          await api.run(tabOf(scope, args), videoTranscript, [
+            blocked,
+            numberArg(args, "from_seconds"),
+            numberArg(args, "to_seconds"),
+            chars,
+          ]),
         );
       },
     },

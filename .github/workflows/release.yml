@@ -64,7 +64,8 @@ jobs:
           set -euo pipefail
           version="0.3.$(git rev-list --count HEAD)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')
+          # Pre-releases (the iPhone app's "latest" build) are not releases of the app.
+          last=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
           echo "last=$last" >>"$GITHUB_OUTPUT"
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "changed=false" >>"$GITHUB_OUTPUT"
@@ -214,7 +215,7 @@ jobs:
           # sent to Mozilla. packaging/zen-fingerprint.sh compares the two without their versions.
           last_signed() {
             local tag signed
-            for tag in $(gh release list --limit 30 --json tagName --jq '.[].tagName'); do
+            for tag in $(gh release list --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName'); do
               signed=$(gh release view "$tag" --json assets \
                 --jq '[.assets[].name | select(test("^omp-app-zen_[0-9.]+\\.xpi$"))] | first // empty')
               if [ -n "$signed" ]; then

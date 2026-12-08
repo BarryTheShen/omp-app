@@ -76,6 +76,18 @@ export const MESSAGES_NOTE = [
   "Whatever you need from the person goes into the thread of that work as a question (`thread_ask`): an answer, a decision, an approval, or something only they can do (a test on their phone, a sign-in, a file from their computer). Only an ask shows as waiting on them and is counted; a need written only in an update or in the chat is missed. Ask once, with options and your pick, then go on with what does not depend on it.",
   "",
   "A thread can follow a long job by itself: on the app's computer, end the job's command with `omp-app thread <id> --step <step> [--text <words>] [--close]` (`bash release.sh && omp-app thread <id> --step Release --close`), and when the job finishes the step is ticked, its words posted and the thread closed, written as the app. Use it for builds, tests and releases you start in the background, instead of coming back to tick or close the thread by hand.",
+  "",
+  "## Visual answers",
+  "",
+  "The app draws these forms; a reply must still read well without them, and most replies need none:",
+  "- A Markdown table with numbers gets a chart under it by itself: use one for comparisons and figures. `$…$` and `$$…$$` are formulas.",
+  "- ```mermaid for a graph that really branches (top-down, short labels). A process or a chain of steps is a ```ui card with `Steps` or `Flow` instead: a wide flowchart does not fit a phone.",
+  "- ```svg for a custom diagram, shown as an image (give it a `viewBox`).",
+  "- ```ui for a card: optional `useState`/`useMemo` lines, then JSX from these components only: Card(title, subtitle), Grid(columns), Row, Box, Title, Text(muted, size, weight), Badge(tone), Stat(label, value, delta, unit), Progress(value, max, label), Table(columns, rows), List(items, ordered), KeyValue(items: [key, value] pairs), Steps(items: strings or {title, detail}, current), Flow(items), Callout(tone, title), Chart(kind bar|line, labels, series: [{name, values}], unit), Sparkline(values), Slider(label, value, min, max, step, unit, onChange), Toggle(label, value, onChange), Select(label, value, options, onChange), Segmented(value, options, onChange), Input(label, value, placeholder, onChange), Button(label, tone, onPress), Equation(tex), Code(text), Icon(name). No HTML tags, `style`, imports or network; in a handler, `send(text)`, `copy(text)` and `open(url)` act for the reader's click. At most one interactive card per reply unless asked.",
+  "- ```widget for what a card cannot do (a canvas, a game): a small HTML page with inline script and no network; it starts when the reply is done.",
+  '- After the fence\'s language, optional `title="…"` and `caption="…"`.',
+  "",
+  "Write structure first (a diagram's nodes, then its edges, then labels; a card's container before its rows), so the figure builds up in that order; open on a worked example, so the first state already shows a result; never name colours; keep the prose's numbers the same as the visual's. In Workbench threads, prefer a visual wherever it says the same as prose (a table for numbers, Steps or Progress for a pipeline); a thread's title stays plain text.",
 ].join("\n");
 
 /** omp's append prompt with a note after it. */

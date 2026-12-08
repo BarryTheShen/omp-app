@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { openMadeFile } from "@/native/app";
+import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
 import { loadable } from "../../loadable";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
@@ -34,13 +35,7 @@ import { previewDocument } from "./htmlPreview";
 import { baseName } from "./names";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
-import {
-  downloadBytes,
-  type FilesClient,
-  readFileBytes,
-  readFileRange,
-  sizeText,
-} from "./transfer";
+import { type FilesClient, readFileBytes, readFileRange, sizeText } from "./transfer";
 import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
 
 /**
@@ -60,8 +55,6 @@ const PdfView = lazy(() => import("./PdfView"));
  */
 const unsavedStore = createStore("omp-app-files-unsaved", "unsaved");
 const UNSAVED_KEEP_MS = 2000;
-/** Files above this are not downloaded in the page: they would fill its memory. */
-const DOWNLOAD_BYTES = 200 * 1024 * 1024;
 
 interface Unsaved {
   readonly text: string;
@@ -378,19 +371,7 @@ export function FileViewer({
     }
   };
 
-  const download = async (): Promise<void> => {
-    if (shown.state !== "ready") return;
-    if (shown.stat.size > DOWNLOAD_BYTES) {
-      setStatus("Too large to download in the app (over 200 MB).");
-      return;
-    }
-    try {
-      const all = shown.complete ? shown.bytes : (await readFileBytes(files, folder, path)).bytes;
-      downloadBytes(all, name, shown.stat.mediaType);
-    } catch (error) {
-      setStatus(`Could not download it: ${errorText(error)}`);
-    }
-  };
+  const download = (): Promise<void> => downloads.start(files, folder, path);
 
   const ready = shown.state === "ready" ? shown : null;
   const kind = ready?.choice.kind;

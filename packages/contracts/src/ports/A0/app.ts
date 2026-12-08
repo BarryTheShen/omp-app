@@ -58,6 +58,27 @@ export const ClientTraceReport = z
   .strict();
 export type ClientTraceReport = z.infer<typeof ClientTraceReport>;
 
+/** The most of an app's own log one report carries (an app frame is 1 MiB). */
+export const MAX_CLIENT_LOG_CHARS = 256 * 1024;
+
+/**
+ * An app's own log, handed in when its person asks (the desktop app's "Send the app's log"): the server keeps it as a
+ * file beside its own log, so whoever reads the server's log reads it too.
+ */
+export const ClientLogReport = z
+  .object({
+    /** The app that sends it, as a file name's start: `omp-desktop`. */
+    client: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+    version: z.string().max(64),
+    text: z.string().max(MAX_CLIENT_LOG_CHARS),
+  })
+  .strict();
+export type ClientLogReport = z.infer<typeof ClientLogReport>;
+
+/** Where the server kept a log handed in: the file's name, in `client-logs/` beside the server's log. */
+export const ClientLogSaved = z.object({ fileName: z.string().min(1) }).strict();
+export type ClientLogSaved = z.infer<typeof ClientLogSaved>;
+
 /** The debug log as one text file the browser can save and a person can attach to a bug report. */
 export const DebugReport = z.object({ fileName: z.string().min(1), text: z.string() }).strict();
 export type DebugReport = z.infer<typeof DebugReport>;
@@ -246,6 +267,10 @@ export const AppPort = definePort({
     reportClientTrace: {
       args: ClientTraceReport,
       result: z.null(),
+    },
+    reportClientLog: {
+      args: ClientLogReport,
+      result: ClientLogSaved,
     },
     debugReport: {
       args: EmptyArgs,

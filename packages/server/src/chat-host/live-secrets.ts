@@ -19,7 +19,10 @@ import {
 } from "@oh-my-pi/pi-coding-agent/secrets/index";
 import { obfuscateMessages } from "@oh-my-pi/pi-coding-agent/secrets/message-transform";
 import type { SecretEntry } from "@oh-my-pi/pi-coding-agent/secrets/obfuscator";
-import { cfgSecretsEnabled } from "@oh-my-pi/pi-coding-agent/secrets/settings";
+import {
+  cfgSecretsEnabled,
+  isSecretsScannerEnabled,
+} from "@oh-my-pi/pi-coding-agent/secrets/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { logger } from "@oh-my-pi/pi-utils";
 
@@ -72,8 +75,9 @@ export interface LiveSecretsPlace {
  * This keeps a running chat in step with the file (Settings → Providers → Secrets, `omp-app secret add`, an edit by
  * hand): omp's own obfuscator is extended (`#extend`) so that it fills in the secrets saved since, when a call runs, and
  * the call is saved as the model wrote it, placeholders and all; a secret omp's obfuscator does not know is hidden in
- * what goes to the AI (`context`, which runs before omp's own hiding); the session's own obfuscator, which the chat's
- * events show values with, is the one built from the file as it is now. The messages omp's own hiding passes over
+ * what goes to the AI (`context`, which runs before omp's own hiding). Since omp 19.4.2 the session keeps its obfuscator
+ * itself (its `SessionSecrets`, rebuilt when Hide Secrets changes) and takes none from outside, so the one built from the
+ * file as it is now (`#current`) stays this class's, for filling in. The messages omp's own hiding passes over
  * (`ompHides`) are hidden here with every secret, and each request gets a last look before it leaves. A secret's value
  * goes only into commands (`COMMANDS`): any other tool call that carries a placeholder is refused before it runs, as is
  * a call that would get the value of a secret removed since (omp's obfuscator keeps filling those in).
@@ -171,8 +175,11 @@ export class LiveSecrets {
     return true;
   }
 
+  /** Hide Secrets reads the saved secrets: omp's `on` (`auto` hides only pasted and `@s:` secrets, `off` nothing). */
   #hiding(): boolean {
-    return this.#settings !== undefined && cfgSecretsEnabled.get(this.#settings);
+    return (
+      this.#settings !== undefined && isSecretsScannerEnabled(cfgSecretsEnabled.get(this.#settings))
+    );
   }
 
   async #reload(): Promise<void> {
@@ -180,13 +187,17 @@ export class LiveSecrets {
     const place = this.#place;
     if (session === undefined || place === undefined) return;
     this.#followOmp();
+    // Off or `auto`: omp's own obfuscator follows the setting (it hides pasted and `@s:` secrets on `auto`).
     if (!this.#hiding()) {
-      // omp turns its own obfuscator off; the one the session holds may be this class's.
-      session.obfuscator?.setObfuscating(false);
       this.#extra = undefined;
       return;
     }
-    const built = await buildSecretObfuscator(place.cwd, place.agentDir, place.keyDir);
+    const built = await buildSecretObfuscator({
+      cwd: place.cwd,
+      agentDir: place.agentDir,
+      keyDir: place.keyDir,
+      includeScanner: true,
+    });
     const omps = this.#omps;
     const entries = await loadSecrets(place.cwd, place.agentDir);
     await this.#remember(entries);
@@ -202,7 +213,6 @@ export class LiveSecrets {
     if (built === undefined) return;
     built.setObfuscating(true);
     this.#current = built;
-    session.setObfuscator(built);
   }
 
   async #context(event: ContextEvent): Promise<ContextEventResult | undefined> {
@@ -255,9 +265,10 @@ export class LiveSecrets {
 
   /**
    * Extends omp's own obfuscator in place. omp fills a tool call's arguments when the call runs through its public
-   * `hasSecrets` and `deobfuscate` (`deobfuscateToolArguments`), and has no way to take in a secret saved later; those
-   * two are given the secrets of the files as they are now (`#current`), so omp fills a later secret itself, at run
-   * time, and the call is saved as the model wrote it. Once per obfuscator; one omp builds later is extended too.
+   * `hasSecrets` and `deobfuscate` (`deobfuscateToolArguments`), keeps a prompt's placeholders that `describePlaceholder`
+   * knows, and has no way to take in a secret saved later; those three are given the secrets of the files as they are
+   * now (`#current`), so omp fills a later secret itself, at run time, and the call is saved as the model wrote it. Once
+   * per obfuscator; one omp builds later is extended too.
    */
   #extend(omps: SecretObfuscator): void {
     if (this.#extended.has(omps)) return;
@@ -275,6 +286,12 @@ export class LiveSecrets {
       return current === undefined || !filled.includes("$$") ? filled : current.deobfuscate(filled);
     };
     omps.hasSecrets = (): boolean => ownHas() || (later()?.hasSecrets() ?? false);
+    // Since omp 19.4.2 a prompt's text is read into chips: a placeholder becomes a secret chip, which goes on to the AI
+    // only when omp's obfuscator knows it (`richTextToLlmText`); else it is dropped. The secrets saved since are known
+    // through the files' obfuscator.
+    const ownDescribe = omps.describePlaceholder.bind(omps);
+    omps.describePlaceholder = (token: string) =>
+      ownDescribe(token) ?? later()?.describePlaceholder(token);
   }
 
   /** The last look at a request before it leaves, for what omp's own hiding passes over (the system prompt, its

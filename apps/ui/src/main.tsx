@@ -18,10 +18,12 @@ import { reviewSetupProposal } from "./setup/open";
 import { liteTheme, startLiteTheme, startTheme } from "./theme/theme";
 import {
   CodeCopyContext,
+  FigureContext,
   ReferenceContext,
   SetupProposalContext,
 } from "./vendor/collab-web/components/transcript/Markdown";
 import { followVisualViewport } from "./viewport";
+import { FIGURE_DRAWING } from "./visuals/drawing";
 
 // From here on the page's errors go to the app's debug log; those before the connection wait for it (`App`).
 installPageErrorReporting();
@@ -46,7 +48,10 @@ createRoot(root).render(
         <SetupProposalContext value={reviewSetupProposal}>
           {/* A reply's reference to a place (a SiYuan block) is shown by the panel's host app, else opened as a link. */}
           <ReferenceContext value={showReference}>
-            <App />
+            {/* A reply's figures (diagrams, cards, charts under tables) are drawn by the app's `visuals`. */}
+            <FigureContext value={FIGURE_DRAWING}>
+              <App />
+            </FigureContext>
           </ReferenceContext>
         </SetupProposalContext>
       </CodeCopyContext>

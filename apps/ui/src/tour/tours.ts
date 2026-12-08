@@ -4768,11 +4768,34 @@ const OMP_19_4_1_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.4.5 (2026-12-07). */
+const OMP_19_4_5_TOUR: Tour = {
+  id: "omp-19-4-5",
+  title: "omp 19.4.5",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.4.5",
+      text: "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-07-omp-19-4-5",
+    when: "2026-12-07T07:35:38Z",
+    summary:
+      "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_4_5_TOUR],
+  },
   {
     id: "2026-12-04-omp-19-4-1",
     when: "2026-12-04T11:14:50Z",

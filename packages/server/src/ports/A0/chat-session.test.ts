@@ -3404,6 +3404,64 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     await runtimeContext.processRegistry.closeAll();
   });
 
+  test("a marked chat's host hears which other providers its subagents may not use, and when they may again (#108)", async () => {
+    const created: FakeChatHost[] = [];
+    const clock = { now: 1_790_000_000_000 };
+    let read: (result: UsageLimitsResult) => void = () => undefined;
+    const runtimeContext: A0PortContext = {
+      ...context(created),
+      usageResumeClock: { now: () => clock.now, timer: firingTimer() },
+      usagePauseFile: join(scratch, crypto.randomUUID(), "usage-pause.json"),
+      usageLimits: {
+        subscribe: (listener) => {
+          read = listener;
+          return () => {
+            read = () => undefined;
+          };
+        },
+      },
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    // The chat runs on GPT; its subagents may run on Anthropic.
+    host.extraState = { model: { provider: "openai-codex", id: "gpt-6" } };
+    // A new host starts with no holds.
+    await until(() => paramsOf(host, "set_provider_holds").length > 0);
+    expect(paramsOf(host, "set_provider_holds")).toEqual([{ holds: [] }]);
+    await getHandler(handlers, "setUsagePause")(
+      { threadId: authorityThread, percent: 90 },
+      call("one"),
+    );
+
+    const reset = clock.now + 3_600_000;
+    read(fiveHour("anthropic", 91, reset));
+    await until(() => paramsOf(host, "set_provider_holds").length > 1);
+    expect(paramsOf(host, "set_provider_holds")[1]).toEqual({
+      holds: [
+        {
+          providerId: "anthropic",
+          reason: expect.stringMatching(
+            /^The usage pause holds anthropic for this chat \(its 5-hour window is at this chat's limit\) until \w{3}, \d\d:\d\d \S+\.$/,
+          ),
+        },
+      ],
+    });
+    // The chat itself, on GPT, is not paused; the same reading again sends nothing new.
+    read(fiveHour("anthropic", 92, reset));
+    await ticks();
+    expect(paramsOf(host, "pause")).toEqual([]);
+    expect(paramsOf(host, "set_provider_holds")).toHaveLength(2);
+
+    // Under the mark again: the host hears that every provider may be used.
+    read(fiveHour("anthropic", 50, reset));
+    await until(() => paramsOf(host, "set_provider_holds").length > 2);
+    expect(paramsOf(host, "set_provider_holds")[2]).toEqual({ holds: [] });
+    await runtimeContext.processRegistry.closeAll();
+  });
+
   test("a chat that is not open can't be marked, and says so", async () => {
     const created: FakeChatHost[] = [];
     const runtime = createA0Runtime({

@@ -27,6 +27,7 @@ mod chat_link;
 mod clipboard;
 mod commands;
 mod downloads;
+mod file_downloads;
 // WebKitGTK's own needs: its GStreamer plugin cache and its Super key. Other systems' webviews have neither problem.
 #[cfg(target_os = "linux")]
 mod gstreamer;
@@ -98,6 +99,10 @@ fn main() {
             access::access_add_chat,
             access::access_share_folder,
             update::update_desktop_app,
+            file_downloads::download_start,
+            file_downloads::download_status,
+            file_downloads::download_cancel,
+            file_downloads::download_show,
             access::access_here,
             access::access_set_up_here,
             relay::relay_carry,

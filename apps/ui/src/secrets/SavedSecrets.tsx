@@ -33,6 +33,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
   const [adding, setAdding] = useState(false);
   const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
   const [removing, setRemoving] = useState<SecretInfo | null>(null);
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -77,8 +78,8 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
       </p>
       {list !== null && !list.hidden && (
         <p className="mt-2 text-xs text-pretty text-warn-ink">
-          Hide Secrets (under Privacy, below) is off, so chats see secrets as they are. Adding a
-          secret turns it on.
+          Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they
+          are. Adding a secret turns it on.
         </p>
       )}
       {list === null ? (
@@ -158,6 +159,14 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
                 <Button
                   size="sm"
                   variant="ghost"
+                  className={TOUCH}
+                  onClick={() => setReplacing(secret.name)}
+                >
+                  Replace…
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   className={`text-bad-ink ${TOUCH}`}
                   onClick={() => setRemoving(secret)}
                 >
@@ -193,6 +202,19 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
         onSaved={(saved) => {
           setProblem(null);
           setDone(`${saved.name} saved. A chat's AI sees it as ${saved.placeholder}.`);
+        }}
+      />
+      <AddSecretDialog
+        client={client}
+        open={replacing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(null);
+        }}
+        replacing={replacing ?? undefined}
+        intro="Its new placeholder is listed here."
+        onSaved={(saved) => {
+          setProblem(null);
+          setDone(`${saved.name} replaced. A chat's AI sees it as ${saved.placeholder} now.`);
         }}
       />
       <AlertDialog

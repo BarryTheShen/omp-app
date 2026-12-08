@@ -123,20 +123,30 @@ export class SecretStoreService {
     };
   }
 
-  /** Saves a new secret, then turns Hide Secrets on: a saved secret does nothing while it is off. */
+  /**
+   * Saves a new secret, then turns Hide Secrets on: a saved secret does nothing while it is off. With `replace`, a
+   * secret of that name gets the new value in its place (its placeholder changes with the value, as a removed and
+   * added one's does).
+   */
   async add(args: SecretAddArgs): Promise<SecretInfo> {
     // A value from a command (`… | omp-app secret add NAME`) ends in a line break, and a pasted one often in a
     // space: kept, it would be hidden only where it appears with them.
     const value = args.value.trim();
     if (value.length < SECRET_MIN_LENGTH)
       throw refused(`omp hides secrets of ${SECRET_MIN_LENGTH} characters or more.`);
+    // A replaced secret keeps the name it was saved under, whatever the case it was asked by.
+    let name = args.name;
     await this.#locked(async () => {
       const entries = await this.#read();
-      for (const secret of entries.map(namedOf)) {
-        if (secret === undefined) continue;
+      const sameName = (entry: unknown) =>
+        namedOf(entry)?.name.toLowerCase() === args.name.toLowerCase();
+      const replaced = args.replace === true ? entries.findIndex(sameName) : -1;
+      name = (replaced === -1 ? undefined : namedOf(entries[replaced])?.name) ?? args.name;
+      for (const [index, secret] of entries.map(namedOf).entries()) {
+        if (secret === undefined || index === replaced) continue;
         if (secret.name.toLowerCase() === args.name.toLowerCase())
           throw refused(
-            `A secret named ${secret.name} is already saved: remove it first to replace it.`,
+            `A secret named ${secret.name} is already saved: replace its value (Replace in Settings → Providers → Secrets, or omp-app secret add ${secret.name} --replace), or pick another name.`,
           );
         if (sameToTheAi(secret.name, args.name))
           throw refused(
@@ -145,22 +155,24 @@ export class SecretStoreService {
         if (secret.content === value)
           throw refused(`This value is already saved, as ${secret.name}.`);
       }
-      await this.#write([
-        ...entries,
-        { type: "plain", content: value, mode: "obfuscate", friendlyName: args.name },
-      ]);
+      const entry = { type: "plain", content: value, mode: "obfuscate", friendlyName: name };
+      await this.#write(
+        replaced === -1
+          ? [...entries, entry]
+          : entries.map((old, index) => (index === replaced ? entry : old)),
+      );
       // Read as omp will read it, the file gives the value back exactly, or it is not kept.
-      const back = (await this.#read()).map(namedOf).find((secret) => secret?.name === args.name);
+      const back = (await this.#read()).map(namedOf).find((secret) => secret?.name === name);
       if (back?.content !== value) {
         await this.#write(entries);
         throw refused("This value could not be saved exactly as given, so it was not saved.");
       }
     });
     await this.#options.hideSecrets.turnOn();
-    const saved = (await this.list()).secrets.find((secret) => secret.name === args.name);
+    const saved = (await this.list()).secrets.find((secret) => secret.name === name);
     if (saved === undefined || saved.placeholder === null) {
       // omp would show this value to the AI as it is: it is taken out again rather than kept unhidden.
-      await this.remove({ name: args.name }).catch(() => undefined);
+      await this.remove({ name }).catch(() => undefined);
       throw refused("omp cannot hide this value, so it was not saved.");
     }
     return saved;

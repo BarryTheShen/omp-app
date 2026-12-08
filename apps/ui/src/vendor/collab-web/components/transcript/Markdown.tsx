@@ -1,8 +1,9 @@
 import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
-import { Marked } from "@oh-my-pi/pi-utils/marked";
+import { Marked, Renderer } from "@oh-my-pi/pi-utils/marked";
+import { chartSize, chartSvg, figureKey, splitFigures, tableChart, type VisualFence } from "@omp-app/visuals";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { MouseEvent, ReactNode } from "react";
-import { createContext, memo, use, useMemo, useRef } from "react";
+import { createContext, memo, use, useLayoutEffect, useMemo, useRef } from "react";
 import { isFileHref } from "./fileHref";
 import { escapeHtml } from "../../lib/format";
 import { highlightCode } from "../../tool-render/highlight";
@@ -37,6 +38,30 @@ export const ReferenceContext = createContext<((uri: string) => void) | null>(nu
  * in its Workbench. Without one, such a link is text.
  */
 export const ThreadLinkContext = createContext<((id: string) => void) | null>(null);
+
+/**
+ * omp-app: how the app draws a reply's figures (` ```mermaid `, ` ```svg `, ` ```ui `, ` ```widget `; its `visuals`
+ * folder), given at the page's root: the figure's component, and the build-up of the charts under tables drawn live.
+ * Without it (Markdown outside the app) a figure's fence shows as the code block it is.
+ */
+export interface FigureDrawing {
+	readonly Figure: (props: { fence: VisualFence; streaming: boolean }) => ReactNode;
+	/** Charts under tables in `root` (`[data-vc]`): those drawn live build up. `streaming`: the reply still streams. */
+	readonly chartsDrawn: (root: Element, streaming: boolean) => void;
+	/** A chart's room is held while its table streams (`tr-chart is-pending`). */
+	readonly chartPending: () => void;
+}
+
+export const FigureContext = createContext<FigureDrawing | null>(null);
+
+/** omp-app: the page's colours for charts (CSS variables, which work in the chart's `style`). */
+export const WEB_CHART_COLORS = {
+	series: ["var(--accent)", "var(--ok)", "var(--warn)", "var(--live)"],
+	text: "var(--t1)",
+	muted: "var(--t3)",
+	grid: "var(--l3)",
+	font: "var(--sans)",
+};
 
 /** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
@@ -201,6 +226,24 @@ function headingFor(root: Element, fragment: string): Element | null {
 	return headings[headingIndex(headings.map((each) => each.getAttribute("data-heading") ?? ""), fragment)] ?? null;
 }
 
+/** omp-app: tables that are the open end of a streaming text, their rows still coming (`renderStreamingMarkdown`). */
+const openTables = new WeakSet<object>();
+
+/** omp-app: the chart under a table with numbers, or its held room while the table streams; "" for any other table. */
+function tableChartHtml(token: Tokens.Table): string {
+	if (token.raw.length > 64_000) return "";
+	const chart = tableChart(
+		token.header.map((cell) => cell.text),
+		token.rows.map((row) => row.map((cell) => cell.text)),
+	);
+	if (chart === null) return "";
+	if (openTables.has(token)) {
+		const { width, height } = chartSize(chart);
+		return `<figure class="tr-chart is-pending" style="aspect-ratio:${width}/${height}" aria-busy="true"><span>Drawing…</span></figure>\n`;
+	}
+	return `<figure class="tr-chart" data-vc="${figureKey("svg", token.raw)}">${chartSvg(chart, WEB_CHART_COLORS)}</figure>\n`;
+}
+
 const md = new Marked({
 	gfm: true,
 	renderer: {
@@ -291,6 +334,20 @@ const md = new Marked({
 	breaks: true,
 });
 md.use(mathExtension);
+// omp-app: a table with numbers gets its chart under it (`tableChart`, drawn by `chartSvg`); while the table is the
+// streaming text's open end (rows still coming, `openTables`), the chart's room is held instead. A renderer extension, as
+// tables are not among the renderer's overridable methods.
+md.use({
+	extensions: [
+		{
+			name: "table",
+			renderer(token) {
+				const table = token as unknown as Tokens.Table;
+				return Renderer.prototype.table.call(this.parser.renderer, table) + tableChartHtml(table);
+			},
+		},
+	],
+});
 // After math: marked tries the newest extension first, and a Hide Secrets placeholder would read as an equation.
 md.use(secretPlaceholderExtension);
 md.use(threadIdExtension);
@@ -370,7 +427,34 @@ function sayForAMoment(button: HTMLButtonElement, said: string): void {
 	}, 1500);
 }
 
+/**
+ * A reply's Markdown. omp-app: cut at its figures (`splitFigures`): the Markdown runs are HTML as before, each figure is
+ * drawn by a component of its own (`Figure`), so its source never shows in the reading flow.
+ */
 export const Markdown = memo(function Markdown({ text }: { text: string }): ReactNode {
+	const drawing = use(FigureContext);
+	const segments = useMemo(() => (drawing === null ? null : splitFigures(text, false)), [text, drawing]);
+	if (segments === null || drawing === null) return <MarkdownBlock text={text} />;
+	const { Figure } = drawing;
+	const only = segments.length === 1 ? segments[0] : undefined;
+	if (only?.kind === "text") return <MarkdownBlock text={only.text} />;
+	return (
+		<div className="tr-mdx">
+			{segments.map((segment, index) =>
+				segment.kind === "text" ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
+					<MarkdownBlock key={index} text={segment.text} />
+				) : (
+					// biome-ignore lint/suspicious/noArrayIndexKey: as above
+					<Figure key={index} fence={segment.fence} streaming={false} />
+				),
+			)}
+		</div>
+	);
+});
+
+/** One run of Markdown as HTML; a chart under a table in it builds up when drawn live (`stageCharts`). */
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }): ReactNode {
 	const known = use(ThreadIdsContext);
 	const html = useMemo(() => withThreads(known, () => renderMarkdown(text)), [text, known]);
 	const openFile = use(FileLinkContext);
@@ -378,9 +462,14 @@ export const Markdown = memo(function Markdown({ text }: { text: string }): Reac
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
 	const openThread = use(ThreadLinkContext);
+	const drawing = use(FigureContext);
+	const root = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (drawing !== null && root.current !== null && html.includes("data-vc=")) drawing.chartsDrawn(root.current, false);
+	}, [html, drawing]);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**
@@ -461,6 +550,9 @@ export function renderStreamingMarkdown(
 	const rest = base.source.length === 0 ? src : src.slice(base.source.length);
 	try {
 		const tokens = md.lexer(rest);
+		// omp-app: a table at the very end may still be getting rows: its chart waits (`tableChartHtml`).
+		const lastToken = tokens[tokens.length - 1];
+		if (lastToken?.type === "table") openTables.add(lastToken);
 		// A reference definition resolves links anywhere, including the frozen
 		// prefix, which was lexed without it; with no prefix, `tokens` already
 		// lexed the whole text with its definitions.
@@ -486,6 +578,33 @@ export function renderStreamingMarkdown(
  * {@link Markdown} for the same text.
  */
 export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { text: string }): ReactNode {
+	const drawing = use(FigureContext);
+	const segments = useMemo(() => (drawing === null ? null : splitFigures(text, true)), [text, drawing]);
+	if (segments === null || drawing === null) return <StreamingBlock text={text} />;
+	const { Figure } = drawing;
+	const only = segments.length === 1 ? segments[0] : undefined;
+	if (only?.kind === "text") return <StreamingBlock text={only.text} />;
+	const last = segments.length - 1;
+	return (
+		<div className="tr-mdx">
+			{segments.map((segment, index) =>
+				segment.kind === "figure" ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
+					<Figure key={index} fence={segment.fence} streaming />
+				) : index === last ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: as above
+					<StreamingBlock key={index} text={segment.text} />
+				) : (
+					// biome-ignore lint/suspicious/noArrayIndexKey: as above
+					<MarkdownBlock key={index} text={segment.text} />
+				),
+			)}
+		</div>
+	);
+});
+
+/** The streaming run of Markdown (the last one): settled leading blocks rendered once and reused. */
+const StreamingBlock = memo(function StreamingBlock({ text }: { text: string }): ReactNode {
 	const known = use(ThreadIdsContext);
 	const prefixRef = useRef(NO_PREFIX);
 	const knownRef = useRef(known);
@@ -504,7 +623,14 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { tex
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
 	const openThread = use(ThreadLinkContext);
+	const drawing = use(FigureContext);
+	const root = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (drawing === null || root.current === null) return;
+		if (html.includes("tr-chart is-pending")) drawing.chartPending();
+		if (html.includes("data-vc=")) drawing.chartsDrawn(root.current, true);
+	}, [html, drawing]);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
 });

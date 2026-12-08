@@ -124,6 +124,20 @@ describe("Workbench's tools, as the server answers them", () => {
     expect(words(missing)).toBe("There is no thread nothread9; thread_read lists them.");
     const empty = await call(OWNER, "thread_open", { title: "", kind: "bug", text: "x" });
     expect(empty.isError).toBe(true);
+    // A title is one line of plain text: a figure, a table or a formula goes in the thread's text, where it is drawn.
+    const figured = await call(OWNER, "thread_open", {
+      title: "Plan ```mermaid",
+      kind: "task",
+      text: "x",
+    });
+    expect(figured.isError).toBe(true);
+    expect(words(figured)).toContain("a thread's title is one line of plain text");
+    const tabled = await call(OWNER, "thread_update", { id, title: "| a | b |\n|---|---|" });
+    expect(tabled.isError).toBe(true);
+    expect(words(tabled)).toContain("put tables, figures and formulas in its text");
+    expect(
+      (await call(OWNER, "thread_update", { id, title: "Costs: $5 a month" })).isError,
+    ).toBeUndefined();
     expect(store.list()).toHaveLength(1);
   });
 

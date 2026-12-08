@@ -1,3 +1,4 @@
+export { attachment, byteRange, DOWNLOAD_LINK_MS, WorkspaceDownloads } from "./downloads";
 export { listEntries, readChunk, statPath } from "./read";
 export {
   createWorkspaceFiles,

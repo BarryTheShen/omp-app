@@ -232,3 +232,25 @@ test("after the restart the server shows the update that brought it; an install 
     detail: expect.stringContaining("E: dpkg was interrupted"),
   });
 });
+
+test("an install the package system's lock held up says which process holds it and since when", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-updates-"));
+  const updates = join(dir, "updates");
+  await mkdir(updates, { recursive: true });
+  await writeFile(join(updates, "failed.json"), JSON.stringify({ version: 1, to: "0.3.1700" }));
+  await writeFile(
+    join(updates, "install-0.3.1700.log"),
+    // apt's own words with DPkg::Lock::Timeout (apt 3.2.1, 2026-12-08), the lock held by another process.
+    "Waiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4242 (apt)...\nWaiting for cache lock: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 4242 (apt)...\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?\n",
+  );
+  const held = computer({ ps: { code: 0, output: "Sun Dec  6 17:39:00 2026 apt upgrade\n" } });
+  const job = (await (await updater({ run: held.run })).updater.read()).job;
+  expect(held.ran).toContainEqual(["ps", "-o", "lstart=,args=", "-p", "4242"]);
+  expect(job?.detail).toBe(
+    "The package system was busy: another install held its lock for the 10 minutes the update waited: `apt upgrade` (process 4242), running since Sun Dec 6 17:39:00 2026. If it has hung, end it with `sudo kill 4242`, then press Update again.",
+  );
+  const gone = computer({ ps: { code: 1, output: "" } });
+  expect((await (await updater({ run: gone.run })).updater.read()).job?.detail).toBe(
+    "The package system was busy: another install held its lock for the 10 minutes the update waited (process 4242). It has ended since: press Update again.",
+  );
+});

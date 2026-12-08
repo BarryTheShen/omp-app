@@ -109,6 +109,44 @@ describe("Workbench threads", () => {
     ]);
   });
 
+  test("keep the step names given once when a later progress gives only its count, while they name every step", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const work = await store.open(
+      { title: "Native app", kind: "feature", text: "Port it", owner: CHAT },
+      AGENT,
+    );
+    const steps = ["box", "list", "keys"];
+    await store.post(
+      work.id,
+      { type: "update", text: "Plan", progress: { done: 0, total: 3, steps } },
+      AGENT,
+    );
+    await store.post(
+      work.id,
+      { type: "update", text: "Box done", progress: { done: 1, total: 3 } },
+      AGENT,
+    );
+    await store.post(work.id, { type: "progress", progress: { done: 2, total: 3 } }, AGENT);
+    expect(store.read(work.id)?.summary.progress).toEqual({ done: 2, total: 3, steps });
+    expect((await open(root)).read(work.id)?.summary.progress).toEqual({
+      done: 2,
+      total: 3,
+      steps,
+    });
+
+    // Another number of steps: the old names no longer fit, so the count stands alone until new names come.
+    await store.post(work.id, { type: "progress", progress: { done: 2, total: 4 } }, AGENT);
+    expect(store.read(work.id)?.summary.progress).toEqual({ done: 2, total: 4 });
+    const renamed = ["box", "list", "keys", "settings"];
+    await store.post(
+      work.id,
+      { type: "progress", progress: { done: 3, total: 4, steps: renamed } },
+      AGENT,
+    );
+    expect(store.read(work.id)?.summary.progress).toEqual({ done: 3, total: 4, steps: renamed });
+  });
+
   test("keep a thread's tags as its last tags entry set them, once each, and after a restart", async () => {
     const root = await folder();
     const store = await open(root);

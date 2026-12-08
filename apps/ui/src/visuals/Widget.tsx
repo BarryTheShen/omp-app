@@ -1,0 +1,77 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
+
+/**
+ * A ` ```widget ` fence: a small page of its own (a canvas, a game) for what cards cannot do. It runs in an iframe with
+ * `sandbox="allow-scripts"` only (an opaque origin: no cookies, storage or access to the app) and a policy that allows
+ * no network; its document is posted in once the iframe is ready, so it never sits in the app's page as text. It
+ * starts only once the reply has finished (`streaming` false), and tells its height, which the frame takes within
+ * 120–800 px.
+ */
+
+const POLICY =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:";
+
+/** The frame's first page: it takes the widget's document from the app, writes it, and reports its height. */
+const BOOT = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>
+addEventListener("message", function once(event) {
+  if (event.source !== parent || typeof event.data !== "object" || event.data.kind !== "widget") return;
+  removeEventListener("message", once);
+  document.open();
+  document.write(event.data.html);
+  document.close();
+  const tell = () => parent.postMessage({ kind: "widget-height", height: document.documentElement.scrollHeight }, "*");
+  new ResizeObserver(tell).observe(document.documentElement);
+  tell();
+});
+parent.postMessage({ kind: "widget-ready" }, "*");
+</script>`;
+
+export function Widget({
+  source,
+  reserved,
+  title,
+  streaming,
+}: {
+  source: string;
+  reserved: number;
+  title: string;
+  streaming: boolean;
+}): ReactNode {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(reserved);
+  useEffect(() => {
+    if (streaming) return;
+    const onMessage = (event: MessageEvent) => {
+      const own = frame.current?.contentWindow;
+      if (!own || event.source !== own || typeof event.data !== "object" || event.data === null)
+        return;
+      const data = event.data as { kind?: string; height?: number };
+      if (data.kind === "widget-ready") {
+        const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>html{color-scheme:light dark}body{margin:0;font:14px system-ui,sans-serif}</style>${source}`;
+        own.postMessage({ kind: "widget", html }, "*");
+      } else if (data.kind === "widget-height" && typeof data.height === "number") {
+        setHeight(Math.min(800, Math.max(120, Math.ceil(data.height))));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [source, streaming]);
+  if (streaming) {
+    return (
+      <div className="vf-placeholder" style={{ height: reserved }} aria-busy="true">
+        <span>Starts when the reply is done…</span>
+      </div>
+    );
+  }
+  return (
+    <iframe
+      ref={frame}
+      className="vf-widget"
+      title={title}
+      sandbox="allow-scripts"
+      srcDoc={BOOT}
+      referrerPolicy="no-referrer"
+      style={{ height }}
+    />
+  );
+}

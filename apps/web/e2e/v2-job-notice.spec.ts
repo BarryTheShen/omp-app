@@ -2,8 +2,8 @@ import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
  * The new UI's background job notices on real omp: a job that finished shows as omp's terminal shows it (one
- * "Background job completed" row with its type, id and how long it ran), not as the text omp hands the model; the
- * row folds out that text.
+ * "Background job completed" row with its type, id and how long it ran; since omp 19.4.2 the id is readable, named
+ * after the command, such as `sleep`), not as the text omp hands the model; the row folds out that text.
  */
 realTest.describe("new UI background job notices", () => {
   realTest.setTimeout(240_000);
@@ -19,7 +19,7 @@ realTest.describe("new UI background job notices", () => {
 
     const transcript = page.getByRole("region", { name: "Transcript" });
     const row = transcript.getByRole("button", {
-      name: /^Background job completed \[bash\] bg_\d+/,
+      name: /^Background job completed \[bash\] [a-z0-9][\w.-]*/,
     });
     await expect(row).toBeVisible({ timeout: 120_000 });
     await expect(row).toHaveAttribute("aria-expanded", "false");

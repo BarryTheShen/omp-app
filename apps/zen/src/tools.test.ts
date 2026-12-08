@@ -8,6 +8,7 @@ import {
   scriptFailureText,
   type TabScope,
   type TabsApi,
+  TRANSCRIPT_MAX_CHARS,
   tabOf,
   webAddress,
 } from "./tools";
@@ -128,6 +129,7 @@ describe("the tab a call acts on", () => {
     for (const [name, args] of [
       ["read_page", {}],
       ["read_page", { tab: 42 }],
+      ["video_transcript", {}],
       ["click", { tab: 42, text: "Next" }],
       ["screenshot", {}],
       ["open_tab", { url: "https://example.com/next" }],
@@ -188,6 +190,46 @@ describe("the tools", () => {
     expect(said).toContain("The page has more text");
     await read.run({ max_chars: 10_000_000 }, never);
     expect(calls[1]?.args[1]).toBe(READ_MAX_CHARS);
+  });
+
+  test("video_transcript reads the stretch asked for, says where it came from, and says so when there is none", async () => {
+    const reading = {
+      title: "A talk",
+      url: "https://example.com/talk",
+      duration: 3_725,
+      at: 65,
+      source: "YouTube's transcript",
+      lines: ["[1:02] We begin.", "[1:10] Then the middle."],
+      total: 120,
+      truncated: true,
+    };
+    const { api, calls } = standIn(() => reading);
+    const transcript = toolOf(pageTools(scopeOf(), api, APP), "video_transcript");
+    const said = await transcript.run({ from_seconds: 60, to_seconds: 90 }, never);
+    expect(calls[0]).toMatchObject({
+      tabId: BOUND,
+      name: "videoTranscript",
+      args: [[APP], 60, 90, 30_000],
+    });
+    expect(said).toContain("(video 1:02:05 long, the person at 1:05)");
+    expect(said).toContain(
+      "Transcript (YouTube's transcript), 2 of 120 lines:\n[1:02] We begin.\n[1:10] Then the middle.",
+    );
+    expect(said).toContain("The range has more");
+    await transcript.run({ max_chars: 10_000_000 }, never);
+    expect(calls[1]?.args).toEqual([[APP], null, null, TRANSCRIPT_MAX_CHARS]);
+
+    const none = standIn(() => ({ ...reading, source: "", lines: [], total: 0, truncated: false }));
+    expect(
+      await toolOf(pageTools(scopeOf(), none.api, APP), "video_transcript").run({}, never),
+    ).toContain("No transcript could be read here");
+    const outside = standIn(() => ({ ...reading, lines: [], truncated: false }));
+    expect(
+      await toolOf(pageTools(scopeOf(), outside.api, APP), "video_transcript").run(
+        { from_seconds: 9_000 },
+        never,
+      ),
+    ).toContain("has none in that range");
   });
 
   test("what the page refuses comes back as the call's error", async () => {

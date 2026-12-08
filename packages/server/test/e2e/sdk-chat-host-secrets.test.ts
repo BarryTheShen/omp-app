@@ -294,9 +294,11 @@ describe("a secret saved while a chat runs", () => {
           .flatMap((request) => request.messages)
           .map((message) => JSON.stringify(message))
           .filter((message) => message.includes("has completed"));
-        // The note went out, naming the job by its command and giving its output, with the placeholder for the value.
+        // The note went out, naming the job by its command and giving its output, with a reference for the value: since
+        // omp 19.4.2 a request names each secret it carries by number (`$$SEC1$$`), and omp reads it back as the
+        // placeholder.
         expect(notes.length).toBeGreaterThan(0);
-        for (const note of notes) expect(note).toContain(placeholder);
+        for (const note of notes) expect(note).toMatch(/\$\$SEC\d+\$\$/);
         expect(JSON.stringify(sent)).not.toContain(value);
       },
       60_000,
