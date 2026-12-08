@@ -1673,6 +1673,8 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: r.row.markdown !== ""
                 markdown: r.row.markdown
+                // Still streaming: a figure's fence not yet closed holds its room (`FigureBlock.qml`).
+                streaming: r.row.pending === true
                 knownIds: view.knownIds
                 folder: view.chatFolder
                 session: view.session

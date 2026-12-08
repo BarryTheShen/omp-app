@@ -5980,10 +5980,36 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "omp-19-4-5",
+    "title": "omp 19.4.5",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "message-box",
+        "title": "omp 19.4.5",
+        "text": "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "message-box"
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-07-omp-19-4-5",
+    "when": "2026-12-07T07:35:38Z",
+    "summary": "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+    "tours": [
+      "omp-19-4-5"
+    ]
+  },
   {
     "id": "2026-12-04-omp-19-4-1",
     "when": "2026-12-04T11:14:50Z",

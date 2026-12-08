@@ -26,6 +26,8 @@ pub mod instance;
 pub mod keystore;
 pub mod kept;
 pub mod local;
+pub mod cards;
+pub mod diagram;
 pub mod math;
 pub mod models;
 pub mod notices;

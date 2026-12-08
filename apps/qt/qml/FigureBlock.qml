@@ -1,0 +1,177 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// A reply's figure (`mdblocks.mjs` `figureBlock`, `chartBlock`), as the web's (`apps/ui/src/visuals`, `visuals.css`):
+// - while its fence is still being written, a placeholder holds the room it will take ("Drawing…"), and none of its
+//   source shows;
+// - a diagram or an SVG is an image the session drew (`diagram`, `svgImage`), as wide as it is up to the column, and
+//   fades in when it appears while the reply streams; the chart under a table the same;
+// - one that cannot be drawn says so in one line, its source a click away (`</>` shows it on any figure);
+// - a card (` ```ui `) runs its program in the session's sandbox (`CardView.qml`);
+// - a widget (` ```widget `) runs in a browser: this window has none, so it offers the web app.
+ColumnLayout {
+    id: figure
+    /** The block (`mdblocks.mjs`). */
+    property var block: ({})
+    /** The MarkdownText it belongs to: its session, colours and size. */
+    property var owner: null
+    property bool sourceShown: false
+    readonly property var drawn: block.drawn !== undefined ? block.drawn : null
+    readonly property string label: block.title ? block.title : block.caption ? block.caption
+        : ({ mermaid: "Diagram", svg: "Figure", ui: "Card", widget: "Interactive figure" })[block.figure] || "Chart"
+    spacing: 6
+
+    Item {
+        Layout.fillWidth: true
+        implicitHeight: frame.implicitHeight
+
+        // Held room while the fence streams, or while the session draws.
+        Rectangle {
+            id: placeholder
+            visible: figure.block.kind !== "chart" && figure.block.kind !== "card" && figure.block.kind !== "widget"
+                && figure.block.closed === false
+            width: parent.width
+            height: visible ? figure.block.height : 0
+            radius: Theme.boxRadius
+            color: Theme.card
+            border.color: Theme.l2
+            Label {
+                anchors.centerIn: parent
+                text: "Drawing…"
+                color: Theme.t3
+                font.pixelSize: Theme.small
+                SequentialAnimation on opacity {
+                    running: placeholder.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.45; duration: 800; easing.type: Easing.InOutQuad }
+                    NumberAnimation { to: 1; duration: 800; easing.type: Easing.InOutQuad }
+                }
+            }
+        }
+
+        ColumnLayout {
+            id: frame
+            visible: !placeholder.visible
+            width: parent.width
+            spacing: 0
+
+            Image {
+                id: image
+                visible: figure.drawn !== null
+                Layout.preferredWidth: figure.drawn !== null ? Math.min(figure.width, figure.drawn.width) : 0
+                Layout.preferredHeight: figure.drawn !== null
+                    ? Math.round(Layout.preferredWidth * figure.drawn.height / figure.drawn.width) : 0
+                source: figure.drawn !== null ? figure.drawn.url : ""
+                sourceSize: Qt.size(Layout.preferredWidth * 2, Layout.preferredHeight * 2)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                // Drawn while its reply streams, it fades in; drawn from history, it is there at once.
+                opacity: figure.owner !== null && figure.owner.streaming ? 0 : 1
+                Component.onCompleted: if (opacity === 0) appear.start()
+                NumberAnimation on opacity { id: appear; running: false; to: 1; duration: 450; easing.type: Easing.OutCubic }
+            }
+
+            CardView {
+                visible: figure.block.kind === "card"
+                active: figure.block.kind === "card" && figure.block.closed !== false
+                Layout.fillWidth: true
+                source: figure.block.kind === "card" ? figure.block.source : ""
+                session: figure.owner !== null ? figure.owner.session : null
+                reserved: figure.block.height || 200
+            }
+
+            // A widget runs in a browser; this window has none.
+            Rectangle {
+                visible: figure.block.kind === "widget"
+                Layout.fillWidth: true
+                implicitHeight: widgetRow.implicitHeight + 20
+                radius: Theme.boxRadius
+                color: Theme.card
+                border.color: Theme.l2
+                RowLayout {
+                    id: widgetRow
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 10
+                    Label {
+                        Layout.fillWidth: true
+                        text: figure.label + ": it runs in the web app and the phone app, not in this window."
+                        wrapMode: Text.Wrap
+                        color: Theme.t2
+                        font.pixelSize: Theme.small
+                    }
+                    AppButton {
+                        variant: "outline"
+                        size: "sm"
+                        visible: figure.owner !== null && figure.owner.session !== null && figure.owner.session.server !== ""
+                        text: "Open the web app"
+                        onClicked: Qt.openUrlExternally(figure.owner.session.server)
+                    }
+                }
+            }
+
+            // One that cannot be drawn: one line, its source a click away.
+            RowLayout {
+                visible: (figure.block.kind === "figure" || figure.block.kind === "chart") && figure.block.closed !== false
+                    && figure.drawn === null
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: "Couldn't draw this figure."
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
+                }
+                AppButton {
+                    variant: "ghost"
+                    size: "xs"
+                    text: figure.sourceShown ? "Hide source" : "Show source"
+                    onClicked: figure.sourceShown = !figure.sourceShown
+                }
+            }
+        }
+
+        // `</>`: the source of any figure drawn.
+        AbstractButton {
+            visible: figure.block.kind !== "chart" && figure.block.closed !== false
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 4
+            hoverEnabled: true
+            opacity: hovered || figure.sourceShown || sourceHover.hovered ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+            implicitWidth: sourceLabel.implicitWidth + 12
+            implicitHeight: sourceLabel.implicitHeight + 4
+            Accessible.name: "Show the source"
+            HoverHandler { id: sourceHover; target: figure }
+            background: Rectangle { radius: 6; color: Theme.raise; border.color: Theme.l2 }
+            contentItem: Label {
+                id: sourceLabel
+                text: "</>"
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.t3
+                font.family: Theme.mono
+                font.pixelSize: Theme.small - 1
+            }
+            onClicked: figure.sourceShown = !figure.sourceShown
+        }
+    }
+
+    CodeBlock {
+        visible: figure.sourceShown
+        Layout.fillWidth: true
+        code: figure.sourceShown ? figure.block.source : ""
+        language: figure.block.figure === "svg" || figure.block.figure === "widget" ? "xml"
+            : figure.block.figure === "ui" ? "tsx" : ""
+        session: figure.owner !== null ? figure.owner.session : null
+    }
+
+    Label {
+        visible: figure.block.caption !== undefined && figure.block.caption !== ""
+        Layout.fillWidth: true
+        text: figure.block.caption || ""
+        wrapMode: Text.Wrap
+        color: Theme.t3
+        font.pixelSize: Theme.small
+    }
+}

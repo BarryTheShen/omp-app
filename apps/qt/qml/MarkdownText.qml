@@ -26,6 +26,8 @@ ColumnLayout {
     /** The line height, as a multiple of the size (CSS's unitless `line-height`). */
     property real leading: 1.55
     property bool italic: false
+    /** The reply is still streaming: a figure's fence not yet closed holds its room, a table at its end has no chart yet. */
+    property bool streaming: false
     property int weight: Font.Normal
     signal openThread(string id)
     signal anchorAt(Item item, real y)
@@ -35,8 +37,29 @@ ColumnLayout {
     /** How inline text is drawn (`mdblocks.mjs` `codeChip`): the theme's link ink, code's chip and words, the faces. */
     readonly property var inlineStyle: ({
         link: String(Theme.accentInk), codeFill: String(Theme.card), codeInk: String(Theme.synString), mono: Theme.mono,
-        codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset
+        codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset,
+        diagram: md.session === null ? null : md.drawDiagram, svgImage: md.session === null ? null : md.drawSvg,
+        streaming: md.streaming,
+        chartColors: { series: [hex(Theme.accent), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
+                       muted: hex(Theme.t3), grid: hex(Theme.t4), font: Theme.sans }
     })
+    /** A colour as `#rrggbb`: Qt's SVG reads no `#aarrggbb` and no `rgba(…)`. */
+    function hex(color) {
+        const text = String(color)
+        return text.length === 9 ? "#" + text.slice(3) : text
+    }
+    /** A reply's Mermaid diagram drawn by the session in the theme's colours (`diagram`), or null. */
+    function drawDiagram(source) {
+        const said = md.session.diagram(source, JSON.stringify({
+            dark: Theme.dark, background: hex(Theme.card), surface: hex(Theme.raise), text: hex(Theme.t1),
+            muted: hex(Theme.t3), border: hex(Theme.t4), font: Theme.sans }))
+        return said === "" ? null : JSON.parse(said)
+    }
+    /** An SVG (a reply's own, a table's chart) as an image by the session (`svgImage`), or null. */
+    function drawSvg(svg) {
+        const said = md.session.svgImage(svg)
+        return said === "" ? null : JSON.parse(said)
+    }
     /** An equation typeset in the text's colour and size by the session (`equation`), or null. */
     function typeset(tex, display) {
         const said = md.session.equation(tex, display, String(md.color).slice(0, 7), md.fontSize)

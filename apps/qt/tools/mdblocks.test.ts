@@ -76,3 +76,65 @@ test("an equation is typeset where the style can, its source kept where it canno
   expect(blocks("so $bad$ here", null, typeset)[0].html).toContain("$bad$");
   expect(blocks("$$\nx\n$$\n", null, typeset)[0]).toMatchObject({ kind: "math", drawn: { url: "data:x:true" } });
 });
+
+describe("a reply's figures, as the web draws them", () => {
+  const drawn = { url: "data:image/svg+xml;base64,AA", width: 300, height: 120 };
+  const seen: string[] = [];
+  const style = {
+    diagram: (source: string) => {
+      seen.push(`diagram:${source}`);
+      return drawn;
+    },
+    svgImage: (svg: string) => {
+      seen.push(`svg:${svg.slice(0, 40)}`);
+      return drawn;
+    },
+    chartColors: { series: ["#111"], text: "#eee", muted: "#999", grid: "#333", font: "Inter" },
+  };
+
+  test("a diagram and an SVG are figures drawn by the session; a card and a widget are their own blocks", () => {
+    seen.length = 0;
+    const text = [
+      "Before",
+      "",
+      "```mermaid flowchart TD",
+      "A-->B",
+      "```",
+      "",
+      "```svg",
+      '<svg viewBox="0 0 300 120"/>',
+      "```",
+      "",
+      "```ui",
+      "<Card/>",
+      "```",
+      "",
+      "```widget",
+      "<canvas></canvas>",
+      "```",
+    ].join("\n");
+    const kinds = blocks(text, null, style).map((block: { kind: string }) => block.kind);
+    expect(kinds).toEqual(["p", "figure", "figure", "card", "widget"]);
+    expect(seen).toEqual(["diagram:flowchart TD\nA-->B", 'svg:<svg viewBox="0 0 300 120" width="300" h']);
+  });
+
+  test("a fence still being written holds its room, nothing of its source drawn", () => {
+    seen.length = 0;
+    const [, figure] = blocks("Look:\n\n```mermaid\ngraph TD\nA-->", null, { ...style, streaming: true });
+    expect(figure).toMatchObject({ kind: "figure", closed: false, drawn: null });
+    expect(figure.height).toBeGreaterThan(0);
+    expect(seen).toEqual([]);
+    expect(blocks("Look:\n\n```mer", null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual(["p"]);
+  });
+
+  test("a table with numbers gets its chart, except while it may still be getting rows", () => {
+    const table = "| Model | Speed |\n|---|---|\n| A | 12 ms |\n| B | 30 ms |";
+    expect(blocks(table, null, style).map((b: { kind: string }) => b.kind)).toEqual(["table", "chart"]);
+    expect(blocks(table, null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual(["table"]);
+    expect(blocks(`${table}\n\nAfter`, null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual([
+      "table",
+      "chart",
+      "p",
+    ]);
+  });
+});

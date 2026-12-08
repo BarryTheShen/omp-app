@@ -4,6 +4,7 @@
 // `MarkdownText.qml` draws one by one, each with the web's spacing (`transcript.css`, `.tr-md`), and each block's inline
 // text as Qt's rich text.
 import * as M from "./vendor/marked.mjs";
+import * as V from "./vendor/visuals.mjs";
 import { headingSlug } from "./links.mjs";
 
 /** A Hide Secrets placeholder (`secretPlaceholders.ts`): `$$NAME_CODE:L$$`, or the code alone. */
@@ -242,7 +243,50 @@ export function inlineHtml(tokens, style, inLink) {
 }
 
 /** The web's margins around each kind of block, in pixels (`transcript.css`), above and under. */
-const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4] };
+const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4],
+                  figure: [10, 10], card: [10, 10], widget: [10, 10], chart: [6, 12] };
+
+/** The figures of the text being read (`V.findVisualFences`), in order, and how many its code blocks have taken. */
+let figures = null;
+let figuresTaken = 0;
+/** The text's last top-level block: a table there may still be getting rows while the reply streams. */
+let lastToken = null;
+
+/**
+ * A reply's figure (`apps/ui/src/visuals`, the web's `Figure`): a diagram or an SVG drawn as an image by the session
+ * (`style.diagram`, `style.svgImage`), a card, or a widget; while its fence is still being written, its room is held
+ * (`height`) and nothing of its source shows.
+ */
+function figureBlock(kind, body, style) {
+    const fence = figures !== null ? figures[figuresTaken++] : undefined;
+    const closed = fence === undefined ? true : fence.closed;
+    const block = {
+        kind: kind === "ui" ? "card" : kind === "widget" ? "widget" : "figure",
+        figure: kind,
+        source: body,
+        closed: closed,
+        title: fence !== undefined && fence.title !== undefined ? fence.title : "",
+        caption: fence !== undefined && fence.caption !== undefined ? fence.caption : "",
+        height: V.estimateFigureHeight(kind, body, style.width || 600),
+        drawn: null,
+    };
+    if (closed && kind === "mermaid" && style.diagram) block.drawn = style.diagram(body);
+    if (closed && kind === "svg" && style.svgImage) block.drawn = style.svgImage(V.sizedSvg(body.trim()));
+    return block;
+}
+
+/** The chart under a table with numbers (`V.tableChart`), drawn as an image; null for any other table. */
+function chartBlock(token, style) {
+    if (!style.svgImage || !style.chartColors || (style.streaming && token === lastToken)) return null;
+    const chart = V.tableChart(
+        token.header.map(function (cell) { return cell.text; }),
+        token.rows.map(function (row) { return row.map(function (cell) { return cell.text; }); }),
+    );
+    if (chart === null) return null;
+    // Qt's SVG reads no custom properties: the build-up's delays (`--d`) are left out.
+    const drawn = style.svgImage(V.chartSvg(chart, style.chartColors).replace(/--d:-?\d+;/g, ""));
+    return drawn === null ? null : { kind: "chart", drawn: drawn };
+}
 
 /** The text of inline tokens, without marks (a heading's words for its anchor). */
 function plain(tokens) {
@@ -276,6 +320,10 @@ function blocksOf(tokens, style, inItem) {
         }
         case "code": {
             const language = /^\S*/.exec(token.lang || "")[0];
+            if (V.VISUAL_KINDS.indexOf(language) !== -1) {
+                out.push(figureBlock(language, token.text.replace(/\n$/, ""), style));
+                break;
+            }
             out.push({ kind: "code", code: token.text.replace(/\n$/, ""), language: language });
             break;
         }
@@ -300,6 +348,10 @@ function blocksOf(tokens, style, inItem) {
                 head: token.header.map(function (cell) { return inlineHtml(cell.tokens, style, false); }),
                 rows: token.rows.map(function (row) { return row.map(function (cell) { return inlineHtml(cell.tokens, style, false); }); }),
             });
+            {
+                const chart = chartBlock(token, style);
+                if (chart !== null) out.push(chart);
+            }
             break;
         case "hr":
             out.push({ kind: "hr" });
@@ -336,12 +388,32 @@ function blocksOf(tokens, style, inItem) {
 export function blocks(markdown, ids, style) {
     known = ids;
     try {
-        return blocksOf(parser.lexer(markdown), style, false);
+        // A reply's figures, their fences repaired first (a diagram type on the fence line, an indented or unclosed
+        // fence), as the web reads them; whether each was closed is the original text's.
+        const text = style.streaming ? holdBack(markdown) : markdown;
+        figures = V.findVisualFences(text);
+        figuresTaken = 0;
+        const source = figures.length > 0 ? V.repairVisualFences(text) : text;
+        const tokens = parser.lexer(source);
+        lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : null;
+        return blocksOf(tokens, style, false);
     } catch (error) {
         return [{ kind: "p", html: escapeHtml(markdown).replace(/\n/g, "<br/>"), gap: 0 }];
     } finally {
         known = null;
+        figures = null;
+        lastToken = null;
     }
+}
+
+/** A streaming text without a last line that starts a figure's fence (` ```mer `): it waits until its language is known. */
+function holdBack(markdown) {
+    const cut = markdown.lastIndexOf("\n") + 1;
+    const line = markdown.slice(cut).replace(/^\s+/, "");
+    if (!/^(```|~~~)/.test(line)) return markdown;
+    const word = line.replace(/^[`~]+/, "").trim().toLowerCase();
+    const starts = word === "" || V.VISUAL_KINDS.some(function (kind) { return kind.indexOf(word) === 0 || word.indexOf(kind) === 0; });
+    return starts ? markdown.slice(0, cut) : markdown;
 }
 
 /** An ordered list's marker for its `index`th item from `start`; a bullet for any other list. */

@@ -334,6 +334,12 @@ pub mod qobject {
         #[cxx_name = "shareLinkMade"]
         fn share_link_made(self: Pin<&mut Session>, id: QString, url: QString, ended: bool);
 
+        /// A card's program answered (`cardStart`): `replies` is a JSON array of its replies (a tree, an error, an effect
+        /// it asks for, idle).
+        #[qsignal]
+        #[cxx_name = "cardReplied"]
+        fn card_replied(self: Pin<&mut Session>, id: QString, replies: QString);
+
         /// A directory of `folder` listed (`A1.workspaceFiles.list`): `result` its listing as JSON, or empty with the
         /// failure's `code` and `message`; `path` empty for the folder itself, `matching` the name found by, if any.
         #[qsignal]
@@ -901,6 +907,36 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "equation"]
         fn equation(self: &Session, tex: &QString, display: bool, color: &QString, px: f64) -> QString;
+
+        /// A Mermaid diagram of a reply drawn in the theme's colours (`omp_core::diagram`): JSON `{url, width, height}`
+        /// (an SVG `data:` address, pixels), or "" when it does not parse. `colors` is JSON `{dark, background, surface,
+        /// text, muted, border, font}`.
+        #[qinvokable]
+        #[cxx_name = "diagram"]
+        fn diagram(self: &Session, source: &QString, colors: &QString) -> QString;
+
+        /// An SVG (a reply's own figure, the chart under a table) as an image: JSON `{url, width, height}`, or "" when
+        /// it has no size of its own.
+        #[qinvokable]
+        #[cxx_name = "svgImage"]
+        fn svg_image(self: &Session, svg: &QString) -> QString;
+
+        /// Starts a card's program in a sandbox of its own (`omp_core::cards`): `program` its body as one function
+        /// (`cardProgram`), `names` the JSON array of the names it may use (`cardNames`). Answers the card's id; its
+        /// replies come as `cardReplied`.
+        #[qinvokable]
+        #[cxx_name = "cardStart"]
+        fn card_start(self: Pin<&mut Session>, program: &QString, names: &QString) -> QString;
+
+        /// The reader's gesture on a card: its function `handle` called with `args` (a JSON array).
+        #[qinvokable]
+        #[cxx_name = "cardCall"]
+        fn card_call(self: &Session, id: &QString, handle: i32, args: &QString);
+
+        /// A card no longer on screen: its program ends.
+        #[qinvokable]
+        #[cxx_name = "cardStop"]
+        fn card_stop(self: &Session, id: &QString);
 
         /// Writes `text` into this computer's Downloads folder as `name`, or the first `name (n).ext` free there (a
         /// download the server made, such as the debug log). Answers JSON `{path}` (where it went) or `{error}`.
@@ -1490,6 +1526,9 @@ struct Shared {
     tabs: Mutex<omp_core::tabs::WorkspaceTabs>,
     /// Close-after hours, 0 for Never.
     close_after: AtomicU64,
+    /// The cards of replies on screen, each running its program (`omp_core::cards`), by the id `cardStart` gave.
+    cards: Mutex<HashMap<String, omp_core::cards::Card>>,
+    next_card: AtomicU64,
 }
 
 /// Workbench as the window shows it: the list, and the thread shown with its id.
@@ -4278,6 +4317,58 @@ impl qobject::Session {
         };
         let view = json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height, "baseline": drawn.baseline });
         QString::from(view.to_string().as_str())
+    }
+
+    pub fn diagram(&self, source: &QString, colors: &QString) -> QString {
+        let colors: Value = serde_json::from_str(&colors.to_string()).unwrap_or(Value::Null);
+        let text = |name: &str, fallback: &str| colors[name].as_str().unwrap_or(fallback).to_owned();
+        let colors = omp_core::diagram::DiagramColors {
+            dark: colors["dark"].as_bool().unwrap_or(true),
+            background: text("background", "#161619"),
+            surface: text("surface", "#1d1d21"),
+            text: text("text", "#ededed"),
+            muted: text("muted", "#8a8a92"),
+            border: text("border", "#55555c"),
+            font: text("font", "sans-serif"),
+        };
+        let Some(drawn) = omp_core::diagram::diagram(&source.to_string(), &colors) else {
+            return QString::default();
+        };
+        QString::from(json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height }).to_string().as_str())
+    }
+
+    pub fn card_start(self: Pin<&mut Self>, program: &QString, names: &QString) -> QString {
+        let shared = Arc::clone(&self.rust().shared);
+        let id = format!("card{}", shared.next_card.fetch_add(1, Ordering::SeqCst));
+        let qt = self.qt_thread();
+        let replied = id.clone();
+        let card = omp_core::cards::run(program.to_string(), names.to_string(), move |replies| {
+            let id = replied.clone();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.card_replied(QString::from(id.as_str()), QString::from(replies.as_str()));
+            });
+        });
+        shared.cards.lock().unwrap().insert(id.clone(), card);
+        QString::from(id.as_str())
+    }
+
+    pub fn card_call(&self, id: &QString, handle: i32, args: &QString) {
+        if let (Some(card), Ok(handle)) = (self.rust().shared.cards.lock().unwrap().get(&id.to_string()), u32::try_from(handle)) {
+            card.call(handle, args.to_string());
+        }
+    }
+
+    pub fn card_stop(&self, id: &QString) {
+        self.rust().shared.cards.lock().unwrap().remove(&id.to_string());
+    }
+
+    pub fn svg_image(&self, svg: &QString) -> QString {
+        let svg = svg.to_string();
+        let Some((width, height)) = omp_core::diagram::svg_size(&svg) else {
+            return QString::default();
+        };
+        let url = omp_core::diagram::svg_url(&svg);
+        QString::from(json!({ "url": url, "width": width, "height": height }).to_string().as_str())
     }
 
     pub fn home_folder(&self) -> QString {

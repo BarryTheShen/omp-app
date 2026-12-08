@@ -66,6 +66,13 @@ The version given is the package's; the app compares it with a newer release's t
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
   theme's accent. The viewer is read-only: editing a file is the Files panel's.
+- **Figures in replies** (as the web's, `packages/visuals`): a ` ```mermaid ` diagram is drawn by the core
+  (`mermaid-rs-renderer`, `core/src/diagram.rs`) in the theme's colours; ` ```svg ` and a reply's numbers table (as a
+  chart) are pictures; a ` ```ui ` card runs its program in QuickJS on a thread of its own (`core/src/cards.rs`: no
+  network, a memory limit, stopped when it does not answer in 2 s) and is drawn with the window's own controls
+  (`CardView.qml`, `CardNode.qml`); a ` ```widget ` needs a browser, so it offers the web app. Each figure's `</>`
+  shows its source. `tools/visuals-qt.ts` makes `qml/vendor/visuals.mjs` and the card engine's scripts from the
+  shared core; run it again after `packages/visuals` changes.
 - **What omp is doing:** a line above the box names omp's step (compacting, retrying, the tool's intent or "Running
   <tool>", thinking, writing) and the time on it, with **Pause**, which holds every agent at its next step (as does a
   typed `/pause`). Paused, the line says how long and how many messages wait, with **Resume**; Esc, Enter or Space in

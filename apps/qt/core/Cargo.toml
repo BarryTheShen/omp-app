@@ -29,6 +29,12 @@ ratex-parser = { version = "0.1.16", default-features = false }
 ratex-layout = { version = "0.1.16", default-features = false }
 ratex-types = "0.1.16"
 ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+# Diagrams in replies (`diagram.rs`): Mermaid drawn to SVG in Rust, with no browser, as the web draws it with
+# Mermaid's own code; shown as an image as equations are.
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
+# Cards in replies (`cards.rs`): a card's program runs in QuickJS on a thread of its own, with no network, a memory
+# limit and an interrupt that ends one that stops answering.
+rquickjs = { version = "0.15.0", default-features = false }
 zbus = { version = "4", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]

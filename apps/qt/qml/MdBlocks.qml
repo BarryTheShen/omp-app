@@ -23,7 +23,8 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.topMargin: modelData.gap
             sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, quote: quote, table: table,
-                                hr: rule, math: equation })[modelData.kind] || paragraph
+                                hr: rule, math: equation, figure: figure, chart: figure, card: figure,
+                                widget: figure })[modelData.kind] || paragraph
         }
     }
 
@@ -127,6 +128,15 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+
+    // A figure of the reply (` ```mermaid `, ` ```svg `, a chart, a card, a widget): `FigureBlock.qml`.
+    Component {
+        id: figure
+        FigureBlock {
+            block: parent ? parent.modelData : ({})
+            owner: list.owner
         }
     }
 
