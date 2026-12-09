@@ -150,11 +150,11 @@ jobs:
             apps/native/glance-renders/*.png
           if-no-files-found: error
 
-      # Each build of the app's own branches replaces the files of one fixed pre-release, "iPhone app (latest)": a plain
+      # Each build of main replaces the files of one fixed pre-release, "iPhone app (latest)": a plain
       # download link to install from the phone (Safari, then Share → SideStore). A pre-release is never the newest
       # release the server and the desktop app update to.
       - name: Put the .ipa on the "iPhone app (latest)" pre-release
-        if: github.ref == 'refs/heads/rn-trial' || github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         working-directory: apps/native/ios
         env:
           GH_TOKEN: ${{ github.token }}
