@@ -131,14 +131,14 @@ async function failure(work: Promise<unknown>): Promise<AppFailure> {
 }
 
 describe("Workbench's list", () => {
-  test("lists asked for together share one reading, and a chat's name serves a minute before it is read again", async () => {
+  test("lists asked for together share one reading; after a minute a list serves the name it has and reads it again behind", async () => {
     let reads = 0;
     const clock = { now: 1_000 };
     const { call, store } = await setup({
       titleOf: async () => {
         reads += 1;
         await Bun.sleep(20);
-        return "omp-app";
+        return reads === 1 ? "omp-app" : "omp-app renamed";
       },
       now: () => clock.now,
     });
@@ -151,7 +151,15 @@ describe("Workbench's list", () => {
     await call("list", {});
     expect(reads).toBe(1);
     clock.now += 61_000;
-    await call("list", {});
+    // The list does not wait on the session file: it answers with the name it has, and the read starts behind it.
+    const started = performance.now();
+    const stale = await call<{ chats: { title: string | null }[] }>("list", {});
+    expect(performance.now() - started).toBeLessThan(15);
+    expect(stale.chats[0]?.title).toBe("omp-app");
+    expect(reads).toBe(2);
+    await Bun.sleep(40);
+    const fresh = await call<{ chats: { title: string | null }[] }>("list", {});
+    expect(fresh.chats[0]?.title).toBe("omp-app renamed");
     expect(reads).toBe(2);
   });
 });

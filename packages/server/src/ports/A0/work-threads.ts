@@ -52,7 +52,7 @@ const PERSON: WorkThreadAuthor = { kind: "person" };
 /** What the app itself writes (whose chat took a thread). */
 const APP: WorkThreadAuthor = { kind: "app" };
 
-/** How long a chat's name, read for the list, serves before it is read again. */
+/** How long a chat's name, read for the list, serves before it is read again (in the background, the old one serving). */
 export const CHAT_TITLE_KEPT_MS = 60_000;
 
 /** A change a thread cannot take reaches the page as its own words, not as a server fault. */
@@ -264,24 +264,43 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
 
   // A chat's name and folder are read from its session file, which for a long chat is large and keeps changing: what was
-  // read in the last minute serves every list asked for meanwhile, and lists asked for while one is being made share it
-  // (pages read the list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30).
+  // read serves every list at once, and one older than a minute is read again in the background, the list not waiting
+  // on it; only a chat never read yet is waited for. Lists asked for while one is being made share it (pages read the
+  // list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30; a list waiting
+  // on the minute's re-reads was still 0.5 s, up to 1.6 s, 73 times on 2026-12-09).
   const chatsRead = new Map<
     ThreadId,
     { readonly title: string | null; readonly folder: FolderPath | null; readonly at: number }
   >();
+  const chatsReading = new Map<
+    ThreadId,
+    Promise<{ readonly title: string | null; readonly folder: FolderPath | null }>
+  >();
+  const readChat = (
+    threadId: ThreadId,
+  ): Promise<{ readonly title: string | null; readonly folder: FolderPath | null }> => {
+    const reading = chatsReading.get(threadId);
+    if (reading !== undefined) return reading;
+    const read = Promise.all([
+      context.titleOf?.(threadId).catch(() => null) ?? null,
+      context.folderOf?.(threadId).catch(() => null) ?? null,
+    ])
+      .then(([title, folder]) => {
+        const fresh = { title: title?.slice(0, 200) ?? null, folder, at: now() };
+        chatsRead.set(threadId, fresh);
+        return fresh;
+      })
+      .finally(() => chatsReading.delete(threadId));
+    chatsReading.set(threadId, read);
+    return read;
+  };
   const chatRead = async (
     threadId: ThreadId,
   ): Promise<{ readonly title: string | null; readonly folder: FolderPath | null }> => {
     const known = chatsRead.get(threadId);
-    if (known !== undefined && now() - known.at < CHAT_TITLE_KEPT_MS) return known;
-    const [title, folder] = await Promise.all([
-      context.titleOf?.(threadId).catch(() => null) ?? null,
-      context.folderOf?.(threadId).catch(() => null) ?? null,
-    ]);
-    const read = { title: title?.slice(0, 200) ?? null, folder, at: now() };
-    chatsRead.set(threadId, read);
-    return read;
+    if (known === undefined) return readChat(threadId);
+    if (now() - known.at >= CHAT_TITLE_KEPT_MS) void readChat(threadId);
+    return known;
   };
   let listing: Promise<WorkThreadList> | null = null;
   const makeList = async (): Promise<WorkThreadList> => {
