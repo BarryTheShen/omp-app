@@ -12,6 +12,7 @@ import {
 } from "expo-audio";
 import { Linking } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { loudness } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
 import { RATE, encodeWav, Resampler } from "../../ui/src/voice/wav";
 import { fromBase64, toBase64 } from "./utf8";
@@ -125,13 +126,14 @@ export class NativeVoice {
   readonly take = (buffer: AudioStreamBuffer): void => {
     if (this.#snapshot.phase !== "recording") return;
     this.#resampler ??= new Resampler(buffer.sampleRate);
-    this.#takeSamples(this.#resampler.push(new Float32Array(buffer.data)));
+    const raw = new Float32Array(buffer.data);
+    // The level on the web's scale (dB, as the ear hears it): divided straight by a loud level, speech at -30 dB drew
+    // a sixth of the height and the line barely moved however loud it was (the owner's phone, 2026-12-09).
+    if (raw.length > 0) this.#set({ level: loudness(raw) });
+    this.#takeSamples(this.#resampler.push(raw));
   };
   #takeSamples(samples: Int16Array): void {
     if (samples.length === 0) return;
-    let sum = 0;
-    for (const value of samples) sum += value * value;
-    this.#set({ level: Math.min(1, Math.sqrt(sum / samples.length) / 6000) });
     for (const piece of this.#cutter.push(samples)) this.#sendPiece(piece);
   }
   #sendPiece(samples: Int16Array): void {

@@ -117,6 +117,20 @@ test("Send now sends recognized text as a message", async () => {
   expect(onText).toEqual([["piece 0", true]]);
 });
 
+test("speech at an ordinary loudness fills most of the level line, silence none of it", async () => {
+  const { voice, start } = setup();
+  await start();
+  // A tone at -30 dB RMS: talking into the phone. Divided straight by a loud level it drew a sixth of the height.
+  const amplitude = 10 ** (-30 / 20) * Math.SQRT2;
+  const tone = Float32Array.from({ length: 1600 }, (_, i) =>
+    amplitude * Math.sin((2 * Math.PI * 220 * i) / 16_000),
+  );
+  voice.take({ sampleRate: 16_000, data: tone } as never);
+  expect(voice.levelNow()).toBeGreaterThan(0.55);
+  voice.take({ sampleRate: 16_000, data: new Float32Array(1600) } as never);
+  expect(voice.levelNow()).toBe(0);
+});
+
 beforeEach(() => files.clear());
 
 describe("NativeVoice lifecycle", () => {
