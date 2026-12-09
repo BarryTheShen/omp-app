@@ -61,7 +61,10 @@ export function ThreadScreen({
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
-  const { summary, entries, reread, problem } = useThread(client, id);
+  const { summary: readSummary, entries, reread, problem } = useThread(client, id);
+  const { list } = useWorkThreadList(client);
+  // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
+  const summary = readSummary ?? list?.threads.find((thread) => thread.id === id) ?? null;
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
   // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
@@ -74,7 +77,6 @@ export function ThreadScreen({
         headerTitle: () => <ThreadTitleButton title={title} onPress={() => setDetails(true)} />,
       });
   }, [navigation, title]);
-  const { list } = useWorkThreadList(client);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
   const knownThreads = useMemo(
     () => new Set((list?.threads ?? []).map((thread) => thread.id)),
@@ -143,7 +145,7 @@ export function ThreadScreen({
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={
-                summary === null && problem !== null ? (
+                readSummary === null && problem !== null ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void reread().catch(() => undefined)}

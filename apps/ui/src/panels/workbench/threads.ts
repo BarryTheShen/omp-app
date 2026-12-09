@@ -346,7 +346,13 @@ function keptReads(client: AppClient): Map<WorkThreadId, ThreadRead> {
   return kept;
 }
 
-function keep(client: AppClient, id: WorkThreadId, read: ThreadRead | null): void {
+/** The thread as this page last read it on this connection, or null: shown at once on opening, then read afresh. */
+export function keptThreadRead(client: AppClient, id: WorkThreadId): ThreadRead | null {
+  return keptReads(client).get(id) ?? null;
+}
+
+/** Keeps a thread's read for its next opening (the iPhone app's thread screen shares this). */
+export function keepThreadRead(client: AppClient, id: WorkThreadId, read: ThreadRead | null): void {
   const kept = keptReads(client);
   kept.delete(id);
   if (read === null) return;
@@ -407,15 +413,15 @@ export function traceWorkbench(
  * showed at once).
  */
 export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead | null {
-  const [read, setRead] = useState<ThreadRead | null>(() => keptReads(client).get(id) ?? null);
+  const [read, setRead] = useState<ThreadRead | null>(() => keptThreadRead(client, id));
   useEffect(() => {
     let active = true;
-    let shown = keptReads(client).get(id) ?? null;
+    let shown = keptThreadRead(client, id);
     setRead(shown);
     const show = (next: ThreadRead | null): void => {
       if (!active) return;
       shown = next;
-      keep(client, id, next);
+      keepThreadRead(client, id, next);
       setRead(next);
     };
     const trace = traceWorkbench(client, "workbench-thread");

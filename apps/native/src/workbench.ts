@@ -1,11 +1,21 @@
 /**
  * One Workbench thread's timeline (`A0.threads`), kept current: read again when its entries grew. The list is the web
- * app's shared one (`useWorkThreadList`); the web app's thread hook times its reads with browser-only figures.
+ * app's shared one (`useWorkThreadList`), and so are the reads kept per connection (`keptThreadRead`): a thread opened
+ * again shows at once, then is read afresh. Before, every opening waited on the server's read with an empty screen
+ * (2026-12-09: "Loading threads still waits too long on phone"). Each opening's first read is timed into the server's
+ * log (`workbench-thread`, `native`: `read_ms` until the server answered, `total_ms` until drawn, `cached` when it
+ * showed at once), as the web app's are; its own figures are browser-only.
  */
 import type { AppClient } from "@omp-app/client";
-import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
-import { useCallback, useEffect, useState } from "react";
+import {
+  AppPort,
+  type WorkThreadEntry,
+  type WorkThreadSummary,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { follow } from "../../ui/src/follow";
+import { keepThreadRead, keptThreadRead } from "../../ui/src/panels/workbench/threads";
 
 export function useThread(
   client: AppClient,
@@ -17,9 +27,15 @@ export function useThread(
   /** Why the thread could not be read, until a read works. */
   readonly problem: string | null;
 } {
-  const [summary, setSummary] = useState<WorkThreadSummary | null>(null);
-  const [entries, setEntries] = useState<readonly WorkThreadEntry[]>([]);
+  const [summary, setSummary] = useState<WorkThreadSummary | null>(
+    () => keptThreadRead(client, id)?.summary ?? null,
+  );
+  const [entries, setEntries] = useState<readonly WorkThreadEntry[]>(
+    () => keptThreadRead(client, id)?.entries ?? [],
+  );
   const [problem, setProblem] = useState<string | null>(null);
+  /** The opening's first read, until it is timed: when it started, and whether the thread showed at once. */
+  const timing = useRef<{ readonly started: number; readonly cached: number } | null>(null);
   const reread = useCallback(async () => {
     const read = await client
       .port(WorkThreadsPort)
@@ -28,9 +44,30 @@ export function useThread(
         setProblem(error instanceof Error ? error.message : String(error));
         throw error;
       });
+    keepThreadRead(client, id, read);
     setProblem(null);
     setSummary(read.summary);
     setEntries(read.entries);
+    const timed = timing.current;
+    if (timed !== null) {
+      timing.current = null;
+      const readMs = Math.round(performance.now() - timed.started);
+      requestAnimationFrame(() =>
+        client
+          .port(AppPort)
+          .reportClientTrace({
+            marks: {
+              read_ms: readMs,
+              total_ms: Math.round(performance.now() - timed.started),
+              cached: timed.cached,
+              entries: read.entries.length,
+            },
+            gaps: [],
+            supported: ["workbench-thread", "native"],
+          })
+          .catch(() => undefined),
+      );
+    }
     const newest = read.entries[read.entries.length - 1];
     // Read up to its newest entry: no longer new to the person, on any device.
     if (newest !== undefined)
@@ -40,7 +77,11 @@ export function useThread(
         .catch(() => undefined);
   }, [client, id]);
   useEffect(() => {
-    let count = 0;
+    const kept = keptThreadRead(client, id);
+    setSummary(kept?.summary ?? null);
+    setEntries(kept?.entries ?? []);
+    let count = kept?.entries.length ?? 0;
+    timing.current = { started: performance.now(), cached: kept === null ? 0 : 1 };
     void reread().catch(() => undefined);
     const stops = [
       client.onOutage(() => void reread().catch(() => undefined)),
@@ -56,6 +97,7 @@ export function useThread(
       }),
     ];
     return () => {
+      timing.current = null;
       for (const stop of stops) stop();
     };
   }, [client, id, reread]);
