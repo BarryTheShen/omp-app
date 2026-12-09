@@ -43,6 +43,7 @@ import {
 import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
+import { useBarJumps } from "./barJumps";
 import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
@@ -267,6 +268,13 @@ export function ChatScreen({
   const following = useRef(true);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
+  // What the scroll bar's jumps are logged with (`barJumps.ts`).
+  const barState = useRef({ loading: false, rows: 0 });
+  barState.current = { loading: snapshot.olderLoad === "loading", rows: rows.length };
+  const barJumps = useBarJumps(
+    client,
+    useCallback(() => ({ moving: dragging.current, ...barState.current }), []),
+  );
   /**
    * Earlier windows load by themselves while the chat's first row is near: on screen, or less than two screens above
    * it (the reach `onStartReachedThreshold` gives a scroll), until rows fill that far or none are left. FlashList calls
@@ -593,6 +601,7 @@ export function ChatScreen({
                                           fillList("rows");
                                         }}
                                         onScroll={({ nativeEvent }) => {
+                                          barJumps(nativeEvent);
                                           metrics.current = {
                                             offset: nativeEvent.contentOffset.y,
                                             content: nativeEvent.contentSize.height,
