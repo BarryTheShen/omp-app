@@ -12,17 +12,10 @@
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";
 import { NavigationContext } from "@react-navigation/native";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { View } from "react-native";
 import {
+  type MeasuredDimensions,
   measure,
   runOnJS,
   type SharedValue,
@@ -43,6 +36,20 @@ const RECENT_MS = 600;
 const MOST_PER_MINUTE = 20;
 /** Reanimated's keyboard states, by number (`KeyboardState`). */
 const KEYBOARD_STATES = ["unknown", "opening", "open", "closing", "closed"] as const;
+
+/**
+ * The box's place this frame, or null while it has none: a chat switching under it, its screen changing. Reanimated's
+ * `measure()` reads the same native `_measure` and warns at every null ("The view has some undefined … LayoutMetrics",
+ * two at each chat switch in the app's error log, 2026-12-09); for this watcher a null is the expected off-screen case,
+ * so it reads `_measure` itself (Reanimated 4.7) and falls back to `measure()` if that is ever gone.
+ */
+function placeOf(ref: ReturnType<typeof useAnimatedRef<View>>): MeasuredDimensions | null {
+  "worklet";
+  const read = (globalThis as { _measure?: (tag: number) => MeasuredDimensions | null })._measure;
+  if (typeof read !== "function") return measure(ref);
+  const tag = (ref as unknown as { value?: number | null }).value;
+  return tag ? read(tag) : null;
+}
 
 export interface BoxJumps {
   /** On the box's `Animated.View`. */
@@ -104,7 +111,7 @@ export function useBoxJumps(
 
   const frames = useFrameCallback(() => {
     "worklet";
-    const shape = measure(ref);
+    const shape = placeOf(ref);
     if (shape === null) {
       // Off screen or gone: where it shows again is not a jump.
       last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 };
@@ -141,22 +148,13 @@ export function useBoxJumps(
   const [laidOut, setLaidOut] = useState(false);
   useEffect(() => {
     if (navigation === undefined) return;
-    // Leaving stops the measuring at once, not a render later: measuring a box whose screen is being taken down warned
-    // "The view has some undefined … LayoutMetrics" into the app's error log (16 on 2026-12-09).
     const shown = navigation.addListener("focus", () => setFront(true));
-    const hidden = navigation.addListener("blur", () => {
-      frames.setActive(false);
-      setFront(false);
-    });
-    const removed = navigation.addListener("beforeRemove", () => frames.setActive(false));
+    const hidden = navigation.addListener("blur", () => setFront(false));
     return () => {
       shown();
       hidden();
-      removed();
     };
-  }, [navigation, frames]);
-  // Unmounted (its screen or panel closed): stopped before the views go, not after.
-  useLayoutEffect(() => () => frames.setActive(false), [frames]);
+  }, [navigation]);
   const watching = on && front && laidOut;
   useEffect(() => {
     // Where the box is when watching starts again is not a jump from where it was before.
