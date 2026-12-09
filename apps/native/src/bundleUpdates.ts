@@ -8,8 +8,8 @@
  * again on the next return after a minute, and every failure reaches the server's debug log: this look's own, and
  * those Expo wrote meanwhile (its log entries of level error or fatal, each once). A look made before the phone can
  * reach the server at all (at launch, before Tailscale has connected: "A server with the specified hostname could not
- * be found") is no failure: it is tried again quietly every 20 s, and reported only when it still cannot reach it
- * after two minutes.
+ * be found"; back from the background while the tunnel wakes: "The request timed out", 2026-12-09) is no failure: it is
+ * tried again quietly every 20 s, and reported only when it still cannot reach it after two minutes.
  */
 import * as Updates from "expo-updates";
 import { reportProblem } from "./diagnostics";
@@ -25,7 +25,7 @@ const UNREACHED_RETRY_MS = 20_000;
 const UNREACHED_TRIES = 6;
 /** iOS's words for a server it cannot reach yet, as Expo passes them on. */
 const UNREACHED =
-  /hostname could not be found|appears to be offline|network connection was lost|could not connect to the server/i;
+  /hostname could not be found|appears to be offline|network connection was lost|could not connect to the server|request timed out/i;
 
 let unreachedTries = 0;
 

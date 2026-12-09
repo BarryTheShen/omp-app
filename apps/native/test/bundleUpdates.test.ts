@@ -4,6 +4,8 @@ import { beforeEach, expect, mock, test, vi } from "bun:test";
 // reported only when it lasts; any other failure is reported at once.
 const DNS =
   "Failed to check for update: Unknown error: A server with the specified hostname could not be found.";
+/** What a look made while the tunnel wakes again gets (the iPhone's report, 2026-12-09). */
+const TIMEOUT = "Failed to check for update: Unknown error: The request timed out.";
 const checks: Array<() => Promise<{ isAvailable: boolean }>> = [];
 let checkCalls = 0;
 let logEntries: Array<{ timestamp: number; level: string; code: string; message: string }> = [];
@@ -49,7 +51,7 @@ beforeEach(() => {
 });
 
 test("a server not reached at launch is retried quietly until it answers", async () => {
-  checks.push(failing(DNS), failing(DNS), failing(DNS));
+  checks.push(failing(DNS), failing(TIMEOUT), failing(DNS));
   lookForBundleUpdate(nextLookTime());
   for (let i = 0; i < 4; i++) {
     await settle();
@@ -91,6 +93,12 @@ test("Expo's own log reports other errors but not an unreached server", async ()
   const now = Date.now() + 60_000;
   logEntries = [
     { timestamp: now, level: "error", code: "Unknown", message: `Unknown error: ${DNS}` },
+    {
+      timestamp: now,
+      level: "error",
+      code: "Unknown",
+      message: "Unknown error: The request timed out.",
+    },
     {
       timestamp: now + 1,
       level: "error",
