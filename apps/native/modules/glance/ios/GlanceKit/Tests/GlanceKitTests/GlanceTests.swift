@@ -109,7 +109,7 @@ final class GlanceTests: XCTestCase {
     func testThreadLinkOpensItsChat() {
         let thread = GlanceThread(id: "mx1", chat: "01a1", chatTitle: nil, title: "T", kind: "bug", state: "open",
                                   waiting: 0, done: nil, total: nil, updatedAt: 0, last: nil)
-        XCTAssertEqual(thread.link.absoluteString, "ompapp://thread/mx1?chat=01a1")
+        XCTAssertEqual(thread.link.absoluteString, "ompapp-native://thread/mx1?chat=01a1")
     }
 
     func testRequestsAndRepliesRoundTripAsTheWatchSendsThem() throws {
@@ -202,5 +202,18 @@ final class RelayTests: XCTestCase {
         _ = try await Relay.glance(from: server, at: Date())
         let reads = server.calls.filter { $0.0 == "read" }.compactMap { $0.1["id"] as? String }
         XCTAssertEqual(reads, ["t11", "t9", "t7", "t5", "t3", "t1"])
+    }
+}
+
+final class PairedServerTests: XCTestCase {
+    /// The React Native app's saved server, as `src/saved.ts` writes it.
+    func testTheNativeAppsSavedServerGivesItsAddressAndKey() throws {
+        let saved = Data(#"{"origin":"https://server.example/","deviceId":"d1","key":"k1"}"#.utf8)
+        let found = try XCTUnwrap(PairedServer.parseSaved(saved))
+        XCTAssertEqual(found.origin.absoluteString, "https://server.example")
+        XCTAssertEqual(found.key, "k1")
+        XCTAssertNil(PairedServer.parseSaved(Data(#"{"origin":"ftp://x","key":"k"}"#.utf8)))
+        XCTAssertNil(PairedServer.parseSaved(Data(#"{"origin":"https://x","key":""}"#.utf8)))
+        XCTAssertNil(PairedServer.parseSaved(Data("not json".utf8)))
     }
 }

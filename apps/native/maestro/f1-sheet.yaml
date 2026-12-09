@@ -1,4 +1,4 @@
-# The ＋ sheet ("This chat"): the model, the thinking level and plan mode; the model menu finds a model.
+# ＋ → This chat: the model, the thinking level and plan mode; the model menu finds a model.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -6,9 +6,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 30000
-- tapOn: "This chat's settings"
+- tapOn: "Attach"
+- tapOn: "This chat"
 - extendedWaitUntil:
-    visible: "This chat"
+    visible: "Done"
     timeout: 10000
 - assertVisible: "Model, .*"
 - takeScreenshot: f1-sheet

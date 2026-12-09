@@ -33,13 +33,13 @@ import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
 import { Icon, type IconName } from "./chrome";
-import { failureText, readBytes, sendFile, shareBytes, writeBytes } from "./fileTransfer";
+import { DownloadLine, useDownloadToShare } from "./DownloadLine";
+import { failureText, sendFile, writeBytes } from "./fileTransfer";
 import { mentionInChat } from "./mention";
 import { colors } from "./theme";
 
-/** The largest upload the server takes, and the largest file shared from the app. */
+/** The largest upload the server takes. */
 const UPLOAD_BYTES = 100 * 1024 * 1024;
-const SHARE_BYTES = 200 * 1024 * 1024;
 
 /** Git's states the list marks, as the web panel does. */
 const BADGE: Readonly<Record<string, string>> = {
@@ -108,6 +108,7 @@ export function FilesScreen({
     total: 0,
   });
   const [problem, setProblem] = useState<string | null>(null);
+  const download = useDownloadToShare(client, folder);
   const [showIgnored, setShowIgnored] = useState(showIgnoredNow);
   const [match, setMatch] = useState("");
   const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
@@ -309,17 +310,7 @@ export function FilesScreen({
         : [
             {
               label: "Share",
-              act: () => {
-                if (entry.size > SHARE_BYTES) {
-                  setStatus("Too large to download in the app (over 200 MB).");
-                  return;
-                }
-                void readBytes(client, folder, path)
-                  .then((bytes) => shareBytes(entry.name, bytes.bytes))
-                  .catch((failure: unknown) =>
-                    setStatus(`Could not download ${entry.name}: ${failureText(failure)}`),
-                  );
-              },
+              act: () => void download.start(path, entry.name, setStatus),
             },
           ]),
       {
@@ -400,6 +391,7 @@ export function FilesScreen({
           {each.size === 0 ? "" : `${Math.round((each.sent / each.size) * 100)}%`}
         </Text>
       ))}
+      <DownloadLine downloading={download.downloading} onCancel={download.cancel} />
       {status === null ? null : (
         <Pressable onPress={() => setStatus(null)} accessibilityRole="text">
           <Text style={styles.status}>{status}</Text>

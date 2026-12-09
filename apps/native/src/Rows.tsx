@@ -8,7 +8,7 @@ import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contra
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, useContext, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -21,7 +21,6 @@ import {
   View,
 } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
-import { workingClock } from "../../ui/src/chat/pauseClock";
 import {
   countsByTool,
   type GroupItem,
@@ -29,7 +28,7 @@ import {
   type ShellRunView,
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
-import type { ChatActivity, ChatNotice } from "../../ui/src/chat/store";
+import type { ChatNotice } from "../../ui/src/chat/store";
 import {
   contentText,
   deliveredText,
@@ -42,12 +41,15 @@ import {
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
+import { FigureView } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { openMessageMenu } from "./messageMenu";
+import { replyParts } from "./replyParts";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
+import { KnownThreadsContext, linkThreadIds } from "./threadIds";
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
@@ -60,9 +62,6 @@ export const EditContext = createContext<((entryId: string) => void) | null>(nul
 
 /** Stops the running `!` command (omp records it as cancelled): the chat screen's. */
 export const ShellStopContext = createContext<(() => void) | null>(null);
-
-/** What omp is doing now and since when (the store's `activity`): the working row shows it. */
-export const ActivityContext = createContext<ChatActivity | null>(null);
 
 /** What a notice row does: dismiss it (`store.dismissNotice`), and note a shared service's one-time link was followed. */
 export const NoticeActionsContext = createContext<{
@@ -104,7 +103,15 @@ const markdownStyle: MarkdownStyle = {
     gapWidth: 8,
     itemSpacing: 4,
   },
-  code: { color: colors.text, backgroundColor: colors.surface, fontSize: 14 },
+  // Inline code as the web's (`.tr-md code`, `.tr-md :not(pre) > code`): the theme's string colour on the card colour,
+  // a hairline of its border colour, monospace at 0.86 of the prose.
+  code: {
+    color: webLook()["--syn-string"] ?? colors.accent,
+    backgroundColor: colors.surface,
+    borderColor: webLook()["--border"] ?? colors.border,
+    fontFamily: "Menlo",
+    fontSize: 14.5,
+  },
   codeBlock: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -116,7 +123,18 @@ const markdownStyle: MarkdownStyle = {
     marginBottom: 8,
   },
   link: { color: colors.accent, underline: false },
-  blockquote: { color: colors.muted, borderColor: colors.border, borderWidth: 3, gapWidth: 10 },
+  // A quote as the web's (`.tr-md blockquote`): muted text on the chat itself behind the accent's bar. The library's own
+  // fill is near-white, made for a light page: lists and math in a quote, in the theme's light text, vanished on it
+  // (owner's phone, 2026-12-09).
+  blockquote: {
+    color: colors.muted,
+    backgroundColor: "transparent",
+    borderColor: colors.accent,
+    borderWidth: 2,
+    gapWidth: 12,
+  },
+  // `==marked==` text keeps the library's yellow, so it is dark ink on it, as a browser's `<mark>`.
+  highlight: { color: "#1f2328" },
   // Tables in the theme's colours (the library's own are light: white cells on a dark chat, 2026-12-02); a wide one
   // scrolls sideways in its box.
   table: {
@@ -141,6 +159,17 @@ const markdownStyle: MarkdownStyle = {
     checkedColor: colors.accent,
     checkmarkColor: colors.onAccent,
   },
+  // Math in the theme's colours, as the web's KaTeX takes the text's (the library's own are black on white: dark ink on
+  // a dark chat, 2026-12-04); a display formula sits on the chat itself, centred.
+  math: {
+    color: colors.text,
+    backgroundColor: "transparent",
+    padding: 4,
+    marginTop: 4,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  inlineMath: { color: colors.text },
 } as MarkdownStyle;
 
 /** In a person's bubble: the same Markdown, with less room under each paragraph. */
@@ -169,6 +198,9 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
     ...base,
     paragraph: { ...base.paragraph, ...face },
     list: { ...base.list, ...face },
+    ...(typeof words.color === "string"
+      ? { math: { ...base.math, color: words.color }, inlineMath: { color: words.color } }
+      : {}),
   } as MarkdownStyle;
   styled.set(key, next);
   return next;
@@ -176,7 +208,8 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
 
 /**
  * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
- * in the look's style; a tapped link follows `LinkPlace`'s rules.
+ * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
+ * (`linkThreadIds`).
  */
 export function Md({
   text,
@@ -191,15 +224,37 @@ export function Md({
 }) {
   const follow = useFollowLink();
   const { style } = useLookPrefs();
-  return (
+  const known = useContext(KnownThreadsContext);
+  // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own
+  // message is drawn as they wrote it.
+  const parts = useMemo(
+    () => (bubble ? [{ kind: "text" as const, text }] : replyParts(text, streaming)),
+    [text, streaming, bubble],
+  );
+  const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
-      markdown={text}
+      key={key}
+      markdown={linkThreadIds(markdown, known)}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
-      streamingAnimation={streaming}
+      streamingAnimation={streaming && last}
       selectable={selectable}
       onLinkPress={({ url }) => follow(url)}
     />
+  );
+  const only = parts.length === 1 ? parts[0] : undefined;
+  if (only?.kind === "text") return words(only.text, true);
+  return (
+    <View>
+      {parts.map((part, index) =>
+        part.kind === "text" ? (
+          words(part.text, index === parts.length - 1, index)
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
+          <FigureView key={index} part={part} streaming={streaming} />
+        ),
+      )}
+    </View>
   );
 }
 
@@ -824,7 +879,7 @@ export const RowView = memo(function RowView({
       body = <Group items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
-      // What omp is doing is said above the box (`WorkingLine`, as the web's working row); here only that it works.
+      // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
       body = (
         <View style={styles.callLine} accessibilityLabel="Working">
           <ActivityIndicator size="small" color={colors.muted} />
@@ -905,31 +960,6 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
           <Icon name="xmark" size={12} color={colors.muted} />
         </Pressable>
       )}
-    </View>
-  );
-}
-
-/**
- * What omp is doing, above the box while it works, as the web's working row says it: its step and how long it has
- * been at it. Nothing while omp is idle.
- */
-export function WorkingLine() {
-  const activity = useContext(ActivityContext);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (activity === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [activity]);
-  if (activity === null) return null;
-  return (
-    <View style={[styles.callLine, styles.aboveBox]} accessibilityRole="summary">
-      <ActivityIndicator size="small" color={colors.muted} />
-      <Text style={styles.working} numberOfLines={1}>
-        {activity.label}
-      </Text>
-      <Text style={styles.elapsed}>{workingClock(now - activity.since)}</Text>
     </View>
   );
 }
@@ -1031,8 +1061,6 @@ const styles = StyleSheet.create({
   noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
   noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
-  // Above the box: the words alone, lined up with the box's own text (a surface around them read as an empty bar).
-  aboveBox: { minHeight: 30, paddingHorizontal: 14 },
   callMark: { color: colors.muted, fontSize: 15, width: 20, textAlign: "center" },
   callText: { flex: 1, color: colors.muted, fontSize: 14 },
   callName: { color: colors.text, fontWeight: "600" },
@@ -1087,8 +1115,6 @@ const styles = StyleSheet.create({
   },
   lead: { color: colors.muted, fontSize: 14, paddingLeft: 28 },
   muted: { color: colors.muted, fontSize: 14 },
-  working: { flexShrink: 1, color: colors.text, fontSize: 14 },
-  elapsed: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   thinking: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4 },
   thinkHead: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 },
   thinkWord: { color: colors.muted, fontSize: 14, fontStyle: "italic" },

@@ -32,22 +32,30 @@ import { Dot, Heading, kit, STATE_COLOR, seriesColor } from "./kit";
 
 const LATER = "omp's statistics in brief come with the next server update.";
 
-/** omp's statistics for `range`, read when shown (the first read can take omp a minute). */
+/**
+ * omp's statistics for `range`, read when shown (the first read can take omp a minute). Another range keeps the last
+ * numbers on screen, as `reading`, until its own arrive: emptied meanwhile, the page grew shorter under the reader and
+ * jumped (owner's phone, 2026-12-04). `of` is the range the numbers shown are for.
+ */
 function useStats(
   client: AppClient,
   range: StatsRange,
-): { summary: StatsSummary | null; problem: string | null } {
-  const [summary, setSummary] = useState<StatsSummary | null>(null);
+): {
+  summary: StatsSummary | null;
+  of: StatsRange | null;
+  reading: boolean;
+  problem: string | null;
+} {
+  const [read, setRead] = useState<{ summary: StatsSummary; of: StatsRange } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    setSummary(null);
     setProblem(null);
     client
       .port(StatsPort)
       .summary({ range })
       .then(
-        (read) => active && setSummary(read),
+        (summary) => active && setRead({ summary, of: range }),
         (failure: unknown) =>
           active && setProblem(problemWords(failure, LATER, "read omp's statistics")),
       );
@@ -55,7 +63,12 @@ function useStats(
       active = false;
     };
   }, [client, range]);
-  return { summary, problem };
+  return {
+    summary: read?.summary ?? null,
+    of: read?.of ?? null,
+    reading: problem === null && read?.of !== range,
+    problem,
+  };
 }
 
 export function OverviewPart({
@@ -186,8 +199,10 @@ function Tile({
 /** omp's statistics for a span: its totals, the cost of each hour or day, and the models that cost the most. */
 function Statistics({ client }: { client: AppClient }) {
   const [range, setRange] = useState<StatsRange>("24h");
-  const { summary, problem } = useStats(client, range);
-  const chosen = STATS_RANGES.find((each) => each.id === range) ?? STATS_RANGES[0];
+  const { summary, of, reading, problem } = useStats(client, range);
+  // The words follow the numbers shown: another range's keep their own until the new ones arrive.
+  const shown = of ?? range;
+  const chosen = STATS_RANGES.find((each) => each.id === shown) ?? STATS_RANGES[0];
   const highest = Math.max(0, ...(summary?.buckets.map((bucket) => bucket.cost) ?? []));
   const peak = summary?.buckets.find((bucket) => bucket.cost === highest);
   const topModel = Math.max(0, ...(summary?.models.map((model) => model.cost) ?? []));
@@ -216,7 +231,7 @@ function Statistics({ client }: { client: AppClient }) {
         ) : null
       ) : (
         <>
-          <View style={styles.figures} accessibilityLabel="Totals">
+          <View style={[styles.figures, reading && styles.reading]} accessibilityLabel="Totals">
             <Figure name="Requests" value={whole.format(summary.totals.requests)} />
             <Figure name="Cost" value={costWords(summary.totals.cost)} />
             <Figure
@@ -229,11 +244,11 @@ function Statistics({ client }: { client: AppClient }) {
           </View>
           {summary.buckets.length > 0 && chosen !== undefined ? (
             <View
-              style={kit.card}
+              style={[kit.card, reading && styles.reading]}
               accessibilityLabel={
                 peak === undefined || highest === 0
                   ? `Cost per ${chosen.per} over the last ${chosen.label}: nothing spent`
-                  : `Cost per ${chosen.per} over the last ${chosen.label}; the most, ${costWords(highest)}, ${bucketWords(peak.at, range)}`
+                  : `Cost per ${chosen.per} over the last ${chosen.label}; the most, ${costWords(highest)}, ${bucketWords(peak.at, shown)}`
               }
             >
               <View style={styles.columns}>
@@ -250,19 +265,19 @@ function Statistics({ client }: { client: AppClient }) {
               </View>
               <View style={kit.row}>
                 <Text style={[kit.note, kit.grow]}>
-                  {bucketWords(summary.buckets[0]?.at ?? 0, range)}
+                  {bucketWords(summary.buckets[0]?.at ?? 0, shown)}
                 </Text>
-                <Text style={kit.note}>{bucketWords(summary.buckets.at(-1)?.at ?? 0, range)}</Text>
+                <Text style={kit.note}>{bucketWords(summary.buckets.at(-1)?.at ?? 0, shown)}</Text>
               </View>
               <Text style={kit.note}>
-                {range === "24h"
+                {shown === "24h"
                   ? `Cost per hour; the most, ${costWords(highest)}.`
                   : `Cost per day, the days from midnight UTC, as omp counts them; the most, ${costWords(highest)}.`}
               </Text>
             </View>
           ) : null}
           {summary.models.length > 0 ? (
-            <View style={kit.card} accessibilityLabel="Models by cost">
+            <View style={[kit.card, reading && styles.reading]} accessibilityLabel="Models by cost">
               <Text style={styles.tileName}>Models by cost</Text>
               {summary.models.map((model, index) => (
                 <View key={`${model.provider}/${model.model}`} style={styles.model}>
@@ -309,6 +324,8 @@ const styles = StyleSheet.create({
   tileValue: { color: colors.text, fontSize: 22, fontWeight: "700", fontVariant: ["tabular-nums"] },
   window: { gap: 4 },
   ranges: { flexDirection: "row", gap: 6 },
+  /** Another range's numbers, shown dimmed while the chosen one is read. */
+  reading: { opacity: 0.5 },
   range: {
     paddingHorizontal: 12,
     paddingVertical: 6,

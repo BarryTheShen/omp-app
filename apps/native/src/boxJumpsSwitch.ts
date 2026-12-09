@@ -1,7 +1,7 @@
 /**
- * Whether the message boxes are watched for jumps (`boxJumps.ts`): off unless turned on in Settings → App → Debug log,
- * kept on this phone (`box-jumps.json` in the app's documents). A diagnostic: it measures every frame, which Reanimated
- * warns about whenever a box is not drawn, so it runs only where someone looks for jumps.
+ * Whether the message boxes are watched for jumps (`boxJumps.ts`): on unless turned off in Settings → App → Debug log
+ * so every jump is found, kept on this phone
+ * (`box-jumps.json` in the app's documents). It measures the box each frame only while the box is drawn and in front.
  */
 import { File, Paths } from "expo-file-system";
 import { useSyncExternalStore } from "react";
@@ -11,9 +11,9 @@ const kept = () => new File(Paths.document, "box-jumps.json");
 function read(): boolean {
   try {
     const file = kept();
-    return file.exists && JSON.parse(file.textSync()) === true;
+    return !file.exists || JSON.parse(file.textSync()) !== false;
   } catch {
-    return false;
+    return true;
   }
 }
 

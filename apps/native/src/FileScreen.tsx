@@ -36,15 +36,14 @@ import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/pa
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { sizeText } from "./attachments";
-import { failureText, readBytes, shareBytes, writeBytes } from "./fileTransfer";
+import { DownloadLine, useDownloadToShare } from "./DownloadLine";
+import { failureText, readBytes, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
 import { colors, webLook } from "./theme";
 import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
 
-/** The most the app reads to share a file. */
-const SHARE_BYTES = 200 * 1024 * 1024;
 /** Lines per block of a long text, so a 2 MB file scrolls as a list. */
 const BLOCK_LINES = 200;
 
@@ -94,6 +93,7 @@ export function FileScreen({
   const [rendered, setRendered] = useState(true);
   const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
+  const download = useDownloadToShare(client, folder);
   // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
   const [merging, setMerging] = useState<{
     readonly disk: string;
@@ -295,21 +295,9 @@ export function FileScreen({
     );
   }
 
-  async function share(): Promise<void> {
+  function share(): void {
     if (shown.kind !== "open") return;
-    if (shown.stat.size > SHARE_BYTES) {
-      setStatus("Too large to download in the app (over 200 MB).");
-      return;
-    }
-    setBusy(true);
-    try {
-      const read = await readBytes(client, folder, path);
-      await shareBytes(name, read.bytes);
-    } catch (failure) {
-      setStatus(`Could not download it: ${failureText(failure)}`);
-    } finally {
-      setBusy(false);
-    }
+    void download.start(path, name, setStatus);
   }
 
   if (shown.kind === "loading")
@@ -377,6 +365,7 @@ export function FileScreen({
           <Button label="Load all" onPress={() => void load(true)} />
         </View>
       ) : null}
+      <DownloadLine downloading={download.downloading} onCancel={download.cancel} />
       {status === null ? null : (
         <Text style={styles.status} accessibilityLiveRegion="polite">
           {status}

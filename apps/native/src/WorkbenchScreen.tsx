@@ -13,10 +13,12 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
-import { useMemo, useState } from "react";
+import * as Haptics from "expo-haptics";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -48,15 +50,23 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
-import { KINDS, kindLabel, tagsInUse, titleOf } from "../../ui/src/panels/workbench/words";
+import {
+  KINDS,
+  kindLabel,
+  SORTED_KINDS,
+  tagsInUse,
+  titleOf,
+} from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
+import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { KindMark, litTint, ProgressLine } from "./threadMarks";
+import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {
   weekday: "short",
@@ -202,6 +212,89 @@ export function WorkbenchScreen({
     onOpen(summary);
   };
 
+  /** A row's change through the server; the list follows what the server kept, and a refusal is said. */
+  const edit = (change: () => Promise<unknown>): void => {
+    void Haptics.selectionAsync();
+    change().catch((failure: unknown) =>
+      Alert.alert("Not changed", failure instanceof Error ? failure.message : String(failure)),
+    );
+  };
+
+  /** Touch and hold a row: rename it, give it its kind, pin it or close it, without opening it (as the web's row). */
+  const rowMenu = (thread: WorkThreadSummary): void => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const port = () => client.port(WorkThreadsPort);
+    const pinned = thread.pinnedAt !== undefined;
+    const sortable = thread.kind !== "briefing";
+    const actions: { label: string; run: () => void }[] = [
+      ...(sortable
+        ? [
+            {
+              label: "Rename…",
+              run: () =>
+                Alert.prompt(
+                  "Rename thread",
+                  undefined,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Rename",
+                      onPress: (value?: string) => {
+                        const title = value?.trim() ?? "";
+                        if (title !== "" && title !== thread.title)
+                          edit(() => port().setTitle({ id: thread.id, title }));
+                      },
+                    },
+                  ],
+                  "plain-text",
+                  thread.title,
+                ),
+            },
+            {
+              label: "Kind…",
+              run: () =>
+                ActionSheetIOS.showActionSheetWithOptions(
+                  {
+                    title: "Kind",
+                    options: [
+                      ...SORTED_KINDS.map(
+                        (kind) => `${kind === thread.kind ? "✓ " : ""}${kindLabel(kind)}`,
+                      ),
+                      "Cancel",
+                    ],
+                    cancelButtonIndex: SORTED_KINDS.length,
+                  },
+                  (index) => {
+                    const kind = SORTED_KINDS[index];
+                    if (kind !== undefined && kind !== thread.kind)
+                      edit(() => port().setKind({ id: thread.id, kind }));
+                  },
+                ),
+            },
+          ]
+        : []),
+      {
+        label: pinned ? "Unpin" : "Pin to the top",
+        run: () => edit(() => port().setPinned({ id: thread.id, pinned: !pinned })),
+      },
+      {
+        label: thread.state === "open" ? "Close" : "Reopen",
+        run: () =>
+          edit(() =>
+            port().setState({ id: thread.id, state: thread.state === "open" ? "closed" : "open" }),
+          ),
+      },
+    ];
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: thread.title,
+        options: [...actions.map((one) => one.label), "Cancel"],
+        cancelButtonIndex: actions.length,
+      },
+      (index) => actions[index]?.run(),
+    );
+  };
+
   if (list === null)
     return (
       <View style={styles.center}>
@@ -278,112 +371,140 @@ export function WorkbenchScreen({
           </Pressable>
         ))}
       </View>
-      <FlashList<Item>
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        data={items}
-        // Read from the top: a thread added above shows, rather than the threads on screen held in place.
-        maintainVisibleContentPosition={{ disabled: true }}
-        keyExtractor={(item) =>
-          item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
-        }
-        getItemType={(item) => item.type}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        ListHeaderComponent={
-          every ? (
-            <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
-          ) : null
-        }
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            {emptyQuery(query)
-              ? every
-                ? `No ${tab.toLowerCase()} threads.`
-                : tab === "Open"
-                  ? "No open thread in this chat."
-                  : "No closed thread in this chat."
-              : `No ${tab.toLowerCase()} thread matches.`}
-          </Text>
-        }
-        renderItem={({ item: entry }) => {
-          if (entry.type === "head") {
-            const owner = entry.owner;
-            return (
-              <View style={styles.group}>
-                <Text style={styles.groupName} numberOfLines={1}>
-                  {nameOf(owner)}
-                </Text>
-                {owner === null || onOpenChat === undefined ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open chat ${nameOf(owner)}`}
-                    onPress={() => onOpenChat(owner, folderOf(owner))}
-                    hitSlop={8}
-                  >
-                    <Text style={styles.openChat}>Open chat</Text>
-                  </Pressable>
-                )}
-              </View>
-            );
+      <TourTarget name="workbench-list" style={styles.listArea}>
+        <FlashList<Item>
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          data={items}
+          // Read from the top: a thread added above shows, rather than the threads on screen held in place.
+          maintainVisibleContentPosition={{ disabled: true }}
+          keyExtractor={(item) =>
+            item.type === "head" ? `head-${item.owner ?? "none"}` : item.thread.id
           }
-          const item = entry;
-          const thread = item.thread;
-          const waiting = waitsOnYou(thread);
-          const lit = litOf(waiting, isNew(thread));
-          const subs = subsOf(own, thread.id);
-          const parent = item.under ? null : titleOf(own, thread.parent);
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
-              onPress={() => onOpen(thread)}
-              style={({ pressed }) => [
-                styles.row,
-                item.under && styles.under,
-                waiting && styles.waitingRow,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={styles.top}>
-                <KindMark kind={thread.kind} color={litTint(lit)} />
-                <Text
-                  style={[
-                    styles.title,
-                    lit !== "quiet" && styles.fresh,
-                    thread.state !== "open" && styles.closed,
+          getItemType={(item) => item.type}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          ListHeaderComponent={
+            every ? (
+              <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
+            ) : null
+          }
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {emptyQuery(query)
+                ? every
+                  ? `No ${tab.toLowerCase()} threads.`
+                  : tab === "Open"
+                    ? "No open thread in this chat."
+                    : "No closed thread in this chat."
+                : `No ${tab.toLowerCase()} thread matches.`}
+            </Text>
+          }
+          renderItem={({ item: entry }) => {
+            if (entry.type === "head") {
+              const owner = entry.owner;
+              return (
+                <View style={styles.group}>
+                  <Text style={styles.groupName} numberOfLines={1}>
+                    {nameOf(owner)}
+                  </Text>
+                  {owner === null || onOpenChat === undefined ? null : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open chat ${nameOf(owner)}`}
+                      onPress={() => onOpenChat(owner, folderOf(owner))}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.openChat}>Open chat</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            }
+            const item = entry;
+            const thread = item.thread;
+            const waiting = waitsOnYou(thread);
+            const lit = litOf(waiting, isNew(thread));
+            const subs = subsOf(own, thread.id);
+            const parent = item.under ? null : titleOf(own, thread.parent);
+            return (
+              <ThreadSwipe
+                thread={thread}
+                onPin={() =>
+                  edit(() =>
+                    client
+                      .port(WorkThreadsPort)
+                      .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
+                  )
+                }
+                onState={() =>
+                  edit(() =>
+                    client.port(WorkThreadsPort).setState({
+                      id: thread.id,
+                      state: thread.state === "open" ? "closed" : "open",
+                    }),
+                  )
+                }
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
+                  accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
+                  onPress={() => onOpen(thread)}
+                  onLongPress={() => rowMenu(thread)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    item.under && styles.under,
+                    waiting && styles.waitingRow,
+                    pressed && styles.pressed,
                   ]}
-                  numberOfLines={2}
                 >
-                  {thread.title}
-                </Text>
-                <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
-              </View>
-              {waiting || thread.progress !== null ? (
-                <View style={styles.line}>
-                  {waiting ? (
-                    <Text style={styles.waits}>
-                      {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for
-                      you
+                  <View style={styles.top}>
+                    <KindMark kind={thread.kind} color={litTint(lit)} />
+                    <Text
+                      style={[
+                        styles.title,
+                        lit !== "quiet" && styles.fresh,
+                        thread.state !== "open" && styles.closed,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {thread.title}
+                    </Text>
+                    {thread.pinnedAt === undefined ? null : (
+                      <Icon name="pin.fill" size={11} color={colors.muted} />
+                    )}
+                    <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
+                  </View>
+                  {waiting || thread.progress !== null ? (
+                    <View style={styles.line}>
+                      {waiting ? (
+                        <Text style={styles.waits}>
+                          {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"}{" "}
+                          for you
+                        </Text>
+                      ) : null}
+                      {thread.progress === null ? null : (
+                        <ProgressLine progress={thread.progress} />
+                      )}
+                    </View>
+                  ) : null}
+                  {subs.total > 0 ? (
+                    <Text style={styles.meta}>
+                      {subs.closed}/{subs.total} sub-threads closed
                     </Text>
                   ) : null}
-                  {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
-                </View>
-              ) : null}
-              {subs.total > 0 ? (
-                <Text style={styles.meta}>
-                  {subs.closed}/{subs.total} sub-threads closed
-                </Text>
-              ) : null}
-              {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
-              {thread.last === null ? null : (
-                <Text style={styles.last} numberOfLines={1}>
-                  {thread.last.text}
-                </Text>
-              )}
-            </Pressable>
-          );
-        }}
-      />
+                  {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
+                  {thread.last === null ? null : (
+                    <Text style={styles.last} numberOfLines={1}>
+                      {thread.last.text}
+                    </Text>
+                  )}
+                </Pressable>
+              </ThreadSwipe>
+            );
+          }}
+        />
+      </TourTarget>
       {chatId === null ? null : (
         <>
           <Animated.View style={keyboardRoom.homeStyle}>
@@ -393,7 +514,6 @@ export function WorkbenchScreen({
               label="Message the Workbench"
               placeholder="Tell this chat what you want…"
               sendLabel="Open a thread for it"
-              hint="Opens a thread"
               kept={`compose:${chatId}`}
               onSend={openFromMessage}
               chat={mentionChat}
@@ -413,6 +533,67 @@ export function WorkbenchScreen({
         </>
       )}
     </Animated.View>
+  );
+}
+
+/**
+ * A thread's row that swipes left to show Pin (or Unpin) and Close (or Reopen), as the chat list's rows do; a tap on
+ * one shuts the row and does it. A slanted swipe that is the list's scroll or the panel's own swipe goes to them
+ * (`SwipeRow`).
+ */
+function ThreadSwipe({
+  thread,
+  onPin,
+  onState,
+  children,
+}: {
+  thread: WorkThreadSummary;
+  onPin: () => void;
+  onState: () => void;
+  children: ReactNode;
+}) {
+  const pinned = thread.pinnedAt !== undefined;
+  const open = thread.state === "open";
+  return (
+    <SwipeRow
+      faceStyle={styles.swipeFace}
+      actions={(shut) => (
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={pinned ? `Unpin ${thread.title}` : `Pin ${thread.title}`}
+            onPress={() => {
+              shut();
+              onPin();
+            }}
+            style={[styles.action, styles.actionPin]}
+          >
+            <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
+            <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={open ? `Close ${thread.title}` : `Reopen ${thread.title}`}
+            onPress={() => {
+              shut();
+              onState();
+            }}
+            style={[styles.action, styles.actionState]}
+          >
+            <Icon
+              name={open ? "checkmark.circle" : "arrow.uturn.backward.circle"}
+              size={16}
+              color={colors.text}
+            />
+            <Text style={[styles.actionText, styles.actionStateText]}>
+              {open ? "Close" : "Reopen"}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    >
+      {children}
+    </SwipeRow>
   );
 }
 
@@ -446,6 +627,7 @@ function Briefing({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  listArea: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   empty: { color: colors.muted, fontSize: 15, padding: 24 },
   bar: {
@@ -485,6 +667,21 @@ const styles = StyleSheet.create({
     borderLeftColor: colors.warning,
   },
   pressed: { backgroundColor: colors.surface },
+  // A row's swipe actions, styled as the chat list's (`ChatDrawer`'s ChatSwipe).
+  swipeFace: { backgroundColor: colors.background },
+  actions: { flexDirection: "row", alignItems: "stretch", marginLeft: 8 },
+  action: {
+    width: 72,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    borderRadius: 10,
+    marginLeft: 4,
+  },
+  actionPin: { backgroundColor: colors.accent },
+  actionState: { backgroundColor: colors.surface },
+  actionText: { color: colors.onAccent, fontSize: 12, fontWeight: "600" },
+  actionStateText: { color: colors.text },
   top: { flexDirection: "row", alignItems: "center", gap: 8 },
   title: { flex: 1, color: colors.text, fontSize: 16 },
   fresh: { fontWeight: "600" },

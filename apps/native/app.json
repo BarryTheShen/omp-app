@@ -9,7 +9,7 @@
     },
     "updates": {
       "url": "https://updates.invalid/app-updates/manifest",
-      "checkAutomatically": "ON_LOAD",
+      "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,
       "codeSigningCertificate": "./certs/certificate.pem",
       "codeSigningMetadata": {
@@ -36,7 +36,13 @@
       "bundleIdentifier": "app.ompapp.native",
       "supportsTablet": true,
       "infoPlist": {
-        "CADisableMinimumFrameDurationOnPhone": true
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "PHPhotoLibraryPreventAutomaticLimitedAccessAlert": true
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.app.ompapp.native"
+        ]
       }
     },
     "plugins": [
@@ -44,9 +50,17 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "omp attaches the photos you pick to your message.",
+          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
           "cameraPermission": "omp attaches the photos you take to your message.",
           "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": false
         }
       ],
       "expo-background-task",

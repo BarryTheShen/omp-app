@@ -7,6 +7,7 @@ import type { AppClient } from "@omp-app/client";
 import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
 import { useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { RecentRecordings } from "../../VoiceControls";
 import {
   APIS,
   type Draft,
@@ -69,6 +70,7 @@ function Choice<T extends string>({
 
 export function VoicePart({ client }: { client: AppClient }) {
   const read = useSpeechSettings(client);
+  const [recentOpen, setRecentOpen] = useState(false);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +116,10 @@ export function VoicePart({ client }: { client: AppClient }) {
 
   return (
     <Section title="Voice input">
+      <View style={styles.buttons}>
+        <Button label="Recent recordings" onPress={() => setRecentOpen(true)} />
+      </View>
+      <RecentRecordings client={client} visible={recentOpen} onClose={() => setRecentOpen(false)} />
       <Line
         title="Voice input"
         detail="A microphone in the message box: what you say goes to your own transcription server, and the text comes back into the box. Each part is kept until its text is in, so a failure loses nothing."

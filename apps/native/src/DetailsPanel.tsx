@@ -402,25 +402,20 @@ function Agents({
 
 const styles = StyleSheet.create({
   panel: { flex: 1 },
+  // A slim head, the tab's room below it (2026-12-04: a 44-pt row with paddings left a band of empty space over each
+  // tab); the title and × keep their touch room through `hitSlop`.
   head: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingTop: 4,
   },
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  titleButton: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 10,
-    flexShrink: 1,
-    minHeight: 44,
-  },
+  titleButton: { flexDirection: "row", alignItems: "baseline", gap: 10, flexShrink: 1 },
   back: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   backText: { color: colors.muted, fontSize: 13 },
-  close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  close: { width: 44, height: 32, alignItems: "center", justifyContent: "center" },
   hidden: { display: "none" },
   body: { paddingBottom: 40 },
   fill: { flex: 1 },

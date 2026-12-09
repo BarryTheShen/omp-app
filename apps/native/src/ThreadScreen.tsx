@@ -16,8 +16,8 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { FlashList, useRecyclingState } from "@shopify/flash-list";
-import { useEffect } from "react";
+import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,11 +27,13 @@ import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
-import { LinkPlace } from "./links";
+import { LinkPlace, ThreadLinks } from "./links";
 import { Md } from "./Rows";
+import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
+import { KnownThreadsContext } from "./threadIds";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -60,13 +62,28 @@ export function ThreadScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const { summary, entries, reread, problem } = useThread(client, id);
-  // The top bar's title follows the thread's: a rename (here, on another device or by the chat) shows there too.
+  // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
+  // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
   const title = summary?.title;
+  const [details, setDetails] = useState(false);
   useEffect(() => {
-    if (title !== undefined) navigation.setOptions({ title });
+    if (title !== undefined)
+      navigation.setOptions({
+        title,
+        headerTitle: () => <ThreadTitleButton title={title} onPress={() => setDetails(true)} />,
+      });
   }, [navigation, title]);
   const { list } = useWorkThreadList(client);
+  // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
+  const knownThreads = useMemo(
+    () => new Set((list?.threads ?? []).map((thread) => thread.id)),
+    [list],
+  );
+  const openLinkedThread = (linked: string): void => {
+    const thread = list?.threads.find((one) => one.id === linked);
+    if (thread !== undefined) onOpenThread(thread);
+  };
   const insets = useSafeAreaInsets();
   // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
   const room = useKeyboardRoom(insets.bottom, 4);
@@ -88,74 +105,105 @@ export function ThreadScreen({
       .port(WorkThreadsPort)
       .message({ id, text, ...(images.length === 0 ? {} : { images }) });
   };
+  // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
+  // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
+  // `initialScrollIndex` alone lands part-way down: it is placed once, by estimated heights, and not at all when the
+  // entries come after the list's first layout.
+  const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
+  const stayAtEnd = useRef(true);
 
   return (
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
-      <Animated.View style={[styles.screen, room.screenStyle]}>
-        <FlashList<WorkThreadEntry>
-          automaticallyAdjustsScrollIndicatorInsets={false}
-          data={shown}
-          keyExtractor={(entry) => entry.id}
-          getItemType={(entry) => entry.type}
-          // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
-          // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
-          initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
-          maintainVisibleContentPosition={{
-            autoscrollToBottomThreshold: 0.1,
-            animateAutoScrollToBottom: false,
-          }}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={
-            summary === null ? (
-              problem === null ? null : (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void reread().catch(() => undefined)}
-                  style={styles.head}
-                >
-                  <Text style={styles.problem}>{problem} Tap to retry.</Text>
-                </Pressable>
-              )
-            ) : (
+      <ThreadLinks onOpenThread={openLinkedThread}>
+        <KnownThreadsContext.Provider value={knownThreads}>
+          <Animated.View style={[styles.screen, room.screenStyle]}>
+            {summary === null ? null : (
+              <ThreadBar summary={summary} onOpen={() => setDetails(true)} />
+            )}
+            <FlashList<WorkThreadEntry>
+              ref={listRef}
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              data={shown}
+              onScrollBeginDrag={() => {
+                stayAtEnd.current = false;
+              }}
+              onContentSizeChange={() => {
+                if (stayAtEnd.current && shown.length > 0)
+                  listRef.current?.scrollToEnd({ animated: false });
+              }}
+              keyExtractor={(entry) => entry.id}
+              getItemType={(entry) => entry.type}
+              // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
+              // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
+              initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
+              maintainVisibleContentPosition={{
+                autoscrollToBottomThreshold: 0.1,
+                animateAutoScrollToBottom: false,
+              }}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              ListHeaderComponent={
+                summary === null && problem !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void reread().catch(() => undefined)}
+                    style={styles.head}
+                  >
+                    <Text style={styles.problem}>{problem} Tap to retry.</Text>
+                  </Pressable>
+                ) : null
+              }
+              renderItem={({ item }) => (
+                <EntryView
+                  client={client}
+                  threadId={id}
+                  owner={owner}
+                  entry={item}
+                  answers={answers}
+                  sent={asks.get(item.id)?.sent ?? null}
+                  onOpenChat={onOpenChat}
+                  onOpenThread={(linked) => {
+                    const thread = list?.threads.find((one) => one.id === linked);
+                    if (thread !== undefined) onOpenThread(thread);
+                  }}
+                />
+              )}
+            />
+            <Animated.View style={room.homeStyle}>
+              <ThreadBox
+                client={client}
+                box="thread"
+                label="Write in the thread"
+                placeholder="Reply in the thread…"
+                sendLabel="Send reply"
+                kept={`reply:${id}`}
+                onSend={send}
+                chat={mentionChat}
+                testID="thread-reply"
+              />
+            </Animated.View>
+          </Animated.View>
+          {summary === null ? null : (
+            <ThreadHeadSheet open={details} onClose={() => setDetails(false)}>
               <ThreadHead
                 client={client}
                 summary={summary}
                 entries={entries}
                 threads={list?.threads ?? []}
                 chatId={chatId}
-                onOpenThread={onOpenThread}
-                onOpenChat={onOpenChat}
+                onOpenThread={(thread) => {
+                  setDetails(false);
+                  onOpenThread(thread);
+                }}
+                onOpenChat={(chat) => {
+                  setDetails(false);
+                  onOpenChat(chat);
+                }}
               />
-            )
-          }
-          renderItem={({ item }) => (
-            <EntryView
-              client={client}
-              threadId={id}
-              owner={owner}
-              entry={item}
-              answers={answers}
-              sent={asks.get(item.id)?.sent ?? null}
-              onOpenChat={onOpenChat}
-            />
+            </ThreadHeadSheet>
           )}
-        />
-        <Animated.View style={room.homeStyle}>
-          <ThreadBox
-            client={client}
-            box="thread"
-            label="Write in the thread"
-            placeholder="Reply in the thread…"
-            sendLabel="Send reply"
-            hint=""
-            kept={`reply:${id}`}
-            onSend={send}
-            chat={mentionChat}
-            testID="thread-reply"
-          />
-        </Animated.View>
-      </Animated.View>
+        </KnownThreadsContext.Provider>
+      </ThreadLinks>
     </LinkPlace>
   );
 }
@@ -168,6 +216,7 @@ function EntryView({
   answers,
   sent,
   onOpenChat,
+  onOpenThread,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
@@ -177,6 +226,7 @@ function EntryView({
   /** For an ask: the questions already sent to the chat. */
   sent: ReadonlySet<string> | null;
   onOpenChat: (threadId: ThreadId) => void;
+  onOpenThread: (id: WorkThreadSummary["id"]) => void;
 }) {
   const head = (
     <Text style={styles.by}>
@@ -279,7 +329,7 @@ function EntryView({
       return (
         <View style={styles.linkLine}>
           <Text style={styles.lineText}>{authorName(entry.by, owner)} linked </Text>
-          <LinkLine link={entry.link} onOpenChat={onOpenChat} />
+          <LinkLine link={entry.link} onOpenChat={onOpenChat} onOpenThread={onOpenThread} />
         </View>
       );
     case "state":

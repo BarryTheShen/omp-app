@@ -202,9 +202,16 @@ export function ThreadHead({
       {summary.progress === null ? null : <Steps progress={summary.progress} />}
       {(summary.links ?? []).length === 0 ? null : (
         <View style={styles.links} accessibilityLabel="Links">
-          {(summary.links ?? []).map((link, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a thread's links keep their order
-            <LinkLine key={index} link={link} onOpenChat={onOpenChat} />
+          {(summary.links ?? []).map((link) => (
+            <LinkLine
+              key={JSON.stringify(link)}
+              link={link}
+              onOpenChat={onOpenChat}
+              onOpenThread={(linked) => {
+                const thread = threads.find((one) => one.id === linked);
+                if (thread !== undefined) onOpenThread(thread);
+              }}
+            />
           ))}
         </View>
       )}
@@ -300,13 +307,15 @@ function Steps({ progress }: { progress: WorkThreadProgress }) {
   );
 }
 
-/** A link as a line: a page opens in Safari; a commit and a release are named; a chat opens in the app. */
+/** A link as a line: a page opens in Safari; a commit and a release are named; a chat and another thread open here. */
 export function LinkLine({
   link,
   onOpenChat,
+  onOpenThread,
 }: {
   link: WorkThreadLink;
   onOpenChat: (threadId: ThreadId) => void;
+  onOpenThread: (id: WorkThreadSummary["id"]) => void;
 }) {
   switch (link.kind) {
     case "issue":
@@ -330,6 +339,12 @@ export function LinkLine({
       return (
         <Pressable accessibilityRole="link" onPress={() => onOpenChat(link.threadId)} hitSlop={4}>
           <Text style={styles.link}>{link.title ?? "Open the chat"}</Text>
+        </Pressable>
+      );
+    case "thread":
+      return (
+        <Pressable accessibilityRole="link" onPress={() => onOpenThread(link.id)} hitSlop={4}>
+          <Text style={styles.link}>{link.title ?? "Open the thread"}</Text>
         </Pressable>
       );
   }

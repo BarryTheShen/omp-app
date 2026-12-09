@@ -383,14 +383,16 @@ jobs:
           cp SHA256SUMS "$bundle.sha256"
           gh release upload "v$VERSION" "$bundle" "$bundle.sha256" --repo "$GITHUB_REPOSITORY"
 
-  # The iPhone app (#112, apps/ios, docs/ios.md): unsigned .ipa files of the released commit, built on a macOS runner
-  # with no Apple account; the person's iloader, SideStore or WatchBridge signs one when it installs it.
-  # omp-app_<version>.ipa holds the app and its widget; omp-app-watch_<version>.ipa the Apple Watch app as well.
+  # The iPhone app (apps/native, the React Native "omp app"): unsigned .ipa files of the released commit, built on a
+  # macOS runner with no Apple account, as native.yml builds them; the person's SideStore or iloader signs one when it
+  # installs it. Each piece is signed ad hoc with its entitlements first, so the installer registers the App Group the
+  # widget reads from. omp-app_<version>.ipa holds the app and its widget; omp-app-watch_<version>.ipa the Apple Watch
+  # app as well.
   iphone-app:
     needs: release
     if: needs.release.outputs.changed == 'true'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Check out the released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -411,42 +413,59 @@ jobs:
           install -m 0755 bun-darwin-aarch64/bun "$HOME/.bun/bin/bun"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
-      - name: Build the UI and sync it into the iOS project
+      - name: Install and make the Xcode project
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
-          bun run --cwd apps/ui build
-          cd apps/ios && bun x cap sync ios
+          bun apps/native/scripts/math-assets.ts
+          cd apps/native
+          bun x expo prebuild --platform ios --clean
+          echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
 
       - name: Add the widget and watch targets to the Xcode project
+        working-directory: apps/native
         run: |
           set -euo pipefail
-          sudo gem install xcodeproj --no-document >/dev/null
-          ruby apps/ios/scripts/glance-targets.rb
+          ruby -e 'require "xcodeproj"' 2>/dev/null || sudo gem install xcodeproj --no-document >/dev/null
+          ruby scripts/glance-targets.rb "$XC_NAME"
 
-      - name: Build the unsigned device app, versioned as the release
-        working-directory: apps/ios/ios/App
+      - name: Build the device app, version it as the release, sign it ad hoc and package the .ipa files
+        working-directory: apps/native/ios
         env:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+          xcodebuild -workspace "$XC_NAME.xcworkspace" -scheme "$XC_NAME" -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${VERSION##*.}" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -5
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | tail -20
           rm -rf Payload && mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          cp -R "build/Build/Products/Release-iphoneos/$XC_NAME.app" Payload/
+          APP="Payload/$XC_NAME.app"
+          test -f "$APP/main.jsbundle"
+          # The release's version on the app, its widget and its watch app (before signing: the seal covers them).
           for plist in Info PlugIns/OmpWidget.appex/Info Watch/OmpWatch.app/Info; do
-            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "Payload/App.app/$plist.plist")" = "$VERSION"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion ${VERSION##*.}" \
+              "$APP/$plist.plist"
           done
+          WIDGET_ENTITLEMENTS=../glance/OmpWidget/OmpWidget.entitlements
+          APP_ENTITLEMENTS="$XC_NAME/$XC_NAME.entitlements"
+          test -f "$WIDGET_ENTITLEMENTS" && test -f "$APP_ENTITLEMENTS"
+          sign() { codesign --force --sign - --timestamp=none "$@"; }
+          find "$APP" \( -name '*.framework' -o -name '*.dylib' \) | awk '{ print length, $0 }' | sort -rn \
+            | cut -d' ' -f2- | while IFS= read -r code; do sign "$code"; done
+          sign "$APP/Watch/OmpWatch.app"
+          sign --entitlements "$WIDGET_ENTITLEMENTS" "$APP/PlugIns/OmpWidget.appex"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
           zip -qr "omp-app-watch_${VERSION}.ipa" Payload
-          rm -rf Payload/App.app/Watch
+          rm -rf "$APP/Watch"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
+          codesign --verify --deep --strict "$APP"
           zip -qr "omp-app_${VERSION}.ipa" Payload
           shasum -a 256 "omp-app_${VERSION}.ipa" >"omp-app_${VERSION}.ipa.sha256"
           shasum -a 256 "omp-app-watch_${VERSION}.ipa" >"omp-app-watch_${VERSION}.ipa.sha256"
 
       - name: Add the .ipa files and their checksums to the release
-        working-directory: apps/ios/ios/App
+        working-directory: apps/native/ios
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release.outputs.version }}

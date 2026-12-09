@@ -1,6 +1,6 @@
 /**
  * One chat, open on the server and followed live: the web app's open (`apps/ui/src/chat/controller.ts` `#open`) without
- * what only a browser pane does (panes kept, embeds, subagents, side questions, perf marks). Its state is the web app's
+ * what only a browser pane does (panes kept, embeds, side questions, perf marks). Its state is the web app's
  * own `ChatStore`, read by React with `useSyncExternalStore`.
  *
  * Order, as the web app's: the server's open goes out first, then the file's window is read; the subscription follows
@@ -59,8 +59,10 @@ import {
   type SearchEngine,
   type SearchEngines,
   type SearchTest,
+  type SubagentSnapshot,
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
+import { endedAgent } from "../../ui/src/agents/endedAgent";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
@@ -76,10 +78,12 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
 const WINDOW_BYTES = 128 * 1024;
 /**
- * A window read while the rows do not yet fill the screen: a chat of long tool runs holds few rows in 128 KB (its
- * steps fold into one group), and window after window took about 5 s to fill the screen (2026-12-02).
+ * A window read while the rows do not yet fill the screen, or the reader nears the oldest loaded row: a chat of long
+ * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to `OUTPUT_BYTES`, 256 KB holds
+ * about 190 entries, several screens of folded steps; 1 MB held 730 and took 4.3 s on a relay's 250 KB/s for each load
+ * while scrolling up (stress test, 2026-12-04).
  */
-export const FILL_WINDOW_BYTES = 1024 * 1024;
+export const FILL_WINDOW_BYTES = 256 * 1024;
 /**
  * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
  * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
@@ -160,6 +164,7 @@ export class NativeChat {
       this.#readState()
         .then(() => stepDone("chat_read"))
         .catch(() => undefined);
+      this.#followAgents(threadId).catch(() => undefined);
     });
   }
 
@@ -271,6 +276,7 @@ export class NativeChat {
     this.#followContinue();
     this.#followUsagePause();
     this.#followShares();
+    this.#followAgents(opened.threadId).catch(() => undefined);
     chat
       .openRequests({ threadId: opened.threadId })
       .then((open) => {
@@ -352,6 +358,8 @@ export class NativeChat {
       if (!gone || this.#threadId === null) throw failure;
       await this.#chat().open({ threadId: this.#threadId });
       this.#viewHeld = true;
+      // A new view holds no subagent subscription, and a new omp a new roster.
+      this.#followAgents(this.#threadId).catch(() => undefined);
       await prompt();
     }
   }
@@ -1112,6 +1120,37 @@ export class NativeChat {
     return this.client.port(ChatSessionPort) as ChatSessionClient;
   }
 
+  /**
+   * omp's roster of this chat's subagents (the web app's `#followAgents`), kept current by its lifecycle and progress
+   * events, with the ones that ended before: omp's roster forgets them when the chat's omp starts again, but their
+   * transcripts stay beside its file. Asked again whenever the view is taken again, as that drops the subscription.
+   */
+  async #followAgents(threadId: ThreadId): Promise<void> {
+    await this.#chat().setSubagentSubscription({ threadId, level: "progress" });
+    const [{ subagents }, ended] = await Promise.all([
+      this.#request("get_subagents", {}),
+      this.#endedAgents(),
+    ]);
+    if (this.#disposed) return;
+    const live = new Set(subagents.map((agent) => agent.id));
+    this.store.setAgents([...ended.filter((agent) => !live.has(agent.id)), ...subagents]);
+  }
+
+  /** The subagents whose transcripts beside the chat's file record an end; none before omp has written the file. */
+  async #endedAgents(): Promise<SubagentSnapshot[]> {
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) return [];
+    try {
+      const { transcripts } = await this.client
+        .port(SessionFileStore)
+        .listSubagents({ sessionFile: SessionFilePath.parse(sessionFile) });
+      return transcripts.flatMap(endedAgent);
+    } catch (failure) {
+      if (failure instanceof AppFailure && failure.appError.code === "not_found") return [];
+      throw failure;
+    }
+  }
+
   #request<M extends ChatHostMethod>(
     method: M,
     params: ChatHostMethodMap[M]["params"],
@@ -1245,6 +1284,7 @@ export class NativeChat {
           if (this.#disposed) return this.#release();
           this.#refreshWindow();
           this.store.setPhase("live");
+          this.#followAgents(threadId).catch(() => undefined);
           return this.#readState();
         })
         .catch((failure: unknown) => {
