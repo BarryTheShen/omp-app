@@ -82,8 +82,6 @@ function endText(row: DownloadRow): string {
   switch (row.state) {
     case "saved":
       return `Saved to ${row.detail ?? "your Downloads folder"}`;
-    case "shared":
-      return "Downloaded: offered in the share sheet";
     case "browser":
       return `${sizeText(row.size)}: your browser's downloads show it`;
     case "cancelled":

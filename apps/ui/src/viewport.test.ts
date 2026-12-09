@@ -224,8 +224,8 @@ describe("followVisualViewport", () => {
     expect(shown).toHaveLength(2);
   });
 
-  test("in the iPhone app, whose keyboard shrinks the whole page, the box typed in is still brought into view (#155)", () => {
-    // Capacitor's `resize: "native"`: the web view itself gets 553 high, the root with it, so there is no overlay to fit.
+  test("where the keyboard shrinks the whole page, the box typed in is still brought into view (#155)", () => {
+    // The web view itself gets 553 high, the root with it, so there is no overlay to fit.
     const viewport = visualViewport(844);
     const root = document.documentElement as unknown as { clientHeight: number };
     root.clientHeight = 844;
@@ -246,7 +246,7 @@ describe("followVisualViewport", () => {
     expect(shown).toHaveLength(1);
   });
 
-  test("in the iPhone app, iOS's pan of the page to a box typed in is undone once the page is still (#157)", () => {
+  test("iOS's pan of the page to a box typed in is undone once the page is still (#157)", () => {
     vi.useFakeTimers();
     // iOS 26: the page grew taller than the app, so iOS panned it 371 pt to bring a Workbench reply box into view.
     const viewport = visualViewport(874);

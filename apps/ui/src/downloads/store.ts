@@ -1,6 +1,5 @@
 import type { FolderPath, WorkspaceDownloadLink, WorkspaceRelativePath } from "@omp-app/contracts";
 import { type Bridge, desktopBridge } from "../desktop/bridge";
-import { nativeApp } from "../native/app";
 import type { FilesClient } from "../panels/files/transfer";
 
 /**
@@ -9,10 +8,9 @@ import type { FilesClient } from "../panels/files/transfer";
  * downloads it its own way:
  * - the desktop app saves it in Downloads itself (`download_start`, `apps/desktop/src-tauri/src/file_downloads.rs`):
  *   progress, Cancel, then "Saved to …" with Show in folder;
- * - the iPhone app reads it here with progress and Cancel, then offers it in the share sheet;
  * - a browser downloads it with its own downloads list, which shows its progress and where it went.
  */
-export type DownloadState = "running" | "browser" | "saved" | "shared" | "failed" | "cancelled";
+export type DownloadState = "running" | "browser" | "saved" | "failed" | "cancelled";
 
 export interface DownloadRow {
   readonly id: number;
@@ -28,7 +26,7 @@ export interface DownloadRow {
 /** What a platform does with a link: reports bytes as they come, ends with where it went; rejects when it failed. */
 export interface DownloadRun {
   readonly done: Promise<{
-    readonly state: "saved" | "shared" | "browser";
+    readonly state: "saved" | "browser";
     readonly detail: string | null;
   }>;
   cancel(): void;
@@ -194,45 +192,8 @@ export function desktopPlatform(bridge: Bridge): DownloadPlatform {
   };
 }
 
-/** The iPhone app: the file read here with progress, then offered in the share sheet. */
-export function phonePlatform(app: {
-  server(): Promise<{ readonly origin: string } | null>;
-  shareFile(blob: Blob, name: string): Promise<void>;
-}): DownloadPlatform {
-  return {
-    async base() {
-      const server = await app.server();
-      if (server === null) throw new Error("The app is not paired with a server.");
-      return server.origin;
-    },
-    run(url, link, progress) {
-      const abort = new AbortController();
-      const done = (async () => {
-        const answer = await fetch(url, { signal: abort.signal });
-        if (!answer.ok || answer.body === null)
-          throw new Error((await answer.text()) || `HTTP ${answer.status}`);
-        const reader = answer.body.getReader();
-        const parts: Uint8Array[] = [];
-        let got = 0;
-        for (;;) {
-          const { done: ended, value } = await reader.read();
-          if (ended) break;
-          parts.push(value);
-          got += value.length;
-          progress(got);
-        }
-        await app.shareFile(new Blob(parts as BlobPart[], { type: link.mediaType }), link.name);
-        return { state: "shared" as const, detail: null };
-      })();
-      return { done, cancel: () => abort.abort() };
-    },
-  };
-}
-
-/** The page's downloads: the desktop app's, the iPhone app's or the browser's way, whichever this page runs in. */
+/** The page's downloads: the desktop app's or the browser's way, whichever this page runs in. */
 export const downloads = new Downloads(() => {
   const bridge = desktopBridge();
-  if (bridge !== null) return desktopPlatform(bridge);
-  if (nativeApp !== null) return phonePlatform(nativeApp);
-  return browserPlatform();
+  return bridge !== null ? desktopPlatform(bridge) : browserPlatform();
 });

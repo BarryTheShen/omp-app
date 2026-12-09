@@ -1,5 +1,4 @@
 export * from "./core/app-notice";
-export * from "./core/app-pages";
 export * from "./core/attached-files";
 export * from "./core/capabilities";
 export * from "./core/embed";

@@ -24,8 +24,6 @@ import {
 const DATA = join(import.meta.dir, "../../../../.data");
 const FIXTURES = join(import.meta.dir, "..", "test-fixtures");
 const REMOTE = { origin: "https://devbox.tail1234.ts.net", host: "devbox.tail1234.ts.net" };
-/** The iPhone app's own page, as Capacitor serves the bundled UI (#112). */
-const NATIVE = "capacitor://localhost";
 const roots: string[] = [];
 const apps: AppServer[] = [];
 afterEach(async () => {
@@ -57,17 +55,13 @@ function post(
   app: AppServer,
   path: string,
   body: unknown,
-  from: "page" | "https" | "elsewhere" | "app" = "page",
+  from: "page" | "https" | "elsewhere" = "page",
   more: Record<string, string> = {},
 ) {
   const headers: Record<string, string> = { "content-type": "application/json", ...more };
   if (from === "page") headers.origin = app.url;
   if (from === "https") {
     headers.origin = REMOTE.origin;
-    headers.host = REMOTE.host;
-  }
-  if (from === "app") {
-    headers.origin = NATIVE;
     headers.host = REMOTE.host;
   }
   if (from === "elsewhere") headers.origin = "https://evil.example";
@@ -92,7 +86,7 @@ function connect(
     readonly device?: string;
     readonly offered?: string;
     readonly protocols?: readonly string[];
-    readonly from?: "page" | "https" | "app";
+    readonly from?: "page" | "https";
   },
 ): Promise<{
   welcome: boolean;
@@ -102,11 +96,7 @@ function connect(
   socket: WebSocket;
 }> {
   const headers: Record<string, string> =
-    options.from === "https"
-      ? { origin: REMOTE.origin, host: REMOTE.host }
-      : options.from === "app"
-        ? { origin: NATIVE, host: REMOTE.host }
-        : { origin: app.url };
+    options.from === "https" ? { origin: REMOTE.origin, host: REMOTE.host } : { origin: app.url };
   if (options.key !== undefined) headers.cookie = `${DEVICE_COOKIE}=${options.key}`;
   const query = new URLSearchParams({
     ...(options.token === undefined ? {} : { token: options.token }),
@@ -147,46 +137,6 @@ function connect(
 }
 
 describe("device pairing on a running server", () => {
-  test("the iPhone app pairs with a code across origins, gets its key, and signs in with it only, never with the launch token", async () => {
-    const { app, pairing } = await serve();
-    // The preflight the app's page sends before its JSON: answered for the routes a new device uses, naming the app.
-    const preflight = await fetch(`${app.url}${PAIRING_PATHS.code}`, {
-      method: "OPTIONS",
-      headers: { origin: NATIVE, host: REMOTE.host, "access-control-request-method": "POST" },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe(NATIVE);
-    const { code } = pairing.desk.newCode();
-    const entered = await post(
-      app,
-      PAIRING_PATHS.code,
-      { code, name: "iPhone app", kind: "browser", keep: "host" },
-      "app",
-    );
-    expect(entered.headers.get("access-control-allow-origin")).toBe(NATIVE);
-    const paired = (await entered.json()) as { status: string; key?: string };
-    expect(paired.status).toBe("paired");
-    expect(paired.key).toMatch(/.{20,}/);
-
-    const signedIn = await connect(app, { offered: paired.key ?? "", from: "app" });
-    expect(signedIn).toMatchObject({ welcome: true, protocol: SOCKET_PROTOCOL });
-    signedIn.socket.close();
-    // The launch token never signs the app's page in.
-    expect(await connect(app, { token: "launch-token", from: "app" })).toMatchObject({
-      welcome: false,
-      code: 4401,
-      reason: "not paired",
-    });
-    // The server's own routes stay the launch token's, from this computer: the app gets no CORS answer there.
-    const codes = await post(app, PAIRING_PATHS.newCode, {}, "app");
-    expect(codes.status).toBe(403);
-    expect(codes.headers.get("access-control-allow-origin")).toBeNull();
-    // Another origin is still no page of the app's.
-    expect((await post(app, PAIRING_PATHS.code, { code: "AAAA-AAAA" }, "elsewhere")).status).toBe(
-      403,
-    );
-  });
-
   test("a device asks, a paired device allows it, and it signs in with its key's cookie and nothing else", async () => {
     const { app, pairing } = await serve();
     const asked = await post(app, PAIRING_PATHS.ask, { name: "Laptop", kind: "browser" });

@@ -232,7 +232,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
   );
 
   realTest(
-    "in the iPhone app, whose keyboard shrinks the whole page, a question's own answer is shown above it (#155)",
+    "where the keyboard shrinks the whole page, a question's own answer is shown above it (#155)",
     async ({ realApp, browser }) => {
       const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
@@ -247,7 +247,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       await questions.getByRole("checkbox", { name: "Other…" }).last().tap();
       const own = questions.getByRole("textbox", { name: /^Your own answer: Which tools/ });
       await own.tap();
-      // Capacitor's `resize: "native"`: the web view itself gets shorter, so the page and the visible area are one height.
+      // The web view itself gets shorter, so the page and the visible area are one height.
       await page.setViewportSize({ width: 390, height: 553 });
       await keyboard(page, 553);
       await expect

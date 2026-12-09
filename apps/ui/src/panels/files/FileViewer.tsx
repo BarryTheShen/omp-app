@@ -26,7 +26,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { openMadeFile } from "@/native/app";
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
 import { loadable } from "../../loadable";
@@ -553,7 +552,7 @@ export function FileViewer({
               <Button
                 variant="secondary"
                 disabled={url === null}
-                onClick={() => url !== null && openMadeFile(url, name)}
+                onClick={() => url !== null && window.open(url, "_blank", "noopener")}
               >
                 <ExternalLink /> Open
               </Button>

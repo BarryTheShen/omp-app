@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import type { CapabilityMap as CapabilityMapType, ServerFrame } from "@omp-app/contracts";
 import {
-  APP_PAGES_PATH,
   APP_PROTOCOL,
   CapabilityMap,
   DOWNLOAD_PATH_PREFIX,
@@ -33,7 +32,6 @@ import type { PortRegistry } from "./registry/ports";
 import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
 import { EventReplayHub } from "./replay";
-import { appPagesOf } from "./ui-pages";
 
 const DEFAULT_PORT = 4317;
 const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -160,19 +158,6 @@ function originAllowed(origin: string | null, policy: UpgradePolicy): boolean {
   return (policy.origins ?? defaultOrigins(policy.port)).includes(origin);
 }
 
-/**
- * The app's own native shells, which carry its pages inside them: the iPhone app's (Capacitor serves them from this
- * origin, #112). Such a page pairs with a one-time code (or a request a paired device allows) and opens the socket with
- * the device key it was given; it never signs in with the launch token, and a removed device's key stops working.
- */
-export const NATIVE_APP_ORIGINS: readonly string[] = ["capacitor://localhost"];
-
-/** Whether a request comes from one of the app's native shells, to an address of this server. */
-export function fromNativeApp(request: Request, policy: UpgradePolicy): boolean {
-  const origin = request.headers.get("origin");
-  return origin !== null && NATIVE_APP_ORIGINS.includes(origin) && hostAllowed(request, policy);
-}
-
 function hostAllowed(request: Request, policy: UpgradePolicy): boolean {
   const host = request.headers.get("host")?.toLowerCase();
   if (host !== undefined && host === policy.remote?.host) return true;
@@ -221,8 +206,7 @@ export function authorizeWebSocketUpgrade(
   const url = new URL(request.url);
   const candidate = url.searchParams.get("token") ?? "";
   if (!hostAllowed(request, policy)) return forbiddenUpgrade();
-  const native = fromNativeApp(request, policy);
-  if (!native && !originAllowed(request.headers.get("origin"), policy)) {
+  if (!originAllowed(request.headers.get("origin"), policy)) {
     return { closeCode: 4403, reason: "origin not allowed" };
   }
   // The first key that names a paired device: the cookie, the protocols, then `?device=` (a panel loaded before its key
@@ -236,8 +220,6 @@ export function authorizeWebSocketUpgrade(
     const deviceId = key === undefined ? undefined : policy.deviceForKey?.(key);
     if (deviceId !== undefined) return { deviceId };
   }
-  // A native shell signs in with its device key only, never with the launch token.
-  if (native) return { closeCode: 4401, reason: "not paired" };
   const remotePage =
     policy.remote !== undefined && request.headers.get("origin") === policy.remote.origin;
   if (policy.deviceForKey !== undefined && (candidate === "" || remotePage)) {
@@ -444,7 +426,6 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const answer = await pairingRoute(request, url, {
           pairing: devices,
           fromAppPage: (each) => fromAppPage(each, policy()),
-          fromNativeApp: (each) => fromNativeApp(each, policy()),
           fromThisComputer: (each) => fromThisComputer(each, bunServer.port ?? port),
           overHttps,
           isLaunchToken: (candidate) => constantTimeEqual(token, candidate),
@@ -468,12 +449,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       if (options.downloads !== undefined && url.pathname.startsWith(DOWNLOAD_PATH_PREFIX)) {
         if (!hostAllowed(request, policy())) return new Response(null, { status: 403 });
         const answer = await options.downloads.serve(request, url);
-        if (answer !== undefined) {
-          // The iPhone app's page is on its own origin: it reads the file with fetch, for its progress.
-          if (fromNativeApp(request, policy()))
-            answer.headers.set("Access-Control-Allow-Origin", request.headers.get("origin") ?? "");
-          return answer;
-        }
+        if (answer !== undefined) return answer;
       }
       if (options.threadHook !== undefined && url.pathname === WORK_THREAD_HOOK_PATH) {
         const answer = (status: number, value: unknown): Response =>
@@ -569,13 +545,6 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         // One leading slash only: `/v2//elsewhere.example` must not become a link to another site.
         const rest = url.pathname.slice(FORMER_UI_PREFIX.length).replace(/^\/+/, "");
         return redirect(`/${rest}${url.search}`);
-      }
-      // The pages the iPhone app takes when they differ from its own (#112): every file of the build, by its hash.
-      if (url.pathname === APP_PAGES_PATH) {
-        const pages = await appPagesOf(uiRoot);
-        return pages === null
-          ? new Response("Not found", { status: 404, headers: STATIC_HEADERS })
-          : Response.json(pages, { headers: { ...STATIC_HEADERS, "Cache-Control": "no-store" } });
       }
       // The lite view: the new UI's page, which the panels and the pages `frameAncestors` names may frame.
       if (url.pathname === LITE_PATH) {

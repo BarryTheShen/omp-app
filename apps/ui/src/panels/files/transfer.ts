@@ -6,7 +6,6 @@ import {
   type WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import { nativeApp } from "../../native/app";
 
 /** The Files port as a page calls it. */
 export type FilesClient = PortClient<typeof WorkspaceFilesPort>;
@@ -191,13 +190,9 @@ async function uploadChunks(
   return (await files.commit({ uploadId })).hash;
 }
 
-/** Saves bytes as a download in the browser, under `name`; in the iPhone app, which has no downloads, the share sheet. */
+/** Saves bytes as a download in the browser, under `name`. */
 export function downloadBytes(bytes: Uint8Array, name: string, type: string): void {
   const blob = new Blob([bytes as BlobPart], { type });
-  if (nativeApp !== null) {
-    void nativeApp.shareFile(blob, name).catch(() => undefined);
-    return;
-  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

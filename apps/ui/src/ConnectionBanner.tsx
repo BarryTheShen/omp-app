@@ -3,21 +3,15 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { lastReturnAt, onReturn } from "./linkCheck";
 import { reconnectOrReload } from "./linkRescue";
-import { nativeApp } from "./native/app";
-import { reloadPage } from "./pageReload";
 import { reloadKeepingChat } from "./reloadKeepsChat";
-import { openDownloaded, useAppUpdated } from "./update";
+import { useAppUpdated } from "./update";
 
 /** What a refused link means, in the words a person acts on. */
 export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]>, string> = {
   expired:
     "This link has expired. Open the app with the link omp-app printed when it last started.",
   invalid: "This link is not valid. Open the app with the link omp-app printed.",
-  // The iPhone app has no reload of its own: it says so in its words and offers Pair again (below).
-  unpaired:
-    nativeApp === null
-      ? "This device is not paired with the app. Reload the page to pair it."
-      : "This iPhone is no longer paired with the server.",
+  unpaired: "This device is not paired with the app. Reload the page to pair it.",
   origin: "The app does not accept connections from this page's address.",
 };
 
@@ -86,27 +80,11 @@ export function ConnectionBanner({
     (reconnecting && !long)
   ) {
     if (updated.kind === "none") return null;
-    if (updated.kind === "not-taken")
-      return (
-        <div role="status" className={PLACE}>
-          <span className="size-1.5 shrink-0 rounded-full bg-warn" />
-          <span className="min-w-0">
-            The server has newer pages than this app, which could not take them ({updated.reason}).
-            Install the app's newest release.
-          </span>
-        </div>
-      );
     return (
       <div role="status" className={PLACE}>
         <span className="size-1.5 shrink-0 rounded-full bg-accent-ink" />
         <span className="min-w-0">The app was updated. Reload to use the new version.</span>
-        <Button
-          size="xs"
-          variant="secondary"
-          onClick={() =>
-            updated.kind === "downloaded" ? openDownloaded(updated.build) : reloadKeepingChat()
-          }
-        >
+        <Button size="xs" variant="secondary" onClick={reloadKeepingChat}>
           Reload
         </Button>
       </div>
@@ -126,11 +104,6 @@ export function ConnectionBanner({
       {reconnecting && (
         <Button size="xs" variant="secondary" onClick={() => reconnectOrReload(client)}>
           Reconnect now
-        </Button>
-      )}
-      {state.refusal === "unpaired" && nativeApp !== null && (
-        <Button size="xs" variant="secondary" onClick={() => reloadPage("pair-again")}>
-          Pair again
         </Button>
       )}
       {!reconnecting && state.refusal === undefined && (

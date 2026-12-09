@@ -12,7 +12,7 @@ import { definePort } from "../../core/envelope";
 
 /**
  * What a device is, as its pairing screen tells it; "browser-relay" is `omp-app relay`, which carries no page;
- * "iphone-app" is the native iPhone app (`apps/ios`, #112).
+ * "iphone-app" is the iPhone app (`apps/native`, #112).
  */
 export const DeviceKind = z.enum([
   "home-screen-app",
