@@ -12,7 +12,15 @@
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";
 import { NavigationContext } from "@react-navigation/native";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { View } from "react-native";
 import {
   measure,
@@ -133,13 +141,22 @@ export function useBoxJumps(
   const [laidOut, setLaidOut] = useState(false);
   useEffect(() => {
     if (navigation === undefined) return;
+    // Leaving stops the measuring at once, not a render later: measuring a box whose screen is being taken down warned
+    // "The view has some undefined … LayoutMetrics" into the app's error log (16 on 2026-12-09).
     const shown = navigation.addListener("focus", () => setFront(true));
-    const hidden = navigation.addListener("blur", () => setFront(false));
+    const hidden = navigation.addListener("blur", () => {
+      frames.setActive(false);
+      setFront(false);
+    });
+    const removed = navigation.addListener("beforeRemove", () => frames.setActive(false));
     return () => {
       shown();
       hidden();
+      removed();
     };
-  }, [navigation]);
+  }, [navigation, frames]);
+  // Unmounted (its screen or panel closed): stopped before the views go, not after.
+  useLayoutEffect(() => () => frames.setActive(false), [frames]);
   const watching = on && front && laidOut;
   useEffect(() => {
     // Where the box is when watching starts again is not a jump from where it was before.
