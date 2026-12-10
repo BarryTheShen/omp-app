@@ -41,6 +41,14 @@ describe("visual fences", () => {
     });
   });
 
+  test("a widget's libraries are read and kept when the fence is repaired", () => {
+    const text = '- 3D\n\n    ```widget libs="Three, other" title="Cone"\n    <canvas></canvas>';
+    const [fence] = findVisualFences(text);
+    expect(fence?.libs).toEqual(["three", "other"]);
+    expect(repairVisualFences(text)).toContain('```widget title="Cone" libs="three,other"\n');
+    expect(findVisualFences("```widget\n<p></p>\n```")[0]?.libs).toBeUndefined();
+  });
+
   test("an indented fence (in a list) is dedented and an unclosed one reported open", () => {
     const text = "- step\n\n    ```ui\n    <Card>\n      <Text>hi</Text>\n    </Card>";
     const [fence] = findVisualFences(text);

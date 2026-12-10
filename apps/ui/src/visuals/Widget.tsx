@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { libScripts } from "./widgetLibs";
 import { readTheme, themeVars, widgetHead } from "./widgetLook";
 
 /**
@@ -29,17 +30,21 @@ parent.postMessage({ kind: "widget-ready" }, "*");
 
 export function Widget({
   source,
+  libs,
   reserved,
   title,
   streaming,
 }: {
   source: string;
+  /** The fence's `libs="…"`: put into the frame before the widget's document (`widgetLibs.ts`). */
+  libs?: readonly string[];
   reserved: number;
   title: string;
   streaming: boolean;
 }): ReactNode {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(reserved);
+  const wanted = libs?.join(",") ?? "";
   useEffect(() => {
     if (streaming) return;
     const onMessage = (event: MessageEvent) => {
@@ -48,15 +53,17 @@ export function Widget({
         return;
       const data = event.data as { kind?: string; height?: number };
       if (data.kind === "widget-ready") {
-        const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${widgetHead(readTheme())}${source}`;
-        own.postMessage({ kind: "widget", html }, "*");
+        void libScripts(wanted === "" ? undefined : wanted.split(",")).then((scripts) => {
+          const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${widgetHead(readTheme())}${scripts}${source}`;
+          own.postMessage({ kind: "widget", html }, "*");
+        });
       } else if (data.kind === "widget-height" && typeof data.height === "number") {
         setHeight(Math.min(800, Math.max(120, Math.ceil(data.height))));
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [source, streaming]);
+  }, [source, wanted, streaming]);
   // A theme or light/dark change reaches the running widget: the app's root changes its class or data attributes.
   useEffect(() => {
     if (streaming) return;

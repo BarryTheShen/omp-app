@@ -23,6 +23,11 @@ export interface VisualFence {
   /** `caption="…"` and `title="…"` from the fence line. */
   caption?: string;
   title?: string;
+  /**
+   * `libs="three"` on a ` ```widget `: the libraries the app puts into the widget's frame before its document (names,
+   * lowercased, as written; the app knows which it has).
+   */
+  libs?: string[];
   /** The body, dedented, with a Mermaid type from the fence line already in it. */
   body: string;
   /** Offsets in the scanned text: the opening line's start and the end of the closing line (or the text). */
@@ -188,10 +193,15 @@ export function findVisualFences(text: string): VisualFence[] {
       if (kind.kind === "mermaid" && kind.rest && !mermaidHasType(body)) {
         body = `${kind.rest}\n${body}`;
       }
+      const libs = attribute(open.info, "libs")
+        ?.toLowerCase()
+        .split(/[\s,]+/)
+        .filter((name) => name !== "");
       found.push({
         kind: kind.kind,
         caption: attribute(open.info, "caption"),
         title: attribute(open.info, "title"),
+        ...(libs === undefined || libs.length === 0 ? {} : { libs }),
         body,
         start,
         end: closed && end > 0 && text[end - 1] === "\n" ? end - 1 : end,
@@ -218,6 +228,7 @@ export function repairVisualFences(text: string): string {
     const attrs = [
       fence.title === undefined ? "" : ` title="${fence.title}"`,
       fence.caption === undefined ? "" : ` caption="${fence.caption}"`,
+      fence.libs === undefined ? "" : ` libs="${fence.libs.join(",")}"`,
     ].join("");
     const marker = longestTicks(fence.body);
     out += `${marker}${fence.kind}${attrs}\n${fence.body}${fence.body.endsWith("\n") || fence.body === "" ? "" : "\n"}${marker}`;
