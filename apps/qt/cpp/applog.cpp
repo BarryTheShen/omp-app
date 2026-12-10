@@ -154,6 +154,8 @@ QString textWithin(QQuickItem *item, int depth = 4)
  * The topmost, deepest visible item under `point` (window coordinates): every child is searched, the last painted
  * first, since a container may have no size of its own while its children do (a parent that does not hold the point
  * says nothing about its children). A clipping item that does not hold it hides its children. Null when none holds it.
+ * The window's popup layer (`Overlay`, the whole window's size, painted last) is never the hit itself, only a popup in
+ * it: every click named it, or a tooltip showing in it, before (2026-12-10).
  */
 QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
 {
@@ -168,7 +170,7 @@ QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
         if (QQuickItem *found = deepestAt(*it, point))
             return found;
     }
-    return holds ? item : nullptr;
+    return holds && !item->inherits("QQuickOverlay") ? item : nullptr;
 }
 
 class Probes : public QObject
