@@ -1,0 +1,83 @@
+import QtQuick
+import QtWebEngine
+import "widget.mjs" as W
+
+// A reply's ` ```widget ` (`FigureBlock.qml`), run as in the web app (`apps/ui/src/visuals/Widget.tsx`): its page in Qt's
+// web view, the only one in this app, made only when a widget shows. The page gets what the web's frame gives it: a
+// policy with no network, the app's colours as `--omp-*`, the base stylesheet and the kit (`widget.mjs`, made from the
+// web's), and the libraries its fence asks for (`libs="three"`, from the app's resources); then the widget's own
+// document. It sits on the chat's background with no box, starts once its reply has finished, and takes its page's
+// height within 120–800 px.
+Item {
+    id: view
+    /** The widget's document (the fence's body). */
+    required property string source
+    /** The fence's `libs="…"`. */
+    property var libs: []
+    /** The reply is still streaming: the widget waits, its room held. */
+    property bool streaming: false
+    /** The room held before the page says its height. */
+    property real reserved: 200
+    property real pageHeight: 0
+    implicitHeight: pageHeight > 0 ? Math.min(800, Math.max(120, Math.ceil(pageHeight))) : reserved
+
+    /** The page's policy: the web's (`Widget.tsx` `POLICY`), and scripts from the app's own resources (the libraries). */
+    readonly property string policy: "default-src 'none'; script-src 'unsafe-inline' qrc:; style-src 'unsafe-inline'; "
+        + "img-src data: blob:; media-src data: blob:; font-src data:"
+
+    /** The app's colours as the page's variables (`widgetLook.ts` `themeVars`). */
+    function themeVars() {
+        const colour = (value) => value.toString()
+        return ":root{color-scheme:" + (Theme.dark ? "dark" : "light")
+            + ";--omp-fg:" + colour(Theme.t1) + ";--omp-muted:" + colour(Theme.t2)
+            + ";--omp-accent:" + colour(Theme.accentInk) + ";--omp-border:" + colour(Theme.l2)
+            + ";--omp-raised:" + colour(Theme.card) + ";--omp-bg:" + colour(Theme.codeBg) + "}"
+    }
+    function page() {
+        const libs = (view.libs || []).filter((name) => W.LIBS.indexOf(name) !== -1)
+        const missing = (view.libs || []).filter((name) => W.LIBS.indexOf(name) === -1)
+        return "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\""
+            + view.policy + "\"><style id=\"omp-vars\">" + themeVars() + "</style><style>" + W.BASE + "\n" + W.KIT_STYLE
+            + "</style>" + W.KIT
+            + libs.map((name) => "<script src=\"widgetlibs/" + name + ".js\"></script>").join("")
+            + (missing.length === 0 ? "" : "<p style=\"color:var(--omp-muted);font-size:12px\">This app has no "
+               + missing.join(", ") + " for widgets (it has " + W.LIBS.join(", ") + ").</p>")
+            + view.source
+    }
+
+    Loader {
+        id: frame
+        anchors.fill: parent
+        active: !view.streaming && view.source !== ""
+        sourceComponent: WebEngineView {
+            backgroundColor: "transparent"
+            settings.javascriptCanOpenWindows: false
+            settings.localContentCanAccessRemoteUrls: false
+            settings.localContentCanAccessFileUrls: false
+            settings.webGLEnabled: true
+            onContentsSizeChanged: view.pageHeight = contentsSize.height
+            // A link the widget opens goes to the person's browser, never into this view.
+            onNavigationRequested: (request) => {
+                if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation) {
+                    request.reject()
+                    Qt.openUrlExternally(request.url)
+                }
+            }
+            onNewWindowRequested: (request) => Qt.openUrlExternally(request.requestedUrl)
+            // The base is the app's QML folder, so `widgetlibs/<name>.js` loads from its resources and nothing else can.
+            Component.onCompleted: loadHtml(view.page(), Qt.resolvedUrl("."))
+        }
+    }
+
+    // A theme change reaches the running widget: its variables are written again.
+    Connections {
+        target: Theme
+        function onDarkChanged() { view.refreshTheme() }
+        function onCChanged() { view.refreshTheme() }
+    }
+    function refreshTheme() {
+        if (frame.item === null) return
+        frame.item.runJavaScript("(function(c){var s=document.getElementById('omp-vars');if(s)s.textContent=c;"
+            + "dispatchEvent(new Event('omp-theme'))})(" + JSON.stringify(themeVars()) + ")")
+    }
+}

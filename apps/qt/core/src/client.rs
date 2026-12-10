@@ -227,7 +227,7 @@ impl Connection {
             .flatten();
         let outcome = self.call_once(port, method, args).await;
         let ms = started.elapsed().as_millis();
-        if outcome.is_err() || ms >= crate::probe::SLOW_MS || crate::probe::always(port, method) {
+        if outcome.is_err() || ms >= crate::probe::SLOW_MS || crate::probe::always(port, method, asked.as_deref()) {
             let mut fields = serde_json::json!({ "port": port, "method": method, "ms": ms as u64 });
             if let Some(asked) = asked {
                 fields["asked"] = Value::String(asked);

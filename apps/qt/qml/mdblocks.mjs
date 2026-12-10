@@ -267,6 +267,8 @@ function figureBlock(kind, body, style) {
         closed: closed,
         title: fence !== undefined && fence.title !== undefined ? fence.title : "",
         caption: fence !== undefined && fence.caption !== undefined ? fence.caption : "",
+        // A widget's `libs="three"` (`WidgetView.qml` loads them before its page).
+        libs: fence !== undefined && fence.libs !== undefined ? fence.libs : [],
         height: V.estimateFigureHeight(kind, body, style.width || 600),
         drawn: null,
     };

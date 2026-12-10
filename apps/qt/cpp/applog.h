@@ -13,3 +13,6 @@ void log_probe(rust::Str kind, rust::Str fields);
 
 // The windows' icon (X11's window switcher): the installed `omp-desktop` theme icon; after the QGuiApplication exists.
 void use_app_icon();
+
+// Qt's web view (a reply's widgets) set up; before the QGuiApplication is made.
+void init_web_engine();

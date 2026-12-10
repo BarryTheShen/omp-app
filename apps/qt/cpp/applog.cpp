@@ -124,26 +124,51 @@ QString nameOf(QQuickItem *item)
     return item->objectName();
 }
 
-/** The deepest visible item under `point` (window coordinates), as Qt Quick would deliver a press to. */
+/**
+ * The first visible text inside `item` (its own children first, then theirs), a few levels deep: a row or a button
+ * whose label is a child beside the mouse area a click lands on. Empty when none.
+ */
+QString textWithin(QQuickItem *item, int depth = 4)
+{
+    if (depth == 0)
+        return {};
+    const QList<QQuickItem *> children = item->childItems();
+    for (QQuickItem *child : children) {
+        if (!child->isVisible())
+            continue;
+        const QVariant text = child->property("text");
+        if (text.isValid() && !text.toString().trimmed().isEmpty())
+            return text.toString().trimmed().left(80);
+    }
+    for (QQuickItem *child : children) {
+        if (!child->isVisible())
+            continue;
+        const QString found = textWithin(child, depth - 1);
+        if (!found.isEmpty())
+            return found;
+    }
+    return {};
+}
+
+/**
+ * The topmost, deepest visible item under `point` (window coordinates): every child is searched, the last painted
+ * first, since a container may have no size of its own while its children do (a parent that does not hold the point
+ * says nothing about its children). A clipping item that does not hold it hides its children. Null when none holds it.
+ */
 QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
 {
-    QQuickItem *found = nullptr;
-    QQuickItem *at = item;
-    while (at) {
-        found = at;
-        const QPointF local = at->mapFromScene(point);
-        QQuickItem *child = nullptr;
-        const QList<QQuickItem *> children = at->childItems();
-        for (auto it = children.crbegin(); it != children.crend(); ++it) {
-            QQuickItem *candidate = *it;
-            if (candidate->isVisible() && candidate->contains(candidate->mapFromItem(at, local))) {
-                child = candidate;
-                break;
-            }
-        }
-        at = child;
+    if (!item->isVisible() || item->opacity() <= 0)
+        return nullptr;
+    const QPointF local = item->mapFromScene(point);
+    const bool holds = item->width() > 0 && item->height() > 0 && item->contains(local);
+    if (item->clip() && !holds)
+        return nullptr;
+    const QList<QQuickItem *> children = item->childItems();
+    for (auto it = children.crbegin(); it != children.crend(); ++it) {
+        if (QQuickItem *found = deepestAt(*it, point))
+            return found;
     }
-    return found;
+    return holds ? item : nullptr;
 }
 
 class Probes : public QObject
@@ -161,12 +186,16 @@ protected:
                 break;
             const auto *mouse = static_cast<QMouseEvent *>(event);
             QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
-            // The control: the nearest item from the hit up that has a name; its kind and the hit's.
+            // The control: the nearest item from the hit up that has a name, or (for the hit and its three nearest
+            // parents) a label inside it, as a row's text beside the mouse area the click lands on; its kind.
             QString name;
             QString kind;
             QString object;
-            for (QQuickItem *item = hit; item && name.isEmpty(); item = item->parentItem()) {
+            int level = 0;
+            for (QQuickItem *item = hit; item && name.isEmpty(); item = item->parentItem(), ++level) {
                 name = nameOf(item);
+                if (name.isEmpty() && level < 4)
+                    name = textWithin(item);
                 if (!name.isEmpty()) {
                     kind = kindOf(item);
                     object = item->objectName();
@@ -178,21 +207,30 @@ protected:
                                {QStringLiteral("y"), qRound(mouse->scenePosition().y())}};
             if (!object.isEmpty() && object != name)
                 fields.insert(QStringLiteral("object"), object);
+            if (hit && kindOf(hit) != kind)
+                fields.insert(QStringLiteral("hit"), kindOf(hit));
             if (mouse->button() != Qt::LeftButton)
                 fields.insert(QStringLiteral("button"), mouse->button() == Qt::RightButton ? QStringLiteral("right")
                                                                                             : QStringLiteral("other"));
             probe("click", fields);
             break;
         }
-        case QEvent::KeyPress: {
-            if (!qobject_cast<QQuickWindow *>(watched))
-                break;
+        // Keys at Qt's shortcut step: it goes once to the focused control before the key does, also for a key that
+        // control takes for itself (Ctrl+K in a text box), which the window's own key event never shows.
+        case QEvent::ShortcutOverride: {
             const auto *key = static_cast<QKeyEvent *>(event);
             const Qt::KeyboardModifiers chord = key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
             const bool named = key->key() == Qt::Key_Escape || (key->key() >= Qt::Key_F1 && key->key() <= Qt::Key_F35);
             if ((chord == Qt::NoModifier && !named) || key->isAutoRepeat() || key->key() == Qt::Key_Control
                 || key->key() == Qt::Key_Alt || key->key() == Qt::Key_Meta || key->key() == Qt::Key_Shift)
                 break;
+            // One key reaches the window and then its focused control: one line, by the event's time and keys.
+            const quint64 stamp = key->timestamp();
+            const int combination = key->keyCombination().toCombined();
+            if (stamp == lastKeyStamp && combination == lastKey)
+                break;
+            lastKeyStamp = stamp;
+            lastKey = combination;
             probe("key", {{QStringLiteral("keys"),
                            QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText)}});
             break;
@@ -213,6 +251,10 @@ protected:
         }
         return false;
     }
+
+private:
+    quint64 lastKeyStamp = 0;
+    int lastKey = 0;
 };
 
 } // namespace
@@ -248,4 +290,13 @@ void use_app_icon()
     const QIcon icon = QIcon::fromTheme(QStringLiteral("omp-desktop"));
     if (!icon.isNull())
         QGuiApplication::setWindowIcon(icon);
+}
+
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+
+// Qt's web view, which runs a reply's widgets (`qml/WidgetView.qml`), wants its set-up before the application exists;
+// its own process starts only when the first widget shows.
+void init_web_engine()
+{
+    QtWebEngineQuick::initialize();
 }

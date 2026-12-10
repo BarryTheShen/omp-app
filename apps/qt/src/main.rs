@@ -32,6 +32,8 @@ fn main() {
     }
     // Qt's messages go to the app's own log as well, from before the window loads (`applog.rs`).
     applog::install();
+    // Qt's web view (widgets only) wants its set-up before the application exists.
+    applog::ffi::init_web_engine();
     let mut app = QGuiApplication::new();
     // The window belongs to the launcher entry `omp-desktop.desktop` (its Wayland app id): the dock shows its icon
     // and name rather than a gear.

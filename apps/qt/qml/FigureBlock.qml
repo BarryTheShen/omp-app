@@ -81,33 +81,24 @@ ColumnLayout {
                 reserved: figure.block.height || 200
             }
 
-            // A widget runs in a browser; this window has none.
-            Rectangle {
-                visible: figure.block.kind === "widget"
+            // A widget runs in Qt's web view (`WidgetView.qml`), loaded by its file's name so the web engine starts only
+            // when a widget shows: everything else in the app stays native.
+            Loader {
+                id: widget
+                active: figure.block.kind === "widget" && figure.block.closed !== false
+                visible: active
                 Layout.fillWidth: true
-                implicitHeight: widgetRow.implicitHeight + 20
-                radius: Theme.boxRadius
-                color: Theme.card
-                border.color: Theme.l2
-                RowLayout {
-                    id: widgetRow
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
-                    Label {
-                        Layout.fillWidth: true
-                        text: figure.label + ": it runs in the web app and the phone app, not in this window."
-                        wrapMode: Text.Wrap
-                        color: Theme.t2
-                        font.pixelSize: Theme.small
-                    }
-                    AppButton {
-                        variant: "outline"
-                        size: "sm"
-                        visible: figure.owner !== null && figure.owner.session !== null && figure.owner.session.server !== ""
-                        text: "Open the web app"
-                        onClicked: Qt.openUrlExternally(figure.owner.session.server)
-                    }
+                Layout.preferredHeight: item !== null ? item.implicitHeight : 0
+                Component.onCompleted: setWidget()
+                onActiveChanged: setWidget()
+                function setWidget() {
+                    if (!active) return
+                    setSource("WidgetView.qml", {
+                        source: Qt.binding(() => figure.block.source || ""),
+                        libs: Qt.binding(() => figure.block.libs || []),
+                        streaming: Qt.binding(() => figure.owner !== null && figure.owner.streaming === true),
+                        reserved: Qt.binding(() => figure.block.height || 200),
+                    })
                 }
             }
 

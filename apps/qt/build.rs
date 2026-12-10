@@ -91,6 +91,8 @@ fn main() {
         QmlFile::from("qml/MarkdownText.qml"),
         QmlFile::from("qml/MdBlocks.qml"),
         QmlFile::from("qml/FigureBlock.qml"),
+        QmlFile::from("qml/WidgetView.qml"),
+        QmlFile::from("qml/widget.mjs"),
         QmlFile::from("qml/CardView.qml"),
         QmlFile::from("qml/CardNode.qml"),
         QmlFile::from("qml/WorkingLine.qml"),
@@ -254,6 +256,8 @@ fn main() {
         "qml/icons/pin-filled.svg",
         "qml/icons/grip-vertical.svg",
         "qml/icons/image-plus.svg",
+        // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
+        "qml/widgetlibs/three.js",
     ])
     .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
@@ -261,6 +265,8 @@ fn main() {
     // The probes find the item a click landed on (`cpp/applog.cpp`).
     .qt_module("Quick")
     .qt_module("Qml")
+    // A reply's widgets run in Qt's web view (`qml/WidgetView.qml`, `init_web_engine` in `cpp/applog.cpp`).
+    .qt_module("WebEngineQuick")
     // Voice input records with Qt Multimedia (`qml/VoiceRecorder.qml`).
     .qt_module("Multimedia")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
@@ -270,4 +276,9 @@ fn main() {
     // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).
     .cpp_file("cpp/applog.cpp")
     .build();
+    // Qt Quick again after the generated code: the link is `--as-needed` and names Qt Quick before the archive whose
+    // probes (`cpp/applog.cpp`) use it, so the linker dropped it as unused and the probes' calls had nothing to link to.
+    println!("cargo:rustc-link-arg-bins=-lQt6Quick");
+    // Widgets run in Qt's web view (`qml/WidgetView.qml`), set up before the application (`init_web_engine`).
+    println!("cargo:rustc-link-arg-bins=-lQt6WebEngineQuick");
 }

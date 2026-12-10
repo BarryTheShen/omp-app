@@ -204,7 +204,6 @@ Item {
         id: menuControl
         Picker {
             readonly property var choices: S.choicesOf(row.def)
-            implicitWidth: 200
             enabled: row.variable === ""
             model: choices.map((choice) => choice.label)
             currentIndex: choices.findIndex((choice) => choice.value === S.fieldText(row.value))

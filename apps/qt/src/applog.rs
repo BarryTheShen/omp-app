@@ -24,6 +24,9 @@ pub mod ffi {
 
         /// Gives the windows the installed `omp-desktop` icon (X11's window switcher shows it).
         fn use_app_icon();
+
+        /// Sets up Qt's web view, which runs a reply's widgets; before the application is made.
+        fn init_web_engine();
     }
 }
 
