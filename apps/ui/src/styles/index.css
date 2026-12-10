@@ -344,6 +344,16 @@
   padding-block: 10px;
 }
 
+/*
+ * The programs a `bash` call ran (omp's tool commands, `.tv-cells` beside the call's card) keep to the column as the
+ * card does (`.tr-body > .tv-card` in collab-web): sized to their content, a long one-line command made the reply
+ * wider than a narrow panel and cut it off at the edge (434 px past a 320 px lite panel, 2026-12-10).
+ */
+.tr-body > .tv-cells {
+  align-self: stretch;
+  min-width: 0;
+}
+
 .tl-item .tr-gutter {
   display: none;
 }
