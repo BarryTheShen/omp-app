@@ -65,7 +65,6 @@ import {
   useSideSwipeScrollState,
   useSwipeTrack,
 } from "./sideSwipeScroll";
-import { useStrayBars } from "./strayBars";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
@@ -191,7 +190,6 @@ export function Navigator({
 }) {
   const list = useChatList(client);
   const waiting = useDashboardWaiting(client);
-  useStrayBars(client);
   const { width } = useWindowDimensions();
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it decides as
