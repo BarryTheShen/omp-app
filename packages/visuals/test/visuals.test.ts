@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chartSize,
   chartSvg,
   chartValueLabel,
   estimateFigureHeight,
   figureKey,
   findVisualFences,
   fixMermaidRoot,
+  plainMath,
   readNumber,
   repairVisualFences,
   sizedSvg,
@@ -13,7 +15,6 @@ import {
   splitUi,
   stageDelays,
   stageSvg,
-  plainMath,
   tableChart,
   uiComponentsNamed,
 } from "../src";
@@ -312,6 +313,36 @@ describe("table chart SVG", () => {
     expect(svg).toContain("a&amp;b");
     expect(svg).not.toContain("<b>");
   });
+
+  test("a long name gets a legend line of its own, so its range never runs into the next entry", () => {
+    const keyLines = (svg: string) =>
+      [...svg.matchAll(/class="vc-key"[^>]*><rect x="([\d.]+)" y="([\d.]+)"/g)].map((m) => [
+        Number(m[1]),
+        Number(m[2]),
+      ]);
+    const long = tableChart(
+      ["Grade", "With the evaluation bonus", "Without it"],
+      [
+        ["A (93)", "73.6%", "83.6%"],
+        ["A- (90)", "42.6%", "53.6%"],
+      ],
+    ) as NonNullable<ReturnType<typeof tableChart>>;
+    const [first, second] = keyLines(chartSvg(long, colors));
+    expect(first?.[1]).toBeLessThan(second?.[1] ?? 0);
+    expect(first?.[0]).toBe(second?.[0]);
+    // The room reserved holds both lines.
+    expect(chartSize(long).height).toBe(220 + 48);
+    const short = tableChart(
+      ["Model", "Speed", "Cost"],
+      [
+        ["A", "12", "$3"],
+        ["B", "30", "$5"],
+      ],
+    ) as NonNullable<ReturnType<typeof tableChart>>;
+    const [a, b] = keyLines(chartSvg(short, colors));
+    expect(a?.[1]).toBe(b?.[1]);
+    expect(chartSize(short).height).toBe(220 + 24);
+  });
 });
 
 describe("a reply cut at its figures", () => {
@@ -347,9 +378,14 @@ describe("math in a chart's names", () => {
         ["$a \\to 1$", "1", "2"],
       ],
     );
-    expect(chart?.series.map((series) => series.name)).toEqual(["Horizon r₊", "Ergosphere edge at the equator"]);
+    expect(chart?.series.map((series) => series.name)).toEqual([
+      "Horizon r₊",
+      "Ergosphere edge at the equator",
+    ]);
     expect(chart?.labels).toEqual(["0 (no spin)", "0.5 (half)", "a → 1"]);
-    expect(plainMath("$\\Delta t^2 \\le \\frac{1}{2}$ and \\(\\alpha_{max}\\)")).toBe("Δt² ≤ 1/2 and αₘₐₓ");
+    expect(plainMath("$\\Delta t^2 \\le \\frac{1}{2}$ and \\(\\alpha_{max}\\)")).toBe(
+      "Δt² ≤ 1/2 and αₘₐₓ",
+    );
     expect(plainMath("between $5 and $10, or $ 3$")).toBe("between $5 and $10, or $ 3$");
   });
 });

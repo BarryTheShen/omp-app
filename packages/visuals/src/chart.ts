@@ -59,16 +59,38 @@ function niceStep(span: number): number {
   return 10 * power;
 }
 
+/** A series' range in the legend ("42.6%–73.6%"), or nothing when it has no values. */
+function legendRange(series: TableChart["series"][number]): string {
+  const shown = series.values.filter((v): v is number => v !== null);
+  return shown.length
+    ? `${chartValueLabel(Math.min(...shown), series.unit)}–${chartValueLabel(Math.max(...shown), series.unit)}`
+    : "";
+}
+
+/**
+ * How many legend entries share a line: two while every entry (swatch, name, range) fits half the width, else one each,
+ * so a long name never runs its range into the next entry (the owner's phone, 2026-12-10). Widths are estimated at
+ * 8 px a character, a little over the 13 px fonts' average, as a narrow screen draws them wider.
+ */
+function legendColumns(chart: TableChart, width: number): 1 | 2 {
+  const half = (width - 80) / 2;
+  const widest = Math.max(
+    ...chart.series.map(
+      (series) => 16 + 8 * series.name.length + 8 + 8 * legendRange(series).length,
+    ),
+  );
+  return widest <= half ? 2 : 1;
+}
+
 /** The chart's size before it draws (its proportions, for the room it reserves). */
 export function chartSize(
   chart: TableChart,
   options: ChartOptions = {},
 ): { width: number; height: number } {
   const legend = chart.series.length > 1;
-  return {
-    width: options.width ?? 480,
-    height: options.height ?? 220 + (legend ? 24 * Math.ceil(chart.series.length / 2) : 0),
-  };
+  const width = options.width ?? 480;
+  const lines = legend ? Math.ceil(chart.series.length / legendColumns(chart, width)) : 0;
+  return { width, height: options.height ?? 220 + 24 * lines };
 }
 
 /** The chart as SVG text. */
@@ -91,7 +113,8 @@ export function chartSvg(
     ticks.push(Math.round(tick * 1e6) / 1e6);
   const tickLabels = ticks.map((tick) => chartValueLabel(tick, unit));
   const left = 12 + 7.5 * Math.max(...tickLabels.map((label) => label.length));
-  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / 2) : 0;
+  const columns = legendColumns(chart, width);
+  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / columns) : 0;
   const plotTop = 12;
   const plotBottom = height - 28 - legendHeight;
   const plotRight = width - 8;
@@ -167,19 +190,16 @@ export function chartSvg(
 
   if (legend) {
     for (const [index, series] of chart.series.entries()) {
-      const column = index % 2;
-      const line = Math.floor(index / 2);
-      const lx = left + column * ((plotRight - left) / 2);
+      const column = index % columns;
+      const line = Math.floor(index / columns);
+      const lx = left + column * ((plotRight - left) / columns);
       const ly = plotBottom + 40 + line * 24;
-      const shown = series.values.filter((v): v is number => v !== null);
-      const range = shown.length
-        ? `${chartValueLabel(Math.min(...shown), series.unit)}–${chartValueLabel(Math.max(...shown), series.unit)}`
-        : "";
+      const range = legendRange(series);
       parts.push(
         `<g class="vc-key" style="--d:${Math.round(delay)}"><rect x="${lx}" y="${ly - 9}" width="10" height="10" rx="2" style="fill:${color(index)}"/><text x="${lx + 16}" y="${ly}" style="fill:${colors.text}">${escapeXml(series.name)}</text></g>`,
       );
       parts.push(
-        `<text class="vc-val" style="--d:${Math.round(delay + 120)};fill:${colors.muted}" x="${lx + 16 + 7.5 * series.name.length + 8}" y="${ly}">${escapeXml(range)}</text>`,
+        `<text class="vc-val" style="--d:${Math.round(delay + 120)};fill:${colors.muted}" x="${lx + 16 + 8 * series.name.length + 8}" y="${ly}">${escapeXml(range)}</text>`,
       );
       delay += 180;
     }
