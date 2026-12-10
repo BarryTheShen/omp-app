@@ -1794,13 +1794,21 @@ export function AskCard({
         />
       ))}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Two buttons, each its own element (the keys): one element with its classes swapped morphs from the filled
+            look to the outline (the button's transition-all), and the fill was left half drawn over the label. */}
         {all ? (
-          <Button size="sm" disabled={busy} onClick={send}>
+          <Button key="send-all" size="sm" disabled={busy} onClick={send}>
             Send answers
           </Button>
         ) : (
           // Some answered, some not: those go now and the rest wait here.
-          <Button size="sm" variant="outline" disabled={busy || ready.length === 0} onClick={send}>
+          <Button
+            key="send-ready"
+            size="sm"
+            variant="outline"
+            disabled={busy || ready.length === 0}
+            onClick={send}
+          >
             Send {ready.length} answer{ready.length === 1 ? "" : "s"} now
           </Button>
         )}
