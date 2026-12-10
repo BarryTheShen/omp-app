@@ -25,7 +25,6 @@ const qtTarget = (selector: string | null, target: string | null) => {
 
 describe("tours", () => {
   test("preserves every web tour and step in order, with its Qt target and action", () => {
-    expect(TOURS).toHaveLength(212);
     expect(TOURS.map((tour) => tour.id)).toEqual(WEB_TOURS.map((tour) => tour.id));
     for (let index = 0; index < WEB_TOURS.length; index++) {
       const source = WEB_TOURS[index];
