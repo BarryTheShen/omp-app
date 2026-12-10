@@ -282,6 +282,7 @@ export function ChatScreen({
   const landing = useRef<{
     at: number;
     following: boolean;
+    dragging: boolean;
     first: { offset: number; content: number };
     shift: number;
     below: number;
@@ -290,20 +291,22 @@ export function ChatScreen({
     pins: number;
     samples: number;
   } | null>(null);
-  const sampleLanding = useCallback((pin = false, contentNow?: number) => {
+  const sampleLanding = useCallback((pin = false, sizeOnly = false) => {
     const watch = landing.current;
     if (watch === null) return;
+    watch.samples++;
+    if (pin) watch.pins++;
+    // Only a scroll event's own offset and content size are one drawn state: a size change arrives before the scroll
+    // event that moves the offset with it, so pairing it with the older offset counted jumps never drawn.
+    if (sizeOnly) return;
     const now = performance.now();
-    const { offset, view } = metrics.current;
-    const content = contentNow ?? metrics.current.content;
+    const { offset, content, view } = metrics.current;
     const shift = offset - watch.first.offset - (content - watch.first.content);
     const below = Math.max(0, content - offset - view);
     if (Math.abs(shift) > Math.abs(watch.shift)) watch.shift = shift;
     if (below > watch.below) watch.below = below;
     if (below > 20) watch.belowMs += now - watch.lastAt;
     watch.lastAt = now;
-    watch.samples++;
-    if (pin) watch.pins++;
   }, []);
   const watchLanding = () => {
     if (landing.current !== null) return;
@@ -311,6 +314,7 @@ export function ChatScreen({
     landing.current = {
       at,
       following: following.current,
+      dragging: dragging.current,
       first: { offset: metrics.current.offset, content: metrics.current.content },
       shift: 0,
       below: 0,
@@ -328,6 +332,7 @@ export function ChatScreen({
         .reportClientTrace({
           marks: {
             following: watch.following ? 1 : 0,
+            dragging: watch.dragging ? 1 : 0,
             // Marks are never negative (the port refuses the report): sizes, with a mark for the direction.
             grew: Math.max(0, Math.round(metrics.current.content - watch.first.content)),
             shift: Math.round(Math.abs(watch.shift)),
@@ -751,10 +756,10 @@ export function ChatScreen({
                                         }}
                                         // The rows' height changed (a row measured, a window read): the first row may be on
                                         // screen now with nothing above it.
-                                        onContentSizeChange={(width, height) => {
+                                        onContentSizeChange={(width) => {
                                           widths.current.content = width;
                                           checkWidths("content");
-                                          sampleLanding(false, height);
+                                          sampleLanding(false, true);
                                           fillList("rows");
                                         }}
                                         onScroll={({ nativeEvent }) => {
