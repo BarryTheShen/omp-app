@@ -11,7 +11,7 @@ mod palette;
 mod runtime;
 mod session;
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
+use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use omp_core::{chat_link, instance};
 
 fn main() {
@@ -33,6 +33,9 @@ fn main() {
     // Qt's messages go to the app's own log as well, from before the window loads (`applog.rs`).
     applog::install();
     let mut app = QGuiApplication::new();
+    // The window belongs to the launcher entry `omp-desktop.desktop` (its Wayland app id): the dock shows its icon
+    // and name rather than a gear.
+    QGuiApplication::set_desktop_file_name(&QString::from("omp-desktop"));
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/app/omp/desktop/qml/main.qml"));

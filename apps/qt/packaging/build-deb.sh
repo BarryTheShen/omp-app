@@ -30,6 +30,12 @@ OMP_DESKTOP_VERSION=$version cargo build --release
 root=$(mktemp -d)
 install -Dm755 "$CARGO_TARGET_DIR/release/omp-desktop" "$root/usr/bin/omp-desktop"
 install -Dm644 packaging/omp-desktop.desktop "$root/usr/share/applications/omp-desktop.desktop"
+# The app's icon, as the launcher entry names it (`Icon=omp-desktop`): without it the app grid and the dock show a gear.
+install -Dm644 packaging/icons/omp-desktop.svg "$root/usr/share/icons/hicolor/scalable/apps/omp-desktop.svg"
+for size in 128 256 512; do
+  install -Dm644 "packaging/icons/omp-desktop-$size.png" \
+    "$root/usr/share/icons/hicolor/${size}x${size}/apps/omp-desktop.png"
+done
 # The bundled faces (`qml/fonts`, in the binary) are under the SIL Open Font License: their notices go with the package.
 install -Dm644 qml/fonts/LICENSES.txt "$root/usr/share/doc/omp-desktop/fonts-LICENSES.txt"
 mkdir -p "$root/DEBIAN" debian

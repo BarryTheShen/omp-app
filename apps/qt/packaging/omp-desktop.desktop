@@ -3,6 +3,7 @@ Type=Application
 Name=omp app (Qt)
 Comment=omp app's desktop client on Qt Quick
 Exec=omp-desktop %u
+Icon=omp-desktop
 Terminal=false
 Categories=Development;
 MimeType=x-scheme-handler/omp-app;
