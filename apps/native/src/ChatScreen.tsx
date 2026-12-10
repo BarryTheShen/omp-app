@@ -43,7 +43,7 @@ import {
 import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
-import { useBarJumps } from "./barJumps";
+import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
@@ -76,6 +76,7 @@ import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
+import { rowEntryIndices, thumbPlace } from "./thumbPlace";
 import { TourTarget, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 
@@ -84,6 +85,8 @@ const FOLLOW_WITHIN = 0.1;
 const FOLLOW_AT_LEAST = 120;
 /** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
+/** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
+const SETTLE_MS = 250;
 
 /** The day a chat began, as the web's transcript says it above its first entry. */
 const START_DATE = new Intl.DateTimeFormat("en", {
@@ -268,13 +271,17 @@ export function ChatScreen({
   const following = useRef(true);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
-  // What the scroll bar's jumps are logged with (`barJumps.ts`).
-  const barState = useRef({ loading: false, rows: 0 });
-  barState.current = { loading: snapshot.olderLoad === "loading", rows: rows.length };
-  const barJumps = useBarJumps(
-    client,
-    useCallback(() => ({ moving: dragging.current, ...barState.current }), []),
-  );
+  /**
+   * When rows were last read in above (the oldest entry shown changed). FlashList keeps the reader's place a frame or
+   * more after they land: until then its first row on screen is the new first row at the top, so the list looked
+   * scrolled to its start (first row 0 at offset 16 right after a window, row 459 at offset 116,016 250 ms later, test
+   * iPhone 2026-12-09). Neither the next window's check nor the scroll thumb reads the list before it settles.
+   */
+  const landed = useRef<{ oldest: string | null; at: number }>({ oldest: null, at: 0 });
+  const oldestShown = snapshot.entries[0]?.id ?? null;
+  if (landed.current.oldest !== oldestShown)
+    landed.current = { oldest: oldestShown, at: Date.now() };
+  const settling = useCallback(() => Date.now() - landed.current.at < SETTLE_MS, []);
   /**
    * Earlier windows load by themselves while the chat's first row is near: on screen, or less than two screens above
    * it (the reach `onStartReachedThreshold` gives a scroll), until rows fill that far or none are left. FlashList calls
@@ -289,7 +296,7 @@ export function ChatScreen({
   const fillList = useCallback(
     (after: "rows" | "load") => {
       const shown = list.current;
-      if (shown === null) return;
+      if (shown === null || settling()) return;
       const start = shown.computeVisibleIndices().startIndex;
       const room = shown.getFirstItemOffset();
       const first = shown.getLayout(0);
@@ -315,12 +322,11 @@ export function ChatScreen({
           .catch(() => undefined);
       if (fill) void chat.loadOlder(FILL_WINDOW_BYTES);
     },
-    [chat, client, rows.length],
+    [chat, client, rows.length, settling],
   );
   useEffect(() => {
     if (snapshot.olderLoad !== "idle") return;
-    fillList("load");
-    const laidOut = setTimeout(() => fillList("load"), 250);
+    const laidOut = setTimeout(() => fillList("load"), SETTLE_MS);
     return () => clearTimeout(laidOut);
   }, [snapshot.olderLoad, fillList]);
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
@@ -381,7 +387,7 @@ export function ChatScreen({
    * layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's state,
    * to find what lays it out so.
    */
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const widths = useRef({ list: 0, content: 0, toldAt: 0 });
   const checkWidths = (where: "layout" | "content") => {
     const { list: listW, content: contentW, toldAt } = widths.current;
@@ -443,6 +449,69 @@ export function ChatScreen({
     return () => clearTimeout(timer);
   }, [boxHeight, pinEnd]);
   const topHeight = insets.top + 58;
+  // The chat's own scroll thumb (`chatThumb.tsx`): iOS's bar is off on the transcript, as its place jumped with each
+  // row measured and each older window read in.
+  const thumb = useRef<ChatThumbHandle>(null);
+  const thumbOffset = useRef(0);
+  const rowEntries = useMemo(
+    () =>
+      rowEntryIndices(
+        rows,
+        snapshot.entries.map((entry) => entry.id),
+      ),
+    [rows, snapshot.entries],
+  );
+  const placeThumb = (nativeEvent: {
+    contentOffset: { y: number };
+    contentSize: { height: number };
+    layoutMeasurement: { height: number };
+  }) => {
+    const shown = list.current;
+    // The entries above the first one drawn: the server's count, only while it was counted for that entry (it comes a
+    // moment after the chat opens, and with each older window before the rows drawn from it).
+    const count = chat.olderCount;
+    const older = !snapshot.hasOlder
+      ? 0
+      : count !== null && count.above === snapshot.entries[0]?.id
+        ? count.entries
+        : null;
+    if (shown === null || thumb.current === null || older === null || settling()) return;
+    const offset = nativeEvent.contentOffset.y;
+    const view = nativeEvent.layoutMeasurement.height;
+    const { startIndex, endIndex } = shown.computeVisibleIndices();
+    const first = shown.getLayout(startIndex);
+    const top = shown.getFirstItemOffset() + (first?.y ?? 0);
+    const firstEntry = rowEntries[startIndex] ?? 0;
+    thumb.current.place(
+      thumbPlace({
+        firstEntry,
+        nextEntry: rowEntries[startIndex + 1] ?? snapshot.entries.length,
+        firstHidden: first === undefined || first.height <= 0 ? 0 : (offset - top) / first.height,
+        shownEntries: (rowEntries[endIndex] ?? firstEntry) - firstEntry + 1,
+        entries: snapshot.entries.length,
+        olderEntries: older,
+        atEnd: nativeEvent.contentSize.height - (offset + view) < 2,
+        // The first row on screen too: right after a window is read in above, one scroll event still says 0 before the
+        // list keeps its place.
+        atTop: offset <= 0 && startIndex === 0 && !snapshot.hasOlder,
+      }),
+      offset - thumbOffset.current,
+      view,
+      {
+        start: startIndex,
+        end: endIndex,
+        rows: rows.length,
+        first_entry: firstEntry,
+        entries: snapshot.entries.length,
+        older,
+        offset,
+        content: nativeEvent.contentSize.height,
+        header: shown.getFirstItemOffset(),
+        row_y: first?.y ?? -1,
+      },
+    );
+    thumbOffset.current = offset;
+  };
 
   // The chat-name menu (`PopMenu`, under the title): this chat's own actions, as the web's chat menu and the list's
   // touch-and-hold; headed by its folder. A new chat has none until omp knows it; its name then opens the details.
@@ -565,6 +634,7 @@ export function ChatScreen({
                                         // chats drawer (84%) took the off-screen part as a right inset, so its bar stayed
                                         // 58 pt from the left edge (stray-bar traces, 2026-12-03; react-navigation#8452).
                                         automaticallyAdjustsScrollIndicatorInsets={false}
+                                        showsVerticalScrollIndicator={false}
                                         ref={list}
                                         // The side swipes run alongside its scroll and stop it when they take over.
                                         renderScrollComponent={TranscriptScroll}
@@ -580,7 +650,11 @@ export function ChatScreen({
                                         maintainVisibleContentPosition={{
                                           startRenderingFromBottom: true,
                                         }}
-                                        onStartReached={() => void chat.loadOlder()}
+                                        // Not while rows just read in settle (`landed`): the list still reads as at its start
+                                        // then, and windows were read five in a row; the check after each load asks again.
+                                        onStartReached={() => {
+                                          if (!settling()) void chat.loadOlder();
+                                        }}
                                         // Older messages load while the reader is still two screens below the top, so they are in
                                         // before the reader gets there; at FlashList's 0.2 of a screen the reader waited at the
                                         // spinner for every window (2026-12-02).
@@ -601,7 +675,7 @@ export function ChatScreen({
                                           fillList("rows");
                                         }}
                                         onScroll={({ nativeEvent }) => {
-                                          barJumps(nativeEvent);
+                                          placeThumb(nativeEvent);
                                           metrics.current = {
                                             offset: nativeEvent.contentOffset.y,
                                             content: nativeEvent.contentSize.height,
@@ -633,7 +707,15 @@ export function ChatScreen({
                                           pinEnd();
                                         }}
                                         ListHeaderComponent={
-                                          <View style={{ paddingTop: topHeight }}>
+                                          // While older messages are left, a screen of room above the first one read: a
+                                          // finger dragging at the very top kept FlashList from holding the reader's place
+                                          // as a window landed, and the text moved to the new rows (test iPhone, 2026-12-09).
+                                          <View
+                                            style={{
+                                              paddingTop:
+                                                topHeight + (snapshot.hasOlder ? windowHeight : 0),
+                                            }}
+                                          >
                                             {snapshot.olderLoad === "loading" ? (
                                               <ActivityIndicator
                                                 style={styles.older}
@@ -668,6 +750,12 @@ export function ChatScreen({
                                   </View>
                                 </GestureDetector>
                               </PanelSwipeContext.Provider>
+                              <ChatThumb
+                                ref={thumb}
+                                top={topHeight}
+                                bottom={boxHeight + 10}
+                                client={client}
+                              />
                               {away ? (
                                 <Pressable
                                   accessibilityRole="button"

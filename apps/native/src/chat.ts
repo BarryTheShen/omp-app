@@ -102,6 +102,11 @@ const operationId = (): string =>
 
 export class NativeChat {
   readonly store = new ChatStore();
+  /**
+   * The branch's entries above one entry (`above`, the oldest one read when counted), from the server's count with each
+   * window, for the chat's scroll thumb: tied to that entry, so a screen drawn from other entries never uses it.
+   */
+  olderCount: { readonly above: string; readonly entries: number } | null = null;
   /** What is typed in this chat's box, kept on the phone and on the server (the web's `ChatDraft`). */
   readonly draft: ChatDraft;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
@@ -678,9 +683,12 @@ export class NativeChat {
         before: before as EntryId,
         byteBudget,
         outputBytes: OUTPUT_BYTES,
+        countOlder: true,
       });
       if (this.#disposed) return;
       const read = performance.now();
+      if (window.olderEntries !== undefined && window.oldestId !== null)
+        this.olderCount = { above: window.oldestId, entries: window.olderEntries };
       this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
       this.store.setOlderLoad("idle");
       // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
@@ -1208,19 +1216,49 @@ export class NativeChat {
         byteBudget: WINDOW_BYTES,
         outputBytes: OUTPUT_BYTES,
         prepareOlder: true,
+        countOlder: true,
       });
       // The file's end: what came by events after it stays until the file holds it too.
-      if (!this.#disposed)
-        this.store.setWindow(
-          window.entries as unknown as SessionEntry[],
-          window.hasOlder,
-          this.#leaf === undefined,
-        );
+      if (this.#disposed) return;
+      // A window read again keeps the older entries shown in front of it, and the count they came with.
+      const fresh = this.store.oldestId === null || this.store.oldestId === window.oldestId;
+      this.store.setWindow(
+        window.entries as unknown as SessionEntry[],
+        window.hasOlder,
+        this.#leaf === undefined,
+      );
+      if (fresh && window.oldestId !== null) {
+        if (window.olderEntries !== undefined)
+          this.olderCount = { above: window.oldestId, entries: window.olderEntries };
+        else if (window.hasOlder)
+          this.#countAbove(sessionFile, window.oldestId).catch(() => undefined);
+        else this.olderCount = { above: window.oldestId, entries: 0 };
+      }
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
       if (!this.#disposed) this.store.setWindow([], false, true);
     }
+  }
+
+  /**
+   * The entries above the first window, for the scroll thumb: read from the file's end, that window comes without the
+   * count, which needs the file's index (built meanwhile, `prepareOlder`). One entry read before it brings the count.
+   */
+  async #countAbove(sessionFile: string, oldestId: EntryId): Promise<void> {
+    const probe = await this.client.port(SessionFileStore).readEntryWindow({
+      sessionFile,
+      before: oldestId,
+      byteBudget: 1024,
+      outputBytes: 1024,
+      countOlder: true,
+    });
+    // An older window read in meanwhile brought its own count.
+    if (this.#disposed || this.store.oldestId !== oldestId) return;
+    this.olderCount = {
+      above: oldestId,
+      entries: (probe.olderEntries ?? 0) + probe.entries.length,
+    };
   }
 
   #refreshWindow(): void {
