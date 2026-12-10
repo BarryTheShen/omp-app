@@ -159,9 +159,9 @@
 .vf-widget {
   display: block;
   width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-inset);
+  /* On the chat's own background, with no box: the widget's page is transparent too (`widgetLook.ts`). */
+  border: 0;
+  background: transparent;
 }
 
 /* The chart under a table: its own width (480 px) or the transcript's, if narrower; its room held while the table

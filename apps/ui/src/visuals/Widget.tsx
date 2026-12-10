@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { readTheme, themeVars, widgetHead } from "./widgetLook";
 
 /**
  * A ` ```widget ` fence: a small page of its own (a canvas, a game) for what cards cannot do. It runs in an iframe with
@@ -47,7 +48,7 @@ export function Widget({
         return;
       const data = event.data as { kind?: string; height?: number };
       if (data.kind === "widget-ready") {
-        const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>html{color-scheme:light dark}body{margin:0;font:14px system-ui,sans-serif}</style>${source}`;
+        const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${widgetHead(readTheme())}${source}`;
         own.postMessage({ kind: "widget", html }, "*");
       } else if (data.kind === "widget-height" && typeof data.height === "number") {
         setHeight(Math.min(800, Math.max(120, Math.ceil(data.height))));
@@ -56,6 +57,18 @@ export function Widget({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [source, streaming]);
+  // A theme or light/dark change reaches the running widget: the app's root changes its class or data attributes.
+  useEffect(() => {
+    if (streaming) return;
+    const watch = new MutationObserver(() =>
+      frame.current?.contentWindow?.postMessage(
+        { kind: "widget-theme", css: themeVars(readTheme()) },
+        "*",
+      ),
+    );
+    watch.observe(document.documentElement, { attributes: true });
+    return () => watch.disconnect();
+  }, [streaming]);
   if (streaming) {
     return (
       <div className="vf-placeholder" style={{ height: reserved }} aria-busy="true">
