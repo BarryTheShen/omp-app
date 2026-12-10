@@ -4,10 +4,12 @@
  * is what the box-jump detector reported (`boxJumps.ts`; 2026-12-02: "It should be stationary as much as possible and
  * when moving it moves slowly").
  */
+import { File, Paths } from "expo-file-system";
 import { type ComponentRef, useCallback, useRef } from "react";
 import { useWindowDimensions, type View } from "react-native";
 import {
   KeyboardState,
+  runOnJS,
   type SharedValue,
   useAnimatedKeyboard,
   useAnimatedReaction,
@@ -15,8 +17,40 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 
-/** An iPhone's keyboard with its suggestions bar, until this phone's own has been seen. */
+/** An iPhone's keyboard with its suggestions bar, until this phone's own has been seen once. */
 const KEYBOARD_GUESS = 336;
+
+/**
+ * The keyboard's height when it was last all the way up, kept on this phone (`keyboard-height.json` in the app's
+ * documents): a panel opened before any keyboard this launch takes its room. With only the guess, the box sat 45 pt
+ * higher with ＋ open than with the keyboard on a phone whose keyboard is 291 pt (test iPhone, 2026-12-09).
+ */
+const keptFile = () => new File(Paths.document, "keyboard-height.json");
+
+function readKept(): number {
+  try {
+    const file = keptFile();
+    if (!file.exists) return KEYBOARD_GUESS;
+    const height = JSON.parse(file.textSync());
+    return typeof height === "number" && height > 0 ? height : KEYBOARD_GUESS;
+  } catch {
+    return KEYBOARD_GUESS;
+  }
+}
+
+let kept = readKept();
+
+function keep(height: number): void {
+  if (height === kept) return;
+  kept = height;
+  try {
+    const file = keptFile();
+    if (!file.exists) file.create();
+    file.write(JSON.stringify(height));
+  } catch {
+    // Not kept: this launch still has it.
+  }
+}
 
 /**
  * The room the keyboard takes, frame by frame: `screenStyle` pads a screen's bottom by the keyboard's height as it
@@ -29,11 +63,13 @@ const KEYBOARD_GUESS = 336;
  */
 export function useKeyboardRoom(bottomInset: number, gap: number, below?: SharedValue<number>) {
   const keyboard = useAnimatedKeyboard();
-  const full = useSharedValue(KEYBOARD_GUESS);
+  const full = useSharedValue(kept);
   useAnimatedReaction(
     () => (keyboard.state.value === KeyboardState.OPEN ? keyboard.height.value : 0),
     (open) => {
-      if (open > 0) full.value = open;
+      if (open <= 0 || open === full.value) return;
+      full.value = open;
+      runOnJS(keep)(open);
     },
   );
   const screenStyle = useAnimatedStyle(() => ({

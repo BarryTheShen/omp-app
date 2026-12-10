@@ -1,5 +1,5 @@
 {
-  "omp": "19.4.5",
+  "omp": "19.4.9",
   "tabs": [
     {
       "id": "appearance",
@@ -1368,6 +1368,15 @@
       "default": false
     },
     {
+      "key": "relocateForeignReasoning",
+      "tab": "model",
+      "group": "Thinking",
+      "type": "boolean",
+      "label": "Carry Foreign Reasoning to Claude",
+      "description": "After switching to Claude, keep code blocks and technical notes from other models' reasoning in their tool results instead of dropping that reasoning",
+      "default": false
+    },
+    {
       "key": "externalThinking",
       "tab": "model",
       "group": "Thinking",
@@ -1482,15 +1491,6 @@
       "label": "Include Workspace Tree",
       "description": "Render the workspace directory tree in the system prompt. WARNING: This can bust prompt caching across sessions when files are modified.",
       "default": false
-    },
-    {
-      "key": "encourageEdits",
-      "tab": "model",
-      "group": "Prompt",
-      "type": "boolean",
-      "label": "Encourage Edits",
-      "description": "Require the edit tool for file edits and forbid sed/perl/python edits",
-      "default": true
     },
     {
       "key": "skillful",
@@ -3162,6 +3162,33 @@
       "description": "Submitting exactly a command name without the leading `/` (e.g. `model`, `compact`) runs that slash command; once the session has messages, press Enter twice to confirm",
       "default": false,
       "terminalOnly": true
+    },
+    {
+      "key": "input.continueShortcuts",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "array",
+      "label": "Continue Shortcuts",
+      "description": "Submitting exactly one of these resumes the agent without sending a message, interrupting a running turn; unselected ones are sent as normal messages",
+      "default": [
+        ".",
+        "c"
+      ],
+      "choices": [
+        {
+          "value": ".",
+          "label": "."
+        },
+        {
+          "value": "c",
+          "label": "c",
+          "description": "Sent as a normal reply while a /guided-goal interview asks questions"
+        }
+      ],
+      "items": [
+        ".",
+        "c"
+      ]
     },
     {
       "key": "treeFilterMode",
@@ -8014,6 +8041,31 @@
       ]
     },
     {
+      "key": "task.pendingJobs",
+      "tab": "tasks",
+      "group": "Subagents",
+      "type": "enum",
+      "label": "Subagent Pending Jobs",
+      "description": "What happens when a subagent finishes while background jobs it started are still running",
+      "default": "handoff",
+      "values": [
+        "handoff",
+        "block"
+      ],
+      "choices": [
+        {
+          "value": "handoff",
+          "label": "Hand Off",
+          "description": "Return the result at once; its running bash jobs pass to the parent, which gets their results and a notice naming them. Eval cells, child agents and isolated runs' jobs still hold the subagent until they settle."
+        },
+        {
+          "value": "block",
+          "label": "Block",
+          "description": "Refuse every turn end while any job runs: the subagent is reminded each time to wait on its jobs or cancel them"
+        }
+      ]
+    },
+    {
       "key": "task.completionProbe",
       "tab": "tasks",
       "group": "Subagents",
@@ -9791,6 +9843,31 @@
       "label": "Exa",
       "description": "Enable the Exa web search provider",
       "default": true
+    },
+    {
+      "key": "exa.searchMode",
+      "tab": "providers",
+      "group": "Services",
+      "type": "enum",
+      "label": "Exa Search Mode",
+      "description": "How Exa searches with an API key",
+      "default": "lite",
+      "values": [
+        "lite",
+        "full"
+      ],
+      "choices": [
+        {
+          "value": "lite",
+          "label": "Lite",
+          "description": "Low-latency search with query-relevant highlights as snippets"
+        },
+        {
+          "value": "full",
+          "label": "Full",
+          "description": "Auto search with per-result summaries and a synthesized answer; Exa bills each summary"
+        }
+      ]
     },
     {
       "key": "exa.searchDelayMs",

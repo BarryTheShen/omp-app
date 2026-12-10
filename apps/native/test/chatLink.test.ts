@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chatOfLink } from "../src/chatLink";
+import { chatOfLink, threadOfLink } from "../src/chatLink";
 
 const chat = (url: string): string | null => chatOfLink(url);
 
@@ -18,5 +18,25 @@ describe("the app's links to a chat", () => {
     expect(chatOfLink("ompapp://chat/abc")).toBeNull();
     expect(chatOfLink("https://example.com/chat/abc")).toBeNull();
     expect(chatOfLink("ompapp-native://chat/%E0%A4%A")).toBeNull();
+  });
+});
+
+describe("the widget's links to a Workbench thread", () => {
+  test("a thread link names the thread and its chat, as GlanceKit writes it", () => {
+    expect(threadOfLink("ompapp-native://thread/mx7y5amsdbdvu2?chat=01a1") as unknown).toEqual({
+      thread: "mx7y5amsdbdvu2",
+      chat: "01a1",
+    });
+    expect(threadOfLink("ompapp-native://thread/mx7y5amsdbdvu2") as unknown).toEqual({
+      thread: "mx7y5amsdbdvu2",
+      chat: null,
+    });
+  });
+
+  test("anything else is no thread", () => {
+    expect(threadOfLink("ompapp-native://thread/")).toBeNull();
+    expect(threadOfLink("ompapp-native://chat/abc")).toBeNull();
+    expect(threadOfLink("ompapp://thread/mx1?chat=01a1")).toBeNull();
+    expect(threadOfLink("ompapp-native://open")).toBeNull();
   });
 });

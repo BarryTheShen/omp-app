@@ -1,0 +1,157 @@
+/**
+ * The side swipes on the chat (the chats list from the left, the details panel from the right) and the transcript's
+ * scroll, run together: the swipes watch the whole touch while the list scrolls, decide by `sideStep`, and once one
+ * takes over, `taken` turns the list's scrolling off until the finger lifts. Without this the list's scroll, once
+ * begun, owned the touch: a thumb whose first points went a little up or down could not swipe any more, however far
+ * sideways it went (2026-12-03).
+ *
+ * Three gestures watch the same touch, each linked to the others: the transcript's scroll gesture (`Gesture.Native`,
+ * made in `TranscriptScroll`) names both swipes, and the panel's swipe names the drawer's (`useRightPanel`). Unlinked,
+ * whichever began first cancelled the rest: the scroll ended a swipe that curled at its start, and the two swipes ended
+ * each other (test iPhone, 2026-12-04). Each swipe takes over only its own way, so they never both start.
+ */
+import {
+  createContext,
+  forwardRef,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useMemo,
+  useRef,
+} from "react";
+import type { ScrollView, ScrollViewProps } from "react-native";
+import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
+import Animated, {
+  makeMutable,
+  type SharedValue,
+  useAnimatedProps,
+  useSharedValue,
+} from "react-native-reanimated";
+import { noTrack, type SwipeTrack, sideStep, trackFrom } from "./sideSwipe";
+
+export interface SideSwipeScroll {
+  /** A side swipe took the touch: the transcript does not scroll until the finger lifts. */
+  readonly taken: SharedValue<boolean>;
+  /**
+   * The chats drawer's pan, as the drawer made it (`configureGestureHandler` keeps it here while the drawer renders,
+   * before the transcript below it does), and a key that changes with it, so the transcript renders again then.
+   */
+  readonly drawerPan: RefObject<LegacyPanGesture | null>;
+  readonly drawerVersion: string;
+}
+
+const SideSwipeContext = createContext<SideSwipeScroll | null>(null);
+
+/** The details panel's opening swipe, for the transcript's scroll to run alongside (`ChatScreen` gives it). */
+export const PanelSwipeContext = createContext<LegacyPanGesture | null>(null);
+
+/** Made once where both the swipes and the transcript are below (`Navigator`); `drawerVersion` as the drawer's pan changes. */
+export function useSideSwipeScrollState(drawerVersion: string): SideSwipeScroll {
+  const taken = useSharedValue(false);
+  const drawerPan = useRef<LegacyPanGesture | null>(null);
+  return useMemo(() => ({ taken, drawerPan, drawerVersion }), [taken, drawerVersion]);
+}
+
+export function SideSwipeProvider({
+  value,
+  children,
+}: {
+  readonly value: SideSwipeScroll;
+  readonly children: ReactNode;
+}): ReactNode {
+  return <SideSwipeContext.Provider value={value}>{children}</SideSwipeContext.Provider>;
+}
+
+export function useSideSwipeScroll(): SideSwipeScroll | null {
+  return useContext(SideSwipeContext);
+}
+
+/**
+ * The touch went down on a ```widget (`FigureView` sets it): the side swipes leave it to the widget, whose drags (a
+ * slider, a 3D view turned by a finger) went right and opened the chats list instead (test iPhone, 2026-12-10). One for
+ * the app: a touch is on one widget at most. The widget clears it as the finger lifts, and the swipes at the end of every
+ * touch they see, so a widget touch the scroll cancelled midway still keeps the drawer out until it lifts.
+ */
+export const widgetTouch: SharedValue<boolean> = makeMutable(false);
+
+/**
+ * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
+ * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
+ * the touch's path (one per swipe).
+ *
+ * Its callbacks are worklets, as the drawer's own: a gesture with a callback that is not runs on JavaScript, and
+ * `GestureDetector` draws a JavaScript gesture in another wrapper than a worklet one. The drawer's pan is this one shut
+ * and its plain own open, so a mixed pair changed the wrapper on every open and shut, and everything under the drawer
+ * mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone, 2026-12-04).
+ */
+export function sideRule<G extends LegacyPanGesture>(
+  pan: G,
+  way: 1 | -1,
+  taken: SharedValue<boolean>,
+  track: SharedValue<SwipeTrack>,
+): G {
+  return pan
+    .manualActivation(true)
+    .failOffsetX([-100_000, 100_000])
+    .failOffsetY([-100_000, 100_000])
+    .onTouchesDown((event) => {
+      "worklet";
+      const touch = event.allTouches[0];
+      if (touch !== undefined) track.value = trackFrom(touch.absoluteX, touch.absoluteY);
+    })
+    .onTouchesMove((event, manager) => {
+      "worklet";
+      const touch = event.allTouches[0];
+      if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
+      const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
+      track.value = step.track;
+      if (step.takeOver) {
+        taken.value = true;
+        manager.activate();
+      }
+    })
+    .onTouchesUp(() => {
+      "worklet";
+      taken.value = false;
+      widgetTouch.value = false;
+      track.value = noTrack();
+    })
+    .onTouchesCancelled(() => {
+      "worklet";
+      taken.value = false;
+      widgetTouch.value = false;
+      track.value = noTrack();
+    }) as G;
+}
+
+/** A track for `sideRule`, kept on the UI thread. */
+export function useSwipeTrack(): SharedValue<SwipeTrack> {
+  return useSharedValue(noTrack());
+}
+
+/**
+ * The transcript's scroll view (FlashList's `renderScrollComponent`): its scroll runs alongside the side swipes, and
+ * stops while one holds the touch.
+ */
+export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
+  function TranscriptScroll(props, ref) {
+    const side = useSideSwipeScroll();
+    const panelPan = useContext(PanelSwipeContext);
+    const drawerPan = side?.drawerPan.current ?? null;
+    const scroll = useMemo(() => {
+      const swipes = [drawerPan, panelPan].filter((pan) => pan !== null);
+      return swipes.length === 0
+        ? null
+        : Gesture.Native().simultaneousWithExternalGesture(...swipes);
+    }, [drawerPan, panelPan]);
+    const enabled = props.scrollEnabled ?? true;
+    const taken = side?.taken;
+    const animatedProps = useAnimatedProps(() => ({
+      scrollEnabled: enabled && !(taken?.value ?? false),
+    }));
+    const view = (
+      <Animated.ScrollView {...props} ref={ref as never} animatedProps={animatedProps} />
+    );
+    return scroll === null ? view : <GestureDetector gesture={scroll}>{view}</GestureDetector>;
+  },
+);

@@ -1,0 +1,40 @@
+diff --git a/ios/utils/ENRMHorizontalScrollView.m b/ios/utils/ENRMHorizontalScrollView.m
+index b98d10ce82f13d35ae81bfab4dd773a08d31e1e4..3e36579cf210fb991e516304b702d909164960be 100644
+--- a/ios/utils/ENRMHorizontalScrollView.m
++++ b/ios/utils/ENRMHorizontalScrollView.m
+@@ -10,7 +10,34 @@
+                                 [self.panGestureRecognizer velocityInView:self])) {
+     return NO;
+   }
+-  return [super gestureRecognizerShouldBegin:gestureRecognizer];
++  BOOL begins = [super gestureRecognizerShouldBegin:gestureRecognizer];
++  if (begins && gestureRecognizer == self.panGestureRecognizer) {
++    CGPoint velocity = [self.panGestureRecognizer velocityInView:self];
++    if (fabs(velocity.x) > fabs(velocity.y)) {
++      [self enrmCancelAncestorPans];
++    }
++  }
++  return begins;
++}
++
++/// A sideways pan this view takes is the view's alone: the pans of react-native-gesture-handler on the views around it
++/// (a drawer or a side panel opened by a swipe across the screen, which watch the touch alongside the scrolling) are
++/// cancelled for this touch, so the content scrolls without opening them. At the leading edge the pan is yielded above
++/// and they work as before.
++- (void)enrmCancelAncestorPans
++{
++  Class pan = NSClassFromString(@"RNBetterPanGestureRecognizer");
++  if (pan == nil) {
++    return;
++  }
++  for (UIView *view = self.superview; view != nil; view = view.superview) {
++    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
++      if ([recognizer isKindOfClass:pan] && recognizer.enabled) {
++        recognizer.enabled = NO;
++        recognizer.enabled = YES;
++      }
++    }
++  }
+ }
+ #endif
+ 

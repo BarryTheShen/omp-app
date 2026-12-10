@@ -1,0 +1,41 @@
+import type { AppClient } from "@omp-app/client";
+import { type SessionFilePath, ThreadId, WorkThreadId } from "@omp-app/contracts";
+import { useCallback, useMemo } from "react";
+import type { ChatTarget } from "../../chat/controller";
+import { showPanel } from "../panel-state";
+import { useWorkThreadList } from "./threads";
+import { showThreadIn } from "./WorkbenchPanel";
+
+/**
+ * Shows a Workbench thread where it lives: its chat (`chat`, else the thread's owner, else the main chat) opened, with
+ * that thread shown in the chat's Workbench. The ids of every thread the page knows, for the links to them in text
+ * (`ThreadIdsContext`). Used by thread links (`ThreadLinkContext`).
+ */
+export function useShowThread(
+  client: AppClient,
+  openChat: (target: ChatTarget) => void,
+  sessionFileOf: (chat: ThreadId) => SessionFilePath | null,
+): {
+  readonly show: (thread: string, chat?: string | null) => void;
+  readonly known: ReadonlySet<string>;
+} {
+  const { list } = useWorkThreadList(client);
+  const threads = list?.threads;
+  const mainChat = list?.mainChat ?? null;
+  const show = useCallback(
+    (thread: string, chat?: string | null): void => {
+      const id = WorkThreadId.safeParse(thread);
+      if (!id.success) return;
+      const owner = ThreadId.safeParse(
+        chat ?? threads?.find((one) => one.id === id.data)?.owner ?? mainChat,
+      );
+      if (!owner.success) return;
+      showThreadIn(owner.data, id.data);
+      openChat({ kind: "existing", threadId: owner.data, sessionFile: sessionFileOf(owner.data) });
+      showPanel("workbench");
+    },
+    [threads, mainChat, openChat, sessionFileOf],
+  );
+  const known = useMemo(() => new Set((threads ?? []).map((one) => one.id)), [threads]);
+  return { show, known };
+}

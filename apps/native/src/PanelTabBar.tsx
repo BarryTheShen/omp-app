@@ -1,25 +1,48 @@
 /**
  * The right panel's tab bar, at its foot where the thumb is, as iOS's tab bars: the first `BAR_SLOTS` modules of the
- * person's order (icon over name, each at least 44 pt wide and 49 pt tall), then More with the rest. A tap opens a module
- * (a light tap felt); tapping the open one again takes it to its top. A long press lifts a module: dragged along the bar
- * it moves to the slot it is dropped on. A swipe along the bar goes to the module beside, in the person's order.
+ * person's order (icon over name, each at least 44 pt wide and 49 pt tall), then More. A tap opens a module (a light
+ * tap felt); tapping the open one again takes it to its top. A swipe along the bar goes to the module beside, in the
+ * person's order. Holding a tab opens Edit.
+ *
+ * More shows the modules that are not in the bar, each once; a tap opens one. Its Edit is the one place the order
+ * changes, as iOS's own reorder screens: every module once, a row each, the first `BAR_SLOTS` under "In the bar" and
+ * the rest under "More"; a row dragged up or down takes the place it is let go at, across the line into or out of the
+ * bar. VoiceOver moves a row with its Move up and Move down actions.
  */
 import * as Haptics from "expo-haptics";
-import { useMemo, useState } from "react";
-import { type LayoutChangeEvent, Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { Icon } from "./chrome";
-import { BAR_SLOTS, type DetailsTab, moveTab, neighbour, tabOf } from "./panelTabs";
+import {
+  BAR_SLOTS,
+  type DetailsTab,
+  EDIT_LABEL,
+  EDIT_ROW,
+  editIndexAt,
+  editTop,
+  moveTab,
+  neighbour,
+  tabOf,
+} from "./panelTabs";
 import { colors } from "./theme";
 
 /** How far a finger moves along the bar before it is a swipe to the next module, not a tap. */
 const SWIPE_X = 40;
+/** How long a tab is held before Edit opens. */
+const HOLD_MS = 400;
+/** How long a row takes to slide to its new place. */
+const SLIDE_MS = 150;
+
+/** More's sheet: shut, open on the modules past the bar, or open on Edit. */
+type MoreState = "shut" | "more" | "edit";
 
 export function PanelTabBar({
   order,
@@ -35,8 +58,7 @@ export function PanelTabBar({
   onAgain: () => void;
   onReorder: (order: readonly DetailsTab[]) => void;
 }) {
-  const [slot, setSlot] = useState(0);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<MoreState>("shut");
   const bar = order.slice(0, BAR_SLOTS);
   const inMore = !bar.includes(current);
   const step = (direction: -1 | 1): void => {
@@ -56,29 +78,15 @@ export function PanelTabBar({
     if (tab === current) onAgain();
     else onPick(tab);
   };
+  const edit = useCallback((): void => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setMore("edit");
+  }, []);
   return (
     <GestureDetector gesture={swipe}>
-      <View
-        style={styles.bar}
-        accessibilityRole="tablist"
-        onLayout={(event: LayoutChangeEvent) =>
-          setSlot(event.nativeEvent.layout.width / (BAR_SLOTS + 1))
-        }
-      >
-        {bar.map((id, index) => (
-          <BarTab
-            key={id}
-            id={id}
-            on={id === current}
-            index={index}
-            slot={slot}
-            onPress={() => pick(id)}
-            onDrop={(to) => {
-              if (to === index) return;
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onReorder(moveTab(order, id, to));
-            }}
-          />
+      <View style={styles.bar} accessibilityRole="tablist">
+        {bar.map((id) => (
+          <BarTab key={id} id={id} on={id === current} onPress={() => pick(id)} onHold={edit} />
         ))}
         <Pressable
           accessibilityRole="tab"
@@ -86,8 +94,10 @@ export function PanelTabBar({
           accessibilityState={{ selected: inMore }}
           onPress={() => {
             void Haptics.selectionAsync();
-            setMore(true);
+            setMore("more");
           }}
+          onLongPress={edit}
+          delayLongPress={HOLD_MS}
           style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
         >
           <Icon
@@ -100,18 +110,15 @@ export function PanelTabBar({
           </Text>
         </Pressable>
         <MoreSheet
-          open={more}
+          state={more}
           order={order}
           current={current}
-          onClose={() => setMore(false)}
+          onState={setMore}
           onPick={(tab) => {
-            setMore(false);
+            setMore("shut");
             pick(tab);
           }}
-          onPin={(tab) => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onReorder(moveTab(order, tab, BAR_SLOTS - 1));
-          }}
+          onReorder={onReorder}
         />
       </View>
     </GestureDetector>
@@ -121,118 +128,264 @@ export function PanelTabBar({
 function BarTab({
   id,
   on,
-  index,
-  slot,
   onPress,
-  onDrop,
+  onHold,
 }: {
   id: DetailsTab;
   on: boolean;
-  index: number;
-  slot: number;
   onPress: () => void;
-  onDrop: (to: number) => void;
+  /** Held: Edit opens. */
+  onHold: () => void;
 }) {
   const tab = tabOf(id);
-  const shift = useSharedValue(0);
-  const lifted = useSharedValue(0);
   const gesture = useMemo(() => {
     const tap = Gesture.Tap().onEnd((_event, done) => {
       if (done) runOnJS(onPress)();
     });
-    const drag = Gesture.Pan()
-      .activateAfterLongPress(350)
+    const hold = Gesture.LongPress()
+      .minDuration(HOLD_MS)
       .onStart(() => {
-        lifted.value = withTiming(1, { duration: 120 });
-        runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
-      })
-      .onChange((event) => {
-        shift.value = event.translationX;
-      })
-      .onEnd((event) => {
-        const to = slot > 0 ? Math.round(index + event.translationX / slot) : index;
-        shift.value = withTiming(0, { duration: 160 });
-        lifted.value = withTiming(0, { duration: 160 });
-        runOnJS(onDrop)(Math.max(0, Math.min(BAR_SLOTS - 1, to)));
+        runOnJS(onHold)();
       });
-    return Gesture.Exclusive(drag, tap);
-  }, [index, slot, onPress, onDrop, shift, lifted]);
-  const moved = useAnimatedStyle(() => ({
-    transform: [{ translateX: shift.value }, { scale: 1 + lifted.value * 0.12 }],
-    zIndex: lifted.value > 0 ? 1 : 0,
-  }));
+    return Gesture.Exclusive(hold, tap);
+  }, [onPress, onHold]);
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View
+      <View
         accessible
         accessibilityRole="tab"
         accessibilityLabel={tab.title}
-        accessibilityHint="Hold and drag to move it along the bar"
+        accessibilityHint="Hold to change the bar"
         accessibilityState={{ selected: on }}
-        style={[styles.tab, moved]}
+        style={styles.tab}
       >
         <Icon name={tab.icon} size={20} color={on ? colors.accent : colors.muted} />
         <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1}>
           {tab.title}
         </Text>
-      </Animated.View>
+      </View>
     </GestureDetector>
   );
 }
 
-/** More: every module as a large tile with its name; a tap opens it, a long press puts it in the bar. */
 function MoreSheet({
-  open,
+  state,
   order,
   current,
-  onClose,
+  onState,
   onPick,
-  onPin,
+  onReorder,
 }: {
-  open: boolean;
+  state: MoreState;
   order: readonly DetailsTab[];
   current: DetailsTab;
-  onClose: () => void;
+  onState: (state: MoreState) => void;
   onPick: (tab: DetailsTab) => void;
-  onPin: (tab: DetailsTab) => void;
+  onReorder: (order: readonly DetailsTab[]) => void;
 }) {
-  const bar = order.slice(0, BAR_SLOTS);
+  const editing = state === "edit";
+  const rest = order.slice(BAR_SLOTS);
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close More">
-        <Pressable style={styles.sheet} onPress={() => undefined}>
-          <Text style={styles.sheetTitle}>Modules</Text>
-          <Text style={styles.sheetHint}>Tap to open · hold to put it in the bar</Text>
-          <View style={styles.grid}>
-            {order.map((id) => {
-              const tab = tabOf(id);
-              const on = id === current;
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityLabel={tab.title}
-                  accessibilityHint={bar.includes(id) ? "In the bar" : "Hold to put it in the bar"}
-                  onPress={() => onPick(id)}
-                  onLongPress={() => onPin(id)}
-                  style={({ pressed }) => [
-                    styles.tile,
-                    on && styles.tileOn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Icon name={tab.icon} size={24} color={on ? colors.accent : colors.text} />
-                  <Text style={[styles.tileLabel, on && styles.labelOn]} numberOfLines={1}>
-                    {tab.title}
-                  </Text>
-                  {bar.includes(id) ? <View style={styles.pinDot} /> : null}
-                </Pressable>
-              );
-            })}
+    <Modal
+      visible={state !== "shut"}
+      transparent
+      animationType="fade"
+      onRequestClose={() => onState("shut")}
+    >
+      {/* A modal is its own window: its gestures need a root of their own. */}
+      <GestureHandlerRootView style={styles.root}>
+        {/* The dimmed backdrop closes More; it lies behind the sheet, not around it, so the rows stay reachable to
+            VoiceOver (a labelled button around them hides them). */}
+        <View style={styles.scrim}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => onState("shut")}
+            accessibilityRole="button"
+            accessibilityLabel="Close More"
+          />
+          <View style={styles.sheet}>
+            <View style={styles.head}>
+              <Text style={styles.sheetTitle} accessibilityRole="header">
+                {editing ? "Edit the bar" : "More"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={editing ? "Done" : "Edit the bar"}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onState(editing ? "more" : "edit");
+                }}
+                hitSlop={12}
+              >
+                <Text style={styles.headButton}>{editing ? "Done" : "Edit"}</Text>
+              </Pressable>
+            </View>
+            {editing ? (
+              <EditList order={order} current={current} onReorder={onReorder} />
+            ) : (
+              <View style={styles.grid}>
+                {rest.map((id) => {
+                  const tab = tabOf(id);
+                  const on = id === current;
+                  return (
+                    <Pressable
+                      key={id}
+                      accessibilityRole="button"
+                      accessibilityLabel={tab.title}
+                      onPress={() => onPick(id)}
+                      style={({ pressed }) => [
+                        styles.tile,
+                        on && styles.tileOn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Icon name={tab.icon} size={24} color={on ? colors.accent : colors.text} />
+                      <Text style={[styles.tileLabel, on && styles.labelOn]} numberOfLines={1}>
+                        {tab.title}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </GestureHandlerRootView>
     </Modal>
+  );
+}
+
+/** Edit: every module once, a row each, under "In the bar" and "More"; rows are dragged to their new places. */
+function EditList({
+  order,
+  current,
+  onReorder,
+}: {
+  order: readonly DetailsTab[];
+  current: DetailsTab;
+  onReorder: (order: readonly DetailsTab[]) => void;
+}) {
+  // The order as the rows show it while one is dragged (the others slide aside); the person's order once let go.
+  const places = useSharedValue<readonly DetailsTab[]>(order);
+  useEffect(() => {
+    places.value = order;
+  }, [order, places]);
+  const dropped = useCallback(
+    (next: readonly DetailsTab[]): void => {
+      if (next.every((id, index) => order[index] === id)) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onReorder(next);
+    },
+    [order, onReorder],
+  );
+  const passed = useCallback((): void => {
+    void Haptics.selectionAsync();
+  }, []);
+  return (
+    <View style={{ height: editTop(order.length) }}>
+      <Text style={[styles.editLabel, { top: 0 }]}>In the bar</Text>
+      <Text style={[styles.editLabel, { top: editTop(BAR_SLOTS - 1) + EDIT_ROW }]}>More</Text>
+      {order.map((id, index) => (
+        <EditRow
+          key={id}
+          id={id}
+          index={index}
+          count={order.length}
+          on={id === current}
+          places={places}
+          onPassed={passed}
+          onDropped={dropped}
+          onMove={(to) => onReorder(moveTab(order, id, to))}
+        />
+      ))}
+    </View>
+  );
+}
+
+function EditRow({
+  id,
+  index,
+  count,
+  on,
+  places,
+  onPassed,
+  onDropped,
+  onMove,
+}: {
+  id: DetailsTab;
+  index: number;
+  count: number;
+  on: boolean;
+  places: SharedValue<readonly DetailsTab[]>;
+  /** The dragged row took another place. */
+  onPassed: () => void;
+  /** Let go: the order as the rows show it. */
+  onDropped: (order: readonly DetailsTab[]) => void;
+  /** VoiceOver's Move up / Move down: to place `to`. */
+  onMove: (to: number) => void;
+}) {
+  const tab = tabOf(id);
+  const dragging = useSharedValue(false);
+  const top = useSharedValue(editTop(index));
+  const start = useSharedValue(0);
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        // The sheet does not scroll: a move up or down is this row's drag from its first points.
+        .activeOffsetY([-4, 4])
+        .onStart(() => {
+          start.value = editTop(places.value.indexOf(id));
+          top.value = start.value;
+          dragging.value = true;
+          runOnJS(onPassed)();
+        })
+        .onChange((event) => {
+          top.value = start.value + event.translationY;
+          const to = editIndexAt(top.value + EDIT_ROW / 2, count);
+          if (to !== places.value.indexOf(id)) {
+            places.value = moveTab(places.value, id, to);
+            runOnJS(onPassed)();
+          }
+        })
+        .onFinalize(() => {
+          if (!dragging.value) return;
+          dragging.value = false;
+          runOnJS(onDropped)(places.value);
+        }),
+    [id, count, places, dragging, top, start, onPassed, onDropped],
+  );
+  const moved = useAnimatedStyle(() => {
+    const at = places.value.indexOf(id);
+    return {
+      top: dragging.value ? top.value : withTiming(editTop(at), { duration: SLIDE_MS }),
+      zIndex: dragging.value ? 2 : 1,
+      transform: [{ scale: dragging.value ? 1.03 : 1 }],
+      shadowOpacity: dragging.value ? 0.35 : 0,
+    };
+  });
+  const where = index < BAR_SLOTS ? `in the bar, place ${index + 1}` : "in More";
+  return (
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        accessible
+        accessibilityLabel={`${tab.title}, ${where}`}
+        accessibilityActions={[
+          ...(index > 0 ? [{ name: "moveUp", label: "Move up" }] : []),
+          ...(index < count - 1 ? [{ name: "moveDown", label: "Move down" }] : []),
+        ]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "moveUp") onMove(index - 1);
+          if (event.nativeEvent.actionName === "moveDown") onMove(index + 1);
+        }}
+        style={[styles.row, moved]}
+      >
+        <Icon name={tab.icon} size={20} color={on ? colors.accent : colors.text} />
+        <Text style={[styles.rowLabel, on && styles.labelOn]} numberOfLines={1}>
+          {tab.title}
+        </Text>
+        <Icon name="line.3.horizontal" size={18} color={colors.muted} />
+      </Animated.View>
+    </GestureDetector>
   );
 }
 
@@ -256,6 +409,7 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 10, fontWeight: "500" },
   labelOn: { color: colors.accent },
   pressed: { opacity: 0.6 },
+  root: { flex: 1 },
   scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
   sheet: {
     backgroundColor: colors.background,
@@ -263,10 +417,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: 16,
     paddingBottom: 40,
-    gap: 6,
+    gap: 12,
   },
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sheetTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  sheetHint: { color: colors.muted, fontSize: 13, marginBottom: 8 },
+  headButton: { color: colors.accent, fontSize: 17, fontWeight: "500" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: {
     width: "30%",
@@ -281,13 +436,30 @@ const styles = StyleSheet.create({
   },
   tileOn: { borderColor: colors.accent },
   tileLabel: { color: colors.text, fontSize: 13 },
-  pinDot: {
+  editLabel: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.accent,
+    left: 4,
+    height: EDIT_LABEL,
+    lineHeight: EDIT_LABEL,
+    color: colors.muted,
+    fontSize: 13,
   },
+  row: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: EDIT_ROW - 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    shadowColor: "#000",
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  rowLabel: { flex: 1, color: colors.text, fontSize: 15 },
 });

@@ -59,6 +59,9 @@ describe("the computers a chat reaches through agent access", () => {
         // The figures the app draws, told to every chat (`apps/ui/src/visuals`).
         expect(plain).toContain("## Visual answers");
         expect(plain).toContain("```ui for a card");
+        // Widgets: the kit and three.js are named, or the model writes neither.
+        expect(plain).toContain('`libs="three"` on the fence gives three.js');
+        expect(plain).toContain("omp.canvas(el,");
       },
       120_000,
     );

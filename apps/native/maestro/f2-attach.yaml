@@ -1,4 +1,5 @@
-# Photos and files (＋): the sheet offers the photo library, the camera and Files; a photo picked shows in the box and
+# Photos and files (＋): the panel in the keyboard's place offers the camera, the newest photos, Photos (the iOS
+# picker) and Files; a photo picked shows in the box and
 # goes with the message, shown under it. The system picker is driven by position (its parts are the system's), so its
 # steps are screenshotted, not asserted.
 appId: app.ompapp.native
@@ -9,14 +10,17 @@ appId: app.ompapp.native
     visible: "New chat"
     timeout: 30000
 - tapOn: "New chat"
-- tapOn: "This chat's settings"
+- tapOn: "Attach"
 - extendedWaitUntil:
-    visible: "Photo library"
+    visible: "Photos"
     timeout: 10000
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
 - assertVisible: "Take a photo"
-- assertVisible: "File"
-- takeScreenshot: f2-sheet
-- tapOn: "Photo library"
+- assertVisible: "Files"
+- takeScreenshot: f2-panel
+- tapOn: "Photos"
 - tapOn:
     text: "Allow Full Access"
     optional: true

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { moveTab, neighbour, normalizeOrder, PANEL_TABS } from "../src/panelTabs";
+import {
+  BAR_SLOTS,
+  EDIT_LABEL,
+  EDIT_ROW,
+  editIndexAt,
+  editTop,
+  moveTab,
+  neighbour,
+  normalizeOrder,
+  PANEL_TABS,
+} from "../src/panelTabs";
 
 const all = PANEL_TABS.map((tab) => tab.id);
 
@@ -23,5 +33,28 @@ describe("the right panel's tab order", () => {
     expect(neighbour(order, "files", -1)).toBe("workbench");
     expect(neighbour(order, "workbench", -1)).toBeNull();
     expect(neighbour(order, order.at(-1) ?? "access", 1)).toBeNull();
+  });
+
+  test("Edit's rows stack under 'In the bar', with the 'More' label's room before the first past the bar", () => {
+    expect(editTop(0)).toBe(EDIT_LABEL);
+    expect(editTop(1) - editTop(0)).toBe(EDIT_ROW);
+    expect(editTop(BAR_SLOTS) - editTop(BAR_SLOTS - 1)).toBe(EDIT_ROW + EDIT_LABEL);
+    expect(editTop(BAR_SLOTS + 1) - editTop(BAR_SLOTS)).toBe(EDIT_ROW);
+  });
+
+  test("a row dragged over another row takes its place, every place of the list", () => {
+    for (let index = 0; index < all.length; index++)
+      expect(editIndexAt(editTop(index) + EDIT_ROW / 2, all.length)).toBe(index);
+  });
+
+  test("over the 'More' label, the upper half is the bar's last place and the lower half More's first", () => {
+    const label = editTop(BAR_SLOTS - 1) + EDIT_ROW;
+    expect(editIndexAt(label + 2, all.length)).toBe(BAR_SLOTS - 1);
+    expect(editIndexAt(label + EDIT_LABEL - 2, all.length)).toBe(BAR_SLOTS);
+  });
+
+  test("a row dragged past either end of the list takes the first or the last place", () => {
+    expect(editIndexAt(-200, all.length)).toBe(0);
+    expect(editIndexAt(editTop(all.length) + 500, all.length)).toBe(all.length - 1);
   });
 });

@@ -549,7 +549,7 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
-  test("a download link is answered by the downloads it was given, on this server's own address only, and the iPhone app's page may read it", async () => {
+  test("a download link is answered by the downloads it was given, on this server's own address only", async () => {
     const asked: string[] = [];
     const app = createAppServer({
       port: 0,
@@ -567,12 +567,10 @@ describe("A0.6 upgrade and static serving", () => {
       const plain = await fetch(at);
       expect(await plain.text()).toBe("file bytes");
       expect(plain.headers.get("access-control-allow-origin")).toBeNull();
-      const fromApp = await fetch(at, { headers: { origin: "capacitor://localhost" } });
-      expect(fromApp.headers.get("access-control-allow-origin")).toBe("capacitor://localhost");
       // Another name for this computer (DNS rebinding): refused before the downloads are asked.
       const elsewhere = await fetch(at, { headers: { host: "evil.example" } });
       expect(elsewhere.status).toBe(403);
-      expect(asked).toEqual([`/download/${"a".repeat(32)}`, `/download/${"a".repeat(32)}`]);
+      expect(asked).toEqual([`/download/${"a".repeat(32)}`]);
     } finally {
       await app.stop();
     }

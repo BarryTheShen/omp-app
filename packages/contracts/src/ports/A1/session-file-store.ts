@@ -168,8 +168,9 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   outputBytes: z.int().min(1024).max(65_536).optional(),
   /**
-   * With `before`: also say how many entries of the branch are older than the window (`olderEntries`), which a page
-   * sizes the room above its first message by. Asked for, so a page from before it never gets a field it does not know.
+   * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
+   * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
+   * gets a field it does not know.
    */
   countOlder: z.boolean().optional(),
   /**
@@ -190,7 +191,7 @@ export const SessionEntryWindow = z.strictObject({
   /** Pass as `before` for the next older window; null when this window is empty. */
   oldestId: EntryId.nullable(),
   hasOlder: z.boolean(),
-  /** The branch's entries older than this window: only when asked (`countOlder`), for a window before an entry. */
+  /** The branch's entries older than this window: only when asked (`countOlder`). */
   olderEntries: z.int().min(0).optional(),
 });
 export type SessionEntryWindow = z.infer<typeof SessionEntryWindow>;

@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import { replyParts } from "../src/replyParts";
+
+const TABLE = ["| Model | Speed |", "|---|---|", "| Alpha | 12 ms |", "| Beta | 30 ms |"].join(
+  "\n",
+);
+
+test("a reply's figures and the chart under a table with numbers come out between its Markdown", () => {
+  const text = ["Intro", "", "```mermaid graph TD", "A-->B", "```", "", TABLE, "", "After"].join(
+    "\n",
+  );
+  const parts = replyParts(text, false);
+  expect(parts.map((part) => part.kind)).toEqual(["text", "figure", "text", "chart", "text"]);
+  const figure = parts[1];
+  expect(figure?.kind === "figure" && figure.fence.body).toBe("graph TD\nA-->B");
+  const chart = parts[3];
+  expect(chart?.kind === "chart" && chart.chart.series[0]?.values).toEqual([12, 30]);
+  expect(parts[2]?.kind === "text" && parts[2].text.trim()).toBe(TABLE);
+});
+
+test("a table still at the end of a streaming reply has no chart yet; one in code or without numbers never does", () => {
+  expect(replyParts(`Rows:\n\n${TABLE}\n`, true).map((part) => part.kind)).toEqual(["text"]);
+  expect(replyParts(`Rows:\n\n${TABLE}\n\nMore`, true).map((part) => part.kind)).toEqual([
+    "text",
+    "chart",
+    "text",
+  ]);
+  expect(replyParts(`\`\`\`md\n${TABLE}\n\`\`\``, false).map((part) => part.kind)).toEqual([
+    "text",
+  ]);
+  expect(replyParts("| a | b |\n|---|---|\n| x | y |\n| z | w |", false)).toHaveLength(1);
+});
+
+test("a cell's escaped pipe is text, not a column", () => {
+  const parts = replyParts("| Name | n |\n|---|---|\n| a\\|b | 5 |\n| c | 7 |", false);
+  const chart = parts.find((part) => part.kind === "chart");
+  expect(chart?.kind === "chart" && chart.chart.labels).toEqual(["a|b", "c"]);
+});

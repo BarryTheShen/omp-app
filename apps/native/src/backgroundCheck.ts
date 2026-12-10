@@ -11,6 +11,7 @@ import { File, Paths } from "expo-file-system";
 import * as TaskManager from "expo-task-manager";
 import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { LocalNotify } from "../modules/local-notify";
+import { fetchBundleInBackground } from "./bundleUpdates";
 import { chatLink } from "./chatLink";
 import { connect } from "./connection";
 import { feedInbox, type Known, type News } from "./inboxFeed";
@@ -115,12 +116,11 @@ export async function checkOnce(): Promise<void> {
 }
 
 TaskManager.defineTask(CHECK_TASK, async () => {
-  try {
-    await checkOnce();
-    return BackgroundTask.BackgroundTaskResult.Success;
-  } catch {
-    return BackgroundTask.BackgroundTaskResult.Failed;
-  }
+  // A waiting update downloads in the same wake-up (`bundleUpdates.ts`); the chats' check decides the result.
+  const [check] = await Promise.allSettled([checkOnce(), fetchBundleInBackground()]);
+  return check.status === "fulfilled"
+    ? BackgroundTask.BackgroundTaskResult.Success
+    : BackgroundTask.BackgroundTaskResult.Failed;
 });
 
 /** Asks to show notifications, then has iOS run the check now and then; nothing when iOS allows no background work. */

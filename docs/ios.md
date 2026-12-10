@@ -9,7 +9,7 @@ You need: an iPhone with iOS 15 or later, a computer (Linux or Windows), a USB c
 just for this is best: apps signed by a free Apple ID belong to it, and a free ID signs at most 3 apps on a phone,
 SideStore included).
 
-The app is built by GitHub (`.github/workflows/ios.yml`) as an unsigned `.ipa`, attached to each release as
+The app is built by GitHub (`.github/workflows/release.yml`) as an unsigned `.ipa`, attached to each release as
 `omp-app_<version>.ipa` with its `.sha256`; your computer or your phone signs
 it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it. The app carries a Home and
 Lock Screen widget; `omp-app-watch_<version>.ipa`, the same app with an Apple Watch app in it, is for the watch.

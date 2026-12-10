@@ -1,6 +1,6 @@
-# The React Native trial of the iPhone app (apps/native). On GitHub's hosted macOS runners, with no Apple account and no
-# signing key: Expo's prebuild makes the Xcode project, then an unsigned device .ipa (signed when it is installed, with
-# iloader or SideStore, as the Capacitor app's) and, as its check, the same app built for the iOS simulator and driven
+# The iPhone app (apps/native). On GitHub's hosted macOS runners, with no Apple account and no signing key: Expo's
+# prebuild makes the Xcode project, then an unsigned device .ipa (signed when it is installed, with iloader or
+# SideStore) and, as its check, the same app built for the iOS simulator and driven
 # through the checks of apps/native/scripts/sim-check.ts against a throwaway server. Runs on any push that changes the
 # app or what it imports, so a branch gets its build before it lands, and by hand.
 #
@@ -27,19 +27,27 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces its run: superseded runs held the five macOS slots for hours (2026-12-04).
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # The device app as an unsigned .ipa, uploaded as soon as it is built: the real-phone test of the same build can start
   # while the simulator checks run.
   ipa:
     runs-on: macos-26
     timeout-minutes: 60
+    # To put the build on the "iPhone app (latest)" pre-release (its last step).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # Only GitHub-owned actions are allowed in this repository, so Bun comes straight from its official release,
-      # pinned and checked against the release's checksum file (as ios.yml does).
+      # pinned and checked against the release's checksum file.
       - name: Install Bun 1.3.14
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,6 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
+          bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x tsc --noEmit
           bun x tsc -p tsconfig.scripts.json
@@ -66,29 +75,104 @@ jobs:
           bun x expo prebuild --platform ios --clean
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
 
+      # The widget and the watch app (#112 glance) join the project Expo made (apps/native/scripts/glance-targets.rb).
+      - name: Add the widget and watch targets to the Xcode project
+        working-directory: apps/native
+        run: |
+          set -euo pipefail
+          ruby -e 'require "xcodeproj"' 2>/dev/null || sudo gem install xcodeproj --no-document >/dev/null
+          ruby scripts/glance-targets.rb "$XC_NAME"
+
+      # GlanceKit, the code the app, widget and watch share: its tests, and every widget view drawn at every size over
+      # the stress set (the PNGs go into the artifact, to be looked at). The build goes outside the module: a .build
+      # folder in modules/glance/ios is hashed into the app's fingerprint, and over-the-air updates published from a
+      # clean tree then never matched the ipa.
+      - name: GlanceKit tests and widget renders
+        run: |
+          set -euo pipefail
+          GLANCE_RENDERS="$GITHUB_WORKSPACE/apps/native/glance-renders" \
+            swift test --package-path apps/native/modules/glance/ios/GlanceKit \
+            --scratch-path "$RUNNER_TEMP/glancekit-build" 2>&1 | tail -40
+          ls apps/native/glance-renders | wc -l
+
       - name: Xcode
         run: xcodebuild -version
 
-      - name: Build the unsigned device app and package the .ipa
+      # Two .ipa files of one build: omp-native.ipa with the widget, for iloader and SideStore (SideStore cannot install
+      # a watch app), and omp-native-watch.ipa with the watch app as well, for WatchBridge. No `-sdk`: the watch target
+      # builds for watchOS.
+      - name: Build the device app, sign it ad hoc and package the .ipa files
         working-directory: apps/native/ios
         run: |
           set -euo pipefail
           xcodebuild -workspace "$XC_NAME.xcworkspace" -scheme "$XC_NAME" -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | tail -20
           rm -rf Payload && mkdir Payload
           cp -R "build/Build/Products/Release-iphoneos/$XC_NAME.app" Payload/
           test -f "Payload/$XC_NAME.app/main.jsbundle"
+          test -f "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/OmpWidget"
+          test -f "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "Payload/$XC_NAME.app/Info.plist"
-          lipo -info "Payload/$XC_NAME.app/$XC_NAME"
+          /usr/libexec/PlistBuddy -c 'Print WKCompanionAppBundleIdentifier' "Payload/$XC_NAME.app/Watch/OmpWatch.app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/Info.plist"
+          lipo -info "Payload/$XC_NAME.app/$XC_NAME" "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
+          # SideStore and iloader register the capabilities a binary declares, and an unsigned binary declares none: the
+          # App Group the widget reads the app's glance from was never granted, and the widget only said "Open omp app
+          # once" (test iPhone, 2026-12-04). Each piece is signed ad hoc, the inner ones first, the widget and the app
+          # with their entitlements; the installer signs it again with its certificate and keeps them.
+          APP="Payload/$XC_NAME.app"
+          WIDGET_ENTITLEMENTS=../glance/OmpWidget/OmpWidget.entitlements
+          APP_ENTITLEMENTS="$XC_NAME/$XC_NAME.entitlements"
+          test -f "$WIDGET_ENTITLEMENTS" && test -f "$APP_ENTITLEMENTS"
+          sign() { codesign --force --sign - --timestamp=none "$@"; }
+          find "$APP" \( -name '*.framework' -o -name '*.dylib' \) | awk '{ print length, $0 }' | sort -rn \
+            | cut -d' ' -f2- | while IFS= read -r code; do sign "$code"; done
+          sign "$APP/Watch/OmpWatch.app"
+          sign --entitlements "$WIDGET_ENTITLEMENTS" "$APP/PlugIns/OmpWidget.appex"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
+          codesign -d --entitlements - "$APP/PlugIns/OmpWidget.appex" 2>&1 | grep group.app.ompapp.native
+          codesign -d --entitlements - "$APP" 2>&1 | grep group.app.ompapp.native
+          zip -qr omp-native-watch.ipa Payload
+          # Without the watch app the app's seal no longer matches its files: it is signed again.
+          rm -rf "$APP/Watch"
+          sign --entitlements "$APP_ENTITLEMENTS" "$APP"
+          codesign --verify --deep --strict "$APP"
           zip -qr omp-native.ipa Payload
-          ls -l omp-native.ipa
+          ls -l omp-native.ipa omp-native-watch.ipa
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: omp-native-ipa
-          path: apps/native/ios/omp-native.ipa
+          path: |
+            apps/native/ios/omp-native.ipa
+            apps/native/ios/omp-native-watch.ipa
+            apps/native/glance-renders/*.png
           if-no-files-found: error
+
+      # Each build of main replaces the files of one fixed pre-release, "iPhone app (latest)": a plain
+      # download link to install from the phone (Safari, then Share → SideStore). A pre-release is never the newest
+      # release the server and the desktop app update to.
+      - name: Put the .ipa on the "iPhone app (latest)" pre-release
+        if: github.ref == 'refs/heads/main'
+        working-directory: apps/native/ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cp omp-native.ipa omp-app-iphone.ipa
+          cp omp-native-watch.ipa omp-app-iphone-with-watch.ipa
+          shasum -a 256 omp-app-iphone.ipa omp-app-iphone-with-watch.ipa >SHA256SUMS
+          notes="The newest build of the iPhone app (${SHA::7}, $(date -u '+%Y-%m-%d %H:%M') UTC). On the phone, open omp-app-iphone.ipa in Safari, then Share → SideStore. omp-app-iphone-with-watch.ipa also carries the Apple Watch app."
+          if gh release view iphone-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit iphone-latest --repo "$GITHUB_REPOSITORY" --notes "$notes" --prerelease
+          else
+            gh release create iphone-latest --repo "$GITHUB_REPOSITORY" --target "$SHA" --prerelease \
+              --title "iPhone app (latest)" --notes "$notes"
+          fi
+          gh release upload iphone-latest omp-app-iphone.ipa omp-app-iphone-with-watch.ipa SHA256SUMS \
+            --clobber --repo "$GITHUB_REPOSITORY"
 
   # The simulator app, built once for the four check jobs: for this runner's chip only (`ARCHS=arm64`; a Release build
   # for a generic simulator otherwise builds every simulator chip). Signed ad hoc: an unsigned app has no Keychain in
@@ -118,6 +202,7 @@ jobs:
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
+          bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x expo prebuild --platform ios --clean
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
@@ -145,10 +230,11 @@ jobs:
           retention-days: 3
 
   # One block of the checks (SIM_PART, in sim-check.ts) on its own simulator and throwaway server of this checkout with
-  # omp's fake model. A block that fails leaves the others running.
+  # omp's fake model. A block that fails leaves the others running. It runs on macos-15, whose image has the iOS 18
+  # runtimes: macos-26 has only iOS 26.2, 26.4 and 26.5 (run 47361648294), each too heavy for the runner (below).
   sim-check:
     needs: sim-build
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -179,25 +265,21 @@ jobs:
         with:
           name: omp-native-sim
 
-      - name: Launch the app in the iPhone simulator
+      # What loads the runner while the checks run: every 30 s its load, memory and the busiest and largest processes,
+      # kept in the part's artifact (`sim-check/load.log`). It runs on until the job ends.
+      - name: Sample the runner's load
         run: |
-          set -euo pipefail
-          ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
-          app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; v=lambda k: [int(n) for n in re.findall(r"\d+", k.split("iOS-")[-1])]; print(next(x["udid"] for k in sorted((k for k in d if ".iOS-" in k), key=v, reverse=True) for x in d[k] if x["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          xcrun simctl launch "$device" app.ompapp.native
-          sleep 10
           mkdir -p apps/native/sim-check
-          xcrun simctl io "$device" screenshot apps/native/sim-check/first-screen.png
-          xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
-            || { echo "the app is not running ten seconds after launch"; exit 1; }
-          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
+          sysctl -n hw.ncpu hw.memsize >apps/native/sim-check/load.log
+          nohup bash -c 'while :; do
+            echo "== $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg)"
+            vm_stat | sed -n "2,6p;/Swapouts/p"
+            echo "-- by cpu"; ps -Ao pid,pcpu,rss,comm -r | head -13
+            echo "-- by memory"; ps -Ao pid,pcpu,rss,comm -m | head -9
+            sleep 30
+          done' >>apps/native/sim-check/load.log 2>&1 &
 
-      # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4), as
-      # ios.yml does.
+      # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4).
       - name: Build the chat host with Bun 1.4.5
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,6 +309,49 @@ jobs:
       # from (the look's theme check).
       - name: Build the web app the server serves
         run: cd apps/ui && bun x vite build
+
+      # The iOS 26 runtimes start dozens of their own apps and daemons (Calendar, Health, News widgets, SpringBoard at
+      # 270-420 MB each): with them the 7.5 GB runner ran out of memory and sat at a load of 400-560 for the whole run
+      # (`load.log`, run 47341925836; 26.2 the same, run 47361648294). The checks take the oldest runtime from iOS 18 on
+      # that the image has, as lighter; with none, the newest. The runtimes the image has go to the log.
+      - name: Launch the app in the iPhone simulator
+        run: |
+          set -euo pipefail
+          ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
+          app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
+          xcrun simctl list runtimes available
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          version = lambda key: [int(n) for n in re.findall(r"\d+", key.split("iOS-")[-1])]
+          runtimes = [key for key in devices if ".iOS-" in key and any(x["name"].startswith("iPhone") for x in devices[key])]
+          light = sorted((key for key in runtimes if version(key)[0] >= 18), key=version)
+          key = light[0] if light else sorted(runtimes, key=version)[-1]
+          print(key, file=sys.stderr)
+          print(next(x["udid"] for x in devices[key] if x["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" app.ompapp.native
+          sleep 10
+          mkdir -p apps/native/sim-check
+          xcrun simctl io "$device" screenshot apps/native/sim-check/first-screen.png
+          xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
+            || { echo "the app is not running ten seconds after launch"; exit 1; }
+          echo "SIM_UDID=$device" >>"$GITHUB_ENV"
+
+      # The simulator's first boot wakes dozens of the system's own extensions and daemons (widgets, diagnosticd,
+      # shortcuts): they held the 3-CPU, 7.5 GB runner at a load of 150-750 for minutes, swapping, and pairing timed out
+      # under it (`load.log`, 2026-12-04). The builds above run before the boot for the same reason. The checks start once
+      # the 1-minute load is under 40, or after 6 minutes.
+      - name: Let the simulator settle
+        run: |
+          for _ in $(seq 1 72); do
+            load=$(sysctl -n vm.loadavg | awk '{print $2}')
+            echo "$(date -u +%H:%M:%S) load $load"
+            awk -v l="$load" 'BEGIN { exit !(l < 40) }' && break
+            sleep 5
+          done
 
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}

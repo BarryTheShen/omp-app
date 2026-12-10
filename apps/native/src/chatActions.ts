@@ -1,0 +1,120 @@
+/**
+ * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Rename, Stop running while it
+ * runs, Add to the to-do list, and Delete once omp wrote its file. The chat list's touch-and-hold menu and the chat's
+ * title menu show the same ones.
+ */
+import { Alert } from "react-native";
+import type { ChatRow } from "./chatRows";
+import type { IconName } from "./chrome";
+import type { ChatList } from "./useChatList";
+
+export interface ChatAction {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly act: () => void;
+  readonly destructive?: boolean;
+}
+
+/**
+ * `run` carries out an action and says when it failed (`what` is the failure's first words); `deleted` follows a
+ * delete that went through.
+ */
+export function chatActions(
+  row: ChatRow,
+  list: ChatList,
+  run: (what: string, action: () => Promise<void>) => void,
+  deleted?: () => void,
+): ChatAction[] {
+  return [
+    {
+      label: row.pinned ? "Unpin" : "Pin",
+      icon: row.pinned ? "pin.slash" : "pin",
+      act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+    },
+    {
+      label: "Rename",
+      icon: "pencil",
+      act: () =>
+        Alert.prompt(
+          "Rename",
+          undefined,
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Rename",
+              onPress: (typed: string | undefined) => {
+                const name = (typed ?? "").trim();
+                if (name !== "" && name !== row.title)
+                  run("Could not rename it", () => list.rename(row.id, name));
+              },
+            },
+          ],
+          "plain-text",
+          row.title,
+        ),
+    },
+    ...(row.running
+      ? [
+          {
+            label: "Stop running",
+            icon: "stop.circle" as const,
+            act: () => {
+              // A chat in the middle of a turn (or waiting, or paused) asks first: the stop ends that turn.
+              if (row.mark === null) {
+                run("Could not stop it", () => list.stop(row.id));
+                return;
+              }
+              Alert.alert(
+                "Stop running?",
+                `"${row.title}" ends its current turn. It stays in the list.`,
+                [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Stop",
+                    style: "destructive",
+                    onPress: () => run("Could not stop it", () => list.stop(row.id)),
+                  },
+                ],
+              );
+            },
+          },
+        ]
+      : []),
+    {
+      label: "Add to the to-do list",
+      icon: "text.badge.plus",
+      act: () => run("Could not add it", () => list.addTodo(row)),
+    },
+    ...(row.file === null
+      ? []
+      : [
+          {
+            label: "Delete…",
+            icon: "trash" as const,
+            destructive: true,
+            act: () => confirmDelete(row, list, run, deleted),
+          },
+        ]),
+  ];
+}
+
+/** Delete, after asking: the menus' last item, and a list row's swipe action. */
+export function confirmDelete(
+  row: ChatRow,
+  list: ChatList,
+  run: (what: string, action: () => Promise<void>) => void,
+  deleted?: () => void,
+): void {
+  Alert.alert("Delete this chat?", row.title, [
+    { text: "Cancel", style: "cancel" },
+    {
+      text: "Delete",
+      style: "destructive",
+      onPress: () =>
+        run("Could not delete it", async () => {
+          await list.remove(row);
+          deleted?.();
+        }),
+    },
+  ]);
+}

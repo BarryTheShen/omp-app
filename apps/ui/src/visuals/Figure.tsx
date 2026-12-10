@@ -52,7 +52,15 @@ export function Figure({
   } else if (fence.kind === "ui") {
     body = <UiCard source={fence.body} figureKey={key} streaming={streaming} reserved={height} />;
   } else if (fence.kind === "widget") {
-    body = <Widget source={fence.body} reserved={height} title={label} streaming={streaming} />;
+    body = (
+      <Widget
+        source={fence.body}
+        libs={fence.libs}
+        reserved={height}
+        title={label}
+        streaming={streaming}
+      />
+    );
   } else if (drawn.kind === "drawing") {
     body = <Placeholder height={height} kind={fence.kind} body={fence.body} />;
   } else if (drawn.kind === "failed") {

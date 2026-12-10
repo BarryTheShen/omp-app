@@ -18,6 +18,7 @@ import { failureWords } from "./app/kit";
 export function SecretsPart({ client }: { client: AppClient }) {
   const { list, problem: readProblem } = useSecrets(client);
   const [adding, setAdding] = useState(false);
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -121,6 +122,11 @@ export function SecretsPart({ client }: { client: AppClient }) {
                 />
               )}
               <Button
+                label="Replace…"
+                accessibilityLabel={`Replace ${secret.name}`}
+                onPress={() => setReplacing(secret.name)}
+              />
+              <Button
                 label="Remove"
                 accessibilityLabel={`Remove ${secret.name}`}
                 onPress={() => remove(secret)}
@@ -149,6 +155,17 @@ export function SecretsPart({ client }: { client: AppClient }) {
           setDone(`${saved.name} saved. A chat's AI sees it as ${saved.placeholder}.`);
         }}
         intro="Its placeholder is listed here."
+      />
+      <AddSecretSheet
+        client={client}
+        visible={replacing !== null}
+        onClose={() => setReplacing(null)}
+        replacing={replacing ?? undefined}
+        onSaved={(saved) => {
+          setProblem(null);
+          setDone(`${saved.name} replaced. A chat's AI sees it as ${saved.placeholder} now.`);
+        }}
+        intro="Its new placeholder is listed here."
       />
     </Section>
   );

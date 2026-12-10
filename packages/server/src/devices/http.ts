@@ -29,11 +29,6 @@ export interface PairingRouteOptions {
   readonly pairing: DevicePairing;
   /** The request comes from one of the app's own pages: its Host and Origin are the app's. */
   readonly fromAppPage: (request: Request) => boolean;
-  /**
-   * The request comes from one of the app's native shells (the iPhone app, `NATIVE_APP_ORIGINS`): it may pair and name
-   * its computer as a page does, across origins (CORS), and is handed its key, as it keeps no cookie of the server.
-   */
-  readonly fromNativeApp?: (request: Request) => boolean;
   /** The request comes to the server's loopback address, from no web page. */
   readonly fromThisComputer: (request: Request) => boolean;
   /** The request came over HTTPS (the address other devices open), so the key's cookie is Secure. */
@@ -83,14 +78,6 @@ function bearerOf(request: Request): string | undefined {
 
 const RemoveArgs = z.object({ deviceId: z.string().min(1) }).strict();
 
-/** The routes a native shell may call across origins: the ones a device with no key yet uses. */
-const NATIVE_PATHS: ReadonlySet<string> = new Set([
-  PAIRING_PATHS.ask,
-  PAIRING_PATHS.claim,
-  PAIRING_PATHS.code,
-  PAIRING_PATHS.machine,
-]);
-
 /** Answers a `/pair/…` request; undefined for any other path. */
 export async function pairingRoute(
   request: Request,
@@ -98,35 +85,6 @@ export async function pairingRoute(
   options: PairingRouteOptions,
 ): Promise<Response | undefined> {
   if (!url.pathname.startsWith("/pair/")) return undefined;
-  const native = NATIVE_PATHS.has(url.pathname) && options.fromNativeApp?.(request) === true;
-  if (!native) return answerPairing(request, url, options, false);
-  // A native shell's page is another origin: the browser asks first (a preflight for the JSON body), and reads an
-  // answer only when it names that origin.
-  const cors = {
-    "Access-Control-Allow-Origin": request.headers.get("origin") ?? "",
-    Vary: "Origin",
-  };
-  if (request.method === "OPTIONS")
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...cors,
-        "Access-Control-Allow-Methods": "POST",
-        "Access-Control-Allow-Headers": "content-type",
-        "Access-Control-Max-Age": "600",
-      },
-    });
-  const answer = await answerPairing(request, url, options, true);
-  for (const [name, value] of Object.entries(cors)) answer?.headers.set(name, value);
-  return answer;
-}
-
-async function answerPairing(
-  request: Request,
-  url: URL,
-  options: PairingRouteOptions,
-  native: boolean,
-): Promise<Response | undefined> {
   const { store, desk } = options.pairing;
   const pair = async (
     name: string,
@@ -149,7 +107,7 @@ async function answerPairing(
     case PAIRING_PATHS.claim:
     case PAIRING_PATHS.code: {
       if (request.method !== "POST") return refused(405, "Method not allowed");
-      if (!options.fromAppPage(request) && !native) return refused(403, "Not this app's page");
+      if (!options.fromAppPage(request)) return refused(403, "Not this app's page");
       if (url.pathname === PAIRING_PATHS.ask) {
         const ask = await bodyOf(request, PairingAsk);
         if (ask instanceof Response) return ask;
@@ -193,7 +151,7 @@ async function answerPairing(
     }
     case PAIRING_PATHS.machine: {
       if (request.method !== "POST") return refused(405, "Method not allowed");
-      if (!options.fromAppPage(request) && !native) return refused(403, "Not this app's page");
+      if (!options.fromAppPage(request)) return refused(403, "Not this app's page");
       const machine = (await options.machineOf?.(request)) ?? null;
       return json(200, { machine } satisfies PairingMachine);
     }

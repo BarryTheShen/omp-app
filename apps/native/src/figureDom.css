@@ -1,0 +1,48 @@
+/* A reply's figure in its own web view (`FigureDom.tsx`): the page in the chat's colour, the figure as wide as the
+ * chat, no margin of its own above or below (the phone's list spaces it). */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--panel, transparent);
+  color: var(--fg, inherit);
+  font-family: var(--sans, -apple-system, system-ui, sans-serif);
+  -webkit-text-size-adjust: 100%;
+}
+
+.figure-dom {
+  padding: 2px 0 4px;
+}
+
+.figure-dom > .vf,
+.figure-dom > .tr-chart {
+  margin: 0;
+}
+
+/* The figure takes the view's whole width: left to its content it shrank, a card to half the chat's width (test
+ * iPhone, 2026-12-09). */
+html,
+body,
+.figure-dom {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.figure-dom > .vf,
+.figure-dom .vf-frame {
+  width: 100%;
+}
+
+/* A phone has no pointer to hover with, so `</>` is always shown, and it sits under the figure at its right rather
+ * than over its corner (it covered a box, a card's title and the failure note's last word). */
+.figure-dom .vf-frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.figure-dom .vf-source-button {
+  position: static;
+  align-self: flex-end;
+  margin-top: 4px;
+  opacity: 1;
+}

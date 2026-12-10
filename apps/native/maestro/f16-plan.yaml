@@ -15,9 +15,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 120000
-- tapOn: "This chat's settings"
+- tapOn: "Attach"
+- tapOn: "This chat"
 - extendedWaitUntil:
-    visible: "This chat"
+    visible: "Plan mode"
     timeout: 10000
 - tapOn: "Plan mode"
 - tapOn: "Done"

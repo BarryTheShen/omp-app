@@ -1,11 +1,12 @@
 /**
  * A chat's background jobs, as omp keeps them in its job manager (18.12.6 `async/job-manager.ts`): bash commands and
- * eval cells sent to the background, and subagents run in the background (`task`). omp emits no event for a job, so the
- * Jobs tab reads them (`get_jobs`, `inspect_job`, `cancel_job`).
+ * eval cells sent to the background, subagents run in the background (`task`), and since omp 19.4.9 an extension's own
+ * work (`extension`, `ctx.startAsyncJob`). omp emits no event for a job, so the Jobs tab reads them (`get_jobs`,
+ * `inspect_job`, `cancel_job`).
  */
 import { z } from "zod";
 
-export type JobType = "bash" | "task" | "eval";
+export type JobType = "bash" | "task" | "eval" | "extension";
 export type JobStatus = "running" | "completed" | "failed" | "cancelled";
 
 /** One job as the tab lists it: omp's snapshot row without its command (a heredoc's can be many KiB). */
@@ -31,7 +32,7 @@ export interface JobList {
 
 const JobRowSchema = z.object({
   id: z.string(),
-  type: z.enum(["bash", "task", "eval"]),
+  type: z.enum(["bash", "task", "eval", "extension"]),
   status: z.enum(["running", "completed", "failed", "cancelled"]),
   label: z.string(),
   startTime: z.number(),

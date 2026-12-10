@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { plistString } from "./plist";
 
 const KEEP = 5;
 const app = resolve(import.meta.dir, "..");
@@ -42,20 +43,22 @@ function run(command: string, args: readonly string[], cwd = app): string {
 }
 
 /**
- * The runtime version an installed build was made with: `EXUpdatesRuntimeVersion` in its Expo.plist, or, with the
- * fingerprint policy, the file it names (`file:fingerprint` → `EXUpdates.bundle/fingerprint`, written at build time).
+ * The runtime version an installed build was made with: `EXUpdatesRuntimeVersion` in its Expo.plist (binary in a built
+ * app), or, with the fingerprint policy, the file it names (`file:fingerprint` → `EXUpdates.bundle/fingerprint`,
+ * written at build time).
  */
 function runtimeOfIpa(ipa: string): string {
   const listing = run("unzip", ["-Z1", ipa]).split("\n");
   const plist = listing.find((path) => /^Payload\/[^/]+\.app\/Expo\.plist$/.test(path));
   if (plist === undefined)
     throw new Error(`${ipa} has no Expo.plist: it was built without expo-updates.`);
-  const text = run("unzip", ["-p", ipa, plist]);
-  const value = /<key>EXUpdatesRuntimeVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(text)?.[1];
+  const bytes = spawnSync("unzip", ["-p", ipa, plist], { maxBuffer: 16 * 1024 * 1024 }).stdout;
+  const value = plistString(bytes, "EXUpdatesRuntimeVersion");
   if (value === undefined) throw new Error(`${ipa}'s Expo.plist names no runtime version.`);
   if (!value.startsWith("file:")) return value;
   const file = `${plist.slice(0, -"Expo.plist".length)}EXUpdates.bundle/${value.slice("file:".length)}`;
-  if (!listing.includes(file)) throw new Error(`${ipa} has no ${file}, which its Expo.plist names.`);
+  if (!listing.includes(file))
+    throw new Error(`${ipa} has no ${file}, which its Expo.plist names.`);
   return run("unzip", ["-p", ipa, file]).trim();
 }
 

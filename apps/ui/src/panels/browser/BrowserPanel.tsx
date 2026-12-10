@@ -24,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { writeClipboard } from "../../clipboard";
 import { desktopBridge } from "../../desktop/bridge";
-import { nativeApp } from "../../native/app";
 import { useSidewaysRow } from "../../sidewaysRow";
 
 const failureText = (failure: unknown): string =>
@@ -396,12 +395,9 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
   );
 }
 
-/**
- * Whether this page is on the app's own computer, where the browser's own relay (omp's helper) serves the chats. The
- * iPhone app's page is at `capacitor://localhost`, on the phone: never the app's computer.
- */
+/** Whether this page is on the app's own computer, where the browser's own relay (omp's helper) serves the chats. */
 const onAppComputer = (): boolean =>
-  nativeApp === null && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+  ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 
 /** This desktop app stops carrying this computer's browser to this server, and forgets it chose to (`relay_stop`). */
 function stopCarrying(): void {

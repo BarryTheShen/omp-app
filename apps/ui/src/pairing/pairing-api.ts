@@ -24,14 +24,6 @@ export type Answer<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly message: string };
 
-/** The server the pairing routes are asked: this page's own origin, or the address typed in the iPhone app. */
-let pairingServer = "";
-
-/** Asks `origin`'s pairing routes from now on (the iPhone app, whose page is not the server's). */
-export function pairWith(origin: string): void {
-  pairingServer = origin;
-}
-
 async function post<T>(
   path: string,
   body: unknown,
@@ -40,12 +32,11 @@ async function post<T>(
 ): Promise<Answer<T>> {
   let response: Response;
   try {
-    response = await fetch(`${pairingServer}${path}`, {
+    response = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      // Another origin's answer brings no cookie to keep: its key comes in the answer (`keep: "host"`).
-      credentials: pairingServer === "" ? "same-origin" : "omit",
+      credentials: "same-origin",
       ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
     });
   } catch {
