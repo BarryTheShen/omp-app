@@ -3,9 +3,13 @@
  * the one height change is a card's placeholder gliding to the card's height. Live-only: the classes that play it
  * (`vc-live`, `vu-live`) are set only for figures drawn while their reply streams. */
 
+/* A reply with figures, in place of its `.tr-md`. It takes the column's width as `.tr-md` does (`align-self: stretch`
+ * in collab-web's transcript.css): sized to its content instead, an SVG's own width or an open source's longest line
+ * made the whole reply wider than a narrow panel, its text and tables cut off at the edge (lite mode, 2026-12-10). */
 .tr-mdx {
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   min-width: 0;
 }
 
