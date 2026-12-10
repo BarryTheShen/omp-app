@@ -1,3 +1,5 @@
+import { WIDGET_KIT, WIDGET_KIT_STYLE } from "./widgetKit";
+
 /**
  * How a ` ```widget ` looks inside its frame (WIDGETS-PLAN.md, module 1): on the chat's own background, with no box of
  * its own, and its plain controls (sliders, fields, buttons, checkboxes, scroll bars) dressed in the app's theme, so a
@@ -69,10 +71,13 @@ export const WIDGET_BASE = `html,body{background:transparent!important}
 :where(output,[data-value]){display:inline-block;min-width:7ch;font-variant-numeric:tabular-nums;color:var(--omp-fg)}
 :where(body){font-variant-numeric:tabular-nums}`;
 
-/** Listens in the frame for the app's new colours (`widget-theme`), so a theme change reaches a running widget. */
-const THEME_LISTENER = `<script>addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.kind==="widget-theme"){var s=document.getElementById("omp-vars");if(s)s.textContent=e.data.css}})</script>`;
+/**
+ * Listens in the frame for the app's new colours (`widget-theme`), so a theme change reaches a running widget, and tells
+ * the widget (`omp-theme`: the kit's canvases redraw on it).
+ */
+const THEME_LISTENER = `<script>addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.kind==="widget-theme"){var s=document.getElementById("omp-vars");if(s)s.textContent=e.data.css;dispatchEvent(new Event("omp-theme"))}})</script>`;
 
-/** What goes before the widget's own document: the theme, the base stylesheet and the theme listener. */
+/** What goes before the widget's own document: the theme, the base stylesheet, the theme listener and the kit. */
 export function widgetHead(theme: WidgetTheme): string {
-  return `<style id="omp-vars">${themeVars(theme)}</style><style>${WIDGET_BASE}</style>${THEME_LISTENER}`;
+  return `<style id="omp-vars">${themeVars(theme)}</style><style>${WIDGET_BASE}\n${WIDGET_KIT_STYLE}</style>${THEME_LISTENER}${WIDGET_KIT}`;
 }
