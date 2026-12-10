@@ -14,11 +14,23 @@ pub mod ffi {
 
         /// Sends Qt's messages to the file at `path` too (made with its folder when missing), one line each.
         fn install_app_log(path: &str);
+
+        /// Watches the app's windows and writes probe lines to the log: clicks with the control's name, key chords,
+        /// focus, and the display server and scale at start. After the application is made.
+        fn install_probes();
+
+        /// Writes one probe line (`omp_core::probe`'s sink): its kind and its fields as a JSON object.
+        fn log_probe(kind: &str, fields: &str);
+
+        /// Gives the windows the installed `omp-desktop` icon (X11's window switcher shows it).
+        fn use_app_icon();
     }
 }
 
 /// How far into the log this run's errors have been read: from where the log ended as the app started.
 pub static READ_TO: AtomicU64 = AtomicU64::new(0);
+/// How far into the log this run's probe lines have been sent to the server (`tell_probes` in `session.rs`).
+pub static SENT_TO: AtomicU64 = AtomicU64::new(0);
 /// The errors this run told the server, each once.
 pub static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
@@ -26,6 +38,7 @@ pub static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 pub fn install() {
     if let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) {
         READ_TO.store(std::fs::metadata(&path).map_or(0, |meta| meta.len()), Ordering::SeqCst);
+        SENT_TO.store(READ_TO.load(Ordering::SeqCst), Ordering::SeqCst);
         ffi::install_app_log(&path.to_string_lossy());
     }
 }

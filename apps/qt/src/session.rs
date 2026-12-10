@@ -2086,6 +2086,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
         let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
         if !current() {
@@ -5772,6 +5773,37 @@ async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 const ERRORS_EVERY: Duration = Duration::from_secs(5);
 /// At most this many errors a run go to the server (which writes at most 30 a minute itself).
 const ERRORS_TOLD: usize = 20;
+
+/// How often the app's new probe lines go to the server, when there are any (`tell_probes`).
+const PROBES_EVERY: Duration = Duration::from_secs(300);
+
+/// The probe lines this run adds to the app's own log (`omp_core::applog::probes`: clicks, keys, slow or failed
+/// requests, missing icons, warnings), sent every few minutes to the server, which keeps them as a file beside its log
+/// (`A0.app.reportClientLog`, `client-logs/omp-desktop-<time>.log`): what the person did can be read there while they
+/// use the app (thread "Desktop app: probes and logs"). Lines a failed send leaves go with the next one.
+async fn tell_probes(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) else { return };
+    loop {
+        tokio::time::sleep(PROBES_EVERY).await;
+        if generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let (lines, next) = omp_core::applog::read_from(&path, crate::applog::SENT_TO.load(Ordering::SeqCst));
+        let kept = omp_core::applog::probes(&lines);
+        if kept.is_empty() {
+            crate::applog::SENT_TO.store(next, Ordering::SeqCst);
+            continue;
+        }
+        let mut text = kept.join("\n");
+        text.push('\n');
+        let text: String = text.chars().take(omp_core::applog::SEND_CHARS).collect();
+        let report = json!({ "client": "omp-desktop", "version": VERSION, "text": text });
+        if connection.call("A0.app", "reportClientLog", report).await.is_err() {
+            return;
+        }
+        crate::applog::SENT_TO.store(next, Ordering::SeqCst);
+    }
+}
 
 /// The QML and JavaScript errors this run adds to the app's own log (`omp_core::applog::errors`), each told once to the
 /// server's log (`A0.app.reportClientError`), so a problem shows there without anyone sending anything.

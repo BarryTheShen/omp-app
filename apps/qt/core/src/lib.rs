@@ -37,6 +37,7 @@ pub mod open_failure;
 pub mod pairing;
 pub mod panes;
 pub mod pictures;
+pub mod probe;
 pub mod protocol;
 pub mod rows;
 pub mod inbox;

@@ -217,8 +217,30 @@ impl Connection {
         }
     }
 
-    /// Calls `port`'s `method` with `args` and waits for its result.
+    /// Calls `port`'s `method` with `args` and waits for its result. A failed call, a slow one, and the ones a person's
+    /// action makes are written down as `call` probes (`probe.rs`): the method, how long, and the error.
     pub async fn call(&self, port: &str, method: &str, args: Value) -> Result<Value, CallError> {
+        let started = std::time::Instant::now();
+        // A chat's request carries omp's method (prompt, steer, abort…), never the message.
+        let asked = (port == "A0.chatSession" && method == "request")
+            .then(|| args["method"].as_str().map(str::to_owned))
+            .flatten();
+        let outcome = self.call_once(port, method, args).await;
+        let ms = started.elapsed().as_millis();
+        if outcome.is_err() || ms >= crate::probe::SLOW_MS || crate::probe::always(port, method) {
+            let mut fields = serde_json::json!({ "port": port, "method": method, "ms": ms as u64 });
+            if let Some(asked) = asked {
+                fields["asked"] = Value::String(asked);
+            }
+            if let Err(error) = &outcome {
+                fields["error"] = Value::String(error.to_string().chars().take(300).collect());
+            }
+            crate::probe::emit("call", &fields);
+        }
+        outcome
+    }
+
+    async fn call_once(&self, port: &str, method: &str, args: Value) -> Result<Value, CallError> {
         let id = self.id();
         let (done, result) = oneshot::channel();
         self.shared.waiting.lock().unwrap().insert(id.clone(), done);

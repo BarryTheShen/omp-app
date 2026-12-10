@@ -19,5 +19,8 @@ Item {
         source: icon.shape === "" ? "" : "icons/" + icon.shape + ".svg"
         sourceSize: Qt.size(icon.implicitWidth, icon.implicitHeight)
         color: icon.color
+        // An icon that is not in the app (a name with no file) draws nothing: say so in the log each time
+        // (`probe icon-missing`), so a blank where the web has an icon can be traced.
+        onStatusChanged: if (status === Image.Error) console.warn("probe icon-missing " + JSON.stringify({ shape: icon.shape }))
     }
 }

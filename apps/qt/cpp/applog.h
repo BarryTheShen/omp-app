@@ -4,3 +4,12 @@
 #include "rust/cxx.h"
 
 void install_app_log(rust::Str path);
+
+// Probe lines in the same log (`omp.probe`): clicks, key chords, window focus; after the QGuiApplication exists.
+void install_probes();
+
+// One probe line from the Rust side (`omp_core::probe`): its kind and its fields as a JSON object.
+void log_probe(rust::Str kind, rust::Str fields);
+
+// The windows' icon (X11's window switcher): the installed `omp-desktop` theme icon; after the QGuiApplication exists.
+void use_app_icon();

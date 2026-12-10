@@ -61,6 +61,21 @@ pub fn errors(lines: &str) -> Vec<String> {
         .collect()
 }
 
+/// The lines among `lines` the server keeps from the app as it is used (the probes' delivery, thread "Desktop app:
+/// probes and logs"): every probe (`[omp.probe]`, and QML's `probe …` lines), and whatever was said as a warning or
+/// worse. Whole lines, their time kept.
+pub fn probes(lines: &str) -> Vec<&str> {
+    lines
+        .lines()
+        .filter(|line| {
+            let rest = line.split_once(' ').map_or("", |(_, rest)| rest);
+            rest.contains("[omp.probe]")
+                || rest.contains(" probe ")
+                || ["warning", "critical", "fatal"].iter().any(|level| rest.starts_with(level))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +119,23 @@ mod tests {
             vec![
                 "warning [qml] qrc:/qt/qml/app/omp/desktop/qml/Icon.qml:15:21: Invalid property assignment".to_owned(),
                 "critical [js] TypeError: Cannot read property 'x' of null".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn probes_and_warnings_are_kept_with_their_time_and_talk_is_left_out() {
+        let lines = "2026-12-10T16:00:00.000 info [omp.probe] click {\"name\":\"Inbox\"}\n\
+                     2026-12-10T16:00:01.000 debug just talk\n\
+                     2026-12-10T16:00:02.000 warning [qml] probe icon-missing {\"shape\":\"bell\"}\n\
+                     2026-12-10T16:00:03.000 info qt.qpa.xcb: started\n\
+                     2026-12-10T16:00:04.000 critical [js] TypeError: x is null\n";
+        assert_eq!(
+            probes(lines),
+            vec![
+                "2026-12-10T16:00:00.000 info [omp.probe] click {\"name\":\"Inbox\"}",
+                "2026-12-10T16:00:02.000 warning [qml] probe icon-missing {\"shape\":\"bell\"}",
+                "2026-12-10T16:00:04.000 critical [js] TypeError: x is null",
             ]
         );
     }

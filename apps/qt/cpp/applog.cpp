@@ -68,3 +68,184 @@ void install_app_log(rust::Str path)
     QDir().mkpath(QFileInfo(logPath).absolutePath());
     before = qInstallMessageHandler(keep);
 }
+
+// ---- Probes (thread "Desktop app: probes and logs"): what the person did, as lines in the same log ----------------
+// One line each, `info [omp.probe] <kind> {json}`: every click with the control it landed on (its accessible name or
+// object name, and its kind), key chords with Ctrl, Alt or Meta (never plain typing), the window gaining or losing
+// focus, and at start the display server and scale. Nothing typed and nothing on screen is recorded, only names.
+
+#include <QEvent>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QLoggingCategory>
+#include <QMouseEvent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlProperty>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QScreen>
+
+namespace {
+
+Q_LOGGING_CATEGORY(probeLog, "omp.probe")
+
+void probe(const char *kind, const QJsonObject &fields)
+{
+    qCInfo(probeLog).noquote() << kind << QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact));
+}
+
+/** A QML type's name as written in QML: `ToolButton` for `ToolButton_QMLTYPE_12`, `Rectangle` for `QQuickRectangle`. */
+QString kindOf(const QObject *object)
+{
+    QString name = QString::fromUtf8(object->metaObject()->className());
+    name.remove(QRegularExpression(QStringLiteral("_QMLTYPE_\\d+$|_QML_\\d+$")));
+    if (name.startsWith(QStringLiteral("QQuick")))
+        name = name.mid(6);
+    return name;
+}
+
+/** What a person or a screen reader would call the item: its Accessible.name, else its text, else its objectName. */
+QString nameOf(QQuickItem *item)
+{
+    QQmlContext *context = qmlContext(item);
+    if (context) {
+        const QVariant accessible = QQmlProperty(item, QStringLiteral("Accessible.name"), context).read();
+        if (accessible.isValid() && !accessible.toString().isEmpty())
+            return accessible.toString();
+    }
+    const QVariant text = item->property("text");
+    if (text.isValid() && !text.toString().isEmpty())
+        return text.toString().left(80);
+    return item->objectName();
+}
+
+/** The deepest visible item under `point` (window coordinates), as Qt Quick would deliver a press to. */
+QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
+{
+    QQuickItem *found = nullptr;
+    QQuickItem *at = item;
+    while (at) {
+        found = at;
+        const QPointF local = at->mapFromScene(point);
+        QQuickItem *child = nullptr;
+        const QList<QQuickItem *> children = at->childItems();
+        for (auto it = children.crbegin(); it != children.crend(); ++it) {
+            QQuickItem *candidate = *it;
+            if (candidate->isVisible() && candidate->contains(candidate->mapFromItem(at, local))) {
+                child = candidate;
+                break;
+            }
+        }
+        at = child;
+    }
+    return found;
+}
+
+class Probes : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::MouseButtonRelease: {
+            auto *window = qobject_cast<QQuickWindow *>(watched);
+            if (!window)
+                break;
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
+            // The control: the nearest item from the hit up that has a name; its kind and the hit's.
+            QString name;
+            QString kind;
+            QString object;
+            for (QQuickItem *item = hit; item && name.isEmpty(); item = item->parentItem()) {
+                name = nameOf(item);
+                if (!name.isEmpty()) {
+                    kind = kindOf(item);
+                    object = item->objectName();
+                }
+            }
+            QJsonObject fields{{QStringLiteral("name"), name},
+                               {QStringLiteral("kind"), kind},
+                               {QStringLiteral("x"), qRound(mouse->scenePosition().x())},
+                               {QStringLiteral("y"), qRound(mouse->scenePosition().y())}};
+            if (!object.isEmpty() && object != name)
+                fields.insert(QStringLiteral("object"), object);
+            if (mouse->button() != Qt::LeftButton)
+                fields.insert(QStringLiteral("button"), mouse->button() == Qt::RightButton ? QStringLiteral("right")
+                                                                                            : QStringLiteral("other"));
+            probe("click", fields);
+            break;
+        }
+        case QEvent::KeyPress: {
+            if (!qobject_cast<QQuickWindow *>(watched))
+                break;
+            const auto *key = static_cast<QKeyEvent *>(event);
+            const Qt::KeyboardModifiers chord = key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+            const bool named = key->key() == Qt::Key_Escape || (key->key() >= Qt::Key_F1 && key->key() <= Qt::Key_F35);
+            if ((chord == Qt::NoModifier && !named) || key->isAutoRepeat() || key->key() == Qt::Key_Control
+                || key->key() == Qt::Key_Alt || key->key() == Qt::Key_Meta || key->key() == Qt::Key_Shift)
+                break;
+            probe("key", {{QStringLiteral("keys"),
+                           QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText)}});
+            break;
+        }
+        case QEvent::WindowActivate:
+        case QEvent::WindowDeactivate: {
+            auto *window = qobject_cast<QQuickWindow *>(watched);
+            if (!window)
+                break;
+            probe(event->type() == QEvent::WindowActivate ? "focus" : "blur",
+                  {{QStringLiteral("window"), window->title().left(80)},
+                   {QStringLiteral("width"), window->width()},
+                   {QStringLiteral("height"), window->height()}});
+            break;
+        }
+        default:
+            break;
+        }
+        return false;
+    }
+};
+
+} // namespace
+
+void install_probes()
+{
+    auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (!app)
+        return;
+    app->installEventFilter(new Probes(app));
+    QScreen *screen = app->primaryScreen();
+    probe("start", {{QStringLiteral("platform"), QGuiApplication::platformName()},
+                    {QStringLiteral("scale"), screen ? screen->devicePixelRatio() : 1.0},
+                    {QStringLiteral("screen"), screen ? QStringLiteral("%1x%2").arg(screen->size().width()).arg(screen->size().height())
+                                                     : QString()},
+                    {QStringLiteral("qt"), QString::fromUtf8(qVersion())}});
+}
+
+void log_probe(rust::Str kind, rust::Str fields)
+{
+    const QByteArray json(fields.data(), static_cast<qsizetype>(fields.size()));
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    const std::string name(kind.data(), kind.size());
+    probe(name.c_str(), doc.isObject() ? doc.object() : QJsonObject{});
+}
+
+#include <QIcon>
+
+// The windows' icon on X11 (`_NET_WM_ICON`, the window switcher's picture): the installed theme icon the launcher entry
+// names (`omp-desktop`, `packaging/icons`). Wayland takes it from the launcher entry by the app id instead.
+void use_app_icon()
+{
+    const QIcon icon = QIcon::fromTheme(QStringLiteral("omp-desktop"));
+    if (!icon.isNull())
+        QGuiApplication::setWindowIcon(icon);
+}

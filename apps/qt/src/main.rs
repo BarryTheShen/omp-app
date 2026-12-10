@@ -36,6 +36,10 @@ fn main() {
     // The window belongs to the launcher entry `omp-desktop.desktop` (its Wayland app id): the dock shows its icon
     // and name rather than a gear.
     QGuiApplication::set_desktop_file_name(&QString::from("omp-desktop"));
+    // What the person did, as probe lines in the app's log (`applog.cpp`).
+    applog::ffi::install_probes();
+    omp_core::probe::set_sink(|kind, fields| applog::ffi::log_probe(kind, &fields.to_string()));
+    applog::ffi::use_app_icon();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/app/omp/desktop/qml/main.qml"));
