@@ -4784,11 +4784,34 @@ const OMP_19_4_5_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.4.9 (2026-12-10). */
+const OMP_19_4_9_TOUR: Tour = {
+  id: "omp-19-4-9",
+  title: "omp 19.4.9",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.4.9",
+      text: "Your chats run on omp 19.4.9 now, up from 19.4.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-10-omp-19-4-9",
+    when: "2026-12-10T06:41:19Z",
+    summary:
+      "Your chats run on omp 19.4.9 now, up from 19.4.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_4_9_TOUR],
+  },
   {
     id: "2026-12-07-omp-19-4-5",
     when: "2026-12-07T07:35:38Z",
