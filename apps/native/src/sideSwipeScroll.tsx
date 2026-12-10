@@ -22,6 +22,7 @@ import {
 import type { ScrollView, ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
 import Animated, {
+  makeMutable,
   type SharedValue,
   useAnimatedProps,
   useSharedValue,
@@ -66,6 +67,14 @@ export function useSideSwipeScroll(): SideSwipeScroll | null {
 }
 
 /**
+ * The touch went down on a ```widget (`FigureView` sets it): the side swipes leave it to the widget, whose drags (a
+ * slider, a 3D view turned by a finger) went right and opened the chats list instead (test iPhone, 2026-12-10). One for
+ * the app: a touch is on one widget at most. The widget clears it as the finger lifts, and the swipes at the end of every
+ * touch they see, so a widget touch the scroll cancelled midway still keeps the drawer out until it lifts.
+ */
+export const widgetTouch: SharedValue<boolean> = makeMutable(false);
+
+/**
  * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
  * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
  * the touch's path (one per swipe).
@@ -93,7 +102,7 @@ export function sideRule<G extends LegacyPanGesture>(
     .onTouchesMove((event, manager) => {
       "worklet";
       const touch = event.allTouches[0];
-      if (touch === undefined || event.allTouches.length > 1) return;
+      if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
       const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
       track.value = step.track;
       if (step.takeOver) {
@@ -104,11 +113,13 @@ export function sideRule<G extends LegacyPanGesture>(
     .onTouchesUp(() => {
       "worklet";
       taken.value = false;
+      widgetTouch.value = false;
       track.value = noTrack();
     })
     .onTouchesCancelled(() => {
       "worklet";
       taken.value = false;
+      widgetTouch.value = false;
       track.value = noTrack();
     }) as G;
 }
