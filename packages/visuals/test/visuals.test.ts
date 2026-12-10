@@ -13,6 +13,7 @@ import {
   splitUi,
   stageDelays,
   stageSvg,
+  plainMath,
   tableChart,
   uiComponentsNamed,
 } from "../src";
@@ -333,5 +334,22 @@ describe("a reply cut at its figures", () => {
     ]);
     const open = splitFigures("Look:\n\n```svg\n<svg viewBox", true);
     expect(open[1]?.kind === "figure" && open[1].fence.closed).toBe(false);
+  });
+});
+
+describe("math in a chart's names", () => {
+  test("a table's math reads as text in its chart, and prices stay prices", () => {
+    const chart = tableChart(
+      ["Spin $a$", "Horizon $r_+$", "Ergosphere edge at the equator"],
+      [
+        ["0 (no spin)", "2", "2"],
+        ["$0.5$ (half)", "1.87", "2"],
+        ["$a \\to 1$", "1", "2"],
+      ],
+    );
+    expect(chart?.series.map((series) => series.name)).toEqual(["Horizon r₊", "Ergosphere edge at the equator"]);
+    expect(chart?.labels).toEqual(["0 (no spin)", "0.5 (half)", "a → 1"]);
+    expect(plainMath("$\\Delta t^2 \\le \\frac{1}{2}$ and \\(\\alpha_{max}\\)")).toBe("Δt² ≤ 1/2 and αₘₐₓ");
+    expect(plainMath("between $5 and $10, or $ 3$")).toBe("between $5 and $10, or $ 3$");
   });
 });
