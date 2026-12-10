@@ -7,7 +7,7 @@ define(String.prototype, "trimEnd", function () { return this.replace(/\s+$/, ""
 define(Array.prototype, "flatMap", function (f) { const out = []; for (let i = 0; i < this.length; i++) { const v = f(this[i], i, this); if (Array.isArray(v)) out.push(...v); else out.push(v); } return out; });
 define(Array.prototype, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i]; });
 if (!Object.hasOwn) Object.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/ui.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/ui.js
 var UI_COMPONENTS = {
   Card: ["title", "subtitle"],
   Grid: ["columns"],
@@ -79,7 +79,7 @@ function uiTreeSize(tree) {
   return size;
 }
 
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/card.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/card.js
 var CARD_COMPILE = {
   transforms: ["jsx", "typescript"],
   jsxRuntime: "classic",
@@ -214,7 +214,7 @@ globalThis.__call = (handle, args) => {
   Promise.resolve().then(() => post({ kind: "idle" }));
 };
 `;
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/chart.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/chart.js
 var escapeXml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 function chartValueLabel(value, unit) {
   const abs = Math.abs(value);
@@ -244,13 +244,21 @@ function niceStep(span) {
       return factor * power;
   return 10 * power;
 }
+function legendRange(series) {
+  const shown = series.values.filter((v) => v !== null);
+  return shown.length ? `${chartValueLabel(Math.min(...shown), series.unit)}–${chartValueLabel(Math.max(...shown), series.unit)}` : "";
+}
+function legendColumns(chart, width) {
+  const half = (width - 80) / 2;
+  const widest = Math.max(...chart.series.map((series) => 16 + 8 * series.name.length + 8 + 8 * legendRange(series).length));
+  return widest <= half ? 2 : 1;
+}
 function chartSize(chart, options = {}) {
   var _a, _b;
   const legend = chart.series.length > 1;
-  return {
-    width: (_a = options.width) !== null && _a !== undefined ? _a : 480,
-    height: (_b = options.height) !== null && _b !== undefined ? _b : 220 + (legend ? 24 * Math.ceil(chart.series.length / 2) : 0)
-  };
+  const width = (_a = options.width) !== null && _a !== undefined ? _a : 480;
+  const lines = legend ? Math.ceil(chart.series.length / legendColumns(chart, width)) : 0;
+  return { width, height: (_b = options.height) !== null && _b !== undefined ? _b : 220 + 24 * lines };
 }
 function chartSvg(chart, colors, options = {}) {
   var _a;
@@ -269,7 +277,8 @@ function chartSvg(chart, colors, options = {}) {
     ticks.push(Math.round(tick * 1e6) / 1e6);
   const tickLabels = ticks.map((tick) => chartValueLabel(tick, unit));
   const left = 12 + 7.5 * Math.max(...tickLabels.map((label2) => label2.length));
-  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / 2) : 0;
+  const columns = legendColumns(chart, width);
+  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / columns) : 0;
   const plotTop = 12;
   const plotBottom = height - 28 - legendHeight;
   const plotRight = width - 8;
@@ -330,14 +339,13 @@ function chartSvg(chart, colors, options = {}) {
   delay += 150;
   if (legend) {
     for (const [index, series] of chart.series.entries()) {
-      const column = index % 2;
-      const line = Math.floor(index / 2);
-      const lx = left + column * ((plotRight - left) / 2);
+      const column = index % columns;
+      const line = Math.floor(index / columns);
+      const lx = left + column * ((plotRight - left) / columns);
       const ly = plotBottom + 40 + line * 24;
-      const shown = series.values.filter((v) => v !== null);
-      const range = shown.length ? `${chartValueLabel(Math.min(...shown), series.unit)}–${chartValueLabel(Math.max(...shown), series.unit)}` : "";
+      const range = legendRange(series);
       parts.push(`<g class="vc-key" style="--d:${Math.round(delay)}"><rect x="${lx}" y="${ly - 9}" width="10" height="10" rx="2" style="fill:${color(index)}"/><text x="${lx + 16}" y="${ly}" style="fill:${colors.text}">${escapeXml(series.name)}</text></g>`);
-      parts.push(`<text class="vc-val" style="--d:${Math.round(delay + 120)};fill:${colors.muted}" x="${lx + 16 + 7.5 * series.name.length + 8}" y="${ly}">${escapeXml(range)}</text>`);
+      parts.push(`<text class="vc-val" style="--d:${Math.round(delay + 120)};fill:${colors.muted}" x="${lx + 16 + 8 * series.name.length + 8}" y="${ly}">${escapeXml(range)}</text>`);
       delay += 180;
     }
   }
@@ -350,7 +358,7 @@ function chartStageCss(elapsedMs, scope = "") {
   const delay = `animation-delay:calc(var(--d) * 1ms - ${Math.max(0, Math.round(elapsedMs))}ms)`;
   return "@keyframes vc-fade{from{opacity:0}to{opacity:1}}" + "@keyframes vc-grow{from{transform:scaleY(0);transform-box:fill-box;transform-origin:bottom}to{transform:none;transform-box:fill-box;transform-origin:bottom}}" + "@keyframes vc-draw{0%{stroke-dasharray:1 1;stroke-dashoffset:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{stroke-dasharray:none;stroke-dashoffset:0}}" + `${at(".vc-grid")}{animation:vc-fade .35s ease-out both}` + `${at(".vc-bar")}{animation:vc-grow .45s cubic-bezier(.2,.8,.2,1) both;${delay}}` + `${at(".vc-line")}{animation:vc-draw .9s ease-in-out both;${delay}}` + `${at(".vc-dot")},${at(".vc-axis")},${at(".vc-key")},${at(".vc-val")}{animation:vc-fade .3s ease-out both;${delay}}` + "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
 }
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/fences.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/fences.js
 var VISUAL_KINDS = ["mermaid", "svg", "ui", "widget"];
 var MAX_VISUAL_INPUT = 512 * 1024;
 var MERMAID_TYPES = [
@@ -560,7 +568,7 @@ function longestTicks(body) {
   }
   return "`".repeat(Math.max(3, longest + 1));
 }
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/figure.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/figure.js
 var FIGURE_MIN_HEIGHT = 200;
 var FIGURE_MAX_HEIGHT = 800;
 var clamp = (value) => Math.round(Math.min(FIGURE_MAX_HEIGHT, Math.max(FIGURE_MIN_HEIGHT, value)));
@@ -739,7 +747,7 @@ function dropAttribute(tag, name) {
     return tag;
   return tag.slice(0, at) + tag.slice(to + 1);
 }
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/segments.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/segments.js
 function splitFigures(text, streaming) {
   var _a;
   var _b;
@@ -784,7 +792,7 @@ function holdBackFenceStart(text) {
   }
   return text;
 }
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/stage.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/stage.js
 var STAGE_MAX_ELEMENTS = 300;
 var SKIPPED = new Set([
   "defs",
@@ -1078,7 +1086,216 @@ function stageDelays(roles) {
 var KEYFRAMES = "@keyframes vs-n{0%{opacity:0;transform:scale(.92);transform-box:fill-box;transform-origin:center}100%{opacity:1;transform:none;transform-box:fill-box;transform-origin:center}}" + "@keyframes vs-f{0%{opacity:0}100%{opacity:1}}" + "@keyframes vs-e{0%{opacity:0;stroke-dasharray:1 1;stroke-dashoffset:1}1%{opacity:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}" + "@keyframes vs-l{0%{opacity:0;stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:var(--vl)}1%{opacity:1}99.9%{stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}";
 var RULES = "[data-vs=n]{animation:vs-n .45s cubic-bezier(.2,.8,.2,1) both}" + "[data-vs=f],[data-vs=t]{animation:vs-f .4s ease-out both}" + "[data-vs=e],[data-vs=l]{animation:vs-e .5s ease-in-out both}" + "[data-vs=l]{animation-name:vs-l}";
 var REDUCED = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
-// ../../../../../../../../../tmp/visuals-qt-lcf3Bm/out/table.js
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/plain-math.js
+var SUB = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  "+": "₊",
+  "-": "₋",
+  "=": "₌",
+  "(": "₍",
+  ")": "₎",
+  a: "ₐ",
+  e: "ₑ",
+  h: "ₕ",
+  i: "ᵢ",
+  j: "ⱼ",
+  k: "ₖ",
+  l: "ₗ",
+  m: "ₘ",
+  n: "ₙ",
+  o: "ₒ",
+  p: "ₚ",
+  r: "ᵣ",
+  s: "ₛ",
+  t: "ₜ",
+  u: "ᵤ",
+  v: "ᵥ",
+  x: "ₓ"
+};
+var SUP = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "+": "⁺",
+  "-": "⁻",
+  "=": "⁼",
+  "(": "⁽",
+  ")": "⁾",
+  a: "ᵃ",
+  b: "ᵇ",
+  c: "ᶜ",
+  d: "ᵈ",
+  e: "ᵉ",
+  f: "ᶠ",
+  g: "ᵍ",
+  h: "ʰ",
+  i: "ⁱ",
+  j: "ʲ",
+  k: "ᵏ",
+  l: "ˡ",
+  m: "ᵐ",
+  n: "ⁿ",
+  o: "ᵒ",
+  p: "ᵖ",
+  r: "ʳ",
+  s: "ˢ",
+  t: "ᵗ",
+  u: "ᵘ",
+  v: "ᵛ",
+  w: "ʷ",
+  x: "ˣ",
+  y: "ʸ",
+  z: "ᶻ",
+  "*": "*",
+  "′": "′"
+};
+var COMMANDS = {
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  epsilon: "ε",
+  varepsilon: "ε",
+  zeta: "ζ",
+  eta: "η",
+  theta: "θ",
+  vartheta: "ϑ",
+  iota: "ι",
+  kappa: "κ",
+  lambda: "λ",
+  mu: "μ",
+  nu: "ν",
+  xi: "ξ",
+  pi: "π",
+  rho: "ρ",
+  sigma: "σ",
+  tau: "τ",
+  upsilon: "υ",
+  phi: "φ",
+  varphi: "φ",
+  chi: "χ",
+  psi: "ψ",
+  omega: "ω",
+  Gamma: "Γ",
+  Delta: "Δ",
+  Theta: "Θ",
+  Lambda: "Λ",
+  Xi: "Ξ",
+  Pi: "Π",
+  Sigma: "Σ",
+  Phi: "Φ",
+  Psi: "Ψ",
+  Omega: "Ω",
+  cdot: "·",
+  times: "×",
+  div: "÷",
+  pm: "±",
+  mp: "∓",
+  le: "≤",
+  leq: "≤",
+  ge: "≥",
+  geq: "≥",
+  ne: "≠",
+  neq: "≠",
+  approx: "≈",
+  sim: "∼",
+  propto: "∝",
+  equiv: "≡",
+  infty: "∞",
+  to: "→",
+  rightarrow: "→",
+  leftarrow: "←",
+  Rightarrow: "⇒",
+  partial: "∂",
+  nabla: "∇",
+  sum: "Σ",
+  prod: "Π",
+  int: "∫",
+  degree: "°",
+  circ: "°",
+  prime: "′",
+  hbar: "ħ",
+  ell: "ℓ",
+  ldots: "…",
+  dots: "…",
+  cdots: "⋯",
+  quad: " ",
+  qquad: "  ",
+  ",": " ",
+  ";": " ",
+  "!": ""
+};
+function script(body, table, mark) {
+  const chars = [...body];
+  return chars.every((char) => table[char] !== undefined) ? chars.map((char) => table[char]).join("") : `${mark}(${body})`;
+}
+function mathText(tex) {
+  let out = tex;
+  out = out.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2");
+  out = out.replace(/\\sqrt\{([^{}]*)\}/g, "√$1");
+  out = out.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|textit|mathsf|boldsymbol)\{([^{}]*)\}/g, "$1");
+  out = out.replace(/\\left|\\right/g, "");
+  out = out.replace(/\\([A-Za-z]+)( ?)|\\([,;!])/g, (_whole, name, gap, mark) => {
+    var _a, _b;
+    const value = (_b = (_a = COMMANDS[name !== null && name !== undefined ? name : mark]) !== null && _a !== undefined ? _a : name) !== null && _b !== undefined ? _b : "";
+    return value.length === 1 && value.toLowerCase() !== value.toUpperCase() ? value : value + gap;
+  });
+  out = out.replace(/_\{([^{}]*)\}|_(.)/g, (_whole, group, one) => {
+    var _a;
+    return script((_a = group !== null && group !== undefined ? group : one) !== null && _a !== undefined ? _a : "", SUB, "_");
+  });
+  out = out.replace(/\^\{([^{}]*)\}|\^(.)/g, (_whole, group, one) => {
+    var _a;
+    return script((_a = group !== null && group !== undefined ? group : one) !== null && _a !== undefined ? _a : "", SUP, "^");
+  });
+  return out.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
+}
+function plainMath(text) {
+  var _a;
+  const source = text.replace(/\\\((.+?)\\\)/g, (_whole, tex) => mathText(tex));
+  const space = (char) => char === undefined || /\s/.test(char);
+  let out = "";
+  let at = 0;
+  while (at < source.length) {
+    const open = source.indexOf("$", at);
+    if (open === -1)
+      break;
+    let close = -1;
+    if (source[open - 1] !== "\\" && source[open + 1] !== "$" && !space(source[open + 1])) {
+      const next = source.indexOf("$", open + 1);
+      const line = source.indexOf(`
+`, open + 1);
+      if (next !== -1 && (line === -1 || next < line) && !space(source[next - 1]) && !/\d/.test((_a = source[next + 1]) !== null && _a !== undefined ? _a : "")) {
+        close = next;
+      }
+    }
+    if (close === -1) {
+      out += source.slice(at, open + 1);
+      at = open + 1;
+      continue;
+    }
+    out += source.slice(at, open) + mathText(source.slice(open + 1, close));
+    at = close + 1;
+  }
+  return out + source.slice(at);
+}
+// ../../../../../../../../../tmp/visuals-qt-If8GzQ/out/table.js
 var CHART_MAX_ROWS = 24;
 var CHART_MAX_SERIES = 4;
 var CURRENCY = "$€£¥";
@@ -1191,7 +1408,7 @@ function tableChart(header, rows) {
     return null;
   const labels = rows.map((row) => {
     var _a2;
-    return stripEmphasis(((_a2 = row[labelColumn]) !== null && _a2 !== undefined ? _a2 : "").trim());
+    return plainMath(stripEmphasis(((_a2 = row[labelColumn]) !== null && _a2 !== undefined ? _a2 : "").trim()));
   });
   const series = numeric.map((column) => {
     var _a2;
@@ -1201,7 +1418,7 @@ function tableChart(header, rows) {
     });
     const units = new Set(read.flatMap((cell) => (cell === null || cell === undefined ? undefined : cell.unit) === undefined ? [] : [cell.unit]));
     const unit = units.size === 1 ? [...units][0] : undefined;
-    return Object.assign({ name: stripEmphasis(((_a2 = header[column]) !== null && _a2 !== undefined ? _a2 : "").trim()), values: read.map((cell) => {
+    return Object.assign({ name: plainMath(stripEmphasis(((_a2 = header[column]) !== null && _a2 !== undefined ? _a2 : "").trim())), values: read.map((cell) => {
       var _a3;
       return (_a3 = cell === null || cell === undefined ? undefined : cell.value) !== null && _a3 !== undefined ? _a3 : null;
     }) }, unit === undefined ? {} : { unit });
@@ -1223,6 +1440,7 @@ export {
   sizedSvg,
   repairVisualFences,
   readNumber,
+  plainMath,
   mermaidHasType,
   mermaidConfig,
   isUiHandle,
