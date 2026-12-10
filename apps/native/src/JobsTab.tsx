@@ -220,7 +220,7 @@ function JobView({
               value={detail.outputUrl ?? `artifact://${detail.artifactId}`}
             />
           )}
-          {row?.type === "task" ? null : (
+          {row?.type === "task" || row?.type === "extension" ? null : (
             <Text style={[styles.code, styles.mono]} selectable>
               {detail.command ?? row?.label}
             </Text>

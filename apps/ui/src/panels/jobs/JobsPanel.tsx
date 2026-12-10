@@ -392,8 +392,10 @@ function JobView({
   };
 
   const status = job === undefined ? undefined : STATUS[job.status];
+  // A subagent's or an extension's job has no command: its label is a name, not something run.
   const command =
-    detail?.command ?? (job === undefined || job.type === "task" ? undefined : job.label);
+    detail?.command ??
+    (job === undefined || job.type === "task" || job.type === "extension" ? undefined : job.label);
   const pids = detail?.pids ?? [];
   return (
     <section aria-label={`Job ${jobId}`} className="flex h-full min-h-0 flex-col gap-3 px-2 py-3">
