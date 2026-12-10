@@ -5,6 +5,8 @@
  * names make a line chart (something over time); anything else a bar chart.
  */
 
+import { plainMath } from "./plain-math";
+
 /** What a chart under a table draws. */
 export interface TableChart {
   kind: "bar" | "line";
@@ -124,13 +126,14 @@ export function tableChart(
     labelColumn = numeric.shift() ?? 0;
   }
   if (labelColumn === -1 || numeric.length === 0 || numeric.length > CHART_MAX_SERIES) return null;
-  const labels = rows.map((row) => stripEmphasis((row[labelColumn] ?? "").trim()));
+  // A chart is an image: math in its names is written as text there ("Horizon $r_+$" reads "Horizon r₊").
+  const labels = rows.map((row) => plainMath(stripEmphasis((row[labelColumn] ?? "").trim())));
   const series = numeric.map((column): ChartSeries => {
     const read = rows.map((row) => readNumber(row[column] ?? ""));
     const units = new Set(read.flatMap((cell) => (cell?.unit === undefined ? [] : [cell.unit])));
     const unit = units.size === 1 ? [...units][0] : undefined;
     return {
-      name: stripEmphasis((header[column] ?? "").trim()),
+      name: plainMath(stripEmphasis((header[column] ?? "").trim())),
       values: read.map((cell) => cell?.value ?? null),
       ...(unit === undefined ? {} : { unit }),
     };
