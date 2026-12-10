@@ -350,13 +350,17 @@ ToolButton {
                 }
                 ToolButton {
                     visible: itemHover.hovered || item.lit
+                    implicitWidth: 24
                     implicitHeight: 24
                     Accessible.name: item.entry.hidden ? "Show in the list" : "Hide from the list"
-                    contentItem: Label {
-                        text: item.entry.hidden ? "Show" : "Hide"
-                        color: Theme.t3
-                        font.pixelSize: Theme.px(11)
-                        verticalAlignment: Text.AlignVCenter
+                    // An eye to show, a crossed eye to hide, as the web's (`chat/ModelPicker.tsx`).
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            shape: item.entry.hidden ? "eye" : "eye-off"
+                            size: 14
+                            color: Theme.t3
+                        }
                     }
                     background: null
                     onClicked: chip.session.hideModel(item.entry.key)

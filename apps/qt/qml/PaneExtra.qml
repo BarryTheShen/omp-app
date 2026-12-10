@@ -37,6 +37,7 @@ Item {
     signal openThread(string id)
     signal hubWanted(string role)
     signal panelWanted(string name)
+    signal paletteWanted()
 
     visible: !first
 
@@ -126,6 +127,7 @@ Item {
                 onOpenThread: (id) => pane.openThread(id)
                 onHubWanted: (role) => pane.hubWanted(role)
                 onPanelWanted: (name) => pane.panelWanted(name)
+                onPaletteWanted: pane.paletteWanted()
             }
         }
     }

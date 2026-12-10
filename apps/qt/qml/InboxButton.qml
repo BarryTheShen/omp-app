@@ -26,6 +26,9 @@ ToolButton {
     onClicked: inboxPopup.opened ? inboxPopup.close() : inboxPopup.open()
     implicitWidth: 24
     implicitHeight: 24
+    // The content is the whole button: with the style's padding it was about 12 px wide, and the count, placed from its
+    // right edge, covered the bell (0.2.15, owner's report "icons gone").
+    padding: 0
     contentItem: Item {
         Icon {
             anchors.centerIn: parent

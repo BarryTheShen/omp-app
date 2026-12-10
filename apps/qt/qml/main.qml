@@ -1128,8 +1128,14 @@ ApplicationWindow {
                                         function finish(keep) {
                                             if (done || !wsRow.renaming) return
                                             done = true
-                                            if (keep) session.renameWorkspace(wsRow.tab.id, text)
+                                            // The rename makes the list again at once, and this row with it: take what it
+                                            // needs first and end the editing before, or `root` is gone by the next line
+                                            // (0.2.15: "root is undefined", an empty editor left).
+                                            const id = wsRow.tab.id
+                                            const name = text
+                                            const app = session
                                             root.renamingWorkspace = ""
+                                            if (keep) app.renameWorkspace(id, name)
                                         }
                                         onVisibleChanged: if (visible) {
                                             done = false
@@ -1292,6 +1298,20 @@ ApplicationWindow {
                     Layout.rightMargin: 4
                     Layout.topMargin: 8
                     spacing: 4
+                    // What came since the person last looked (`WhatsNewCard`), above the link's line, as the web's.
+                    WhatsNewCard {
+                        id: whatsNewCard
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: 4
+                        visible: root.paired && pending.length > 0
+                        appSession: root.appSession
+                        tourOverlay: tourOverlay
+                        onAllUpdates: whatsNewDialog.open()
+                        Connections {
+                            target: whatsNewDialog
+                            function onOpened() { whatsNewCard.refresh() }
+                        }
+                    }
                     // The window's server and its link (`ServerMenu`): which server, connected or not, and the others.
                     ServerMenu {
                         id: serverLine
@@ -1514,6 +1534,7 @@ ApplicationWindow {
                         }
                         onHubWanted: (role) => modelsDialog.show(role)
                         onPanelWanted: (name) => root.panel = name
+                        onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
                     }
                     // The dashboard, in the first window's place when the layout puts it there (the web's dashboard pane).
                     Loader {
@@ -1630,6 +1651,7 @@ Rectangle {
                             }
                             onHubWanted: (role) => modelsDialog.show(role)
                             onPanelWanted: (name) => root.panel = name
+                            onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
                         }
                     }
                 }

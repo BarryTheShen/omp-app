@@ -15,6 +15,7 @@ fn main() {
         QmlFile::from("qml/inchat.mjs"),
         QmlFile::from("qml/Palette.qml"),
         QmlFile::from("qml/WhatsNewDialog.qml"),
+        QmlFile::from("qml/WhatsNewCard.qml"),
         QmlFile::from("qml/ToursOverlay.qml"),
         QmlFile::from("qml/tours.mjs"),
         QmlFile::from("qml/KeysSheet.qml"),
@@ -257,6 +258,9 @@ fn main() {
     .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
+    // The probes find the item a click landed on (`cpp/applog.cpp`).
+    .qt_module("Quick")
+    .qt_module("Qml")
     // Voice input records with Qt Multimedia (`qml/VoiceRecorder.qml`).
     .qt_module("Multimedia")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))

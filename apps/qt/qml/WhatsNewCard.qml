@@ -1,0 +1,137 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "tours.mjs" as Tours
+
+// The card at the foot of the chat list for what came since the person last looked, as the web's
+// (`apps/ui/src/tour/WhatsNew.tsx`): on a first visit the guided tours, after an update the tours it brought, by name.
+// "Take the tour" (or "tours") shows them one after another; "Later" leaves them in the What's new list; either way the
+// card does not come back for them. "All updates" opens the list. Offered tours are kept on this computer
+// (`tours.json`, as the What's new list keeps them).
+Rectangle {
+    id: card
+    required property var appSession
+    required property var tourOverlay
+    /** Opens the What's new list. */
+    signal allUpdates()
+
+    /** How many new tours the card names before "and n more" (the web's `NAMED`). */
+    readonly property int named: 3
+    property var pending: []
+    property bool firstVisit: false
+    /** The tours still to show after the one running, as "Take the tours" started them. */
+    property var queue: []
+    readonly property var shown: firstVisit ? pending.slice(0, 1) : pending
+    readonly property var updates: Tours.UPDATES.filter((update) =>
+        update.tours.some((id) => pending.some((tour) => tour.id === id)))
+
+    /** Reads which tours are new from what this computer keeps: after the What's new list marked them, none are. */
+    function refresh() {
+        if (!appSession) return
+        const supported = Tours.TOURS.filter((tour) => tour.supported)
+        pending = supported.filter((tour) => !appSession.tourOffered(tour.id))
+        firstVisit = !supported.some((tour) => appSession.tourOffered(tour.id))
+    }
+    function dismiss() {
+        for (const tour of pending) appSession.keepTourOffered(tour.id)
+        pending = []
+    }
+    function start() {
+        const tours = shown.slice()
+        dismiss()
+        if (tours.length === 0) return
+        queue = tours.slice(1)
+        tourOverlay.start(tours[0])
+    }
+    Component.onCompleted: refresh()
+    onAppSessionChanged: refresh()
+    Connections {
+        target: card.tourOverlay
+        function onCompleted() {
+            if (card.queue.length === 0) return
+            const next = card.queue[0]
+            card.queue = card.queue.slice(1)
+            card.tourOverlay.start(next)
+        }
+    }
+
+    objectName: "whats-new-card"
+    visible: pending.length > 0
+    implicitHeight: visible ? body.implicitHeight + 24 : 0
+    radius: Theme.radius(12)
+    color: Theme.panel
+    border.color: Theme.l2
+    Accessible.role: Accessible.Grouping
+    Accessible.name: "What's new"
+
+    ColumnLayout {
+        id: body
+        anchors.fill: parent
+        anchors.margins: 12
+        spacing: 4
+        Label {
+            Layout.fillWidth: true
+            text: card.firstVisit ? "New: guided tours"
+                : card.updates.length > 1 ? "New in " + card.updates.length + " updates" : "New in this update"
+            color: Theme.t1
+            font.pixelSize: Theme.px(14)
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+        }
+        Label {
+            visible: card.firstVisit
+            Layout.fillWidth: true
+            text: "Learn what's here by doing it, a step at a time, or set the app up for how you work first."
+            color: Theme.t2
+            font.pixelSize: Theme.px(12)
+            wrapMode: Text.Wrap
+        }
+        Repeater {
+            model: card.firstVisit ? [] : card.pending.slice(0, card.named)
+            delegate: Label {
+                required property var modelData
+                Layout.fillWidth: true
+                text: modelData.title
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                elide: Text.ElideRight
+            }
+        }
+        Label {
+            visible: !card.firstVisit && card.pending.length > card.named
+            text: "and " + (card.pending.length - card.named) + " more"
+            color: Theme.t3
+            font.pixelSize: Theme.px(12)
+        }
+        Label {
+            objectName: "whats-new-all"
+            text: "All updates"
+            color: allHover.hovered ? Theme.t1 : Theme.t3
+            font.pixelSize: Theme.px(12)
+            font.underline: allHover.hovered
+            Accessible.role: Accessible.Link
+            Accessible.name: text
+            HoverHandler { id: allHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: card.allUpdates() }
+        }
+        RowLayout {
+            Layout.topMargin: 4
+            Layout.fillWidth: true
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "whats-new-later"
+                variant: "ghost"
+                size: "sm"
+                text: "Later"
+                onClicked: card.dismiss()
+            }
+            AppButton {
+                objectName: "whats-new-take"
+                size: "sm"
+                text: card.shown.length > 1 ? "Take the tours" : "Take the tour"
+                onClicked: card.start()
+            }
+        }
+    }
+}

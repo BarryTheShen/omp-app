@@ -23,6 +23,11 @@ Rectangle {
     signal panelWanted(string name)
     /** The Models dialog, at a role (the model menu's "Roles and models…"). */
     signal hubWanted(string role)
+    /**
+     * The palette's key was pressed in the message box: the window opens or shuts the palette. Qt's text area takes
+     * Ctrl+K as its own (delete to the end of the line) before the window's shortcut sees it.
+     */
+    signal paletteWanted()
     /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threads)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
@@ -1151,6 +1156,12 @@ Rectangle {
                                     event.accepted = true
                                     return
                                 }
+                                // The palette's key (`keys.mjs` "palette": Ctrl+K).
+                                if (event.key === Qt.Key_K && modified && !alt && !shift) {
+                                    view.paletteWanted()
+                                    event.accepted = true
+                                    return
+                                }
                                 if (view.menuOpen && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                                     view.moveMenu(event.key === Qt.Key_Down ? 1 : -1)
                                     event.accepted = true
@@ -1692,11 +1703,35 @@ Rectangle {
                 model: (r.row.calls ?? []).length
                 delegate: ToolView { required property int index; call: r.row.calls[index]; holder: view }
             }
-            Label {
+            // A stopped reply: the "aborted" chip, then what omp said ("Interrupted by user"), as the web's `tr-stop`
+            // (collab-web `Transcript.tsx`, `transcript.css`).
+            RowLayout {
                 visible: r.row.stopped === true
-                text: "Stopped"
-                color: Theme.t3
-                font.pixelSize: Theme.px(12)
+                spacing: 8
+                Rectangle {
+                    implicitHeight: 20
+                    implicitWidth: stopChip.implicitWidth + 16
+                    radius: height / 2
+                    color: Qt.alpha(Theme.warn, 0.10)
+                    border.color: Qt.tint(Theme.l2, Qt.alpha(Theme.warn, 0.5))
+                    Label {
+                        id: stopChip
+                        anchors.centerIn: parent
+                        text: "aborted"
+                        color: Theme.warn
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(11.5)
+                    }
+                }
+                Label {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    text: r.row.stopMessage ?? ""
+                    color: Theme.bad
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(11.5)
+                    wrapMode: Text.Wrap
+                }
             }
         }
     }

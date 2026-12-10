@@ -207,6 +207,12 @@ fn reply_view(message: &Value, results: &Results, pending: bool) -> Value {
         "thinking": thinking.join("\n\n"),
         "calls": calls,
         "stopped": message["stopReason"] == "aborted",
+        // What omp said about the stop ("Interrupted by user"), drawn after the "aborted" chip as the web's
+        // `tr-stop`; none for a stop omp made itself (`__omp.silent_abort__`, collab-web `lib/abort.ts`).
+        "stopMessage": match str_of(message, "errorMessage") {
+            Some(text) if message["stopReason"] == "aborted" && text != "__omp.silent_abort__" => text.trim(),
+            _ => "",
+        },
     })
 }
 
