@@ -178,10 +178,17 @@ export function chartSvg(
     delay += 400;
   }
 
-  const every = Math.max(1, Math.ceil((chart.labels.length * 64) / (plotRight - left)));
+  // Row names fit the room their rows give (8 units a character at 13 px, 8 between names): every row while that leaves
+  // 8 characters or the longest name, else every second, third… row. They used to take up to 14 characters whatever the
+  // room, and 11 rows on a phone printed over each other (2026-12-10).
+  const longest = Math.min(14, Math.max(...chart.labels.map((label) => label.length)));
+  let every = 1;
+  while (every < chart.labels.length && (slot * every - 8) / 8 < Math.min(8, longest)) every++;
+  const fits = Math.max(3, Math.floor((slot * every - 8) / 8));
   for (const [row, label] of chart.labels.entries()) {
     if (row % every !== 0) continue;
-    const short = label.length > 14 ? `${label.slice(0, 13)}…` : label;
+    const most = Math.min(14, fits);
+    const short = label.length > most ? `${label.slice(0, most - 1).trimEnd()}…` : label;
     parts.push(
       `<text class="vc-axis" style="--d:${Math.round(delay)};fill:${colors.muted}" x="${x(row).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle">${escapeXml(short)}</text>`,
     );

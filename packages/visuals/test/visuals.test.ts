@@ -314,6 +314,39 @@ describe("table chart SVG", () => {
     expect(svg).not.toContain("<b>");
   });
 
+  test("row names never print over each other: shortened to their room, every second one when that is too little", () => {
+    const names = [
+      "Size and Gravity",
+      "X-ray pulsars",
+      "Spacetime",
+      "Equivalence",
+      "Math of GR",
+      "Curvature",
+      "Waves and Ripples",
+      "Black holes",
+      "Cosmology",
+      "Lensing",
+      "Dark energy",
+    ];
+    const chart = tableChart(
+      ["Topic", "Review", "Knew"],
+      names.map((name, i) => [name, String((i % 7) + 1), String(i % 6)]),
+    );
+    const svg = chartSvg(chart as NonNullable<typeof chart>, colors);
+    const axis = [
+      ...svg.matchAll(/class="vc-axis"[^>]*x="([\d.]+)" y="[\d.]+" text-anchor="middle">([^<]*)</g),
+    ].map((m) => ({ x: Number(m[1]), text: m[2] ?? "" }));
+    expect(axis.length).toBeGreaterThan(3);
+    for (let i = 1; i < axis.length; i++) {
+      const [a, b] = [axis[i - 1], axis[i]];
+      // Centred names: half of each one's width (8 units a character) must fit between their centres.
+      expect((b?.x ?? 0) - (a?.x ?? 0)).toBeGreaterThanOrEqual(
+        4 * ((a?.text.length ?? 0) + (b?.text.length ?? 0)),
+      );
+    }
+    expect(axis[0]?.text.endsWith("…")).toBe(true);
+  });
+
   test("a long name gets a legend line of its own, so its range never runs into the next entry", () => {
     const keyLines = (svg: string) =>
       [...svg.matchAll(/class="vc-key"[^>]*><rect x="([\d.]+)" y="([\d.]+)"/g)].map((m) => [
