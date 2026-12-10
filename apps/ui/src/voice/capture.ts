@@ -27,14 +27,18 @@ export interface Capture {
 const QUIET_DB = -58;
 const LOUD_DB = -12;
 
-/** A block's loudness, 0 to 1, on the dB scale the ear hears (`QUIET_DB` to `LOUD_DB`). */
-export function loudness(samples: Float32Array): number {
+/** A block's loudness in dB of its RMS; -Infinity for silence. */
+export function loudnessDb(samples: Float32Array): number {
   let sum = 0;
   for (let i = 0; i < samples.length; i++) sum += (samples[i] ?? 0) ** 2;
   const rms = Math.sqrt(sum / Math.max(1, samples.length));
-  if (rms <= 0) return 0;
-  const db = 20 * Math.log10(rms);
-  return Math.min(1, Math.max(0, (db - QUIET_DB) / (LOUD_DB - QUIET_DB)));
+  return rms <= 0 ? Number.NEGATIVE_INFINITY : 20 * Math.log10(rms);
+}
+
+/** A block's loudness, 0 to 1, on the dB scale the ear hears (`quiet` to `loud`, the browser's by default). */
+export function loudness(samples: Float32Array, quiet = QUIET_DB, loud = LOUD_DB): number {
+  const db = loudnessDb(samples);
+  return Math.min(1, Math.max(0, (db - quiet) / (loud - quiet)));
 }
 
 /** Whether this browser can capture at all: a secure page with a microphone API and audio worklets. */

@@ -73,6 +73,8 @@ class FakePort {
     }
   }
   async discard(args: { recordingId: string }) { this.discards++; this.recordings.delete(args.recordingId); return {}; }
+  readonly traces: Array<{ marks: Record<string, number>; supported: string[] }> = [];
+  async reportClientTrace(trace: { marks: Record<string, number>; supported: string[] }) { this.traces.push(trace); return {}; }
 }
 class FakeStream {
   starts = 0;
@@ -117,18 +119,32 @@ test("Send now sends recognized text as a message", async () => {
   expect(onText).toEqual([["piece 0", true]]);
 });
 
-test("speech at an ordinary loudness fills most of the level line, silence none of it", async () => {
+/** A 220 Hz tone at this loudness (dB RMS), 0.1 s at 16 kHz. */
+function tone(db: number): Float32Array {
+  const amplitude = 10 ** (db / 20) * Math.SQRT2;
+  return Float32Array.from({ length: 1600 }, (_, i) => amplitude * Math.sin((2 * Math.PI * 220 * i) / 16_000));
+}
+
+test("speech at an ordinary loudness fills most of the level line, silence and room noise none of it", async () => {
   const { voice, start } = setup();
   await start();
-  // A tone at -30 dB RMS: talking into the phone. Divided straight by a loud level it drew a sixth of the height.
-  const amplitude = 10 ** (-30 / 20) * Math.SQRT2;
-  const tone = Float32Array.from({ length: 1600 }, (_, i) =>
-    amplitude * Math.sin((2 * Math.PI * 220 * i) / 16_000),
-  );
-  voice.take({ sampleRate: 16_000, data: tone } as never);
-  expect(voice.levelNow()).toBeGreaterThan(0.55);
+  // -30 dB RMS: talking into the phone. On the browser's scale it filled 61%, which still read as too small.
+  voice.take({ sampleRate: 16_000, data: tone(-30) } as never);
+  expect(voice.levelNow()).toBeGreaterThan(0.75);
+  voice.take({ sampleRate: 16_000, data: tone(-56) } as never);
+  expect(voice.levelNow()).toBe(0);
   voice.take({ sampleRate: 16_000, data: new Float32Array(1600) } as never);
   expect(voice.levelNow()).toBe(0);
+});
+
+test("a recording reports how loud it reached the microphone when it stops", async () => {
+  const { voice, port, start } = setup();
+  await start();
+  for (let i = 0; i < 9; i++) voice.take({ sampleRate: 16_000, data: tone(-40) } as never);
+  voice.take({ sampleRate: 16_000, data: tone(-25) } as never);
+  voice.pause();
+  const trace = port.traces.find((each) => each.supported.includes("voice-level"));
+  expect(trace?.marks).toEqual({ p50_below_db: 40, p90_below_db: 40, blocks: 10 });
 });
 
 beforeEach(() => files.clear());

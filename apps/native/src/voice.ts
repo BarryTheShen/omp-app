@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  AppPort,
   MAX_FILE_CHUNK_BYTES,
   type SpeechRecording,
   type SpeechSettingsRead,
@@ -12,7 +13,7 @@ import {
 } from "expo-audio";
 import { Linking } from "react-native";
 import { follow } from "../../ui/src/follow";
-import { loudness } from "../../ui/src/voice/capture";
+import { loudness, loudnessDb } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
 import { RATE, encodeWav, Resampler } from "../../ui/src/voice/wav";
 import { fromBase64, toBase64 } from "./utf8";
@@ -59,6 +60,31 @@ function failureWords(failure: unknown): string {
   return `The microphone could not start: ${message}`;
 }
 
+/**
+ * The loudness the phone's level line spans, in dB: narrower than the browser's (-58 to -12), whose microphone evens
+ * the voice out. On the phone, speech on the browser's scale still filled too little of the line (the owner,
+ * 2026-12-10); here -38 dB is half the height and -24 dB all of it, while room noise below -52 dB draws nothing.
+ */
+const PHONE_QUIET_DB = -52;
+const PHONE_LOUD_DB = -24;
+
+/** The middle and loud end of a recording's blocks above the noise, in whole dB, for the `voice-level` report. */
+function levelSpread(counts: readonly number[]): { p50: number; p90: number; blocks: number } | null {
+  const blocks = counts.reduce((sum, count) => sum + count, 0);
+  if (blocks === 0) return null;
+  const at = (share: number) => {
+    let seen = 0;
+    for (let db = 0; db < counts.length; db++) {
+      seen += counts[db] ?? 0;
+      if (seen >= share * blocks) return db - LEVEL_FLOOR;
+    }
+    return counts.length - 1 - LEVEL_FLOOR;
+  };
+  return { p50: at(0.5), p90: at(0.9), blocks };
+}
+/** Blocks quieter than this (dB) are not counted in the report. */
+const LEVEL_FLOOR = 70;
+
 /** One recording, with durable local pieces sent to the server as they are cut. */
 export class NativeVoice {
   readonly #client: AppClient;
@@ -68,6 +94,8 @@ export class NativeVoice {
   #id = "";
   #startedAt = 0;
   #resampler: Resampler | null = null;
+  /** This recording's blocks by loudness, one count per whole dB from -70 to 0 (`levelSpread`). */
+  #levels: number[] = [];
   #cutter = new PieceCutter();
   #pieces = 0;
   #sending: Promise<void> = Promise.resolve();
@@ -129,7 +157,14 @@ export class NativeVoice {
     const raw = new Float32Array(buffer.data);
     // The level on the web's scale (dB, as the ear hears it): divided straight by a loud level, speech at -30 dB drew
     // a sixth of the height and the line barely moved however loud it was (the owner's phone, 2026-12-09).
-    if (raw.length > 0) this.#set({ level: loudness(raw) });
+    if (raw.length > 0) {
+      const db = loudnessDb(raw);
+      this.#set({ level: loudness(raw, PHONE_QUIET_DB, PHONE_LOUD_DB) });
+      if (db >= -LEVEL_FLOOR) {
+        const at = Math.min(LEVEL_FLOOR, Math.round(db) + LEVEL_FLOOR);
+        this.#levels[at] = (this.#levels[at] ?? 0) + 1;
+      }
+    }
     this.#takeSamples(this.#resampler.push(raw));
   };
   #takeSamples(samples: Int16Array): void {
@@ -158,6 +193,19 @@ export class NativeVoice {
     voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, new Int16Array());
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
     this.#set({ phase: next, ms: this.#recordedMs, level: 0 });
+    // How loud the owner's voice reached the microphone, to keep the line's range right (`voice-level` in the log).
+    const spread = levelSpread(Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0));
+    this.#levels = [];
+    if (spread !== null)
+      void this.#client
+        .port(AppPort)
+        .reportClientTrace({
+          // Below full scale, as a trace's marks are never negative: 38 is -38 dB.
+          marks: { p50_below_db: -spread.p50, p90_below_db: -spread.p90, blocks: spread.blocks },
+          gaps: [],
+          supported: ["voice-level", "native"],
+        })
+        .catch(() => undefined);
   }
   async #openMic(): Promise<void> {
     const stream = this.#stream;
