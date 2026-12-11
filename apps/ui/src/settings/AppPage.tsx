@@ -11,6 +11,7 @@ import { StylePicker } from "../theme/StylePicker";
 import { ThemeGallery } from "../theme/ThemeGallery";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { AppVersionSection } from "./AppVersionSection";
+import { appSectionAnchor } from "./appSections";
 import { DebugLog } from "./DebugLog";
 import { Devices } from "./Devices";
 import { LookScopeSwitch } from "./LookScope";
@@ -47,7 +48,9 @@ export function AppPage({
         Its version, how it looks, the server it is connected to, the omp it runs, the devices
         paired with it, its debug log, and its keys.
       </p>
+      <Anchor id="version" />
       <AppVersionSection client={client} />
+      <Anchor id="setup" />
       <SetupSection client={client} />
       {phone && (
         <button
@@ -61,6 +64,7 @@ export function AppPage({
           <ChevronRight aria-hidden="true" className="size-4 text-t3" />
         </button>
       )}
+      <Anchor id="look" />
       <h3 className="mt-6 text-xs font-medium text-t3">Look</h3>
       <LookScopeSwitch />
       <div className="flex items-center gap-4 py-3">
@@ -80,6 +84,7 @@ export function AppPage({
         </p>
         <StylePicker />
       </div>
+      <Anchor id="group-tools" />
       <div data-tour="group-tools" className="flex items-center gap-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-t1">Group tool calls</p>
@@ -95,21 +100,38 @@ export function AppPage({
           onCheckedChange={(next) => setGroupTools(next)}
         />
       </div>
+      <Anchor id="themes" />
       <div className="border-b border-l1 pb-5">
         <ThemeGallery />
       </div>
+      <Anchor id="workspaces" />
       <WorkspacesSection />
+      <Anchor id="voice" />
       <VoiceSection client={client} />
+      <Anchor id="notifications" />
       <PushSection client={client} />
+      {phone && <Anchor id="quick-prompts" />}
       {phone && <QuickPromptsSection />}
+      <Anchor id="server" />
       <ServerSection focusLink={focusServerLink} />
+      <Anchor id="omp" />
       <OmpSection client={client} />
+      <Anchor id="search" />
       <SearchSection client={client} />
+      <Anchor id="devices" />
       <Devices client={client} />
+      <Anchor id="sharing" />
       <SharingSection client={client} />
+      <Anchor id="debug-log" />
       <DebugLog client={client} />
+      <Anchor id="keys" />
       <h3 className="mt-6 mb-3 text-xs font-medium text-t3">Keys</h3>
       <KeyList />
     </section>
   );
+}
+
+/** Where a section starts, for Settings search to open the page there (`appSections.ts`). */
+function Anchor({ id }: { readonly id: string }): ReactNode {
+  return <span id={appSectionAnchor(id)} aria-hidden="true" className="block scroll-mt-4" />;
 }

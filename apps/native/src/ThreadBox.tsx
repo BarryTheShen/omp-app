@@ -42,6 +42,8 @@ import { keptEdit, snappedSelection } from "./wholePointers";
 const MOST_IMAGES = 8;
 const MOST_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** How soon after a send a change to the field is the keyboard's own autocorrection on its way down (`sentText`). */
+const KEYBOARD_COMMIT_MS = 500;
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -114,6 +116,13 @@ export function ThreadBox({
   const latestText = useRef(text);
   latestText.current = text;
   const lastCaret = useRef<number | null>(null);
+  /**
+   * What a send took, as the box shows it: dropping the keyboard on a send makes iOS apply its pending autocorrection
+   * to the field ("doen" became "down" after "snaps doen" went out), and the box kept the whole sent text because it no
+   * longer matched (2026-12-10). A change within `KEYBOARD_COMMIT_MS` of the send, with the keyboard down, is that
+   * commit, not the reader typing: it becomes the sent text.
+   */
+  const sentText = useRef<{ typed: string; at: number } | null>(null);
 
   const add = () => {
     setProblem(null);
@@ -163,6 +172,7 @@ export function ThreadBox({
     // reader swiped back to it from the thread it opened, and the thread jumped up for it mid-swipe.
     field.current?.blur();
     const typed = submittedText;
+    sentText.current = { typed, at: Date.now() };
     const compacted = compactImageMarkers(typed, pictures.length);
     const words = expandMentions(compacted.text, taken);
     const images = compacted.keep.flatMap((place) => {
@@ -179,13 +189,16 @@ export function ThreadBox({
     onSend(words, images)
       .then(
         () => {
-          // Only what was sent leaves the box.
-          if (textNow.current === typed) setText("");
+          // Only what was sent leaves the box (as the keyboard finished it).
+          if (textNow.current === (sentText.current?.typed ?? typed)) setText("");
           setPictures([]);
         },
         (failure: unknown) => setProblem(`Not sent: ${say(failure)}`),
       )
-      .finally(() => setSending(false));
+      .finally(() => {
+        sentText.current = null;
+        setSending(false);
+      });
   };
 
   // What voice input heard, at the caret; Send now sends it at once, through this render's `send` (the recording keeps
@@ -271,6 +284,13 @@ export function ThreadBox({
                 onScroll={({ nativeEvent }) => setFieldScroll(nativeEvent.contentOffset.y)}
                 onChangeText={(next) => {
                   const kept = keptEdit(latestText.current, next, taken.keys());
+                  const sent = sentText.current;
+                  if (
+                    sent !== null &&
+                    sent.typed === latestText.current &&
+                    Date.now() - sent.at < KEYBOARD_COMMIT_MS
+                  )
+                    sent.typed = kept?.text ?? next;
                   if (kept === null) {
                     latestText.current = next;
                     setText(next);

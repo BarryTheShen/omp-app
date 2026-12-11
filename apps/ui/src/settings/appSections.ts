@@ -1,0 +1,55 @@
+/**
+ * The App page's own sections, for Settings search: omp's settings come with labels and descriptions to search, the
+ * app's sections (Voice input, Devices…) did not, and searching "voice input" found nothing (live test, 2026-12-10).
+ * Each has its title as the page shows it and the words someone might search it by; a match opens the App page at
+ * its anchor (`appSectionAnchor`). The Qt app reads the same list (`apps/qt/tools/` makes its copy).
+ */
+export interface AppSection {
+  readonly id: string;
+  readonly title: string;
+  readonly words: string;
+  /** Only on a phone (Quick prompts). */
+  readonly phoneOnly?: boolean;
+}
+
+export const APP_SECTIONS: readonly AppSection[] = [
+  { id: "version", title: "Version and updates", words: "omp-app release update newer what's new" },
+  { id: "setup", title: "Set up omp-app", words: "questions settings that fit setup wizard" },
+  {
+    id: "look",
+    title: "Look",
+    words: "theme style light dark system every device this device appearance",
+  },
+  { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
+  { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
+  { id: "workspaces", title: "Workspaces", words: "idle workspace close reopen tabs" },
+  {
+    id: "voice",
+    title: "Voice input",
+    words: "microphone mic speech transcription recordings dictation language",
+  },
+  { id: "notifications", title: "Notifications", words: "push bark iphone alerts" },
+  { id: "quick-prompts", title: "Quick prompts", words: "phone prompts buttons", phoneOnly: true },
+  { id: "server", title: "Server", words: "address connect another server link" },
+  { id: "omp", title: "omp", words: "omp version update switch" },
+  { id: "search", title: "Search by meaning", words: "embedding semantic search chats" },
+  { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
+  { id: "sharing", title: "Sharing", words: "share link folder" },
+  { id: "debug-log", title: "Debug log", words: "log logs report problem" },
+  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys" },
+];
+
+/** The sections a search (already trimmed and lower-cased) finds: by title or by their words. */
+export function appSectionsMatching(needle: string, phone: boolean): readonly AppSection[] {
+  if (needle === "") return [];
+  return APP_SECTIONS.filter(
+    (section) =>
+      (phone || section.phoneOnly !== true) &&
+      `${section.title}\n${section.words}`.toLowerCase().includes(needle),
+  );
+}
+
+/** The element id of a section's place on the App page. */
+export function appSectionAnchor(id: string): string {
+  return `app-section-${id}`;
+}
