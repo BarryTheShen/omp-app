@@ -749,6 +749,15 @@ Rectangle {
             property var rewrapAnchor: null
             property bool rewrapping: false
             onMovementEnded: follow = atYEnd
+            /** Near enough the end to follow it, as the web's `AT_END_PX`: a reply that grows by a line in the frame a
+             *  scroll ends leaves the view a line short of an exact end. */
+            function nearEnd() { return originY + contentHeight - (contentY + height) <= 80 }
+            /** A scroll that settled: near the end takes it (and goes there); it never lets go of it. */
+            function settled() {
+                if (follow || !nearEnd()) return
+                follow = true
+                positionViewAtEnd()
+            }
             onContentYChanged: {
                 if (bar.pressed)
                     follow = atYEnd
@@ -815,7 +824,7 @@ Rectangle {
                 z: 10
                 flickable: transcript
                 onMoved: (up) => { if (up) transcript.follow = false }
-                onSettled: if (!transcript.follow) transcript.follow = transcript.atYEnd
+                onSettled: transcript.settled()
             }
             // Why a link did not open (`view.say`), over the foot of the transcript.
             Rectangle {
