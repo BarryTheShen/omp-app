@@ -48,10 +48,16 @@ appId: app.ompapp.native
     visible: "Reopen"
     timeout: 15000
 - tapOn: "Done"
-# Done leaves the thread open over the chat: back to the chat, then its details, then Workbench.
-- tapOn: "Chat"
-- tapOn: "Details"
-- tapOn: "Workbench"
+- waitForAnimationToEnd
+# Done goes back to the Workbench list, or (when the thread was opened over the chat) to the thread over the chat:
+# from there, back to the chat, then its details, then Workbench.
+- runFlow:
+    when:
+      notVisible: "Closed 1"
+    commands:
+      - tapOn: "Chat"
+      - tapOn: "Details"
+      - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Closed 1"
     timeout: 15000
