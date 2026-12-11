@@ -197,23 +197,22 @@ realTest.describe("new UI chat list and pane keys", () => {
         await boxes(page).press("Enter");
         const transcript = page.getByRole("region", { name: "Transcript" });
         await expect(transcript).toContainText("Steady line 0", { timeout: 90_000 });
-        // Its window closes and the reply runs on. omp writes the chat's file only once this reply is done; the chat's
-        // row is in the list before that.
+        // Its window closes and the reply runs on; the chat's row is in the list, running. (omp before 19.4.9 wrote
+        // the chat's file only once this reply was done, and the row had no menu until then; 19.4.9 writes it as the
+        // message goes, so the menu is there at once: checked on the test server, 2026-12-11.)
         await boxes(page).press("Control+Shift+W");
         const row = chats(page).getByRole("button", { name: /^long first reply stream_steady/ });
         await expect(row).toHaveAccessibleName("long first reply stream_steady, running", {
           timeout: 10_000,
         });
-        // Without a file there is nothing to pin, rename or delete yet.
         const item = chats(page)
           .getByRole("listitem")
           .filter({ hasText: "long first reply stream_steady" });
-        await expect(item.getByRole("button", { name: "More" })).toHaveCount(0);
 
         await row.click();
         await expect(transcript).toContainText("long first reply stream_steady");
         await expect(transcript).toContainText(/Steady line [1-9]/, { timeout: 30_000 });
-        // The reply ends and omp writes the file: the same row stays, now with its menu.
+        // The reply ends: the same row stays, now open in a window, with its menu.
         await expect(row).toHaveAccessibleName("long first reply stream_steady, open in a window", {
           timeout: 120_000,
         });
