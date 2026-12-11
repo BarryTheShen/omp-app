@@ -410,6 +410,7 @@ FocusScope {
                             implicitHeight: 22
                             Accessible.name: "Clear the search"
                             onClicked: wb.searchText = ""
+                            background: Rectangle { radius: Theme.radius(5); color: clearSearch.hovered ? Theme.l1 : "transparent" }
                             contentItem: Item {
                                 Icon { anchors.centerIn: parent; shape: "x"; size: 14; color: clearSearch.hovered ? Theme.t1 : Theme.t3 }
                             }

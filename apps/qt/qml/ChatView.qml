@@ -1184,6 +1184,10 @@ Rectangle {
                                 ToolTip.visible: hovered
                                 ToolTip.text: "Back into the box"
                                 onClicked: view.session.takeQueued(queuedRow.modelData.text, queuedRow.modelData.queue, box.text)
+                                // Its own quiet look (the style's grey square hid the pencil, round 24), as the web's ghost icon button.
+                                implicitWidth: 26
+                                implicitHeight: 26
+                                background: Rectangle { radius: Theme.radius(6); color: takeQueued.hovered ? Theme.l1 : "transparent" }
                                 contentItem: Item {
                                     Icon { anchors.centerIn: parent; shape: "pencil"; size: 12; color: takeQueued.hovered ? Theme.t1 : Theme.t3 }
                                 }
