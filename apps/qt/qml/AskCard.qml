@@ -792,11 +792,26 @@ Rectangle {
             Component {
                 id: choiceField
                 ColumnLayout {
+                    id: choice
                     readonly property var block: parent ? parent.block : ({})
                     readonly property int index: block.index
                     readonly property var field: form.fields[index]
                     readonly property var value: form.values[index]
                     spacing: 2
+                    // An arrow moves to the next answer that can be picked, round at the ends; for one answer it also
+                    // picks it, as a radio group's arrows do on the web (tick boxes only move).
+                    function move(from, by) {
+                        const rows = []
+                        for (let at = 0; at < options.count; at++) rows.push(options.itemAt(at))
+                        if (otherRow.visible) rows.push(otherRow)
+                        for (let tried = 1; tried <= rows.length; tried++) {
+                            const next = rows[((from + by * tried) % rows.length + rows.length) % rows.length]
+                            if (!next.enabled) continue
+                            next.forceActiveFocus()
+                            if (!field.multi && !next.on) next.picked()
+                            return
+                        }
+                    }
                     Label {
                         Layout.fillWidth: true
                         visible: field.label.length > 0
@@ -814,16 +829,19 @@ Rectangle {
                         onActivated: (at) => form.set(index, at === field.options.length ? { checked: [], other: "" } : { checked: [at], other: undefined })
                     }
                     Repeater {
+                        id: options
                         model: field.select ? [] : field.options
                         delegate: ChoiceRow {
                             required property var modelData
                             required property int index
-                            readonly property int fieldIndex: parent.index
+                            readonly property int fieldIndex: choice.index
                             Layout.fillWidth: true
+                            keyed: true
                             multi: field.multi
                             enabled: !modelData.disabled
                             on: value.checked.includes(index)
                             label: card.plain(modelData.label)
+                            onStep: (by) => choice.move(index, by)
                             onPicked: {
                                 const now = form.values[fieldIndex]
                                 const checked = field.multi
@@ -834,12 +852,15 @@ Rectangle {
                         }
                     }
                     ChoiceRow {
+                        id: otherRow
                         Layout.fillWidth: true
                         visible: field.other && !field.select
+                        keyed: true
                         multi: field.multi
                         on: value.other !== undefined
                         label: "Other…"
                         description: "Type your own answer"
+                        onStep: (by) => choice.move(options.count, by)
                         onPicked: form.set(index, on ? { checked: value.checked, other: undefined }
                                                      : { checked: field.multi ? value.checked : [], other: "" })
                     }
@@ -934,16 +955,35 @@ Rectangle {
         property bool on: false
         property string label: ""
         property string description: ""
+        /** Takes the keyboard as the web's radio and checkbox inputs do (omp's form): Tab reaches it, Space picks it, the
+         *  arrows ask to move to the next answer (`step`). omp's questions keep their own keys (their highlight). */
+        property bool keyed: false
         signal picked()
+        signal step(int by)
         implicitHeight: rowColumn.implicitHeight + 10
         radius: Theme.radius(6)
         color: rowHover.hovered && enabled ? Theme.l1 : "transparent"
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.accent
         opacity: enabled ? 1 : 0.5
+        activeFocusOnTab: keyed && enabled
+        Keys.enabled: keyed
+        Keys.onSpacePressed: row.picked()
+        Keys.onUpPressed: row.step(-1)
+        Keys.onLeftPressed: row.step(-1)
+        Keys.onDownPressed: row.step(1)
+        Keys.onRightPressed: row.step(1)
         Accessible.role: multi ? Accessible.CheckBox : Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
         HoverHandler { id: rowHover }
-        TapHandler { enabled: row.enabled; onTapped: row.picked() }
+        TapHandler {
+            enabled: row.enabled
+            onTapped: {
+                if (row.keyed) row.forceActiveFocus()
+                row.picked()
+            }
+        }
         RowLayout {
             anchors.left: parent.left
             anchors.right: parent.right
