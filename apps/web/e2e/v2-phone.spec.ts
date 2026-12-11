@@ -291,22 +291,19 @@ realTest.describe("new UI on a phone", () => {
     },
   );
 
-  realTest(
-    "while omp works, Stop is a full-size target",
-    async ({ realApp, browser }) => {
-      const { page, context } = await phone(realApp, browser);
-      await box(page).fill("stream_steady");
-      await page.getByRole("button", { name: "Send" }).tap();
-      const working = page.getByRole("status").filter({ hasText: /\d+s/ });
-      await expect(working).toBeVisible({ timeout: 60_000 });
-      const stop = page.getByRole("button", { name: "Stop" });
-      expect((await stop.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-      await stop.tap();
-      await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
-      expect(realApp.problems).toEqual([]);
-      await context.close();
-    },
-  );
+  realTest("while omp works, Stop is a full-size target", async ({ realApp, browser }) => {
+    const { page, context } = await phone(realApp, browser);
+    await box(page).fill("stream_steady");
+    await page.getByRole("button", { name: "Send" }).tap();
+    const working = page.getByRole("status").filter({ hasText: /\d+s/ });
+    await expect(working).toBeVisible({ timeout: 60_000 });
+    const stop = page.getByRole("button", { name: "Stop" });
+    expect((await stop.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await stop.tap();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+    expect(realApp.problems).toEqual([]);
+    await context.close();
+  });
 
   realTest(
     "while omp works, an empty box offers Stop and a typed one Queue, which queues without stopping omp",
@@ -834,6 +831,40 @@ realTest.describe("new UI on a phone", () => {
         await swipeLeft(list.getByRole("button", { name: "Seeded chat 1" }), 40);
         await list.getByRole("button", { name: "Seeded chat 1" }).tap();
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("Seeded chat 1");
+        expect(realApp.problems).toEqual([]);
+        await context.close();
+      },
+    );
+  });
+
+  realTest.describe("with more chats than the list's first page", () => {
+    realTest.use({ seedSessions: 55 });
+
+    realTest(
+      "an older chat opened from a search is named in the top bar, and its name opens Pin and Rename",
+      async ({ realApp, browser }) => {
+        const { page, context } = await phone(realApp, browser);
+        await page.getByRole("button", { name: "Chats", exact: true }).tap();
+        const list = page.getByRole("navigation", { name: "Chats" });
+        // The oldest chat is past the newest 50 the list holds: only a search finds it.
+        await list.getByRole("searchbox", { name: "Search chats" }).fill("Seeded chat 1");
+        await list.getByRole("button", { name: "Seeded chat 1", exact: true }).tap();
+        await expect(
+          page
+            .getByRole("region", { name: "Transcript" })
+            .getByText("Seeded chat 1", { exact: true }),
+        ).toBeVisible({ timeout: 60_000 });
+        // It showed "New chat", with no menu (phone live test, round 8).
+        const name = page.getByRole("heading", { level: 1 }).getByRole("button", {
+          name: "Seeded chat 1",
+        });
+        await name.tap();
+        await page.getByRole("menuitem", { name: "Rename…" }).tap();
+        await page.getByRole("textbox", { name: "Chat title" }).fill("An old chat renamed");
+        await page.getByRole("button", { name: "Rename", exact: true }).tap();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("An old chat renamed", {
+          timeout: 30_000,
+        });
         expect(realApp.problems).toEqual([]);
         await context.close();
       },

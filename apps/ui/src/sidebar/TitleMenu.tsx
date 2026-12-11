@@ -28,18 +28,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { titleOf } from "./title";
-import type { ChatList } from "./useChatList";
+import { type ChatList, searchableChats } from "./useChatList";
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * The name of the chat shown: a saved chat's name as the list has it, a chat's first message while its first reply runs
- * (it has no file to name it yet), else "New chat".
+ * The name of the chat shown: a saved chat's name as the list has it (an older chat opened from a search too), a chat's
+ * first message while its first reply runs (it has no file to name it yet), else "New chat".
  */
 export function shownTitle(list: ChatList, focused: ThreadId | null): string {
   if (focused === null) return "New chat";
-  const saved = list.sessions.find((session) => session.id === focused);
+  const saved = searchableChats(list).find((session) => session.id === focused);
   return saved !== undefined ? titleOf(saved) : (firstPromptOf(focused) ?? "New chat");
 }
 
@@ -62,7 +62,7 @@ export function TitleMenu({
   const [problem, setProblem] = useState<string | null>(null);
   const title = shownTitle(list, focused);
   const saved =
-    focused === null ? undefined : list.sessions.find((session) => session.id === focused);
+    focused === null ? undefined : searchableChats(list).find((session) => session.id === focused);
   if (saved === undefined) {
     return (
       <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">{title}</h1>

@@ -273,26 +273,6 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [client, readPins],
   );
 
-  const rename = useCallback(
-    async (id: ThreadId, name: string): Promise<void> => {
-      await client.port(ChatSessionPort).rename({ threadId: id, name });
-      await reread.current();
-    },
-    [client],
-  );
-
-  const remove = useCallback(
-    async (session: SessionFile): Promise<void> => {
-      // The chat's own folder is the one whose listing returns its file, so the server checks it there.
-      await client
-        .port(SessionFileStore)
-        .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile });
-      forgetWindow(session.id);
-      await reread.current();
-    },
-    [client],
-  );
-
   const readOlder = useCallback((): void => {
     const read = ++olderRead.current;
     const first = firstCursor.current;
@@ -313,6 +293,9 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
           // Each page as it comes: the first older matches show while the rest are read.
           setOlder([...found]);
+          // An older chat opened from a search is named as the list names it: its window, workspace and the phone's
+          // top bar showed "New chat" (live test, phone round 8).
+          noteSavedTitles(page.sessions.map((session) => [session.id, titleOf(session)] as const));
           cursor = page.nextCursor;
         }
       } catch {
@@ -322,6 +305,30 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       }
     })();
   }, [client, folder]);
+
+  const rename = useCallback(
+    async (id: ThreadId, name: string): Promise<void> => {
+      await client.port(ChatSessionPort).rename({ threadId: id, name });
+      await reread.current();
+      // An older chat (opened from a search) is named from the older pages: they are read again for the new name.
+      if (!listedIds.current.has(id)) readOlder();
+    },
+    [client, readOlder],
+  );
+
+  const remove = useCallback(
+    async (session: SessionFile): Promise<void> => {
+      const wasOlder = !listedIds.current.has(session.id);
+      // The chat's own folder is the one whose listing returns its file, so the server checks it there.
+      await client
+        .port(SessionFileStore)
+        .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile });
+      forgetWindow(session.id);
+      await reread.current();
+      if (wasOlder) readOlder();
+    },
+    [client, readOlder],
+  );
 
   return {
     sessions,
