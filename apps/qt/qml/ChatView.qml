@@ -109,7 +109,7 @@ Rectangle {
     property bool failureDismissed: false
     Connections {
         target: view.session
-        function onChatIdChanged() { view.failureDismissed = false }
+        function onChatIdChanged() { view.failureDismissed = false; view.heights = ({}); view.barTopsStale = true }
     }
     // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
     // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
@@ -462,6 +462,7 @@ Rectangle {
             rows = []
         }
         view.firstBegan = rows.length > 0 && rows[0].began ? String(rows[0].began) : ""
+        view.barTopsStale = true
         const held = new Set()
         for (let index = 0; index < rowsModel.count; index++) held.add(rowsModel.get(index).key)
         const firstBefore = rowsModel.count > 0 ? rowsModel.get(0).key : null
@@ -524,6 +525,83 @@ Rectangle {
     function putRewrapped() {
         if (transcript.rewrapping && transcript.rewrapAnchor !== null)
             putBack(transcript.rewrapAnchor, true)
+    }
+
+    // The scroll bar from each row's measured height, not ListView's estimate: ListView guesses the rows it has not
+    // built from the average of those it has, so beside one 240-line reply the bar's scale changed under the pointer
+    // and a drag down took the view up (live test, round 6). Heights are kept by row key once a row has been built;
+    // the others take the known ones' average. `barTops` is each row's top from the first, ending with their sum.
+    property var heights: ({})
+    property var barTops: [0]
+    property bool barTopsStale: true
+    function measured(key, height) {
+        if (height <= 0 || heights[key] === height) return
+        heights[key] = height
+        barTopsStale = true
+        Qt.callLater(placeBar)
+    }
+    function readTops() {
+        if (!barTopsStale && barTops.length === rowsModel.count + 1) return barTops
+        const keys = []
+        let known = 0
+        let measuredRows = 0
+        for (let index = 0; index < rowsModel.count; index++) {
+            const key = rowsModel.get(index).key
+            keys.push(key)
+            if (heights[key] !== undefined) { known += heights[key]; measuredRows += 1 }
+        }
+        const guess = measuredRows > 0 ? known / measuredRows : 80
+        const tops = [0]
+        for (let index = 0; index < keys.length; index++)
+            tops.push(tops[index] + (heights[keys[index]] === undefined ? guess : heights[keys[index]]))
+        barTops = tops
+        barTopsStale = false
+        return tops
+    }
+    // The list's own room besides the rows: its header (the band at the top) and footer, and the margin under them.
+    function barHead() { return transcript.headerItem ? transcript.headerItem.height : 0 }
+    function barWhole(tops) {
+        return barHead() + tops[tops.length - 1] + (transcript.footerItem ? transcript.footerItem.height : 0) + transcript.bottomMargin
+    }
+    // The bar's size and place for what is on screen: the first row's top plus how far the view is into it.
+    function placeBar() {
+        if (bar.pressed) return
+        const tops = readTops()
+        const whole = barWhole(tops)
+        const size = whole > 0 ? Math.min(1, transcript.height / whole) : 1
+        let from = transcript.contentY - transcript.originY
+        if (transcript.atYEnd) {
+            from = whole - transcript.height
+        } else {
+            for (let y = transcript.contentY; y < transcript.contentY + transcript.height; y += 8) {
+                const index = transcript.indexAt(transcript.width / 2, y)
+                if (index < 0) continue
+                const item = transcript.itemAtIndex(index)
+                from = barHead() + tops[index] + (item ? transcript.contentY - item.y : 0)
+                break
+            }
+        }
+        bar.size = size
+        bar.position = whole > 0 ? Math.max(0, Math.min(1 - size, from / whole)) : 0
+    }
+    // A press or drag on the bar: the row and offset its share of the whole names, or the top or the end.
+    function scrollToShare(share) {
+        const tops = readTops()
+        const whole = barWhole(tops)
+        const target = share * whole - barHead()
+        if (rowsModel.count === 0 || share * whole + transcript.height >= whole - 1) {
+            transcript.positionViewAtEnd()
+            return
+        }
+        if (target <= 0) {
+            transcript.positionViewAtBeginning()
+            return
+        }
+        let index = 0
+        while (index + 1 < rowsModel.count && tops[index + 1] <= target) index += 1
+        transcript.positionViewAtIndex(index, ListView.Beginning)
+        const item = transcript.itemAtIndex(index)
+        if (item) transcript.contentY = item.y + (target - tops[index])
     }
 
     Connections {
@@ -617,6 +695,9 @@ Rectangle {
             onContentYChanged: {
                 if (bar.pressed)
                     follow = atYEnd
+                else if (!follow)
+                    barShown.restart()
+                view.placeBar()
                 if (!follow && !rewrapping)
                     readAt = view.onScreen()
                 if (contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder)
@@ -645,7 +726,25 @@ Rectangle {
                 else if (rewrapping) Qt.callLater(view.putRewrapped)
             }
             onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
-            ScrollBar.vertical: ScrollBar { id: bar; policy: ScrollBar.AsNeeded; width: 8 }
+            onHeightChanged: Qt.callLater(view.placeBar)
+            // The bar (`view.placeBar`, `view.scrollToShare`): shown while it is hovered or pressed and for a moment after
+            // the reader scrolls, as the web's; wheel scrolling sets contentY itself, so ListView never counted as moving
+            // and the bar showed only under the pointer (round 5).
+            ScrollBar {
+                id: bar
+                parent: transcript
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                z: 11
+                width: 8
+                orientation: Qt.Vertical
+                policy: ScrollBar.AsNeeded
+                active: hovered || pressed || barShown.running
+                onPositionChanged: if (pressed) view.scrollToShare(position)
+                onPressedChanged: if (!pressed) view.placeBar()
+                Timer { id: barShown; interval: 900 }
+            }
             // The wheel and touchpad as Zen scrolls; a move up lets go of the end, a move that ends there takes it.
             SmoothScroll {
                 parent: transcript
@@ -782,9 +881,12 @@ Rectangle {
             delegate: Item {
                 id: slot
                 required property string json
+                required property string key
                 readonly property var row: JSON.parse(json)
                 width: ListView.view.width
                 height: body.height + 20
+                onHeightChanged: view.measured(key, height)
+                Component.onCompleted: view.measured(key, height)
                 Loader {
                     id: body
                     y: 10
