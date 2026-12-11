@@ -520,6 +520,11 @@ Rectangle {
             return
         }
     }
+    // The row read before a width change, back where it was (`transcript.onWidthChanged`).
+    function putRewrapped() {
+        if (transcript.rewrapping && transcript.rewrapAnchor !== null)
+            putBack(transcript.rewrapAnchor, true)
+    }
 
     Connections {
         target: view.session
@@ -601,8 +606,12 @@ Rectangle {
             property bool follow: true
             // The row being read and where it sits, kept while the reader is up in the chat: a narrower or wider view
             // wraps every row above it again, so the same contentY showed rows 105 lines earlier after a resize from
-            // 1280 to 900 px (live test, 2026-12-10). After a width change the row goes back where it was.
+            // 1280 to 900 px (live test, 2026-12-10). After a width change the row goes back where it was, and again
+            // each time the content's height changes in the next 400 ms: a long reply's text wraps over more than one
+            // pass, and putting it back once used its old height (line 145 came back as 73, round 6). A drag that
+            // resizes in many steps keeps the first anchor until the rewrapping settles.
             property var readAt: null
+            property var rewrapAnchor: null
             property bool rewrapping: false
             onMovementEnded: follow = atYEnd
             onContentYChanged: {
@@ -614,17 +623,27 @@ Rectangle {
                     view.session.loadOlder()
             }
             onWidthChanged: {
-                if (follow || readAt === null)
+                if (follow || (readAt === null && !rewrapping))
                     return
-                const anchor = readAt
+                if (!rewrapping)
+                    rewrapAnchor = readAt
                 rewrapping = true
-                Qt.callLater(() => {
-                    view.putBack(anchor, true)
-                    rewrapping = false
-                    readAt = view.onScreen()
-                })
+                Qt.callLater(view.putRewrapped)
+                rewrapSettle.restart()
             }
-            onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
+            Timer {
+                id: rewrapSettle
+                interval: 400
+                onTriggered: {
+                    view.putRewrapped()
+                    transcript.rewrapping = false
+                    transcript.readAt = view.onScreen()
+                }
+            }
+            onContentHeightChanged: {
+                if (follow) Qt.callLater(positionViewAtEnd)
+                else if (rewrapping) Qt.callLater(view.putRewrapped)
+            }
             onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
             ScrollBar.vertical: ScrollBar { id: bar; policy: ScrollBar.AsNeeded; width: 8 }
             // The wheel and touchpad as Zen scrolls; a move up lets go of the end, a move that ends there takes it.
