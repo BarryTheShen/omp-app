@@ -172,3 +172,22 @@ fn a_chats_continue_time_and_usage_pause_are_kept_for_its_window() {
     chats.usage_changed("b", &Value::Null, &Value::Null);
     assert_eq!(chats.usage_pause("b"), None);
 }
+
+#[test]
+fn a_search_shows_the_older_chats_it_read_after_the_first_page_and_lets_them_go_after() {
+    let mut chats = ChatList::new(FOLDER);
+    chats.read_sessions(&json!({ "sessions": [session("new", "New one", false)], "nextCursor": "a.1.x.new" }));
+    assert_eq!(chats.first_cursor().as_deref(), Some("a.1.x.new"));
+    // A page read while no search is on is not kept.
+    chats.add_older(&json!({ "sessions": [session("old", "Old one", false)] }));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), vec!["new".to_owned()])]);
+    chats.set_searching(true);
+    // A chat the first page holds too (the list was read again meanwhile) shows once.
+    chats.add_older(&json!({ "sessions": [session("old", "Old one", false), session("new", "New one", false)] }));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), vec!["new".to_owned(), "old".to_owned()])]);
+    assert_eq!(row(&chats, "old")["sessionFile"], json!(format!("{FOLDER}/.omp/old.jsonl")));
+    chats.set_searching(false);
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), vec!["new".to_owned()])]);
+    chats.read_sessions(&json!({ "sessions": [session("new", "New one", false)], "nextCursor": null }));
+    assert_eq!(chats.first_cursor(), None);
+}

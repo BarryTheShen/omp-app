@@ -13,8 +13,9 @@ export function listItems(sections, query, folded) {
   const needle = query.trim().toLowerCase();
   const items = [];
   for (const section of sections) {
+    // The older chats a search read (`older`) show only for a search's words.
     const rows =
-      needle === "" ? section.rows : section.rows.filter((row) => row.title.toLowerCase().indexOf(needle) !== -1);
+      needle === "" ? section.rows.filter((row) => !row.older) : section.rows.filter((row) => row.title.toLowerCase().indexOf(needle) !== -1);
     if (rows.length === 0 && section.label !== "Chats") continue;
     const canFold = foldable(section.label);
     const shut = canFold && needle === "" && folded.indexOf(section.label) !== -1;

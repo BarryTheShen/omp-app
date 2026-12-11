@@ -144,6 +144,8 @@ pub mod qobject {
         /// The search by meaning for the chat list's words (JSON `{query, kind, matches | message}`, `kind` one of
         /// `searching`, `off`, `found`, `failed`), empty while nothing is searched.
         #[qproperty(QString, meaning)]
+        /// A search of the chat list reads the chats past its first page (`searchOlderChats`).
+        #[qproperty(bool, reading_older, cxx_name = "readingOlder")]
         /// Whether this computer can serve the app itself (its server runs, or the omp-app command is here).
         #[qproperty(bool, local_available, cxx_name = "localAvailable")]
         /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
@@ -890,6 +892,12 @@ pub mod qobject {
         #[cxx_name = "downloadSent"]
         fn download_sent(self: Pin<&mut Session>, name: &QString, dest: &QString);
 
+        /// A search of the chat list starts (`on`: the chats past its first page are read, page by page, and the ones
+        /// whose title matches show) or ends (they are let go).
+        #[qinvokable]
+        #[cxx_name = "searchOlderChats"]
+        fn search_older_chats(self: Pin<&mut Session>, on: bool);
+
         /// Uploads the file at `local` on this computer to `path` of `folder`: over one there with `overwrite`, else
         /// never. Its id, for `uploadSent`, `cancelTransfer` and the `filesActed("upload")` it ends with.
         #[qinvokable]
@@ -1504,6 +1512,8 @@ struct Shared {
     folder: tokio::sync::watch::Sender<String>,
     /// The chat list as the sidebar draws it, kept current by `follow_chat_list`.
     list: Mutex<ChatList>,
+    /// The number of the search's read of the older chats: a newer search, or its end, stops an earlier read.
+    older_read: AtomicU64,
     menu: Mutex<MenuData>,
     workbench: Mutex<WorkbenchData>,
     /// The Ports panel shows: the shares are read again as they change.
@@ -1628,6 +1638,7 @@ pub struct SessionRust {
     thread: QString,
     threads_problem: QString,
     meaning: QString,
+    reading_older: bool,
     local_available: bool,
     pairing_requests: QString,
     pairing_problem: QString,
@@ -1762,6 +1773,8 @@ enum Change {
     ThreadsFailed(String, String),
     /// The search by meaning (JSON), empty for none.
     Meaning(String),
+    /// A search reads the chats past the list's first page.
+    ReadingOlder(bool),
     LocalAvailable(bool),
     PairingRequests(String),
     PairingProblem(String),
@@ -1856,6 +1869,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().threads_failed(QString::from(tag.as_str()), QString::from(words.as_str()))
                 }
                 Change::Meaning(found) => session.as_mut().set_meaning(QString::from(found.as_str())),
+                Change::ReadingOlder(on) => session.as_mut().set_reading_older(on),
                 Change::LocalAvailable(available) => session.as_mut().set_local_available(available),
                 Change::PairingRequests(list) => session.as_mut().set_pairing_requests(QString::from(list.as_str())),
                 Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
@@ -4303,6 +4317,43 @@ impl qobject::Session {
                     Err(message) => session.files_acted(text("download"), text(""), text(&name), text(""), text(""), text(&message)),
                 }
             });
+        });
+    }
+
+    pub fn search_older_chats(self: Pin<&mut Self>, on: bool) {
+        let shared = Arc::clone(&self.rust().shared);
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let read = shared.older_read.fetch_add(1, Ordering::SeqCst) + 1;
+        let (first, folder) = {
+            let mut list = shared.list.lock().unwrap();
+            list.set_searching(on);
+            (list.first_cursor(), list.folder().to_owned())
+        };
+        publish_chat_list(&qt, &shared, &generation, mine);
+        let (true, Some(first), Some(connection)) = (on, first, shared.connection()) else {
+            return apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
+        };
+        apply(&qt, &generation, mine, vec![Change::ReadingOlder(true)]);
+        runtime().spawn(async move {
+            let mut cursor = first;
+            loop {
+                let page = connection
+                    .call(SESSION_FILES, "listSessions", json!({ "folder": folder, "cursor": cursor, "limit": 100 }))
+                    .await;
+                if shared.older_read.load(Ordering::SeqCst) != read {
+                    return;
+                }
+                // A page that failed ends the read: the chats found so far stay in the search.
+                let Ok(page) = page else { break };
+                shared.list.lock().unwrap().add_older(&page);
+                publish_chat_list(&qt, &shared, &generation, mine);
+                match page["nextCursor"].as_str() {
+                    Some(next) => cursor = next.to_owned(),
+                    None => break,
+                }
+            }
+            apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
         });
     }
 

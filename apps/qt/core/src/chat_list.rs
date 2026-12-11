@@ -45,6 +45,12 @@ pub struct ChatList {
     pins: HashSet<String>,
     pin_revision: Option<String>,
     on_server: Vec<Running>,
+    /// Where `listSessions`' first page ended: a search reads the older chats from there.
+    first_cursor: Option<String>,
+    /// While a search is on: the chats past the first page it read, shown in Chats when their title matches (the list
+    /// shows the first page only, and a search for an older chat's title found nothing; live test, round 6).
+    older: Vec<Saved>,
+    searching: bool,
 }
 
 /// A chat's title as the list shows it: the name omp saved, else its first message, else "New chat".
@@ -85,21 +91,20 @@ impl ChatList {
             .or_else(|| self.on_server.iter().find(|chat| chat.id == id).map(|chat| chat.folder.as_str()))
     }
 
+    /// A chat of a `listSessions` page as the list keeps it.
+    fn saved_of(&self, session: &Value) -> Option<Saved> {
+        Some(Saved {
+            id: session["id"].as_str()?.to_owned(),
+            title: title_of(session),
+            session_file: session["sessionFile"].as_str()?.to_owned(),
+            cwd: session["cwd"].as_str().unwrap_or(&self.folder).to_owned(),
+        })
+    }
+
     /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
     pub fn read_sessions(&mut self, listed: &Value) {
-        self.saved = listed["sessions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|session| {
-                Some(Saved {
-                    id: session["id"].as_str()?.to_owned(),
-                    title: title_of(session),
-                    session_file: session["sessionFile"].as_str()?.to_owned(),
-                    cwd: session["cwd"].as_str().unwrap_or(&self.folder).to_owned(),
-                })
-            })
-            .collect();
+        self.saved = listed["sessions"].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect();
+        self.first_cursor = listed["nextCursor"].as_str().map(str::to_owned);
         let starting = ids_of(listed, "running");
         self.starting = listed["running"]
             .as_array()
@@ -115,6 +120,30 @@ impl ChatList {
             .filter_map(|session| session["id"].as_str().map(str::to_owned))
             .chain(starting)
             .collect();
+    }
+
+    /// Where the first page ended, for a search's read of the older chats; None when the first page holds them all.
+    pub fn first_cursor(&self) -> Option<String> {
+        self.first_cursor.clone()
+    }
+
+    /// A search starts (the older chats it reads join Chats) or ends (they are let go).
+    pub fn set_searching(&mut self, on: bool) {
+        self.searching = on;
+        self.older.clear();
+    }
+
+    /// A page of older chats a search read (`listSessions` from a cursor).
+    pub fn add_older(&mut self, listed: &Value) {
+        if !self.searching {
+            return;
+        }
+        let pages: Vec<Saved> = listed["sessions"].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect();
+        for saved in pages {
+            if !self.older.iter().any(|older| older.id == saved.id) {
+                self.older.push(saved);
+            }
+        }
     }
 
     /// `listPaused`' answer.
@@ -327,7 +356,13 @@ impl ChatList {
             .iter()
             .filter(|saved| !self.pins.contains(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved));
-        let chats: Vec<Value> = starting.chain(rest).collect();
+        // Marked: the sidebar shows them only for its own search, the palette for its words (`chatlist.mjs`).
+        let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str())).map(|older| {
+            let mut row = self.saved_row(older);
+            row["older"] = json!(true);
+            row
+        });
+        let chats: Vec<Value> = starting.chain(rest).chain(older).collect();
         let elsewhere: Vec<Value> = self
             .on_server
             .iter()

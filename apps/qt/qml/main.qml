@@ -132,6 +132,10 @@ ApplicationWindow {
 
     readonly property bool paired: session.state !== "unpaired" && session.state !== "pairing"
                                    && session.state !== "starting" && session.state !== ""
+    // A search of the chats, in the sidebar or the palette, looks past the list's first page too (`searchOlderChats`):
+    // read once as one starts, let go when neither has words.
+    readonly property bool lookingForChats: search.text.trim() !== "" || (commandPalette.opened && commandPalette.query.trim() !== "")
+    onLookingForChatsChanged: session.searchOlderChats(lookingForChats)
     readonly property var chats: {
         try {
             return JSON.parse(session.chats || "[]")
@@ -585,7 +589,10 @@ ApplicationWindow {
                 rows.push({ key: "file:" + file.path, group: "Files", label: file.path, run: () => chatView.insertText(Triggers.mentionText(file.path)) })
         // The chats by title, then the ones whose talk is closest in meaning.
         const titled = new Set()
-        for (const chat of root.chats) {
+        // The older chats a search read (`searchOlderChats`, marked `older` in the Chats section) join for the words.
+        const older = query === "" ? [] : root.chatSections.filter((section) => section.label === "Chats")
+            .flatMap((section) => section.rows.filter((row) => row.older))
+        for (const chat of root.chats.concat(older)) {
             const title = chat.title === "" ? "Untitled chat" : chat.title
             if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
             rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.chatSession.openChat(chat.id, chat.sessionFile || "") })
@@ -1200,7 +1207,7 @@ ApplicationWindow {
                         // Only with no chat at all (a folded section's chats are still there).
                         visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.model) : root.chatSections.every((section) => section.rows.length === 0))
                                  && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
-                        text: search.text.trim() !== "" ? "No chat's title has \"" + search.text.trim() + "\"."
+                        text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
                                                         : session.state === "connected" ? "No chats here yet." : ""
                         // Wraps within the list (a long search, or a style with larger text, would run off its sides).
                         width: parent.width - 24
