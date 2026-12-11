@@ -189,6 +189,11 @@ ApplicationWindow {
     readonly property var appSession: session
     // The focused pane's session (#14): the chat list, the palette's chats and the chat's side panels act on it.
     readonly property var chatSession: paneArea.focusedSession
+    /** New chat: under the dashboard (in the first window's place) in a workspace of its own, as a chat opened there. */
+    function newChat() {
+        if (root.chatSession === session && paneArea.firstPane !== null && paneArea.firstPane.dashboard) session.newWorkspace()
+        else root.chatSession.newChat()
+    }
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
     // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
@@ -598,7 +603,7 @@ ApplicationWindow {
             }
         }
         const rows = [
-            { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => root.chatSession.newChat() },
+            { key: "app:newChat", group: "Commands", label: "New chat", keys: keycap("newChat"), run: () => root.newChat() },
         ]
         // The workspace's commands, as the web palette's (`WORKSPACE_COMMANDS`), with their keys.
         if (root.paired) {
@@ -758,7 +763,7 @@ ApplicationWindow {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("newChat").hotkey)
         enabled: root.paired
-        onActivated: { root.chatSession.newChat(); root.keyUsed("newChat") }
+        onActivated: { root.newChat(); root.keyUsed("newChat") }
     }
     // A window of its own beside this one, as the web app's Ctrl+Shift+N.
     Shortcut {
@@ -1428,6 +1433,8 @@ ApplicationWindow {
                             ChatListRow {
                                 item: entry.modelData
                                 session: root.chatSession
+                                // The window's chat under the dashboard is not the one in use (it does not show).
+                                covered: root.chatSession === root.appSession && paneArea.firstPane !== null && paneArea.firstPane.dashboard
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
                                 onDragMoved: (scene) => root.chatDrop = root.chatDropAt(scene)
                                 onDragDropped: (scene) => {
@@ -1723,10 +1730,15 @@ ApplicationWindow {
                         try { tab = (JSON.parse(session.workspaces || "[]").find((each) => each.active) || {}).id || "" } catch (error) { tab = "" }
                         const otherTab = tab !== paneArea.shownTab
                         paneArea.shownTab = tab
-                        if (firstPane !== null && (firstPane.threadId || "") !== session.chatId) {
-                            if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
-                            else session.blankChat()
-                        } else if (firstPane !== null && !firstPane.threadId && otherTab && session.fresh) session.blankChat()
+                        // Under the dashboard the window's chat does not show: it is left as it is (opening a chat there
+                        // goes to a workspace of its own, `Session::open_chat`), and a chat the dashboard's pane was left
+                        // holding is not opened hidden under it.
+                        if (firstPane !== null && !firstPane.dashboard) {
+                            if ((firstPane.threadId || "") !== session.chatId) {
+                                if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
+                                else session.blankChat()
+                            } else if (!firstPane.threadId && otherTab && session.fresh) session.blankChat()
+                        }
                         sessionsChanged++
                     }
                     /** The workspace the panes show now, to tell a switch of workspace from a change inside one. */
@@ -1735,7 +1747,7 @@ ApplicationWindow {
                     ListModel { id: handleModel }
                     // The first pane keeps the window's chat once it has something in it (`PaneKeep.keptChat`).
                     function keepWindowChat() {
-                        if (firstPane === null) return
+                        if (firstPane === null || firstPane.dashboard) return
                         const wanted = PaneKeep.keptChat(session.chatId, session.transcript)
                         if (wanted !== null && wanted !== (firstPane.threadId || "")) session.setPaneChat(firstPane.id, wanted, "")
                     }

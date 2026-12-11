@@ -18,7 +18,9 @@ Rectangle {
     signal askDelete(var item)
     signal askStop(var item)
 
-    readonly property bool selected: item.id === session.chatId
+    /** The session's chat does not show (the dashboard is in its window's place): no row is the one in use. */
+    property bool covered: false
+    readonly property bool selected: !covered && item.id === session.chatId
     readonly property var entries: ChatList.menuOf(item)
     property bool renaming: false
     /** A new title on its way to omp: shown already, muted until the list has it. */

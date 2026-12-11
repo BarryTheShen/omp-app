@@ -3,6 +3,10 @@
 // At 1 MiB the file starts again, the one before kept as `<file>.1`.
 #include "applog.h"
 
+#include <QElapsedTimer>
+#include <QTimer>
+#include <QWindow>
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -62,8 +66,12 @@ void keep(QtMsgType type, const QMessageLogContext &context, const QString &mess
 
 } // namespace
 
+// How long the app has run, from before anything else (the probes' `shown` and `stall` lines).
+QElapsedTimer sinceStart;
+
 void install_app_log(rust::Str path)
 {
+    sinceStart.start();
     logPath = QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()));
     QDir().mkpath(QFileInfo(logPath).absolutePath());
     before = qInstallMessageHandler(keep);
@@ -259,6 +267,65 @@ private:
     int lastKey = 0;
 };
 
+/**
+ * How the window keeps up on this computer (round 28: the owner's laptop lagged where the test screens did not): a tick
+ * every 100 ms that comes late means the app was busy that long and could not draw or take a click. `shown` once, when
+ * the first window is on screen, with how long that took from start; `stalls` each minute that had any, with how many
+ * waits passed 250 ms, the longest and their sum.
+ */
+class Stalls : public QObject
+{
+public:
+    explicit Stalls(QObject *parent) : QObject(parent)
+    {
+        tick.setInterval(100);
+        tick.setTimerType(Qt::PreciseTimer);
+        connect(&tick, &QTimer::timeout, this, [this] { onTick(); });
+        last.start();
+        minute.start();
+        tick.start();
+    }
+
+private:
+    void onTick()
+    {
+        const qint64 waited = last.restart();
+        if (!shown) {
+            const QWindowList windows = QGuiApplication::topLevelWindows();
+            for (QWindow *window : windows) {
+                if (window->isExposed()) {
+                    shown = true;
+                    probe("shown", {{QStringLiteral("ms"), sinceStart.elapsed()}});
+                    break;
+                }
+            }
+        }
+        if (waited > 250) {
+            ++count;
+            worst = qMax(worst, waited);
+            total += waited - 100;
+        }
+        if (minute.elapsed() >= 60000) {
+            if (count > 0)
+                probe("stalls", {{QStringLiteral("count"), count},
+                                 {QStringLiteral("worstMs"), worst},
+                                 {QStringLiteral("totalMs"), total},
+                                 {QStringLiteral("atMs"), sinceStart.elapsed()}});
+            count = 0;
+            worst = 0;
+            total = 0;
+            minute.restart();
+        }
+    }
+    QTimer tick;
+    QElapsedTimer last;
+    QElapsedTimer minute;
+    bool shown = false;
+    int count = 0;
+    qint64 worst = 0;
+    qint64 total = 0;
+};
+
 } // namespace
 
 void install_probes()
@@ -267,6 +334,7 @@ void install_probes()
     if (!app)
         return;
     app->installEventFilter(new Probes(app));
+    new Stalls(app);
     QScreen *screen = app->primaryScreen();
     probe("start", {{QStringLiteral("platform"), QGuiApplication::platformName()},
                     {QStringLiteral("scale"), screen ? screen->devicePixelRatio() : 1.0},

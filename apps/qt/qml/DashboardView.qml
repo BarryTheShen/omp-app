@@ -429,11 +429,23 @@ Item {
         return part === undefined ? "" : ` · ${D.partWords(part.share)} of ${modelInfo.provider}'s 5-hour window, ${D.spendWords(part.cost)}`
     }
     Component.onCompleted: { read(); readStatsDetail() }
+    onVisibleChanged: if (visible) read()
+    // Read again every 30 seconds, as the web's dashboard (`READ_EVERY_MS`), and at once when omp's questions or the
+    // to-do list change. It read its 22 calls every 3 seconds, each answer drawing the page again: the owner's laptop
+    // lagged everywhere while the dashboard showed (round 28).
     Timer {
-        interval: 3000
+        interval: 30000
         repeat: true
         running: dashboard.visible
         onTriggered: dashboard.read()
+    }
+    Connections {
+        target: dashboard.appSession
+        function onWaitingChanged() {
+            if (!dashboard.visible) return
+            dashboard.calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+            dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        }
     }
     Timer {
         interval: 60000

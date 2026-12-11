@@ -5,7 +5,8 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -36,9 +37,12 @@ pub static READ_TO: AtomicU64 = AtomicU64::new(0);
 pub static SENT_TO: AtomicU64 = AtomicU64::new(0);
 /// The errors this run told the server, each once.
 pub static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// When the app started, for the probes' timings (`connected`, as `shown` in `applog.cpp`).
+pub static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// Keeps the app's log in its state folder; nothing when there is no home to keep it in.
 pub fn install() {
+    LazyLock::force(&STARTED);
     if let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) {
         READ_TO.store(std::fs::metadata(&path).map_or(0, |meta| meta.len()), Ordering::SeqCst);
         SENT_TO.store(READ_TO.load(Ordering::SeqCst), Ordering::SeqCst);

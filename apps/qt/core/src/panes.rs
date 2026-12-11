@@ -290,7 +290,9 @@ impl Layout {
             .rects()
             .into_iter()
             .map(|(id, r)| {
-                let chat = self.chat_of(&id);
+                // The dashboard's pane shows no chat, whatever one it was left holding (the window's chat was kept in
+                // it before, and opened hidden under the dashboard).
+                let chat = if self.dashboard.as_deref() == Some(id.as_str()) { None } else { self.chat_of(&id) };
                 let file = self.files.get(&id);
                 serde_json::json!({
                     "fileFolder": file.map(|f| f.folder.clone()),

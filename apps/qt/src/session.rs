@@ -2233,6 +2233,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
         changes.push(Change::State("connected"));
+        if !pane_only {
+            omp_core::probe::emit("connected", &json!({ "ms": crate::applog::STARTED.elapsed().as_millis() as u64 }));
+        }
         apply(&qt, &generation, mine, changes);
         if started && !pane_only {
             runtime().spawn(follow_chat_list(
@@ -3279,6 +3282,14 @@ impl qobject::Session {
             return;
         }
         let file = session_file.to_string();
+        // The dashboard takes the first window's place, so the window's own chat would open hidden under it and the list,
+        // the palette and the dashboard's own links did nothing (the owner, round 28): the chat opens where a window shows
+        // it, or in a workspace of its own, whose first window then opens it here.
+        if self.rust().shared.tabs.lock().unwrap().dashboard_in_front() {
+            let chat = omp_core::panes::PaneChat { thread_id: id, session_file: (!file.is_empty()).then_some(file) };
+            self.change_workspaces(|tabs| tabs.show_chat(chat));
+            return;
+        }
         if self.rust().shared.chat.lock().unwrap().as_ref().is_none_or(|chat| chat.thread_id != id) {
             self.as_mut().drop_attachments();
         }
@@ -6245,8 +6256,11 @@ const ERRORS_EVERY: Duration = Duration::from_secs(5);
 /// At most this many errors a run go to the server (which writes at most 30 a minute itself).
 const ERRORS_TOLD: usize = 20;
 
-/// How often the app's new probe lines go to the server, when there are any (`tell_probes`).
-const PROBES_EVERY: Duration = Duration::from_secs(300);
+/// How often the app's new probe lines go to the server, when there are any (`tell_probes`): the first time soon after
+/// connecting, so a short run's start and timings arrive too (both of the owner's runs ended before the first send at
+/// 5 minutes, round 28).
+const PROBES_FIRST: Duration = Duration::from_secs(20);
+const PROBES_EVERY: Duration = Duration::from_secs(120);
 
 /// The probe lines this run adds to the app's own log (`omp_core::applog::probes`: clicks, keys, slow or failed
 /// requests, missing icons, warnings), sent every few minutes to the server, which keeps them as a file beside its log
@@ -6254,8 +6268,10 @@ const PROBES_EVERY: Duration = Duration::from_secs(300);
 /// use the app (thread "Desktop app: probes and logs"). Lines a failed send leaves go with the next one.
 async fn tell_probes(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) else { return };
+    let mut wait = PROBES_FIRST;
     loop {
-        tokio::time::sleep(PROBES_EVERY).await;
+        tokio::time::sleep(wait).await;
+        wait = PROBES_EVERY;
         if generation.load(Ordering::SeqCst) != mine {
             return;
         }

@@ -343,6 +343,37 @@ impl WorkspaceTabs {
             .map(|tab| tab.id.clone())
             .collect()
     }
+    /// The active workspace's first window shows the dashboard, which takes the place of the window's own chat.
+    pub fn dashboard_in_front(&self) -> bool {
+        self.tabs
+            .iter()
+            .find(|tab| tab.id == self.active)
+            .and_then(|tab| tab.layout.as_ref())
+            .is_some_and(|layout| layout.dashboard.is_some() && layout.dashboard.as_ref() == layout.panes().first())
+    }
+    /// A chat opened where the dashboard would hide it (the web's `openChat`): the window that shows it already comes to
+    /// the front with its workspace; otherwise it gets a workspace of its own, right after the active one.
+    pub fn show_chat(&self, chat: crate::panes::PaneChat) -> Self {
+        let shown = self.tabs.iter().find_map(|tab| {
+            let layout = tab.layout.as_ref()?;
+            // The dashboard's pane and a file's pane show no chat, whatever one they were left holding.
+            let pane = layout.panes().into_iter().find(|pane| {
+                layout.dashboard.as_ref() != Some(pane)
+                    && !layout.files.contains_key(pane)
+                    && layout.chat_of(pane).is_some_and(|each| each.thread_id == chat.thread_id)
+            })?;
+            Some((tab.id.clone(), layout.focus(&pane)))
+        });
+        if let Some((id, layout)) = shown {
+            return self.activate(&id).save_layout(&id, layout);
+        }
+        let mut tab = WorkspaceTab::blank();
+        let layout = Layout::blank();
+        let pane = layout.focused.clone();
+        tab.layout = Some(layout.set_chat(&pane, Some(chat)));
+        let active = self.active.clone();
+        self.insert(tab, &active, true)
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -418,6 +449,30 @@ mod tests {
         let n = s.close(&s.active, None);
         assert_eq!(n.tabs.len(), 1);
         assert!(n.tabs[0].is_blank());
+    }
+    #[test]
+    fn a_chat_opened_under_the_dashboard_goes_to_its_window_or_a_workspace_of_its_own() {
+        let mut s = three();
+        // The dashboard's pane left holding a chat (the window's chat was kept in it) does not count as showing it.
+        let dashboard = Layout::dashboard();
+        let pane = dashboard.focused.clone();
+        s.tabs[1].layout = Some(dashboard.set_chat(&pane, Some(crate::panes::PaneChat { thread_id: "c".into(), session_file: None })));
+        s.tabs[2] = held("c");
+        assert!(s.dashboard_in_front());
+        assert!(!s.activate("c").dashboard_in_front());
+        let chat = |id: &str| crate::panes::PaneChat { thread_id: id.into(), session_file: None };
+        // Shown in workspace c already: c comes to the front, nothing is added.
+        let to_shown = s.show_chat(chat("c"));
+        assert_eq!(to_shown.active, "c");
+        assert_eq!(to_shown.tabs.len(), 3);
+        // Shown nowhere: a workspace of its own right after the dashboard's, showing it, and the dashboard's stays.
+        let to_new = s.show_chat(chat("x"));
+        assert_eq!(to_new.tabs.len(), 4);
+        assert_eq!(to_new.active, to_new.tabs[2].id);
+        let layout = to_new.tabs[2].layout.as_ref().unwrap();
+        assert_eq!(layout.chat_of(&layout.focused).unwrap().thread_id, "x");
+        assert!(!to_new.dashboard_in_front());
+        assert!(to_new.tabs[1].layout.as_ref().unwrap().dashboard.is_some());
     }
     #[test]
     fn next_and_previous_wrap_around_moving_stops_at_the_ends() {
