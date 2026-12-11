@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { firstPromptOf } from "../chat/firstPrompts";
+import { useSavedTitle } from "../chat/savedTitles";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 
@@ -34,13 +35,14 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * The name of the chat shown: a saved chat's name as the list has it (an older chat opened from a search too), a chat's
- * first message while its first reply runs (it has no file to name it yet), else "New chat".
+ * The name of the chat shown: a saved chat's name as the list has it (an older chat opened from a search too), else the
+ * name its window read from its file (an older chat reopened after a reload), a chat's first message while its first
+ * reply runs (it has no file to name it yet), else "New chat".
  */
-export function shownTitle(list: ChatList, focused: ThreadId | null): string {
+function shownTitle(list: ChatList, focused: ThreadId | null, named: string | undefined): string {
   if (focused === null) return "New chat";
   const saved = searchableChats(list).find((session) => session.id === focused);
-  return saved !== undefined ? titleOf(saved) : (firstPromptOf(focused) ?? "New chat");
+  return saved !== undefined ? titleOf(saved) : (named ?? firstPromptOf(focused) ?? "New chat");
 }
 
 /**
@@ -60,7 +62,7 @@ export function TitleMenu({
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const title = shownTitle(list, focused);
+  const title = shownTitle(list, focused, useSavedTitle(focused));
   const saved =
     focused === null ? undefined : searchableChats(list).find((session) => session.id === focused);
   if (saved === undefined) {

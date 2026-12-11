@@ -865,6 +865,11 @@ realTest.describe("new UI on a phone", () => {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("An old chat renamed", {
           timeout: 30_000,
         });
+        // Reopened after a reload, before any search: the window reads its name from the chat's file.
+        await page.reload();
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("An old chat renamed", {
+          timeout: 60_000,
+        });
         expect(realApp.problems).toEqual([]);
         await context.close();
       },
