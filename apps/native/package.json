@@ -59,7 +59,7 @@
     "typescript": "~6.0.3"
   },
   "enriched-markdown": {
-    "enableCodeHighlight": false,
+    "enableCodeHighlight": true,
     "enableMath": true,
     "enableVideo": false
   }
