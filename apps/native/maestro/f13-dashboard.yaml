@@ -66,10 +66,13 @@ appId: app.ompapp.native
 - tapOn:
     id: "task-message"
 - inputText: "Phone task for later"
-# The keyboard covers the form's lower half (Queue it): put it away before the taps.
-- hideKeyboard
 - tapOn: "At a time"
 - tapOn: "In an hour"
+# The keyboard covers the form's lower half: the page scrolls up to Queue it.
+- scrollUntilVisible:
+    element: "Queue it"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Queue it"
 - extendedWaitUntil:
     visible: "Task: Phone task for later"

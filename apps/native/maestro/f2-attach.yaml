@@ -42,9 +42,10 @@ appId: app.ompapp.native
     commands:
       - tapOn:
           point: "90%,12%"
+# The picked photo can take half a minute to come back on a busy runner; typed before it, the text went nowhere.
 - extendedWaitUntil:
     visible: "Image 1"
-    timeout: 15000
+    timeout: 45000
     optional: true
 - takeScreenshot: f2-attached
 - tapOn:

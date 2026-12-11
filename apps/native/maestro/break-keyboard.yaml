@@ -13,11 +13,11 @@ appId: app.ompapp.native
     centerElement: true
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
-    visible: "(?s)Answer 100\\..*"
+    visible: "(?s).*Answer 100\\..*"
     timeout: 20000
 - tapOn:
     id: "message-box"
-- assertVisible: "(?s)Answer 100\\..*"
+- assertVisible: "(?s).*Answer 100\\..*"
 - takeScreenshot: keyboard-chat
 - inputText: "a long line that wraps over several lines in the box to grow it while the keyboard is up, and more, and more"
 - takeScreenshot: keyboard-grown

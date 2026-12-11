@@ -66,6 +66,7 @@ appId: app.ompapp.native
 - longPressOn: "Send"
 - tapOn: "After this reply"
 - extendedWaitUntil:
-    visible: "10 messages wait for the reply's end"
+    # The first may be taken already on a busy runner: then nine wait (all ten reaching omp is checked after).
+    visible: "(9|10) messages wait for the reply's end"
     timeout: 15000
 - takeScreenshot: burst-queued
