@@ -31,7 +31,7 @@ Rectangle {
     radius: Theme.radius(12)
     color: Theme.card
     border.color: Theme.l3
-    implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28)
+    implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28 + (footerBar.used ? footerBar.height + 11 : 0))
     clip: true
     Accessible.role: Accessible.Dialog
     Accessible.name: method === "ui.ask" ? "Questions from omp" : (request.title || "")
@@ -59,6 +59,14 @@ Rectangle {
             elide: Text.ElideRight
         }
         CardButton {
+            text: card.method === "ui.ask" && card.waiting > 0 ? "Skip all" : "Skip"
+            variant: "ghost"
+            enabled: !card.busy
+            onClicked: card.answered({ cancelled: true })
+            ToolTip.visible: hovered
+            ToolTip.text: "Skip without answering  Esc"
+        }
+        CardButton {
             text: "Show"
             variant: "secondary"
             onClicked: card.hiddenFor = ""
@@ -67,11 +75,42 @@ Rectangle {
         }
     }
 
+    // The footer of omp's questions and its form stays in view under the part that scrolls (the web's footer under its
+    // `overflow-y-auto` body): their button rows move here (`parent: footerBar`).
+    Item {
+        id: footerBar
+        readonly property bool used: children.length > 0 && !card.hidden
+        visible: used
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.bottomMargin: 8
+        height: childrenRect.height
+    }
+    Rectangle {
+        id: footerLine
+        visible: footerBar.used
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: footerBar.top
+        anchors.bottomMargin: 8
+        height: 1
+        color: Theme.l2
+    }
+
     Flickable {
         id: scroller
         visible: !card.hidden
-        anchors.fill: parent
-        anchors.margins: 14
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: footerBar.used ? footerLine.top : parent.bottom
+        anchors.topMargin: 14
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.bottomMargin: footerBar.used ? 8 : 14
         contentHeight: content.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -115,7 +154,7 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
             Label {
-                visible: card.waiting > 0 && card.method !== "ui.ask"
+                visible: card.waiting > 0 && card.method !== "ui.ask" && card.method !== "ui.form"
                 text: card.waiting === 1 ? "1 more is waiting." : card.waiting + " more are waiting."
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
@@ -448,6 +487,7 @@ Rectangle {
                         multi: ask.current !== undefined && ask.current.multi === true
                         on: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed !== undefined
                         label: "Other…"
+                        description: "Type your own answer"
                         onPicked: on ? ask.update(ask.tab, (now) => ({ picked: now.picked, typed: undefined, note: now.note })) : ask.openOther()
                     }
                     TextField {
@@ -538,7 +578,8 @@ Rectangle {
 
                 // The footer: the countdown, Hide, how many more wait, Note, and the one button to go on.
                 RowLayout {
-                    Layout.fillWidth: true
+                    parent: footerBar
+                    width: footerBar.width
                     spacing: 8
                     Label {
                         visible: card.secondsLeft >= 0
@@ -584,6 +625,8 @@ Rectangle {
         ColumnLayout {
             id: form
             spacing: 10
+            // Esc leaves the form unanswered, as in omp and the web (from any field of it).
+            Keys.onEscapePressed: if (!card.busy) card.answered({ cancelled: true })
             readonly property var fields: card.params.fields || []
             // Per field: a choice's ticked options and its Other… text, or a text field's text.
             property var values: fields.map((field) => field.kind === "choice"
@@ -638,10 +681,18 @@ Rectangle {
                     }
                 }
             }
+            // The footer, as the web's: the countdown, Hide, how many more wait, then Skip and Submit.
             RowLayout {
+                parent: footerBar
+                width: footerBar.width
                 spacing: 8
-                CardButton { text: "Submit"; variant: "primary"; enabled: !card.busy && form.ready; onClicked: card.answered(form.answer()) }
-                CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
+                Label {
+                    visible: card.secondsLeft >= 0
+                    text: Asks.clock(Math.max(0, card.secondsLeft))
+                    color: card.secondsLeft <= 30 ? Theme.warn : Theme.t3
+                    font.pixelSize: Theme.px(12)
+                    font.family: Theme.mono
+                }
                 CardButton {
                     text: "Hide"
                     variant: "ghost"
@@ -649,6 +700,22 @@ Rectangle {
                     ToolTip.visible: hovered
                     ToolTip.text: "Hide until you are ready to answer  Alt+H"
                 }
+                Label {
+                    visible: card.waiting > 0
+                    text: card.waiting === 1 ? "1 more is waiting." : card.waiting + " more are waiting."
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(12)
+                }
+                Item { Layout.fillWidth: true }
+                CardButton {
+                    text: "Skip"
+                    variant: "ghost"
+                    enabled: !card.busy
+                    onClicked: card.answered({ cancelled: true })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Leave the questions unanswered  Esc"
+                }
+                CardButton { text: "Submit"; variant: "primary"; enabled: !card.busy && form.ready; onClicked: card.answered(form.answer()) }
             }
 
             // Text and lists.
@@ -772,6 +839,7 @@ Rectangle {
                         multi: field.multi
                         on: value.other !== undefined
                         label: "Other…"
+                        description: "Type your own answer"
                         onPicked: form.set(index, on ? { checked: value.checked, other: undefined }
                                                      : { checked: field.multi ? value.checked : [], other: "" })
                     }
