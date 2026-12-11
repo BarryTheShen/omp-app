@@ -7,6 +7,10 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 - tapOn: "Chats"
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
     visible: "(?s)Answer 100\\..*"

@@ -15,6 +15,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Fix the build, .*"
     direction: DOWN
+    centerElement: true
 - tapOn: "Fix the build, .*"
 - scrollUntilVisible:
     element: "Why does the build fail?"

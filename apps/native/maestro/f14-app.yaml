@@ -38,7 +38,10 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Save Bark"
     direction: DOWN
-- tapOn: "Device key (in the Bark app)"
+# The label and its field both read "Device key (in the Bark app)": the field is the second.
+- tapOn:
+    text: "Device key (in the Bark app)"
+    index: 1
 - inputText: "AbCdEfGh12"
 - tapOn: "Save Bark"
 - extendedWaitUntil:

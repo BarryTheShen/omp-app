@@ -23,6 +23,10 @@ onFlowComplete:
     visible: "Start a new chat"
     timeout: 10000
 - takeScreenshot: rotate-drawer
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Long chat, .*"
 - assertVisible:
     id: "message-box"

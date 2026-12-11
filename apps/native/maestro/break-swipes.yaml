@@ -13,6 +13,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Fix the build, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Fix the build, .*"
 - swipe:
     start: 2%, 50%
@@ -21,6 +25,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Long chat, .*"
 - swipe:
     start: 2%, 50%
@@ -29,6 +37,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Plan the trip, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Plan the trip, .*"
 - swipe:
     start: 2%, 50%
@@ -37,6 +49,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Fix the build, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Fix the build, .*"
 - swipe:
     start: 2%, 50%
@@ -45,6 +61,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Long chat, .*"
 - swipe:
     start: 2%, 50%
@@ -53,6 +73,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Plan the trip, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Plan the trip, .*"
 - swipe:
     start: 2%, 50%
@@ -61,6 +85,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Fix the build, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Fix the build, .*"
 - swipe:
     start: 2%, 50%
@@ -69,6 +97,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
     visible: "(?s)Answer 100\\..*"
