@@ -357,7 +357,8 @@ ColumnLayout {
             Accessible.name: "Language"
             textRole: "label"
             model: [{ value: "auto", label: "Any language" }, { value: "zh-en", label: "Chinese and English (mixed)" }, { value: "zh", label: "Chinese" }, { value: "en", label: "English" }]
-            currentIndex: Math.max(0, ["auto", "zh-en", "zh", "en"].indexOf(voice.settings.language))
+            // Before the settings are read the pickers show their first choice (they were a TypeError on null).
+            currentIndex: voice.settings === null ? 0 : Math.max(0, ["auto", "zh-en", "zh", "en"].indexOf(voice.settings.language))
             onActivated: (index) => voice.save({ language: ["auto", "zh-en", "zh", "en"][index] })
         }
     }
@@ -410,7 +411,7 @@ ColumnLayout {
             Accessible.name: "Keep recordings for"
             textRole: "label"
             model: [{ value: "7", label: "7 days" }, { value: "14", label: "14 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]
-            currentIndex: Math.max(0, ["7", "14", "30", "90"].indexOf(String(voice.settings.keepDays)))
+            currentIndex: voice.settings === null ? 1 : Math.max(0, ["7", "14", "30", "90"].indexOf(String(voice.settings.keepDays)))
             onActivated: (index) => voice.save({ keepDays: Number(["7", "14", "30", "90"][index]) })
         }
     }

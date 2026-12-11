@@ -117,6 +117,7 @@ fn main() {
         QmlFile::from("qml/palette.mjs"),
         QmlFile::from("qml/zoom.mjs"),
         QmlFile::from("qml/settings.mjs"),
+        QmlFile::from("qml/appsections.mjs"),
         QmlFile::from("qml/mcp.mjs"),
         QmlFile::from("qml/hub.mjs"),
         QmlFile::from("qml/search.mjs"),

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "settings.mjs" as S
+import "appsections.mjs" as AppSections
 
 // Settings (Ctrl+,), as the web app's sheet (`apps/ui/src/settings/SettingsPage.tsx`): omp's settings by its tabs, each
 // with how many this scope's file changes, the tab's lead and its sections; a search over every tab; and the scope,
@@ -36,12 +37,32 @@ Popup {
     readonly property string shownKeys: shownDefs.map((def) => def.key).join(",")
     readonly property string needle: query.trim().toLowerCase()
 
+    // An App section a search result opened (`appsections.mjs`, the web's list): the App page's line that holds it.
+    readonly property var sectionLine: ({
+        "version": "appVersion", "setup": "setup", "look": "look", "group-tools": "look", "themes": "look",
+        "workspaces": "workspaces", "voice": "voice", "notifications": "notifications", "server": "server",
+        "omp": "omp", "search": "meaning", "devices": "devices", "sharing": "sharing", "debug-log": "debugLog",
+        "keys": "keys"
+    })
+    property string goTo: ""
+    function openSection(id) {
+        goTo = sectionLine[id] || ""
+        tabId = "app"
+        search.text = ""
+    }
+
     function layout() {
         if (listed === null) { lines = []; return }
         const out = []
         if (needle !== "") {
             const found = shownDefs.filter((def) => S.matches(def, needle))
-            if (found.length === 0) out.push({ kind: "note", text: "No settings match “" + needle + "”." })
+            // The App page's own sections first, each opening the page there (the web's search results).
+            const sections = AppSections.appSectionsMatching(needle, false).filter((section) => sectionLine[section.id] !== undefined)
+            if (found.length === 0 && sections.length === 0) out.push({ kind: "note", text: "No settings match “" + needle + "”." })
+            if (sections.length > 0) {
+                out.push({ kind: "found", text: "App" })
+                for (const section of sections) out.push({ kind: "appLink", id: section.id, text: section.title })
+            }
             for (const tab of listed.tabs) {
                 const rows = found.filter((def) => def.tab === tab.id)
                 if (rows.length === 0) continue
@@ -69,6 +90,12 @@ Popup {
         }
         lines = out
         page.positionViewAtBeginning()
+        // Kept until the App page itself is laid out: the search clears first, then the page comes.
+        if (goTo !== "" && needle === "" && tabId === "app") {
+            const at = out.findIndex((each) => each.kind === goTo)
+            goTo = ""
+            if (at >= 0) Qt.callLater(() => page.positionViewAtIndex(at, ListView.Beginning))
+        }
     }
     function write(key, value) {
         said = ({})
@@ -333,6 +360,7 @@ Popup {
                             width: page.width - 40
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
+                                           : modelData.kind === "appLink" ? appLinkLine
                                            : modelData.kind === "signIn" ? signInLine
                                            : modelData.kind === "secrets" ? secretsLine
                                            : modelData.kind === "mcp" ? mcpLine
@@ -564,6 +592,26 @@ Popup {
                                     font.pixelSize: Theme.small
                                     font.weight: Font.Medium
                                     Accessible.role: Accessible.Heading
+                                }
+                            }
+                            // A section of the App page the search found: opens the page there.
+                            Component {
+                                id: appLinkLine
+                                ItemDelegate {
+                                    id: appLink
+                                    implicitHeight: 44
+                                    Accessible.name: line.modelData.text + ": open"
+                                    onClicked: sheet.openSection(line.modelData.id)
+                                    background: Rectangle {
+                                        color: appLink.hovered ? Theme.l1 : "transparent"
+                                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.l1 }
+                                    }
+                                    contentItem: RowLayout {
+                                        spacing: 8
+                                        Label { Layout.fillWidth: true; text: line.modelData.text; color: Theme.t1; font.pixelSize: Theme.body }
+                                        Label { text: "Open"; color: Theme.t3; font.pixelSize: Theme.small }
+                                        Icon { shape: "chevron-right"; size: 14; color: Theme.t3 }
+                                    }
                                 }
                             }
                             Component {
