@@ -27,10 +27,10 @@ appId: app.ompapp.native
     visible: "Briefing"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "Native check.*"
+    visible: "Phone made thread.*"
     timeout: 20000
 - takeScreenshot: f13-workbench
-- tapOn: "Native check.*"
+- tapOn: "Phone made thread.*"
 - extendedWaitUntil:
     visible: "Open its chat"
     timeout: 20000

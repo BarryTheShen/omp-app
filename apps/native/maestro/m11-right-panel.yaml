@@ -17,7 +17,7 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "hello"
 - swipe:
-    start: "85%,45%"
+    start: "95%,45%"
     end: "15%,45%"
     duration: 300
 - extendedWaitUntil:

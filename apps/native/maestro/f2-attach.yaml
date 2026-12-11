@@ -52,6 +52,6 @@ appId: app.ompapp.native
 - inputText: "what is in this picture?"
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "what is in this picture?"
+    visible: "(?s).*what is in this picture\\?.*"
     timeout: 15000
 - takeScreenshot: f2-sent

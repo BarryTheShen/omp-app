@@ -22,7 +22,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Send"
     timeout: 90000
-- tapOn: "Details"
+- tapOn: "Details.*"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Native check.*"

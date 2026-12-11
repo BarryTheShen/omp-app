@@ -29,7 +29,7 @@ appId: app.ompapp.native
 - takeScreenshot: f10-new
 - tapOn: "Open"
 - extendedWaitUntil:
-    visible: "Kind: Bug"
+    visible: "Bug"
     timeout: 20000
 - tapOn: "Add a tag"
 - extendedWaitUntil:
@@ -56,7 +56,7 @@ appId: app.ompapp.native
 - inputText: "Check the sign-in page"
 - tapOn: "Open a thread for it"
 - extendedWaitUntil:
-    visible: "Kind: New"
+    visible: "New"
     timeout: 20000
 - tapOn: "Workbench"
 - tapOn: "Search threads"

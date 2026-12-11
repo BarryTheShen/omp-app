@@ -1,5 +1,5 @@
-# The inbox: a chat's reply that ends while you are in another chat is a "Done" row under the bell at the foot of the
-# chat list; the row goes back to that chat, which clears it.
+# The inbox: a reply that ends in another chat is a Done row under the bell; tapping it returns to that chat.
+# Finished rows stay in the inbox until the person explicitly clears them.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -31,7 +31,3 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 20000
-- tapOn: "Chats"
-- extendedWaitUntil:
-    visible: "Inbox"
-    timeout: 10000

@@ -16,6 +16,10 @@ appId: app.ompapp.native
     element: "Fix the build, .*"
     direction: DOWN
 - tapOn: "Fix the build, .*"
+- scrollUntilVisible:
+    element: "Why does the build fail?"
+    direction: UP
+    timeout: 30000
 - extendedWaitUntil:
     visible: "Why does the build fail?"
     timeout: 20000
