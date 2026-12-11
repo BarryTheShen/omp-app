@@ -5,6 +5,7 @@
  */
 import {
   argsDigest,
+  formOutline,
   normalizeWs,
   shortenPath,
   truncate,
@@ -29,6 +30,13 @@ const LEADS: Readonly<Record<string, readonly string[]>> = {
 export function callSummary(name: string, args: unknown): string {
   const record =
     args !== null && typeof args === "object" ? (args as Record<string, unknown>) : null;
+  // omp's `ask` sends an HTML form: its first question and how many fields, as the web's ask card heads it.
+  if (name === "ask" && typeof record?.html === "string") {
+    const { headings, fields } = formOutline(record.html);
+    const first = headings[0];
+    if (first !== undefined)
+      return truncate(normalizeWs(first), 70) + (fields > 1 ? ` · ${fields} fields` : "");
+  }
   for (const key of LEADS[name] ?? []) {
     const value = record?.[key];
     if (typeof value === "string" && value.trim() !== "") {

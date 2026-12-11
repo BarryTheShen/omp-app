@@ -187,6 +187,8 @@ function FormCard({
     (form.cards ?? []).map(() => null),
   );
   const cards = form.cards ?? [];
+  // Hide folds the form to one line until you are ready to answer, as the web's form card does (`FormDialog`).
+  const [hidden, setHidden] = useState(false);
   const setText = (index: number, value: string) =>
     setTexts((current) => current.map((each, at) => (at === index ? value : each)));
 
@@ -318,6 +320,21 @@ function FormCard({
     }
   };
 
+  if (hidden)
+    return (
+      <View style={styles.hiddenRow}>
+        <Text style={styles.hiddenText} numberOfLines={1}>
+          <Text style={styles.muted}>Question </Text>
+          {form.fields[0]?.question ?? cards[0]?.question}
+          {form.fields.length > 1 ? (
+            <Text style={styles.muted}> +{form.fields.length - 1} more</Text>
+          ) : null}
+        </Text>
+        <SmallButton label="Skip" disabled={sending} onPress={onSkip} />
+        <SmallButton label="Show" primary onPress={() => setHidden(false)} />
+      </View>
+    );
+
   return (
     <>
       {form.sections.map((section, sectionIndex) => (
@@ -356,7 +373,7 @@ function FormCard({
           ))}
         </View>
       ))}
-      <Buttons sending={sending} onSubmit={submit} onSkip={onSkip} />
+      <Buttons sending={sending} onSubmit={submit} onSkip={onSkip} onHide={() => setHidden(true)} />
     </>
   );
 }
@@ -852,17 +869,34 @@ function Buttons({
   sending,
   onSubmit,
   onSkip,
+  onHide,
   submitLabel = "Submit",
   skipLabel = "Skip",
 }: {
   sending: boolean;
   onSubmit?: () => void;
   onSkip: () => void;
+  /** Hide, at the left as the web's footer has it (omp's form). */
+  onHide?: () => void;
   submitLabel?: string;
   skipLabel?: string;
 }) {
   return (
     <View style={styles.buttons}>
+      {onHide === undefined ? null : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide"
+            accessibilityHint="Folds the questions to one line until you are ready to answer"
+            onPress={onHide}
+            style={({ pressed }) => [styles.button, styles.quiet, pressed && styles.dim]}
+          >
+            <Text style={styles.quietLabel}>Hide</Text>
+          </Pressable>
+          <View style={styles.spacer} />
+        </>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={skipLabel}
