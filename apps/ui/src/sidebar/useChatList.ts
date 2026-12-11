@@ -6,6 +6,7 @@ import {
   type RunningSession,
   SessionFile,
   SessionFileStore,
+  type SessionListResult,
   SessionPinStore,
   type ThreadId,
 } from "@omp-app/contracts";
@@ -20,6 +21,8 @@ import { titleOf } from "./title";
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;
 const LIMIT = 50;
+/** The pages a search reads the older chats in: the most the server gives at once. */
+const OLDER_PAGE = 100;
 
 /**
  * A folder's chats as the list showed them last, also after a reload, so the list is there at once while it is read
@@ -59,6 +62,21 @@ export interface ChatList {
    * sentence; this tab's own panes do not count, so a chat may be deleted while one of them shows it.
    */
   readonly remove: (session: SessionFile) => Promise<void>;
+  /**
+   * The chats older than the list's first page, read by `readOlder` for a search: the list shows the newest 50, and a
+   * search for an older chat's title found nothing (live test, round 6). Read page by page; `readingOlder` while it is.
+   */
+  readonly older: readonly SessionFile[];
+  readonly readingOlder: boolean;
+  /** Reads the chats past the first page again, from where it ended; a read under way gives way to it. */
+  readonly readOlder: () => void;
+}
+
+/** What a title search looks through: the list's chats, then the older ones a search read. */
+export function searchableChats(list: ChatList): readonly SessionFile[] {
+  if (list.older.length === 0) return list.sessions;
+  const shown = new Set(list.sessions.map((session) => session.id));
+  return [...list.sessions, ...list.older.filter((session) => !shown.has(session.id))];
 }
 
 export function useChatList(client: AppClient, folder: FolderPath): ChatList {
@@ -81,6 +99,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const namesKnown = useRef(true);
   /** The chats the list read last has files for: a chat starting that is not among them has its row added at once. */
   const listedIds = useRef<ReadonlySet<string>>(new Set());
+  /** Where the first page ended: the older chats are read from there. */
+  const firstCursor = useRef<SessionListResult["nextCursor"]>(null);
+  const [older, setOlder] = useState<readonly SessionFile[]>([]);
+  const [readingOlder, setReadingOlder] = useState(false);
+  /** The read of the older chats under way: a newer one, or another folder, makes it stop. */
+  const olderRead = useRef(0);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +112,10 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     const kept = keptChats(folder).get() ?? [];
     setSessions(kept);
     listedIds.current = new Set(kept.map((session) => session.id));
+    firstCursor.current = null;
+    olderRead.current += 1;
+    setOlder([]);
+    setReadingOlder(false);
     // The paused chats; a server older than the pause list has none to give, and the list reads on without them.
     const readPaused = async (): Promise<void> => {
       const listed = await client.port(SessionFileStore).listPaused({ folder });
@@ -120,6 +148,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       if (!active) return;
       keptChats(folder).set(listed.sessions.map((session) => ({ ...session, subagents: [] })));
       setSessions(listed.sessions);
+      firstCursor.current = listed.nextCursor;
       listedIds.current = new Set(listed.sessions.map((session) => session.id));
       // A window and its workspace show the name the list shows (#2829).
       noteSavedTitles(listed.sessions.map((session) => [session.id, titleOf(session)] as const));
@@ -264,6 +293,36 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [client],
   );
 
+  const readOlder = useCallback((): void => {
+    const read = ++olderRead.current;
+    const first = firstCursor.current;
+    if (first === null) {
+      setOlder([]);
+      return;
+    }
+    setReadingOlder(true);
+    void (async () => {
+      const found: SessionFile[] = [];
+      let cursor: SessionListResult["nextCursor"] = first;
+      try {
+        while (cursor !== null) {
+          const page = await client
+            .port(SessionFileStore)
+            .listSessions({ folder, cursor, limit: OLDER_PAGE });
+          if (read !== olderRead.current) return;
+          found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
+          // Each page as it comes: the first older matches show while the rest are read.
+          setOlder([...found]);
+          cursor = page.nextCursor;
+        }
+      } catch {
+        // A page that failed ends the read: the chats found so far stay searchable.
+      } finally {
+        if (read === olderRead.current) setReadingOlder(false);
+      }
+    })();
+  }, [client, folder]);
+
   return {
     sessions,
     starting,
@@ -274,5 +333,8 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setPinned,
     rename,
     remove,
+    older,
+    readingOlder,
+    readOlder,
   };
 }
