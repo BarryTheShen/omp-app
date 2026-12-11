@@ -88,6 +88,14 @@ const FOLLOW_AT_LEAST = 120;
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
+/**
+ * Each chat's reading place while the reader left it away from its end, as the web keeps it: the first row on screen
+ * (its key) and how far down into it the screen's top was. Kept while the app runs; a chat left at its end has none.
+ * A chat opens with only its newest window, so a place further up is reached by reading older windows, at most this
+ * many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after reading turn 20).
+ */
+const places = new Map<string, { readonly key: string; readonly into: number }>();
+const PLACE_WINDOWS = 10;
 
 /** The day a chat began, as the web's transcript says it above its first entry. */
 const START_DATE = new Intl.DateTimeFormat("en", {
@@ -244,6 +252,9 @@ export function ChatScreen({
     const plain = buildRows(snapshot);
     return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
   }, [snapshot, groupKeys, groupTools]);
+  /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
   const results = useMemo(
     () => toolResults(snapshot.entries, snapshot.jobs),
     [snapshot.entries, snapshot.jobs],
@@ -270,6 +281,12 @@ export function ChatScreen({
    * own scrolling and "jump to latest" change it: never the content growing, nor a scroll the app made itself.
    */
   const following = useRef(true);
+  /** The place this chat was left at (`places`), until it is put back or found out of reach. */
+  const placeId = target.kind === "existing" ? target.threadId : null;
+  const wantedPlace = useRef(placeId === null ? null : (places.get(placeId) ?? null));
+  const placeWindows = useRef(0);
+  /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
+  const [laidOut, setLaidOut] = useState(false);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
@@ -432,7 +449,66 @@ export function ChatScreen({
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+    keepPlace(contentOffset.y);
   };
+  /** Where the reader rests, for coming back (`places`): the first row on screen and how far into it the top is. */
+  const keepPlace = (offset: number) => {
+    if (placeId === null) return;
+    const shown = list.current;
+    if (following.current) {
+      places.delete(placeId);
+      return;
+    }
+    if (shown === null) return;
+    const start = shown.computeVisibleIndices().startIndex;
+    const row = rows[start];
+    const layout = shown.getLayout(start);
+    if (row === undefined || layout === undefined) return;
+    places.set(placeId, { key: row.key, into: offset - (shown.getFirstItemOffset() + layout.y) });
+  };
+  // Left at the end: no place to come back to.
+  useEffect(
+    () => () => {
+      if (placeId !== null && following.current) places.delete(placeId);
+    },
+    [placeId],
+  );
+  /**
+   * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
+   * goes to it (FlashList's estimate first, then the row's laid-out place) and stays there without following.
+   */
+  useEffect(() => {
+    const wanted = wantedPlace.current;
+    if (wanted === null || !laidOut || rows.length === 0) return;
+    const index = rows.findIndex((row) => row.key === wanted.key);
+    if (index < 0) {
+      if (snapshot.olderLoad === "loading") return;
+      if (snapshot.hasOlder && snapshot.olderLoad === "idle" && placeWindows.current < PLACE_WINDOWS) {
+        placeWindows.current++;
+        void chat.loadOlder();
+        return;
+      }
+      wantedPlace.current = null;
+      return;
+    }
+    wantedPlace.current = null;
+    following.current = false;
+    // By key each time: a window read in above meanwhile (the list nears older rows) moves the row's index.
+    const put = () => {
+      const shown = list.current;
+      const at = rowsNow.current.findIndex((row) => row.key === wanted.key);
+      const layout = at < 0 ? undefined : shown?.getLayout(at);
+      if (shown === null || shown === undefined || layout === undefined) return;
+      (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+        y: shown.getFirstItemOffset() + layout.y + wanted.into,
+        animated: false,
+      });
+    };
+    // Not cleared when the rows change (a streaming chat changes them within these): the list is put there regardless.
+    list.current?.scrollToIndex({ index, animated: false });
+    setTimeout(put, 60);
+    setTimeout(put, 320);
+  }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat]);
   // A message of the reader's own (the newest one changed): back to following the end.
   const newestOwn = useMemo(() => {
     for (let at = snapshot.entries.length - 1; at >= 0; at--) {
@@ -803,6 +879,7 @@ export function ChatScreen({
                                         onLoad={() => {
                                           stepDone("rows");
                                           pinEnd();
+                                          setLaidOut(true);
                                         }}
                                         ListHeaderComponent={
                                           // While older messages are left, a screen of room above the first one read: a
