@@ -11,6 +11,8 @@ Popup {
     property string title: ""
     property string words: ""
     property string action: "OK"
+    /** The words of the button that goes back (the web's "Keep editing" where it is not a plain Cancel). */
+    property string cancel: "Cancel"
     property bool danger: false
     signal accepted()
     modal: true
@@ -59,7 +61,7 @@ Popup {
                 spacing: 8
                 AppButton {
                     variant: "outline"
-                    text: "Cancel"
+                    text: alert.cancel
                     onClicked: alert.close()
                 }
                 AppButton {

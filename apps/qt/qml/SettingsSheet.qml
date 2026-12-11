@@ -181,6 +181,12 @@ Popup {
                     placeholderText: "Search"
                     Accessible.name: "Search settings"
                     onTextChanged: sheet.query = text
+                    // Enter opens the first App section the search found, as the web's field does: from the field a
+                    // keyboard reached a result only after tabbing through every section (live test, round 13).
+                    onAccepted: {
+                        const first = sheet.lines.find((line) => line.kind === "appLink")
+                        if (first !== undefined) sheet.openSection(first.id)
+                    }
                     Keys.onEscapePressed: (event) => {
                         if (text === "") { event.accepted = false; return }
                         text = ""

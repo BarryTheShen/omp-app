@@ -234,6 +234,12 @@ Rectangle {
         onTriggered: viewer.keepNow()
     }
 
+    /** Closes the file (its tab, or the panel's viewer), keeping unsaved edits first: the 2-second keep may not have run. */
+    function closeNow() {
+        keepNow()
+        if (tabbed) closeTab()
+        else session.closeFile()
+    }
     function save(recreate) {
         if (busy || !ready) return
         if (banner === "deleted" && !recreate) {
@@ -473,7 +479,18 @@ Rectangle {
                     size: 16
                     color: closeButton.hovered ? Theme.t1 : Theme.t2
                 }
-                onClicked: viewer.tabbed ? viewer.closeTab() : viewer.session.closeFile()
+                // With unsaved edits it asks first, as the web's viewer does; the edits stay kept here either way and
+                // come back when the file opens again (round 13: Qt closed without a word).
+                onClicked: viewer.dirty ? closeAsk.open() : viewer.closeNow()
+            }
+            AppAlert {
+                id: closeAsk
+                title: "Close without saving?"
+                words: "Your edits to " + (viewer.file === null ? "this file" : viewer.file.name) + " are not saved."
+                cancel: "Keep editing"
+                action: "Close it"
+                danger: true
+                onAccepted: viewer.closeNow()
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
