@@ -770,6 +770,14 @@ ApplicationWindow {
     property string panel: ""
     // The panel a file's viewer took the place of (`session.viewedFile`).
     property string panelBeforeFile: ""
+    // The open file's name, for the panel's header (`session.viewedFile` is JSON: its last "/" fell inside the text).
+    readonly property string viewedName: {
+        try {
+            return session.viewedFile === "" ? "" : (JSON.parse(session.viewedFile).name ?? "")
+        } catch (error) {
+            return ""
+        }
+    }
     // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown); a file's viewer is not one.
     property string panelLast: "workbench"
     onPanelChanged: {
@@ -1924,7 +1932,7 @@ Rectangle {
                         z: 5
                         visible: paneFrame.headed
                         width: parent.width
-                        title: root.panel === "file" ? session.viewedFile.split("/").pop() : (root.panelTitles[root.panel] || "")
+                        title: root.panel === "file" ? root.viewedName : (root.panelTitles[root.panel] || "")
                         active: root.panelFocus
                         onPressed: root.panelFocus = true
                         onCloseWanted: root.panel = ""

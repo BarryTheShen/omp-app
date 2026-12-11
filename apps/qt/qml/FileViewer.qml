@@ -581,19 +581,24 @@ Rectangle {
             wrapMode: Text.Wrap
         }
 
-        // What the file is: reading, failed, shown in its viewer.
+        // What the file is: reading, failed, shown in its viewer. It takes the rest of the pane, its words at the top:
+        // with nothing else filling the column, the layout spread the toolbar and these words over the pane (round 26).
         Label {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            verticalAlignment: Text.AlignTop
             visible: viewer.file !== null && viewer.file.state !== "shown"
             text: viewer.file === null ? ""
                 : viewer.file.state === "reading" ? "Reading…"
-                : "Could not open " + viewer.file.path + ": " + viewer.file.error + "."
+                : "Could not open it: " + viewer.file.error + (/[.!?]$/.test(viewer.file.error) ? "" : ".")
             color: viewer.file !== null && viewer.file.state === "failed" ? Theme.bad : Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
         }
         Label {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            verticalAlignment: Text.AlignTop
             visible: viewer.kind === "other"
             text: viewer.file ? "This file (" + Attach.sizeText(viewer.file.size) + ") can't be shown here: open it with the system's app." : ""
             color: Theme.t2

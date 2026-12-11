@@ -3723,9 +3723,18 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let cache = files::cache_dir();
+            // A link to a file that is not there (a path from the wrong folder) names both, as the web's viewer does,
+            // not the server's "reports is not there." for the first folder missing on the way.
+            let missing = format!("{path} is not in {folder}.");
             let read = files::view(&folder, &path, cache.as_deref(), all, |method, args| {
                 let connection = Arc::clone(&connection);
-                async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
+                let missing = missing.clone();
+                async move {
+                    connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|error| match error {
+                        CallError::App(error) if error.code == "not_found" => missing,
+                        error => error.to_string(),
+                    })
+                }
             })
             .await;
             let fields = match read {
