@@ -188,4 +188,20 @@ describe("this device's copy of a draft", () => {
     copy.offline(false);
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("fresh words");
   });
+
+  test("a new chat that has sent leaves its pane's key: the next new chat under that key starts empty", async () => {
+    const copy = appCopy("");
+    const first = ChatDraft.forNewChat(copy.client, "phone");
+    await first.load();
+    first.change("hello");
+    first.keepFor(threadId);
+    // Before the send, a relaunch finds the text under the pane's key.
+    expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("hello");
+    first.leaveNewChatKey();
+    first.change("left in this chat's box");
+    await vi.runAllTimersAsync();
+    expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
+    // The chat keeps it under its id.
+    expect(kept.get(threadId)).toContain("left in this chat's box");
+  });
 });

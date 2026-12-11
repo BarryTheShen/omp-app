@@ -311,6 +311,8 @@ export class NativeChat {
       if (early) this.store.takeBackSent();
       throw failure;
     }
+    // Sent: the chat is its own now, and the next new chat starts with an empty box.
+    if (this.target.kind === "new") this.draft.leaveNewChatKey();
   }
 
   async #sendOpen(
