@@ -115,7 +115,7 @@ ColumnLayout {
         text: serverMenu.problem
         color: Theme.bad
         font.pixelSize: Theme.small
-        wrapMode: Text.WrapAnywhere
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
     }
 
     // The menu (`min-w-64 max-w-96`): Server, this computer and each paired server (the one shown checked), then Add a
@@ -229,20 +229,30 @@ ColumnLayout {
     AppDialog {
         id: addServer
         property string problem: ""
+        /** The code is with the server: the window stays on its server until it is taken or refused. */
+        property bool adding: false
         title: "Add a server"
         description: "The server's address, and a one-time code from it if this app has not paired with it. On that server, the code is in Settings → App → Devices → Pair a new device."
         wide: 448
         footerGap: 12
-        onOpened: { problem = ""; addressField.clear(); codeField.clear(); addressField.forceActiveFocus() }
+        onOpened: { problem = ""; adding = false; addressField.clear(); codeField.clear(); addressField.forceActiveFocus() }
         function submit() {
+            if (adding) return
             const typed = addressField.text.trim()
             if (typed === "") { problem = "Type the server's address, for example omp.example.com."; return }
             const origin = (typed.indexOf("://") === -1 ? "https://" + typed : typed).replace(/\/+$/, "")
             const known = serverMenu.servers === null ? undefined : serverMenu.servers.servers.find((each) => each.origin === origin)
-            if (codeField.text.trim() === "" && known !== undefined) session.switchServer(known.origin)
-            else if (codeField.text.trim() === "") { problem = "This app has not paired with that server: type a one-time code from it."; return }
-            else session.pairWithCode(typed, codeField.text.trim())
-            close()
+            if (codeField.text.trim() === "" && known !== undefined) { session.switchServer(known.origin); close(); return }
+            if (codeField.text.trim() === "") { problem = "This app has not paired with that server: type a one-time code from it."; return }
+            // A wrong code or an address that answers nothing is said here, and the window keeps its server (round 15).
+            problem = ""
+            adding = true
+            session.addServer(typed, codeField.text.trim())
+        }
+        Connections {
+            target: session
+            function onServerAddFailed(words) { addServer.adding = false; addServer.problem = words }
+            function onServerAdded() { addServer.adding = false; addServer.close() }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -262,12 +272,12 @@ ColumnLayout {
             text: addServer.problem
             color: Theme.bad
             font.pixelSize: Theme.small
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            AppButton { size: "sm"; text: "Add and open"; enabled: addressField.text.trim() !== ""; onClicked: addServer.submit() }
+            AppButton { size: "sm"; text: addServer.adding ? "Adding…" : "Add and open"; enabled: addressField.text.trim() !== "" && !addServer.adding; onClicked: addServer.submit() }
         }
     }
 

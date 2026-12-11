@@ -223,6 +223,12 @@ pub mod qobject {
         #[cxx_name = "pairWithCode"]
         fn pair_with_code(self: Pin<&mut Session>, address: &QString, code: &QString);
 
+        /// Adds the server at `address` with a one-time `code` from it, while this window stays on its server until the
+        /// code is taken (`serverAdded`) or refused (`serverAddFailed`).
+        #[qinvokable]
+        #[cxx_name = "addServer"]
+        fn add_server(self: Pin<&mut Session>, address: &QString, code: &QString);
+
         /// Forgets the server and its key, and shows pairing.
         #[qinvokable]
         fn forget(self: Pin<&mut Session>);
@@ -323,6 +329,16 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "serversRead"]
         fn servers_read(self: Pin<&mut Session>, servers: QString);
+
+        /// Add a server's code was refused, or its server could not be reached: what to tell the person.
+        #[qsignal]
+        #[cxx_name = "serverAddFailed"]
+        fn server_add_failed(self: Pin<&mut Session>, words: QString);
+
+        /// Add a server's code was taken: the window opens that server now.
+        #[qsignal]
+        #[cxx_name = "serverAdded"]
+        fn server_added(self: Pin<&mut Session>);
 
         /// omp's questions or the to-do list changed (and once on each connection): what waits on the dashboard is read
         /// again (`A0.questions`, `A0.todos` changed).
@@ -2943,6 +2959,56 @@ impl qobject::Session {
         });
     }
 
+    /// Add a server: the code is entered while this window stays on the server it shows, so a wrong code, an expired one
+    /// or an address that answers nothing is said in the dialog (`serverAddFailed`) and nothing else changes; a right one
+    /// keeps the new server's key and opens it (`serverAdded`). Round 15: a wrong code dropped the window to the pairing
+    /// screen, off the server it had.
+    pub fn add_server(self: Pin<&mut Self>, address: &QString, code: &QString) {
+        let qt = self.qt_thread();
+        let Some(origin) = server_origin(&address.to_string()) else {
+            self.server_add_failed(QString::from("That is not a server address."));
+            return;
+        };
+        let code = code.to_string();
+        runtime().spawn(async move {
+            let _ = match key_for_code(&origin, &code).await {
+                Err(words) => qt.queue(move |session: Pin<&mut qobject::Session>| {
+                    session.server_add_failed(QString::from(words.as_str()))
+                }),
+                Ok(key) => qt.queue(move |session: Pin<&mut qobject::Session>| {
+                    session.open_added_server(SavedServer { origin, key })
+                }),
+            };
+        });
+    }
+
+    fn open_added_server(mut self: Pin<&mut Self>, saved: SavedServer) {
+        self.as_mut().leave_shown_chat();
+        let (shared, chats) = self.handles();
+        let (qt, generation, mine) = self.as_mut().take_over();
+        shared.folder.send_replace(String::new());
+        self.as_mut().server_added();
+        runtime().spawn(async move {
+            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(String::new())]);
+            keep_and_connect(qt, shared, chats, generation, mine, saved).await;
+        });
+    }
+
+    /// What the window showed of the server it leaves goes: the chat, its transcript, and the problem said.
+    fn leave_shown_chat(mut self: Pin<&mut Self>) {
+        let (shared, _) = self.handles();
+        if let Some(chat) = shared.chat.lock().unwrap().take() {
+            chat.task.abort();
+        }
+        self.as_mut().set_chat_id(QString::default());
+        self.as_mut().set_chat_folder(QString::default());
+        self.as_mut().set_transcript(QString::from("[]"));
+        self.as_mut().set_chat_state(QString::from("none"));
+        self.as_mut().clear_inchat();
+        self.as_mut().set_state(QString::from("starting"));
+        self.as_mut().set_problem(QString::default());
+    }
+
     pub fn pair_with_code(mut self: Pin<&mut Self>, address: &QString, code: &QString) {
         let Some(origin) = server_origin(&address.to_string()) else {
             self.as_mut().set_problem(QString::from("That is not a server address."));
@@ -2994,17 +3060,8 @@ impl qobject::Session {
         if origin == self.server().to_string() {
             return;
         }
+        self.as_mut().leave_shown_chat();
         let (shared, chats) = self.handles();
-        if let Some(chat) = shared.chat.lock().unwrap().take() {
-            chat.task.abort();
-        }
-        self.as_mut().set_chat_id(QString::default());
-        self.as_mut().set_chat_folder(QString::default());
-        self.as_mut().set_transcript(QString::from("[]"));
-        self.as_mut().set_chat_state(QString::from("none"));
-        self.as_mut().clear_inchat();
-        self.as_mut().set_state(QString::from("starting"));
-        self.as_mut().set_problem(QString::default());
         let (qt, generation, mine) = self.as_mut().take_over();
         shared.folder.send_replace(String::new());
         runtime().spawn(async move {
