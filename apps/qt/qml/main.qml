@@ -194,6 +194,11 @@ ApplicationWindow {
         if (root.chatSession === session && paneArea.firstPane !== null && paneArea.firstPane.dashboard) session.newWorkspace()
         else root.chatSession.newChat()
     }
+    /** A chat from the list, the palette or a search: the window that shows it comes to the front (one window shows
+     *  each chat, as the web's `openChat`); otherwise it opens in the window in use. It opened a second copy before. */
+    function openChat(id, file) {
+        if (!session.frontShownChat(id)) root.chatSession.openChat(id, file)
+    }
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
     // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
@@ -742,14 +747,14 @@ ApplicationWindow {
         for (const chat of root.chats.concat(older)) {
             const title = chat.title === "" ? "Untitled chat" : chat.title
             if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
-            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.chatSession.openChat(chat.id, chat.sessionFile || "") })
+            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.openChat(chat.id, chat.sessionFile || "") })
         }
         const meaning = parsed(session.meaning)
         if (meaning !== null && meaning.kind === "found" && meaning.query === query)
             for (const match of meaning.matches.filter((each) => !titled.has(each.threadId)))
                 rows.push({ key: "meaning:" + match.threadId, group: "Chats", label: match.title === "" ? "Untitled chat" : match.title,
                             detail: Meaning.snippet(match.passage, query).map((part) => part.text).join(""), found: true,
-                            run: () => root.chatSession.openChat(match.threadId, match.sessionFile) })
+                            run: () => root.openChat(match.threadId, match.sessionFile) })
         // The models of the chat's model menu, chosen for the chat.
         const listing = parsed(session.modelMenu)
         if (listing !== null)
@@ -1436,6 +1441,7 @@ ApplicationWindow {
                                 // The window's chat under the dashboard is not the one in use (it does not show).
                                 covered: root.chatSession === root.appSession && paneArea.firstPane !== null && paneArea.firstPane.dashboard
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
+                                onOpenWanted: (id, file) => root.openChat(id, file)
                                 onDragMoved: (scene) => root.chatDrop = root.chatDropAt(scene)
                                 onDragDropped: (scene) => {
                                     const drop = root.chatDropAt(scene)
@@ -1509,7 +1515,7 @@ ApplicationWindow {
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.title === "" ? "Untitled chat" : modelData.title
                                 HoverHandler { id: meaningHover }
-                                TapHandler { onTapped: root.chatSession.openChat(meaningRow.modelData.threadId, meaningRow.modelData.sessionFile) }
+                                TapHandler { onTapped: root.openChat(meaningRow.modelData.threadId, meaningRow.modelData.sessionFile) }
                                 ColumnLayout {
                                     id: meaningColumn
                                     x: 8

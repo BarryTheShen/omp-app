@@ -17,6 +17,8 @@ Rectangle {
     /** Delete and a running chat's Stop ask first: the window holds the dialogs. */
     signal askDelete(var item)
     signal askStop(var item)
+    /** Opening the chat: the window decides where (`openChat` in `main.qml`: the window showing it comes to the front). */
+    signal openWanted(string id, string sessionFile)
 
     /** The session's chat does not show (the dashboard is in its window's place): no row is the one in use. */
     property bool covered: false
@@ -36,7 +38,7 @@ Rectangle {
     activeFocusOnTab: !renaming
     border.width: activeFocus ? 2 : 0
     border.color: Theme.accent
-    function openIt() { if (!renaming) session.openChat(item.id, item.sessionFile || "") }
+    function openIt() { if (!renaming) row.openWanted(item.id, item.sessionFile || "") }
     function showMenu() { if (entries.length > 0) menu.popup(row, 8, row.height) }
     Keys.onReturnPressed: openIt()
     Keys.onEnterPressed: openIt()

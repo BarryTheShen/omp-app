@@ -281,6 +281,12 @@ pub mod qobject {
         #[cxx_name = "openChat"]
         fn open_chat(self: Pin<&mut Session>, id: &QString, session_file: &QString);
 
+        /// Brings the window that shows a chat to the front with its workspace (one window shows each chat, as the
+        /// web's); false when no window shows it.
+        #[qinvokable]
+        #[cxx_name = "frontShownChat"]
+        fn front_shown_chat(self: Pin<&mut Session>, id: &QString) -> bool;
+
         /// Shows an empty chat: the next message starts a new one in the chosen folder.
         #[qinvokable]
         #[cxx_name = "newChat"]
@@ -3308,6 +3314,15 @@ impl qobject::Session {
         self.as_mut().chat_switched();
         self.as_mut().switch_draft(Some(&id));
         self.as_mut().inbox_seen();
+    }
+
+    pub fn front_shown_chat(self: Pin<&mut Self>, id: &QString) -> bool {
+        let id = id.to_string();
+        if self.rust().shared.tabs.lock().unwrap().shown_at(&id).is_none() {
+            return false;
+        }
+        self.change_workspaces(|tabs| tabs.show_chat(omp_core::panes::PaneChat { thread_id: id, session_file: None }));
+        true
     }
 
     /// Try again: the saved chat opens again; a new chat whose omp could not start (it has no id yet) starts again. It

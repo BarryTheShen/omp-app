@@ -351,18 +351,26 @@ impl WorkspaceTabs {
             .and_then(|tab| tab.layout.as_ref())
             .is_some_and(|layout| layout.dashboard.is_some() && layout.dashboard.as_ref() == layout.panes().first())
     }
-    /// A chat opened where the dashboard would hide it (the web's `openChat`): the window that shows it already comes to
-    /// the front with its workspace; otherwise it gets a workspace of its own, right after the active one.
-    pub fn show_chat(&self, chat: crate::panes::PaneChat) -> Self {
-        let shown = self.tabs.iter().find_map(|tab| {
+    /// The workspace and the window that show a chat: never the dashboard's pane nor a file's, whatever chat they were
+    /// left holding.
+    pub fn shown_at(&self, thread_id: &str) -> Option<(String, String)> {
+        self.tabs.iter().find_map(|tab| {
             let layout = tab.layout.as_ref()?;
-            // The dashboard's pane and a file's pane show no chat, whatever one they were left holding.
             let pane = layout.panes().into_iter().find(|pane| {
                 layout.dashboard.as_ref() != Some(pane)
                     && !layout.files.contains_key(pane)
-                    && layout.chat_of(pane).is_some_and(|each| each.thread_id == chat.thread_id)
+                    && layout.chat_of(pane).is_some_and(|each| each.thread_id == thread_id)
             })?;
-            Some((tab.id.clone(), layout.focus(&pane)))
+            Some((tab.id.clone(), pane))
+        })
+    }
+    /// A chat opened where the dashboard would hide it, or one a window shows already (the web's `openChat`): the
+    /// window that shows it comes to the front with its workspace; otherwise it gets a workspace of its own, right
+    /// after the active one.
+    pub fn show_chat(&self, chat: crate::panes::PaneChat) -> Self {
+        let shown = self.shown_at(&chat.thread_id).and_then(|(id, pane)| {
+            let layout = self.tabs.iter().find(|tab| tab.id == id)?.layout.as_ref()?.focus(&pane);
+            Some((id, layout))
         });
         if let Some((id, layout)) = shown {
             return self.activate(&id).save_layout(&id, layout);
