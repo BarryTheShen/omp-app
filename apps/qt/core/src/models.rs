@@ -221,9 +221,12 @@ pub fn changes_model(payload: &Value) -> bool {
         && matches!(payload["event"]["type"].as_str(), Some("model_changed" | "thinking_level_changed"))
 }
 
-/// Whether an event turned plan mode on or off: then it is read again.
+/// Whether an event may have changed plan mode: then it is read again. Besides its own event, each settled turn, as
+/// the web does (`controller.ts`, `session_settled`): a read that failed while the chat's omp was starting left the
+/// mode unknown, and the palette without "Turn plan mode on" (live test, round 6).
 pub fn changes_plan(payload: &Value) -> bool {
-    payload["kind"] == "event" && payload["event"]["type"] == "plan_mode_changed"
+    payload["kind"] == "event"
+        && matches!(payload["event"]["type"].as_str(), Some("plan_mode_changed" | "session_settled"))
 }
 
 /// The roles omp switches between (`order`), each with its model and level (`roles`), and the live model's role
@@ -314,5 +317,12 @@ mod tests {
         assert!(changes_model(&json!({ "kind": "event", "event": { "type": "model_changed" } })));
         assert!(changes_model(&json!({ "kind": "event", "event": { "type": "thinking_level_changed" } })));
         assert!(!changes_model(&json!({ "kind": "event", "event": { "type": "agent_end" } })));
+    }
+
+    #[test]
+    fn plan_mode_is_read_again_on_its_change_and_each_settled_turn() {
+        assert!(changes_plan(&json!({ "kind": "event", "event": { "type": "plan_mode_changed" } })));
+        assert!(changes_plan(&json!({ "kind": "event", "event": { "type": "session_settled" } })));
+        assert!(!changes_plan(&json!({ "kind": "event", "event": { "type": "agent_end" } })));
     }
 }
