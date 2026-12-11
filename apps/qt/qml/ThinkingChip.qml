@@ -44,6 +44,8 @@ ToolButton {
         id: popup
         objectName: "thinking-menu"
         y: -height - 6
+        // Inside the window (see the model menu).
+        margins: 8
         width: 180
         padding: 6
         onOpened: chip.session.readThinkingLevels()

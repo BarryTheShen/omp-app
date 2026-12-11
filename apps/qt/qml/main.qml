@@ -795,14 +795,25 @@ ApplicationWindow {
      * the panel away; stepping aside never changes `listShown`.
      */
     readonly property bool crowded: panel !== "" && width < listWidth + railWidth + panelOwn + chatLeast
-    readonly property bool listVisible: listShown && !crowded
+    /**
+     * A window too narrow for the list and a readable chat (under 320 px of it, as at 480 px wide): the list steps
+     * aside by itself, as the web app folds its list under 640 px, until it is asked for (Show the chat list, Ctrl+B);
+     * a change of width forgets the ask (round 27: at 480 px the chat was a 200 px strip beside the list).
+     */
+    readonly property bool squeezed: width < listWidth + railWidth + 320
+    property bool listAsked: false
+    onSqueezedChanged: listAsked = false
+    readonly property bool listVisible: listShown && !crowded && (!squeezed || listAsked)
     function showList() {
         if (crowded) panel = ""
         listShown = true
+        if (squeezed) listAsked = true
     }
     function toggleList() {
-        if (listVisible) listShown = false
-        else showList()
+        if (listVisible) {
+            listShown = false
+            listAsked = false
+        } else showList()
     }
     /** The side panel's names in its header (the rail's titles). */
     readonly property var panelTitles: ({ usage: "Usage", agents: "Agents", progress: "Progress", jobs: "Jobs",

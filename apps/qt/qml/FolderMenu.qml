@@ -144,7 +144,8 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     color: Theme.t3
                     font.pixelSize: Theme.small
-                    elide: Text.ElideRight
+                    // The whole path, on more lines when long, as the web's menu shows it (round 27).
+                    wrapMode: Text.WrapAnywhere
                 }
             }
         }

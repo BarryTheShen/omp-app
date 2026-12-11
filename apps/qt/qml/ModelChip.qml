@@ -108,7 +108,10 @@ ToolButton {
         id: popup
         objectName: "model-menu"
         y: -height - 6
-        width: 384
+        // Inside the window, as the web's popover keeps to the screen: at 480 px wide the 384 px menu ran past the
+        // window's right edge (round 27). `margins` moves it in; the width gives way on a narrower window.
+        margins: 8
+        width: Math.min(384, (chip.Window.window ? chip.Window.width : 400) - 16)
         height: Math.min(460, column.implicitHeight + 2)
         padding: 0
         onOpened: {
