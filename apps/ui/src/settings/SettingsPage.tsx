@@ -10,6 +10,7 @@ import type { ChatController } from "../chat/controller";
 import { SavedSecrets } from "../secrets/SavedSecrets";
 import { AppPage } from "./AppPage";
 import { shortVersion, useAppVersions } from "./AppVersionSection";
+import { type AppSection, appSectionAnchor, appSectionsMatching } from "./appSections";
 import {
   loadSettingsData,
   type SettingDef,
@@ -130,6 +131,18 @@ function SettingsSheet({
   useEffect(() => {
     pageRef.current?.scrollTo({ top: 0 });
   }, [tabId, searching]);
+  /** An App section a search result opened: after the scroll to the top above, the page goes to it. */
+  const [goTo, setGoTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (goTo === null) return;
+    document.getElementById(appSectionAnchor(goTo))?.scrollIntoView({ block: "start" });
+    setGoTo(null);
+  }, [goTo]);
+  const openSection = (id: string): void => {
+    setQuery("");
+    setTabId(APP_TAB);
+    setGoTo(id);
+  };
 
   const byKey = useMemo(() => new Map((data?.settings ?? []).map((def) => [def.key, def])), [data]);
   const read = (key: string): unknown => {
@@ -264,7 +277,15 @@ function SettingsSheet({
     </p>
   );
   const results = data !== null && needle !== "" && (
-    <SearchResults data={data} defs={visible} needle={needle} config={config} layer={layer} />
+    <SearchResults
+      data={data}
+      defs={visible}
+      sections={appSectionsMatching(needle, phone)}
+      onOpenSection={openSection}
+      needle={needle}
+      config={config}
+      layer={layer}
+    />
   );
 
   // A phone's first screen: the title and Done, the search field, then the sections, or what the search found.
@@ -429,21 +450,45 @@ function TabPage({
 function SearchResults({
   data,
   defs,
+  sections,
+  onOpenSection,
   needle,
   config,
   layer,
 }: {
   readonly data: SettingsData;
   readonly defs: readonly SettingDef[];
+  /** The App page's own sections the search found (`appSections.ts`): each opens the page there. */
+  readonly sections: readonly AppSection[];
+  readonly onOpenSection: (id: string) => void;
   readonly needle: string;
   readonly config: Config;
   readonly layer: ConfigWriteLayer;
 }): ReactNode {
   const found = defs.filter((def) => matches(def, needle));
-  if (found.length === 0)
+  if (found.length === 0 && sections.length === 0)
     return <p className="pt-5 text-sm text-t3">No settings match “{needle}”.</p>;
   return (
     <section aria-label="Search results">
+      {sections.length > 0 && (
+        <>
+          <h2 className="mt-6 text-xs font-medium text-t3">App</h2>
+          {sections.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className="flex w-full items-center gap-3 border-b border-l1 py-3 text-left"
+              onClick={() => onOpenSection(section.id)}
+            >
+              <span className="min-w-0 flex-1 text-sm text-t1">
+                {marked(section.title, needle)}
+              </span>
+              <span className="text-xs text-t3">Open</span>
+              <ChevronRight aria-hidden="true" className="size-4 text-t3" />
+            </button>
+          ))}
+        </>
+      )}
       {data.tabs.map((tab) => {
         const rows = found.filter((def) => def.tab === tab.id);
         if (rows.length === 0) return null;
