@@ -98,13 +98,14 @@ export function widgetsAt(widgets, placement, host) {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
- * The band at the top of a chat that reached its beginning (the web's `TranscriptList`): "Beginning of the chat", and
- * " · Dec 5, 2026" from the first entry's time (an ISO date) when it reads as one.
+ * The band at the top of a chat that reached its beginning (the web's `TranscriptList`): "Beginning of the chat" (or
+ * `words`, an agent's log's "Beginning of its log"), and " · Dec 5, 2026" from the first entry's time (an ISO date) when
+ * it reads as one.
  */
-export function beginningLine(began) {
+export function beginningLine(began, words = "Beginning of the chat") {
   const date = began === "" ? null : new Date(began);
-  if (date === null || Number.isNaN(date.getTime())) return "Beginning of the chat";
-  return "Beginning of the chat · " + MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
+  if (date === null || Number.isNaN(date.getTime())) return words;
+  return words + " · " + MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
 }
 
 /** The end of a folder's path, which names it: `…/projects/omp-app` for a long one (the web's `folderTail`). */

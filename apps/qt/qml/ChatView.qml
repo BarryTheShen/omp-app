@@ -32,6 +32,13 @@ Rectangle {
     readonly property var knownIds: T.knownIds(session.threads)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
     property string chatFolder: ""
+    /**
+     * A transcript only, as the Agent Hub shows a subagent's log (the web's `TranscriptList` with read-only actions): no
+     * message box, no new chat's first screen, none of the pane's keys.
+     */
+    property bool readOnly: false
+    /** The words of the band at the transcript's beginning. */
+    property string beginning: "Beginning of the chat"
     /** The line above the box and the toast (`session.chatStatus`), or null. */
     readonly property var status: {
         try {
@@ -186,10 +193,12 @@ Rectangle {
     signal keyUsed(string key)
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("foldTools").hotkey)
+        enabled: !view.readOnly
         onActivated: { view.foldAllTools(); view.keyUsed("foldTools") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("foldThinking").hotkey)
+        enabled: !view.readOnly
         onActivated: { view.foldAllThinking(); view.keyUsed("foldThinking") }
     }
     Shortcut {
@@ -869,7 +878,7 @@ Rectangle {
                         Layout.preferredHeight: 14
                     }
                     Label {
-                        text: view.session.hasOlder ? "Loading earlier messages…" : Inchat.beginningLine(view.firstBegan)
+                        text: view.session.hasOlder ? "Loading earlier messages…" : Inchat.beginningLine(view.firstBegan, view.beginning)
                         color: Theme.t3
                         font.pixelSize: Theme.px(12)
                     }
@@ -994,7 +1003,7 @@ Rectangle {
                 width: Math.min(view.column, parent.width - 32)
                 // A chat with nothing in it yet (the web's `controller.isNew`): asked for and not started, or started for
                 // its window (a workspace's New chat makes the chat at once) and still empty.
-                visible: rowsModel.count === 0 && (view.session.fresh ? view.session.chatState === "none" : view.session.chatState === "open")
+                visible: !view.readOnly && rowsModel.count === 0 && (view.session.fresh ? view.session.chatState === "none" : view.session.chatState === "open")
                 spacing: 12
                 Image {
                     Layout.alignment: Qt.AlignHCenter
@@ -1069,6 +1078,7 @@ Rectangle {
 
         // The message box: Enter sends, Shift+Enter starts a new line. While omp works, a message steers its reply.
         ColumnLayout {
+            visible: !view.readOnly
             Layout.fillWidth: true
             Layout.maximumWidth: view.column
             Layout.alignment: Qt.AlignHCenter
@@ -2454,7 +2464,7 @@ Rectangle {
         objectName: "blank-window"
         anchors.fill: parent
         z: 50
-        visible: view.session.chatId === "" && !view.session.fresh && view.session.chatState === "none"
+        visible: !view.readOnly && view.session.chatId === "" && !view.session.fresh && view.session.chatState === "none"
         color: Theme.panel
         radius: view.radius
         Accessible.role: Accessible.Pane

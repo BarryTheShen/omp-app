@@ -4,16 +4,19 @@ import { describe, expect, test } from "bun:test";
 import { agentsSaid as webAgentsSaid } from "../../ui/src/agents/agentsSaid";
 import { GOAL_SAID as WEB_GOAL_SAID } from "../../ui/src/goal/goalSaid";
 import { currentTask as webCurrentTask, finished as webFinished } from "../../ui/src/todos/progress";
-import { fmtDuration as webFmtDuration, fmtTokens as webFmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
+import { fmtCost as webFmtCost, fmtDuration as webFmtDuration, fmtTokens as webFmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import {
+	agentModel,
 	agentsLine,
 	agentsSaid,
 	ageOf,
 	budgetProblem,
+	contextPercent,
 	currentTask,
 	doingNow,
 	doneWords,
 	finished,
+	fmtCost,
 	fmtDuration,
 	fmtTokens,
 	GOAL_SAID,
@@ -82,6 +85,19 @@ describe("the agents, as the web says them", () => {
 		expect(doingNow({ status: "pending", progress: { lastIntent: "Planning" } })).toBe("Planning");
 		expect(doingNow({ status: "completed", progress: { currentToolIntent: "Reading" } })).toBe("");
 		expect(doingNow({ status: "running" })).toBe("");
+	});
+	test("the Agent Hub's numbers and model chip", () => {
+		for (const usd of [Number.NaN, -1, 0, 0.0004, 0.004, 0.42, 0.9999, 1, 4.2, 123.456])
+			expect(fmtCost(usd)).toBe(webFmtCost(usd));
+		const models = [{ provider: "openai", id: "gpt-6-luna", name: "GPT-6 Luna" }];
+		expect(agentModel("openai/gpt-6-luna:high", models)).toBe("GPT-6 Luna · high");
+		expect(agentModel("openai/gpt-6-luna", models)).toBe("GPT-6 Luna");
+		// Not listed: its id, never the provider's prefix cut short.
+		expect(agentModel("anthropic/claude-x:max", models)).toBe("claude-x · max");
+		expect(agentModel("fake-model", [])).toBe("fake-model");
+		expect(contextPercent({ contextTokens: 50, contextWindow: 200 })).toBe(25);
+		expect(contextPercent({ contextTokens: 500, contextWindow: 200 })).toBe(100);
+		expect(contextPercent({ tokens: 3 })).toBeNull();
 	});
 });
 

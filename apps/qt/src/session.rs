@@ -1110,6 +1110,22 @@ pub mod qobject {
         #[cxx_name = "stopShell"]
         fn stop_shell(self: Pin<&mut Session>);
 
+        /// Shows a subagent's log in this session's transcript (the Agent Hub, a session of its own): its newest part
+        /// first, what is written after followed while it `running`, older parts as the transcript asks. "" shows none.
+        #[qinvokable]
+        #[cxx_name = "followAgent"]
+        fn follow_agent(self: Pin<&mut Session>, session_file: &QString, running: bool);
+
+        /// Stops the open chat's subagent `id` (omp's `cancel_subagent`).
+        #[qinvokable]
+        #[cxx_name = "killAgent"]
+        fn kill_agent(self: Pin<&mut Session>, id: &QString);
+
+        /// Sends `message` to the open chat's running subagent `id` (omp's `steer_subagent`); `agentActed` says how it went.
+        #[qinvokable]
+        #[cxx_name = "steerAgent"]
+        fn steer_agent(self: Pin<&mut Session>, id: &QString, message: &QString);
+
         /// Switches the chat to a role's model and level (the role as `roles` lists it, JSON).
         #[qinvokable]
         #[cxx_name = "chooseRole"]
@@ -1166,6 +1182,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "chatNamed"]
         fn chat_named(self: Pin<&mut Session>, thread_id: QString, title: QString);
+
+        /// A Kill or a message to subagent `id` went (`problem` empty) or did not (in the web's words).
+        #[qsignal]
+        #[cxx_name = "agentActed"]
+        fn agent_acted(self: Pin<&mut Session>, id: QString, problem: QString);
 
         /// Another chat started waiting for you (`Waiting for you`) or ended its turn with what omp notifies
         /// (`Complete`), titled with its name: the window raises it while in the background.
@@ -1437,6 +1458,7 @@ use omp_core::attention::{Attention, AttentionTracker};
 use omp_core::inbox::{self, Inbox, InboxChat, Running};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
+use omp_core::agent_log::LogRead;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{CallError, Connection, Ended};
@@ -1514,6 +1536,17 @@ pub(crate) fn each_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + Sen
 
 /// How often a streaming reply's rows go to the window at most.
 const PUBLISH_EVERY: Duration = Duration::from_millis(50);
+
+/// How much of a subagent's log one read takes as it opens, and for each older part (the web's `LOG_PAGE_BYTES`).
+const LOG_PAGE_BYTES: i64 = 256 * 1024;
+/// How often a running subagent's log is read again (the web's `POLL_MS`).
+const LOG_POLL: Duration = Duration::from_millis(1200);
+
+/// The subagent log a session shows (the Agent Hub): its follower, and the way to ask it for an older part.
+struct AgentLog {
+    task: tokio::task::AbortHandle,
+    older: tokio::sync::mpsc::UnboundedSender<()>,
+}
 
 /// The chat followed now.
 struct OpenChat {
@@ -1600,6 +1633,8 @@ struct Shared {
     window_active: AtomicBool,
     /// A pane's session (#14): it follows its chat only; the window's first session follows the rest.
     pane_only: AtomicBool,
+    /// The subagent log this session shows, if it is the Agent Hub's.
+    agent_log: Mutex<Option<AgentLog>>,
     /// The window's workspaces, each with its panes (#14).
     tabs: Mutex<omp_core::tabs::WorkspaceTabs>,
     /// Close-after hours, 0 for Never.
@@ -3399,6 +3434,10 @@ impl qobject::Session {
         if self.rust().loading_older || !self.rust().has_older {
             return;
         }
+        if let Some(log) = self.rust().shared.agent_log.lock().unwrap().as_ref() {
+            let _ = log.older.send(());
+            return;
+        }
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::Older);
         }
@@ -5170,6 +5209,132 @@ impl qobject::Session {
             if let Err(error) = models::request(&connection, &thread_id, "abort_bash", json!({})).await {
                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not stopped: {error}"))]);
             }
+        });
+    }
+
+    pub fn follow_agent(mut self: Pin<&mut Self>, session_file: &QString, running: bool) {
+        let file = session_file.to_string();
+        let (shared, chats) = self.handles();
+        let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(previous) = shared.agent_log.lock().unwrap().take() {
+            previous.task.abort();
+        }
+        let Some(connection) = shared.connection().filter(|_| !file.is_empty()) else {
+            self.as_mut().set_transcript(QString::from("[]"));
+            self.as_mut().set_has_older(false);
+            return;
+        };
+        let qt = self.qt_thread();
+        let (older, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let task_shared = Arc::clone(&shared);
+        let handle = runtime().spawn(async move {
+            let shared = task_shared;
+            let read = |args: Value| connection.call(SESSION_FILES, "readSubagent", args);
+            let mut log = LogRead::default();
+            match read(json!({ "sessionFile": file, "maxBytes": LOG_PAGE_BYTES })).await {
+                Ok(page) => log.open(&page),
+                Err(error) => {
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Its transcript could not be read: {error}"))]);
+                    return;
+                }
+            }
+            let mut state = ChatState::new(now);
+            let mut keys = HashMap::new();
+            let publish = |state: &mut ChatState, keys: &mut HashMap<String, String>, log: &LogRead, loading: bool| {
+                state.set_window(log.entries.clone(), log.start > 0, false);
+                apply_chat(&qt, &chats, mine, vec![
+                    ChatChange::Rows(rows_json(state, keys, shared.grouping())),
+                    ChatChange::HasOlder(log.start > 0),
+                    ChatChange::LoadingOlder(loading),
+                    ChatChange::Problem(String::new()),
+                ]);
+            };
+            publish(&mut state, &mut keys, &log, false);
+            let mut poll = tokio::time::interval(LOG_POLL);
+            poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    asked_older = asked.recv() => {
+                        if asked_older.is_none() {
+                            return;
+                        }
+                        if log.start == 0 {
+                            continue;
+                        }
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(true)]);
+                        let page = read(json!({ "sessionFile": file, "before": log.start, "maxBytes": LOG_PAGE_BYTES })).await;
+                        match page {
+                            Ok(page) => {
+                                log.prepend(&page);
+                                publish(&mut state, &mut keys, &log, false);
+                            }
+                            Err(_) => apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(false)]),
+                        }
+                    }
+                    _ = poll.tick(), if running => {
+                        // What was written since comes in pages: the last one brings no more bytes.
+                        let mut grew = false;
+                        loop {
+                            let page = match read(json!({ "sessionFile": file, "fromByte": log.next })).await {
+                                Ok(page) => page,
+                                Err(error) => {
+                                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Its transcript could not be read: {error}"))]);
+                                    break;
+                                }
+                            };
+                            if page["reset"] == true {
+                                // The file was replaced: it opens again on its newest part.
+                                if let Ok(page) = read(json!({ "sessionFile": file, "maxBytes": LOG_PAGE_BYTES })).await {
+                                    log.open(&page);
+                                    grew = true;
+                                }
+                                break;
+                            }
+                            let (from, more) = log.append(&page);
+                            grew |= more;
+                            if log.next <= from {
+                                break;
+                            }
+                        }
+                        if grew {
+                            publish(&mut state, &mut keys, &log, false);
+                        }
+                    }
+                }
+            }
+        });
+        *shared.agent_log.lock().unwrap() = Some(AgentLog { task: handle.abort_handle(), older });
+    }
+
+    pub fn kill_agent(self: Pin<&mut Self>, id: &QString) {
+        self.act_on_agent(id.to_string(), "cancel_subagent", None, "Could not stop it");
+    }
+
+    pub fn steer_agent(self: Pin<&mut Self>, id: &QString, message: &QString) {
+        self.act_on_agent(id.to_string(), "steer_subagent", Some(message.to_string()), "Not sent");
+    }
+
+    /// One of omp's subagent requests for the open chat (`subagentId`, and the message to it), said by `agentActed`.
+    fn act_on_agent(self: Pin<&mut Self>, id: String, method: &'static str, message: Option<String>, failed: &'static str) {
+        let qt = self.qt_thread();
+        let Some((thread_id, connection)) = self.chat_link() else {
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.agent_acted(QString::from(id.as_str()), QString::from(format!("{failed}: no chat is open.").as_str()))
+            });
+            return;
+        };
+        runtime().spawn(async move {
+            let mut params = json!({ "subagentId": id });
+            if let Some(message) = message {
+                params["message"] = json!(message);
+            }
+            let problem = match models::request(&connection, &thread_id, method, params).await {
+                Ok(_) => String::new(),
+                Err(error) => format!("{failed}: {error}"),
+            };
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.agent_acted(QString::from(id.as_str()), QString::from(problem.as_str()))
+            });
         });
     }
 

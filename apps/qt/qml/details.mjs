@@ -36,6 +36,33 @@ export function fmtDuration(ms) {
     return `${h}h${String(min % 60).padStart(2, "0")}m`
 }
 
+/** "$0.004", "$0.42", "$4.20" (collab-web's `fmtCost`). */
+export function fmtCost(usd) {
+    if (!Number.isFinite(usd) || usd <= 0) return "$0.00"
+    return `$${usd >= 1 ? usd.toFixed(2) : usd.toFixed(3)}`
+}
+
+/**
+ * The model a subagent runs, as the Agent Hub's chip says it (the web's `ModelChip`): the model's name from `models`
+ * (each `{provider, id, name}`) when listed, else its id, and " · " its thinking level, from omp's `provider/id:level`.
+ */
+export function agentModel(resolved, models) {
+    const suffix = /:(off|minimal|low|medium|high|xhigh|max)$/.exec(resolved)
+    const level = suffix === null ? null : suffix[1]
+    const path = level === null ? resolved : resolved.slice(0, -(level.length + 1))
+    const slash = path.indexOf("/")
+    const provider = slash > 0 ? path.slice(0, slash) : null
+    const id = slash > 0 ? path.slice(slash + 1) : path
+    const found = (models || []).find((model) => model.id === id && (provider === null || model.provider === provider))
+    return (found && found.name ? found.name : id) + (level === null ? "" : " · " + level)
+}
+
+/** The share of its context window a subagent's context fills, 0 to 100; null when omp did not say. */
+export function contextPercent(progress) {
+    if (!progress || progress.contextTokens === undefined || !progress.contextWindow) return null
+    return Math.min(100, (progress.contextTokens / progress.contextWindow) * 100)
+}
+
 /** The goal's tokens: used, and of its budget when it has one. */
 export function goalTokens(goal) {
     return fmtTokens(goal.tokensUsed) + (goal.tokenBudget === undefined || goal.tokenBudget === null ? "" : ` of ${fmtTokens(goal.tokenBudget)}`)
