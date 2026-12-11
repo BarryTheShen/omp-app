@@ -14,10 +14,13 @@ appId: app.ompapp.native
     visible: "This server runs .*"
     timeout: 20000
 - takeScreenshot: f14-app
+# The box itself, at a slow swipe: a fast one carried the page past the short section.
 - scrollUntilVisible:
-    element: "Quick prompts"
+    element:
+      id: "quick-prompts"
     direction: DOWN
-    speed: 100
+    speed: 40
+    visibilityPercentage: 50
     timeout: 60000
 - tapOn:
     id: "quick-prompts"

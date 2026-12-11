@@ -26,8 +26,9 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 # It opens into the newest chat: the one still answering.
+# Its title button reads "<title>, chat menu"; the message itself may be scrolled off under the reply.
 - extendedWaitUntil:
-    visible: "stream_steady kill test"
+    visible: "stream_steady kill test.*"
     timeout: 20000
 - extendedWaitUntil:
     visible: "Stop"
