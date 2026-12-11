@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { appSectionsMatching } from "./appSections";
 
 describe("Settings search finds the App page's own sections", () => {
