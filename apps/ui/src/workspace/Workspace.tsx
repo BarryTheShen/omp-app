@@ -1094,6 +1094,11 @@ export function Workspace({
           const pane = api.getPanel(SIDE_PANE);
           if (panel === null) {
             pane?.api.close();
+            // Focus that was in the pane goes with it, onto the page itself: the chat's box takes it back, as it does
+            // when the pane opens beside it (desktop live test, round 13: 328 Tabs to reach the box again).
+            requestAnimationFrame(() => {
+              if (document.activeElement === null || document.activeElement === document.body) focusPane(api);
+            });
             return;
           }
           const title = panelOf(panel)?.title ?? "";
@@ -1138,6 +1143,7 @@ export function Workspace({
       chatPaneIn,
       commands,
       composers,
+      focusPane,
       controllers,
       folder,
       openChat,

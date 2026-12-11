@@ -749,6 +749,10 @@ realTest.describe("Workbench", () => {
       await expect(rows.first()).toBeFocused();
       await page.keyboard.press("Alt+n");
       await expect(panel.getByRole("textbox", { name: "Title" })).toBeVisible();
+      // Hiding the side panel from inside it gives the caret back to the chat's box, not to the page.
+      await page.keyboard.press("Control+Alt+b");
+      await expect(panel).toBeHidden();
+      await expect(box(page)).toBeFocused();
       expect(realApp.problems).toEqual([]);
     },
   );
