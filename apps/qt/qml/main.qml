@@ -632,12 +632,13 @@ ApplicationWindow {
                             run: workspaceRuns[id] })
         }
         // The theme: the system's, or one of the themes (its mode's theme, and that mode always).
-        rows.push({ key: "theme:system", group: "Commands", label: "Theme: match the system",
+        rows.push({ key: "theme:system", group: "Commands", label: "Theme: match the system", typed: true,
                     run: () => session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: "system" }))) })
         for (const id of Look.GALLERY) {
             const theme = ThemeData.themes[id]
             if (theme === undefined) continue
             rows.push({ key: "theme:" + id, group: "Commands", label: "Theme: " + theme.name,
+                        detail: theme.mode === "dark" ? "Dark" : "Light", typed: true,
                         run: () => {
                             const picked = Look.pickedLook(Look.readLook(session.look), id, theme.mode)
                             session.changeLook(JSON.stringify(Object.assign({}, picked, { themeMode: theme.mode })))

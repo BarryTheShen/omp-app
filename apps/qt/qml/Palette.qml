@@ -99,6 +99,14 @@ Popup {
             onTextEdited: paletteBox.query = text
             Keys.onUpPressed: paletteBox.move(-1)
             Keys.onDownPressed: paletteBox.move(1)
+            // Home and End go to the first and the last row, as the web's palette (cmdk) has them, not along the text.
+            Keys.onPressed: (event) => {
+                if (event.modifiers !== Qt.NoModifier) return
+                if (event.key === Qt.Key_Home) paletteBox.move(-paletteBox.shown.length)
+                else if (event.key === Qt.Key_End) paletteBox.move(paletteBox.shown.length)
+                else return
+                event.accepted = true
+            }
             Keys.onReturnPressed: paletteBox.run(paletteBox.active)
             Keys.onEnterPressed: paletteBox.run(paletteBox.active)
             Keys.onEscapePressed: paletteBox.close()
