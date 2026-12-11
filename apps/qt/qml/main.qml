@@ -259,9 +259,15 @@ ApplicationWindow {
     }
     // In front, the open chat is seen; behind, what it settles with goes to the inbox.
     onActiveChanged: session.noteWindowActive(root.active)
+    /**
+     * A key of the table ran its action: a tour step waiting for it goes on (`ToursOverlay`). The tour has no Shortcut
+     * of its own: two for one key are ambiguous in Qt and neither runs (round 18: Ctrl+Shift+O neither split nor moved
+     * the tour on).
+     */
+    signal keyUsed(string key)
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("zoomIn").hotkey)
-        onActivated: root.zoomTo(Zoom.stepZoom(root.zoom, 1))
+        onActivated: { root.zoomTo(Zoom.stepZoom(root.zoom, 1)); root.keyUsed("zoomIn") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("zoomOut").hotkey)
@@ -269,7 +275,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("zoomReset").hotkey)
-        onActivated: root.zoomTo(1)
+        onActivated: { root.zoomTo(1); root.keyUsed("zoomReset") }
     }
     // Ctrl+K: the palette (`Palette.qml`), as the web app's.
     Shortcut {
@@ -302,9 +308,9 @@ ApplicationWindow {
     }
     // Panes (#14), with the web's Windows keys: split right or down, close, go by direction (left, right, up, down as
     // the binding lists them), cycle, resize the focused pane, share the space equally, swap with the next.
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitRight").hotkey); enabled: root.paired; onActivated: session.splitPane("right") }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitRight").hotkey); enabled: root.paired; onActivated: { session.splitPane("right"); root.keyUsed("splitRight") } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitDown").hotkey); enabled: root.paired; onActivated: session.splitPane("down") }
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: paneArea.split; onActivated: session.closePane(paneArea.focusedId) }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: paneArea.split; onActivated: { session.closePane(paneArea.focusedId); root.keyUsed("closePane") } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("equalize").hotkey); enabled: paneArea.split; onActivated: session.equalizePanes() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: session.swapPane() }
     Repeater {
@@ -317,7 +323,7 @@ ApplicationWindow {
             Shortcut {
                 sequence: KeyTable.qtSequences(KeyTable.binding("focusPane").hotkey)[paneKey.index] || ""
                 enabled: paneArea.split
-                onActivated: session.focusPaneToward(paneKey.modelData)
+                onActivated: { session.focusPaneToward(paneKey.modelData); root.keyUsed("focusPane") }
             }
             Shortcut {
                 sequence: KeyTable.qtSequences(KeyTable.binding("resizePane").hotkey)[paneKey.index] || ""
@@ -340,9 +346,9 @@ ApplicationWindow {
         }
     }
     // Ctrl+Shift+Enter: the focused window takes the whole frame, or gives it back (dockview's maximized group).
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("zoom").hotkey); enabled: paneArea.split || root.zoomedPane !== ""; onActivated: root.toggleZoom() }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("zoom").hotkey); enabled: paneArea.split || root.zoomedPane !== ""; onActivated: { root.toggleZoom(); root.keyUsed("zoom") } }
     // Ctrl+Shift+Space: window mode, the window keys without Super, until Esc (the web's `paneMode`).
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("paneMode").hotkey); enabled: root.paired; onActivated: root.paneMode = !root.paneMode }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("paneMode").hotkey); enabled: root.paired; onActivated: { root.paneMode = !root.paneMode; root.keyUsed("paneMode") } }
     Repeater {
         model: ["left", "right", "up", "down"]
         delegate: Item {
@@ -390,6 +396,7 @@ ApplicationWindow {
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {
         const open = JSON.parse(session.workspaces || "[]").find((each) => each.active)
         if (open) session.closeWorkspace(open.id)
+        root.keyUsed("closeTab")
     } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("reopenTab").hotkey); enabled: root.paired; onActivated: session.reopenWorkspace() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("nextTab").hotkey); enabled: root.paired; onActivated: session.stepWorkspace(1) }
@@ -644,7 +651,7 @@ ApplicationWindow {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("newChat").hotkey)
         enabled: root.paired
-        onActivated: root.chatSession.newChat()
+        onActivated: { root.chatSession.newChat(); root.keyUsed("newChat") }
     }
     // A window of its own beside this one, as the web app's Ctrl+Shift+N.
     Shortcut {
@@ -835,7 +842,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     visible: session.state !== "starting"
-                    text: "Make a one-time code on the server with omp-app pair, or in Settings → Devices on a paired device."
+                    text: "Make a one-time code on the server with omp-app pair, or in Settings → Devices on a paired device. Or ask a paired device to allow this one."
                     color: Theme.t2
                     font.pixelSize: Theme.body
                     wrapMode: Text.WordWrap
@@ -888,6 +895,57 @@ ApplicationWindow {
                         radius: Theme.radius(8)
                         color: pairButton.enabled ? (pairButton.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill)
                                                   : Theme.chip
+                    }
+                }
+                // The web's Ask to pair: a paired device allows this one; it shows the same six digits (round 18).
+                Button {
+                    id: askButton
+                    Layout.fillWidth: true
+                    visible: session.state !== "starting" && session.askDigits === ""
+                    enabled: !root.paired && session.state !== "pairing" && address.text.trim() !== ""
+                    text: "Ask a paired device instead"
+                    Accessible.name: "Ask a paired device instead"
+                    onClicked: session.askToPair(address.text)
+                    contentItem: Label {
+                        text: askButton.text
+                        color: askButton.enabled ? Theme.t1 : Theme.t3
+                        font.pixelSize: Theme.body
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        implicitHeight: 36
+                        radius: Theme.radius(8)
+                        color: askButton.hovered ? Theme.l1 : "transparent"
+                        border.color: Theme.l3
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: session.askDigits !== ""
+                    spacing: 8
+                    Label {
+                        Layout.fillWidth: true
+                        text: "On a device that is already paired, allow this one (Settings → App → Devices). It shows these digits:"
+                        color: Theme.t2
+                        font.pixelSize: Theme.body
+                        wrapMode: Text.WordWrap
+                    }
+                    Label {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: session.askDigits
+                        color: Theme.t1
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(24)
+                        font.letterSpacing: 4
+                        Accessible.name: "Digits to match: " + session.askDigits
+                    }
+                    AppButton {
+                        Layout.alignment: Qt.AlignHCenter
+                        size: "sm"
+                        variant: "ghost"
+                        text: "Cancel"
+                        onClicked: session.cancelAsk()
                     }
                 }
                 // This computer's own server, with no code: started when none runs, then paired by itself.
@@ -1613,6 +1671,7 @@ ApplicationWindow {
                         onHubWanted: (role) => modelsDialog.show(role)
                         onPanelWanted: (name) => root.panel = name
                         onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
+                        onKeyUsed: (key) => root.keyUsed(key)
                     }
                     // The dashboard, in the first window's place when the layout puts it there (the web's dashboard pane).
                     Loader {
@@ -1730,6 +1789,7 @@ Rectangle {
                             onHubWanted: (role) => modelsDialog.show(role)
                             onPanelWanted: (name) => root.panel = name
                             onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
+                            onKeyUsed: (key) => root.keyUsed(key)
                         }
                     }
                 }

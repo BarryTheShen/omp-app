@@ -151,6 +151,8 @@ pub mod qobject {
         /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
         #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
         #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
+        /// While this app asks a paired device to allow it (`askToPair`): the six digits that device shows; empty else.
+        #[qproperty(QString, ask_digits, cxx_name = "askDigits")]
         /// This computer's agent access as the tray says it ("Agent access on · 1 h 42 min left"), empty while off.
         #[qproperty(QString, access_tray, cxx_name = "accessTray")]
         /// The attention inbox (JSON rows `{threadId, sessionFile, title, state, reason, at}`, `omp_core::inbox`): the
@@ -222,6 +224,17 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "pairWithCode"]
         fn pair_with_code(self: Pin<&mut Session>, address: &QString, code: &QString);
+
+        /// Asks the paired devices of the server at `address` to allow this one (the web's Ask to pair); `askDigits`
+        /// shows the digits they show, and the window opens the server once one allows it.
+        #[qinvokable]
+        #[cxx_name = "askToPair"]
+        fn ask_to_pair(self: Pin<&mut Session>, address: &QString);
+
+        /// Stops asking to pair (`askToPair`).
+        #[qinvokable]
+        #[cxx_name = "cancelAsk"]
+        fn cancel_ask(self: Pin<&mut Session>);
 
         /// Adds the server at `address` with a one-time `code` from it, while this window stays on its server until the
         /// code is taken (`serverAdded`) or refused (`serverAddFailed`).
@@ -1422,7 +1435,7 @@ use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, 
 use omp_core::keystore::{self, SavedServer};
 use omp_core::local::{self, LocalServer};
 use omp_core::origin::server_origin;
-use omp_core::pairing::{CodeEntered, Pairing, PairingError};
+use omp_core::pairing::{Claimed, CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
 use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
@@ -1669,6 +1682,7 @@ pub struct SessionRust {
     local_available: bool,
     pairing_requests: QString,
     pairing_problem: QString,
+    ask_digits: QString,
     access_tray: QString,
     inbox: QString,
     panes: QString,
@@ -1805,6 +1819,7 @@ enum Change {
     LocalAvailable(bool),
     PairingRequests(String),
     PairingProblem(String),
+    AskDigits(String),
     Machines(String),
     MachinesProblem(String),
     Look(String),
@@ -1900,6 +1915,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::LocalAvailable(available) => session.as_mut().set_local_available(available),
                 Change::PairingRequests(list) => session.as_mut().set_pairing_requests(QString::from(list.as_str())),
                 Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
+                Change::AskDigits(digits) => session.as_mut().set_ask_digits(QString::from(digits.as_str())),
                 Change::Machines(list) => session.as_mut().set_machines(QString::from(list.as_str())),
                 Change::MachinesProblem(words) => session.as_mut().set_machines_problem(QString::from(words.as_str())),
                 Change::Look(look) => session.as_mut().set_look(QString::from(look.as_str())),
@@ -3007,6 +3023,57 @@ impl qobject::Session {
         self.as_mut().clear_inchat();
         self.as_mut().set_state(QString::from("starting"));
         self.as_mut().set_problem(QString::default());
+    }
+
+    pub fn ask_to_pair(mut self: Pin<&mut Self>, address: &QString) {
+        let Some(origin) = server_origin(&address.to_string()) else {
+            self.as_mut().set_problem(QString::from("That is not a server address."));
+            return;
+        };
+        self.as_mut().set_state(QString::from("pairing"));
+        self.as_mut().set_problem(QString::default());
+        let (shared, chats) = self.handles();
+        let (qt, generation, mine) = self.take_over();
+        runtime().spawn(async move {
+            let back = |words: String| vec![Change::AskDigits(String::new()), Change::State("unpaired"), Change::Problem(words)];
+            let pairing = Pairing::new(&origin);
+            let asked = match pairing.ask(&device_name()).await {
+                Ok(asked) => asked,
+                Err(error) => return apply(&qt, &generation, mine, back(error.to_string())),
+            };
+            apply(&qt, &generation, mine, vec![Change::AskDigits(asked.code.clone())]);
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                // Cancelled, or another pairing took over: this request is left to run out on the server.
+                if generation.load(Ordering::SeqCst) != mine {
+                    return;
+                }
+                match pairing.claim(&asked.request_id).await {
+                    Ok(Claimed::Waiting) => continue,
+                    Ok(Claimed::Paired { key: Some(key), .. }) => {
+                        apply(&qt, &generation, mine, vec![Change::AskDigits(String::new())]);
+                        return keep_and_connect(qt, shared, chats, generation, mine, SavedServer { origin, key }).await;
+                    }
+                    Ok(Claimed::Paired { key: None, .. }) => {
+                        return apply(&qt, &generation, mine, back(PairingError::Unknown.to_string()))
+                    }
+                    Ok(Claimed::Denied) => {
+                        return apply(&qt, &generation, mine, back("A paired device said no to this one.".into()))
+                    }
+                    Ok(Claimed::Expired) => {
+                        return apply(&qt, &generation, mine, back("Nobody allowed it in time: ask again.".into()))
+                    }
+                    // A failed check (the network) is tried again at the next one, as the web's page does.
+                    Err(_) => continue,
+                }
+            }
+        });
+    }
+
+    pub fn cancel_ask(mut self: Pin<&mut Self>) {
+        let _ = self.as_mut().take_over();
+        self.as_mut().set_ask_digits(QString::default());
+        self.as_mut().set_state(QString::from("unpaired"));
     }
 
     pub fn pair_with_code(mut self: Pin<&mut Self>, address: &QString, code: &QString) {

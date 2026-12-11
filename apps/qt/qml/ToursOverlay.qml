@@ -118,10 +118,12 @@ Item {
                     || (action.kind === "disappears" && item === null)) overlay.advance()
         }
     }
-    Shortcut {
-        enabled: overlay.visible && overlay.step && overlay.step.action.kind === "keys"
-        sequences: enabled ? KeyTable.qtSequences(KeyTable.binding(overlay.step.action.key).hotkey) : []
-        onActivated: overlay.advance()
+    // A step that waits for a key goes on when the app ran that key's action (`main.qml` keyUsed): a Shortcut of the
+    // tour's own would make the key ambiguous, and Qt then runs neither (round 18).
+    Connections {
+        target: overlay.hostWindow
+        enabled: !!(overlay.visible && overlay.step && overlay.step.action.kind === "keys")
+        function onKeyUsed(key) { if (key === overlay.step.action.key) overlay.advance() }
     }
 
     // Four hit-testable scrims leave the highlighted item available to its own control. Through-overlay steps dim the

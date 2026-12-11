@@ -182,13 +182,15 @@ Rectangle {
         return partialSeen[id]
     }
     // The pane's keys from the web app's table (`keys.mjs`): every tool card, every thinking block, omp's questions.
+    /** A key of the table ran its action here: the window passes it to a tour waiting for it (`main.qml` keyUsed). */
+    signal keyUsed(string key)
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("foldTools").hotkey)
-        onActivated: view.foldAllTools()
+        onActivated: { view.foldAllTools(); view.keyUsed("foldTools") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("foldThinking").hotkey)
-        onActivated: view.foldAllThinking()
+        onActivated: { view.foldAllThinking(); view.keyUsed("foldThinking") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("askHide").hotkey)
@@ -198,12 +200,12 @@ Rectangle {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("nextRole").hotkey)
         enabled: view.session.chatId !== ""
-        onActivated: view.session.cycleRole("forward")
+        onActivated: { view.session.cycleRole("forward"); view.keyUsed("nextRole") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("previousRole").hotkey)
         enabled: view.session.chatId !== ""
-        onActivated: view.session.cycleRole("backward")
+        onActivated: { view.session.cycleRole("backward"); view.keyUsed("previousRole") }
     }
     // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
     readonly property var asks: {
@@ -466,12 +468,12 @@ Rectangle {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("model").hotkey)
         enabled: view.session.chatId !== ""
-        onActivated: modelChip.clicked()
+        onActivated: { modelChip.clicked(); view.keyUsed("model") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("planMode").hotkey)
         enabled: planChip.status !== null && planChip.status.available === true
-        onActivated: view.session.setPlanMode(!planChip.status.enabled)
+        onActivated: { view.session.setPlanMode(!planChip.status.enabled); view.keyUsed("planMode") }
     }
     function copyText(text) {
         clipboard.text = text

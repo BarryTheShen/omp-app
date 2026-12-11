@@ -38,6 +38,7 @@ Item {
     signal hubWanted(string role)
     signal panelWanted(string name)
     signal paletteWanted()
+    signal keyUsed(string key)
 
     visible: !first
 
@@ -128,6 +129,7 @@ Item {
                 onHubWanted: (role) => pane.hubWanted(role)
                 onPanelWanted: (name) => pane.panelWanted(name)
                 onPaletteWanted: pane.paletteWanted()
+                onKeyUsed: (key) => pane.keyUsed(key)
             }
         }
     }
