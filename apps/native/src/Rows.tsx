@@ -44,6 +44,7 @@ import { FailureStrip } from "./FailureStrip";
 import { FigureView } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
+import { bracketMath } from "./mathDelimiters";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
 import { styleLook } from "./styleLook";
@@ -262,7 +263,7 @@ export function Md({
   const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
       key={key}
-      markdown={linkThreadIds(markdown, known)}
+      markdown={linkThreadIds(bracketMath(markdown), known)}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming && last}
