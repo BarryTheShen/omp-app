@@ -46,9 +46,10 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
 - inputText: "later please"
-- longPressOn: "Queue"
+# While omp works, the touch and hold on Send offers After this reply and the queue for later (Composer.tsx queueLater).
+- longPressOn: "Send"
 - extendedWaitUntil:
-    visible: "Queue this message for later"
+    visible: "Send it later"
     timeout: 10000
 - assertVisible: "When this chat is free"
 - takeScreenshot: f7-later
