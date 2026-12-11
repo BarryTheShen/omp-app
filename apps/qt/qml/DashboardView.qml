@@ -63,16 +63,18 @@ Item {
     property bool addingWorkThreadTag: false
     function showTab(id) {
         activeTab = id
-        const positions = {
-            overview: overviewSection.y,
-            workbench: workbenchPart.y,
-            chats: chatsPart.y,
-            tasks: tasksPart.y,
-            usage: usagePart.y,
-            statistics: statisticsPart.y,
-            todo: todoPart.y
+        const parts = {
+            overview: overviewSection,
+            workbench: workbenchPart,
+            chats: chatsPart,
+            tasks: tasksPart,
+            usage: usagePart,
+            statistics: statisticsPart,
+            todo: todoPart
         }
-        scroll.contentY = Math.max(0, body.y + (positions[id] === undefined ? 0 : positions[id]) - 8)
+        // A part's place in the page: the wide page holds some in a column of their own, whose `y` is the column's.
+        const part = parts[id]
+        scroll.contentY = Math.max(0, body.y + (part === undefined ? 0 : part.mapToItem(body, 0, 0).y) - 8)
     }
     function readWorkThread(threadId) {
         selectedWorkThread = threadId
@@ -177,8 +179,22 @@ Item {
     property var usageScopes: null
     property bool activityAll: false
     property var ruleDraft: null
+    // The rule editor's fields, as the web's (`RuleEditor`): each condition with its switch, how a provider's accounts
+    // count, and who it pauses.
     property string ruleName: ""
     property string ruleFiveHour: "85"
+    property bool ruleFiveHourOn: true
+    property string ruleWeekly: "90"
+    property bool ruleWeeklyOn: false
+    property string rulePace: "95"
+    property bool rulePaceOn: false
+    property string ruleFrom: "08:00"
+    property string ruleTo: "23:00"
+    property bool ruleHoursOn: true
+    property bool ruleTogether: false
+    property bool ruleEveryChat: false
+    property string ruleProvider: ""
+    property var ruleChats: []
     property bool ruleForm: false
     property string todoEditNotes: ""
     property string todoEditList: ""
@@ -267,10 +283,30 @@ Item {
         return D.usageScopeWords(rule, scope || { everyChat: false, provider: null })
     }
     function editRule(rule) {
+        // A new rule starts as the web's (`NEW_RULE`): the 5-hour window at 85 % and 8:00 to 23:00, for the chats picked.
         ruleDraft = rule === null ? null : JSON.parse(JSON.stringify(rule))
+        const scope = rule === null || usageScopes === null ? null : usageScopes.scopes.find((each) => each.id === rule.id)
         ruleName = rule === null ? "Day hours" : rule.name
+        ruleFiveHourOn = rule === null || rule.fiveHourAt !== null
         ruleFiveHour = rule === null || rule.fiveHourAt === null ? "85" : String(rule.fiveHourAt)
+        ruleWeeklyOn = rule !== null && rule.weeklyAt !== null
+        ruleWeekly = rule === null || rule.weeklyAt === null ? "90" : String(rule.weeklyAt)
+        rulePaceOn = rule !== null && rule.paceAt !== null
+        rulePace = rule === null || rule.paceAt === null ? "95" : String(rule.paceAt)
+        ruleHoursOn = rule === null || rule.hours !== null
+        ruleFrom = rule === null || rule.hours === null ? "08:00" : rule.hours.from
+        ruleTo = rule === null || rule.hours === null ? "23:00" : rule.hours.to
+        ruleTogether = rule !== null && rule.accounts === "together"
+        ruleEveryChat = scope !== null && scope !== undefined && scope.everyChat
+        ruleProvider = scope === null || scope === undefined || scope.provider === null ? "" : scope.provider
+        ruleChats = rule === null ? [] : rule.chats.slice()
         ruleForm = true
+    }
+    /** The chats the editor lists: those running, then those the rule names that are not. */
+    function ruleListed() {
+        const ids = (running || []).map((chat) => chat.threadId)
+        for (const id of ruleChats) if (ids.indexOf(id) === -1) ids.push(id)
+        return ids
     }
     function saveTask() {
         if (taskSaving) return
@@ -318,28 +354,43 @@ Item {
         }
     }
     function saveRule() {
-        const percent = ruleFiveHour.trim() === "" ? null : D.percentOf(ruleFiveHour)
-        if (ruleFiveHour.trim() !== "" && percent === null) {
+        const fiveHourAt = ruleFiveHourOn ? D.percentOf(ruleFiveHour) : null
+        const weeklyAt = ruleWeeklyOn ? D.percentOf(ruleWeekly) : null
+        const paceAt = rulePaceOn ? D.percentOf(rulePace) : null
+        if ((ruleFiveHourOn && fiveHourAt === null) || (ruleWeeklyOn && weeklyAt === null) || (rulePaceOn && paceAt === null)) {
             problem = "A percent is a whole number from 1 to 100."
+            return
+        }
+        if (ruleHoursOn && (!D.isClock(ruleFrom.trim()) || !D.isClock(ruleTo.trim()))) {
+            problem = "Write the hours as HH:MM, from 00:00 to 23:59."
+            return
+        }
+        if (ruleHoursOn && ruleFrom.trim() === ruleTo.trim()) {
+            problem = "The hours start and end at the same time."
+            return
+        }
+        if (!ruleFiveHourOn && !ruleWeeklyOn && !rulePaceOn && !ruleHoursOn) {
+            problem = "Turn on at least one condition."
             return
         }
         if (ruleName.trim() === "") {
             problem = "Give the rule a name."
             return
         }
-        const adding = ruleDraft === null
-        const rule = adding
-            ? { id: Date.now().toString(36) + Math.random().toString(36).slice(2), name: ruleName.trim(), chats: [], fiveHourAt: percent, weeklyAt: null, paceAt: null, hours: null, enabled: true }
+        const rule = ruleDraft === null
+            ? { id: Date.now().toString(36) + Math.random().toString(36).slice(2), enabled: true }
             : JSON.parse(JSON.stringify(ruleDraft))
         rule.name = ruleName.trim()
-        rule.fiveHourAt = percent
-        if (rule.fiveHourAt === null && rule.weeklyAt === null && rule.paceAt === null && rule.hours === null) {
-            problem = "Turn on at least one condition."
-            return
-        }
+        rule.chats = ruleChats.slice()
+        rule.fiveHourAt = fiveHourAt
+        rule.weeklyAt = weeklyAt
+        rule.paceAt = paceAt
+        rule.hours = ruleHoursOn ? { from: ruleFrom.trim(), to: ruleTo.trim() } : null
+        rule.accounts = ruleTogether ? "together" : "fullest"
+        const scope = { id: rule.id, everyChat: ruleEveryChat, provider: ruleProvider === "" ? null : ruleProvider }
+        problem = ""
         calls.call("A0.chatSession", "setUsageRule", rule, () => {
-            if (adding) calls.call("A0.chatSession", "setUsageRuleScope", { id: rule.id, everyChat: true, provider: null }, () => { ruleDraft = null; ruleForm = false; read() }, (words) => problem = words)
-            else { ruleDraft = null; ruleForm = false; read() }
+            calls.call("A0.chatSession", "setUsageRuleScope", scope, () => { ruleDraft = null; ruleForm = false; read() }, (words) => problem = words)
         }, (words) => problem = words)
     }
     function chatUsage(threadId) {
@@ -367,52 +418,51 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
+        // The title and the tabs, wrapping onto a second line in a narrow window as the web's header does: a strip that
+        // scrolled sideways hid To do past the right edge at 800 px, with no way to reach it by pointer (round 12).
+        Flow {
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
-            Layout.maximumHeight: 44
-            spacing: 8
-            Label { text: "Dashboard"; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.Medium; leftPadding: 16; rightPadding: 8 }
-            Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: tabRow.implicitWidth
-                contentHeight: height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                RowLayout {
-                    id: tabRow
-                    height: parent.height
-                    spacing: 4
-                    Repeater {
-                        model: [
-                            { id: "overview", label: "Overview" },
-                            { id: "workbench", label: "Workbench" },
-                            { id: "chats", label: "Chats" },
-                            { id: "tasks", label: "Tasks" },
-                            { id: "usage", label: "Usage" },
-                            { id: "statistics", label: "Statistics" },
-                            { id: "todo", label: "To do" }
-                        ]
-                        delegate: Item {
-                            required property var modelData
-                            implicitWidth: tabText.implicitWidth + 20
-                            implicitHeight: 28
-                            Label {
-                                id: tabText
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: dashboard.activeTab === modelData.id || tabMouse.containsMouse ? Theme.t1 : Theme.t2
-                                font.pixelSize: Theme.body
-                            }
-                            MouseArea {
-                                id: tabMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: dashboard.showTab(modelData.id)
-                            }
-                        }
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            Layout.rightMargin: 8
+            spacing: 4
+            Label {
+                height: 28
+                verticalAlignment: Text.AlignVCenter
+                text: "Dashboard"
+                color: Theme.t1
+                font.pixelSize: Theme.px(16)
+                font.weight: Font.Medium
+                leftPadding: 16
+                rightPadding: 12
+            }
+            Repeater {
+                model: [
+                    { id: "overview", label: "Overview" },
+                    { id: "workbench", label: "Workbench" },
+                    { id: "chats", label: "Chats" },
+                    { id: "tasks", label: "Tasks" },
+                    { id: "usage", label: "Usage" },
+                    { id: "statistics", label: "Statistics" },
+                    { id: "todo", label: "To do" }
+                ]
+                delegate: Item {
+                    required property var modelData
+                    width: tabText.implicitWidth + 20
+                    height: 28
+                    Label {
+                        id: tabText
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: dashboard.activeTab === modelData.id || tabMouse.containsMouse ? Theme.t1 : Theme.t2
+                        font.pixelSize: Theme.body
+                    }
+                    MouseArea {
+                        id: tabMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dashboard.showTab(modelData.id)
                     }
                 }
             }
@@ -1019,6 +1069,19 @@ Item {
                         }
                     }
                 }
+                // From 1024 px the parts go side by side as the web's page: chats, tasks and the to-do list on the left,
+                // usage and statistics on the right (its `@5xl` grid, 1.15fr and 1fr); narrower, one under the other.
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: width >= 1024 ? 2 : 1
+                    columnSpacing: 16
+                    rowSpacing: 16
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.horizontalStretchFactor: 115
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 16
                 Rectangle {
                     id: chatsPart
                     Layout.fillWidth: true
@@ -1526,17 +1589,154 @@ Item {
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            CheckBox {
+                            // One line as the web's row: a small box, the title with its small words, then the actions as
+                            // icons. The row was a 28 px box on a line of its own with six worded actions stacked under the
+                            // title (round 12).
+                            RowLayout {
                                 visible: dashboard.editingTodo !== modelData.id
-                                checked: modelData.state === "done"
-                                Accessible.name: "Done: " + modelData.title
-                                onToggled: dashboard.calls.call(
-                                    "A0.todos",
-                                    "update",
-                                    { id: modelData.id, state: checked ? "done" : "open" },
-                                    () => dashboard.read(),
-                                    (words) => dashboard.problem = words,
-                                )
+                                Layout.fillWidth: true
+                                spacing: 8
+                                CheckBox {
+                                    id: todoDone
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.topMargin: 3
+                                    // Its own size: with no words and no padding a CheckBox measures 0 wide, and its box
+                                    // lay over the title's first letter.
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                    padding: 0
+                                    focusPolicy: Qt.TabFocus
+                                    checked: modelData.state === "done"
+                                    Accessible.name: "Done: " + modelData.title
+                                    onToggled: dashboard.calls.call(
+                                        "A0.todos",
+                                        "update",
+                                        { id: modelData.id, state: checked ? "done" : "open" },
+                                        () => dashboard.read(),
+                                        (words) => dashboard.problem = words,
+                                    )
+                                    indicator: Rectangle {
+                                        implicitWidth: 14
+                                        implicitHeight: 14
+                                        radius: Theme.radius(4)
+                                        color: todoDone.checked ? Theme.accentFill : "transparent"
+                                        border.color: todoDone.checked ? Theme.accentFill : todoDone.visualFocus ? Theme.accent : Theme.l3
+                                        Icon { anchors.centerIn: parent; visible: todoDone.checked; shape: "check"; size: 12; color: "#ffffff" }
+                                    }
+                                    contentItem: Item {}
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        color: modelData.state === "done" || modelData.state === "dropped" ? Theme.t3 : Theme.t1
+                                        font.strikeout: modelData.state === "done" || modelData.state === "dropped"
+                                        font.pixelSize: Theme.body
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Label {
+                                        visible: text !== ""
+                                        Layout.fillWidth: true
+                                        text: D.todoNote(modelData)
+                                        color: D.todoOverdue(modelData) ? Theme.bad : modelData.state === "doing" ? Theme.accentInk : Theme.t3
+                                        font.pixelSize: Theme.small
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Label {
+                                        visible: modelData.chat !== null
+                                        text: modelData.chat === null ? "" : "Open " + (modelData.chat.title === null ? "its chat" : "“" + modelData.chat.title + "”")
+                                        color: Theme.accentInk
+                                        font.pixelSize: Theme.small
+                                        font.underline: todoChatMouse.containsMouse
+                                        Accessible.role: Accessible.Link
+                                        MouseArea {
+                                            id: todoChatMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: if (modelData.chat !== null) dashboard.appSession.openChat(modelData.chat.threadId, "")
+                                        }
+                                    }
+                                }
+                                AppButton {
+                                    visible: modelData.state === "open" || modelData.state === "doing"
+                                    Layout.alignment: Qt.AlignTop
+                                    size: "xs"
+                                    variant: "ghost"
+                                    shape: modelData.state === "doing" ? "square" : "play"
+                                    Accessible.name: modelData.state === "doing" ? "Stop doing it" : "Start it"
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: Accessible.name
+                                    onClicked: dashboard.calls.call(
+                                        "A0.todos",
+                                        "update",
+                                        { id: modelData.id, state: modelData.state === "doing" ? "open" : "doing" },
+                                        () => dashboard.read(),
+                                        (words) => dashboard.problem = words,
+                                    )
+                                }
+                                AppButton {
+                                    Layout.alignment: Qt.AlignTop
+                                    size: "xs"
+                                    variant: "ghost"
+                                    shape: "arrow-up"
+                                    Accessible.name: "Move up: " + modelData.title
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Move up"
+                                    enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) > 0
+                                    onClicked: {
+                                        const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
+                                        if (at > 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at - 1].id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                    }
+                                }
+                                AppButton {
+                                    Layout.alignment: Qt.AlignTop
+                                    size: "xs"
+                                    variant: "ghost"
+                                    shape: "arrow-down"
+                                    Accessible.name: "Move down: " + modelData.title
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Move down"
+                                    enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) < dashboard.board.items.length - 1
+                                    onClicked: {
+                                        const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
+                                        if (at >= 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at + 2] ? dashboard.board.items[at + 2].id : null }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                    }
+                                }
+                                AppButton {
+                                    Layout.alignment: Qt.AlignTop
+                                    size: "xs"
+                                    variant: "ghost"
+                                    shape: "pencil"
+                                    Accessible.name: "Edit " + modelData.title
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Edit"
+                                    onClicked: {
+                                        dashboard.editingTodo = modelData.id
+                                        dashboard.todoEditTitle = modelData.title
+                                        dashboard.todoEditNotes = modelData.notes
+                                        dashboard.todoEditList = modelData.list
+                                        dashboard.todoEditDue = modelData.due || ""
+                                        dashboard.todoEditState = modelData.state
+                                    }
+                                }
+                                AppButton {
+                                    Layout.alignment: Qt.AlignTop
+                                    size: "xs"
+                                    variant: "ghost"
+                                    shape: "trash"
+                                    Accessible.name: "Remove " + modelData.title
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 500
+                                    ToolTip.text: "Remove"
+                                    onClicked: dashboard.calls.call("A0.todos", "remove", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                }
                             }
                             TextField {
                                 visible: dashboard.editingTodo === modelData.id
@@ -1578,13 +1778,6 @@ Item {
                                 Accessible.name: "Where it stands"
                                 onActivated: dashboard.todoEditState = ["open", "doing", "done", "dropped"][index]
                             }
-                            Label {
-                                visible: dashboard.editingTodo !== modelData.id
-                                Layout.fillWidth: true
-                                text: D.todoWords(modelData) + (modelData.due ? " · " + modelData.due : "")
-                                color: modelData.state === "done" || modelData.state === "dropped" ? Theme.t3 : Theme.t1
-                                font.pixelSize: Theme.body; wrapMode: Text.Wrap
-                            }
                             SettingRow.Plain {
                                 visible: dashboard.editingTodo === modelData.id
                                 text: "Save"
@@ -1594,56 +1787,6 @@ Item {
                                 visible: dashboard.editingTodo === modelData.id
                                 text: "Cancel"
                                 onClicked: dashboard.editingTodo = ""
-                            }
-                            SettingRow.Plain {
-                                visible: dashboard.editingTodo !== modelData.id
-                                text: "Edit"
-                                onClicked: {
-                                    dashboard.editingTodo = modelData.id
-                                    dashboard.todoEditTitle = modelData.title
-                                    dashboard.todoEditNotes = modelData.notes
-                                    dashboard.todoEditList = modelData.list
-                                    dashboard.todoEditDue = modelData.due || ""
-                                    dashboard.todoEditState = modelData.state
-                                }
-                            }
-                            SettingRow.Plain {
-                                visible: dashboard.editingTodo !== modelData.id
-                                text: "Move up"
-                                enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) > 0
-                                onClicked: {
-                                    const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
-                                    if (at > 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at - 1].id }, () => dashboard.read(), (words) => dashboard.problem = words)
-                                }
-                            }
-                            SettingRow.Plain {
-                                visible: dashboard.editingTodo !== modelData.id
-                                text: "Move down"
-                                enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) < dashboard.board.items.length - 1
-                                onClicked: {
-                                    const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
-                                    if (at >= 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at + 2] ? dashboard.board.items[at + 2].id : null }, () => dashboard.read(), (words) => dashboard.problem = words)
-                                }
-                            }
-                            SettingRow.Plain {
-                                visible: modelData.state === "open" || modelData.state === "doing"
-                                text: modelData.state === "doing" ? "Stop doing it" : "Start it"
-                                onClicked: dashboard.calls.call(
-                                    "A0.todos",
-                                    "update",
-                                    { id: modelData.id, state: modelData.state === "doing" ? "open" : "doing" },
-                                    () => dashboard.read(),
-                                    (words) => dashboard.problem = words,
-                                )
-                            }
-                            SettingRow.Plain {
-                                visible: modelData.chat !== null
-                                text: modelData.chat === null ? "" : "Open " + (modelData.chat.title === null ? "its chat" : "“" + modelData.chat.title + "”")
-                                onClicked: if (modelData.chat !== null) dashboard.appSession.openChat(modelData.chat.threadId, "")
-                            }
-                            SettingRow.Plain {
-                                text: "Remove"
-                                onClicked: dashboard.calls.call("A0.todos", "remove", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
                             }
                         }
                     }
@@ -1711,6 +1854,13 @@ Item {
                 }
                 }
             }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.horizontalStretchFactor: 100
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 16
                 Rectangle {
                     id: usagePart
                     Layout.fillWidth: true
@@ -1895,32 +2045,6 @@ Item {
                     color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
                     Layout.leftMargin: 16; Layout.rightMargin: 16
                 }
-                ColumnLayout {
-                    visible: dashboard.ruleForm
-                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
-                    AppField {
-                        Layout.fillWidth: true
-                        placeholderText: "Name"
-                        Accessible.name: "Name"
-                        text: dashboard.ruleName
-                        onTextChanged: dashboard.ruleName = text
-                    }
-                    AppField { Layout.fillWidth: true; placeholderText: "5-hour window percent (1 to 100)"; Accessible.name: "5-hour window percent"; text: dashboard.ruleFiveHour; onTextChanged: dashboard.ruleFiveHour = text }
-                    Label { Layout.fillWidth: true; text: dashboard.ruleDraft === null ? "This rule pauses every chat while its 5-hour window reaches this percent." : "Change the rule's name and 5-hour threshold; its other conditions and chat scope stay as they are."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                    RowLayout {
-                        SettingRow.Plain { filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
-                        SettingRow.Plain { text: "Cancel"; onClicked: { dashboard.ruleForm = false; dashboard.ruleDraft = null } }
-                    }
-                }
-                AppButton {
-                    visible: !dashboard.ruleForm
-                    Layout.leftMargin: 16
-                    size: "sm"
-                    variant: "secondary"
-                    shape: "plus"
-                    text: "New rule"
-                    onClicked: dashboard.editRule(null)
-                }
                 Repeater {
                     model: dashboard.usageRules === null ? [] : dashboard.usageRules.rules
                     delegate: RowLayout {
@@ -1934,7 +2058,8 @@ Item {
                             color: Theme.t1; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                         }
                         SettingRow.Plain { text: "Edit"; onClicked: dashboard.editRule(modelData.rule) }
-                        CheckBox {
+                        // On or off as the web's row, a switch: Basic's CheckBox drew a large white box here (round 12).
+                        AppSwitch {
                             checked: modelData.rule.enabled
                             Accessible.name: modelData.rule.name + " on"
                             onToggled: {
@@ -1948,6 +2073,136 @@ Item {
                             onClicked: dashboard.calls.call("A0.chatSession", "removeUsageRule", { id: modelData.rule.id }, () => dashboard.read(), (words) => dashboard.problem = words)
                         }
                     }
+                }
+                // The rule editor as the web's: its name; the conditions, each with a switch; how a provider's accounts
+                // count; who it pauses. Qt had the name and the 5-hour percent only (round 12).
+                ColumnLayout {
+                    visible: dashboard.ruleForm
+                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                    spacing: 4
+                    Label { text: "Name"; color: Theme.t3; font.pixelSize: Theme.small }
+                    AppField {
+                        Layout.fillWidth: true
+                        Accessible.name: "Name"
+                        maximumLength: 120
+                        text: dashboard.ruleName
+                        onTextChanged: dashboard.ruleName = text
+                    }
+                    Label { Layout.topMargin: 8; text: "Pause when any of these holds"; color: Theme.t3; font.pixelSize: Theme.small }
+                    Repeater {
+                        model: [
+                            { key: "fiveHour", label: "the 5-hour window is at", field: "5-hour window percent", unit: "%" },
+                            { key: "weekly", label: "the weekly window is at", field: "Weekly window percent", unit: "%" },
+                            { key: "pace", label: "the pace would pass", field: "Pace percent", unit: "% at the 5-hour window's reset" }
+                        ]
+                        delegate: Flow {
+                            id: condition
+                            required property var modelData
+                            readonly property bool on: modelData.key === "fiveHour" ? dashboard.ruleFiveHourOn : modelData.key === "weekly" ? dashboard.ruleWeeklyOn : dashboard.rulePaceOn
+                            Layout.fillWidth: true
+                            spacing: 8
+                            AppSwitch {
+                                height: 36
+                                checked: condition.on
+                                Accessible.name: condition.modelData.label
+                                onToggled: {
+                                    if (condition.modelData.key === "fiveHour") dashboard.ruleFiveHourOn = checked
+                                    else if (condition.modelData.key === "weekly") dashboard.ruleWeeklyOn = checked
+                                    else dashboard.rulePaceOn = checked
+                                }
+                            }
+                            Label { height: 36; verticalAlignment: Text.AlignVCenter; text: condition.modelData.label; color: Theme.t1; font.pixelSize: Theme.body }
+                            AppField {
+                                visible: condition.on
+                                width: 56
+                                Accessible.name: condition.modelData.field
+                                inputMethodHints: Qt.ImhDigitsOnly
+                                text: condition.modelData.key === "fiveHour" ? dashboard.ruleFiveHour : condition.modelData.key === "weekly" ? dashboard.ruleWeekly : dashboard.rulePace
+                                onTextChanged: {
+                                    if (condition.modelData.key === "fiveHour") dashboard.ruleFiveHour = text
+                                    else if (condition.modelData.key === "weekly") dashboard.ruleWeekly = text
+                                    else dashboard.rulePace = text
+                                }
+                            }
+                            Label { visible: condition.on; height: 36; verticalAlignment: Text.AlignVCenter; text: condition.modelData.unit; color: Theme.t3; font.pixelSize: Theme.body }
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        AppSwitch { height: 36; checked: dashboard.ruleHoursOn; Accessible.name: "the clock is between"; onToggled: dashboard.ruleHoursOn = checked }
+                        Label { height: 36; verticalAlignment: Text.AlignVCenter; text: "the clock is between"; color: Theme.t1; font.pixelSize: Theme.body }
+                        AppField { visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "From"; placeholderText: "08:00"; inputMask: "99:99"; text: dashboard.ruleFrom; onTextChanged: dashboard.ruleFrom = text }
+                        Label { visible: dashboard.ruleHoursOn; height: 36; verticalAlignment: Text.AlignVCenter; text: "and"; color: Theme.t3; font.pixelSize: Theme.body }
+                        AppField { visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "To"; placeholderText: "23:00"; inputMask: "99:99"; text: dashboard.ruleTo; onTextChanged: dashboard.ruleTo = text }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: "A chat pauses at its next step and continues once none of these holds any more. A chat you resume by hand runs on until the condition next starts."
+                        color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                    }
+                    Label { Layout.topMargin: 8; text: "A provider with two or more accounts counts"; color: Theme.t3; font.pixelSize: Theme.small }
+                    ButtonGroup { id: ruleAccountsGroup }
+                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: ruleAccountsGroup; text: "Its fullest account"; checked: !dashboard.ruleTogether; onClicked: dashboard.ruleTogether = false }
+                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: ruleAccountsGroup; text: "All its accounts together"; checked: dashboard.ruleTogether; onClicked: dashboard.ruleTogether = true }
+                    Label {
+                        Layout.fillWidth: true
+                        text: "Together, a window is as full as its accounts added up: 1.02 of 2 used is 51%. The pace follows the fullest account either way."
+                        color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                    }
+                    Label { Layout.topMargin: 8; text: "The chats it pauses"; color: Theme.t3; font.pixelSize: Theme.small }
+                    ButtonGroup { id: ruleChatsGroup }
+                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: ruleChatsGroup; text: "The chats I pick"; checked: !dashboard.ruleEveryChat; onClicked: dashboard.ruleEveryChat = false }
+                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: ruleChatsGroup; text: "Every chat, also those started later"; checked: dashboard.ruleEveryChat; onClicked: dashboard.ruleEveryChat = true }
+                    RowLayout {
+                        spacing: 8
+                        Label { text: "Running a model of"; color: Theme.t1; font.pixelSize: Theme.body }
+                        AppSelect {
+                            id: ruleProviderSelect
+                            Layout.preferredWidth: 180
+                            Accessible.name: "Provider"
+                            // Any provider, then those the accounts report, and the rule's own when they no longer do.
+                            readonly property var ids: {
+                                const reported = dashboard.limits !== null && dashboard.limits.state === "ready" ? dashboard.limits.providers.map((each) => each.providerId) : []
+                                if (dashboard.ruleProvider !== "" && reported.indexOf(dashboard.ruleProvider) === -1) reported.push(dashboard.ruleProvider)
+                                return [""].concat(reported)
+                            }
+                            model: ids.map((id) => id === "" ? "any provider" : id)
+                            currentIndex: Math.max(0, ids.indexOf(dashboard.ruleProvider))
+                            onActivated: (index) => dashboard.ruleProvider = ids[index]
+                        }
+                    }
+                    Label {
+                        visible: !dashboard.ruleEveryChat && dashboard.ruleListed().length === 0
+                        text: "No chat is running now."
+                        color: Theme.t3; font.pixelSize: Theme.body
+                    }
+                    Repeater {
+                        model: dashboard.ruleEveryChat ? [] : dashboard.ruleListed()
+                        delegate: AppCheck {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: D.chatName(modelData, dashboard.running || [])
+                            checked: dashboard.ruleChats.indexOf(modelData) !== -1
+                            onToggled: dashboard.ruleChats = checked
+                                ? dashboard.ruleChats.concat([modelData])
+                                : dashboard.ruleChats.filter((each) => each !== modelData)
+                        }
+                    }
+                    RowLayout {
+                        Layout.topMargin: 4
+                        SettingRow.Plain { filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
+                        SettingRow.Plain { text: "Cancel"; onClicked: { dashboard.ruleForm = false; dashboard.ruleDraft = null } }
+                    }
+                }
+                AppButton {
+                    visible: !dashboard.ruleForm
+                    Layout.leftMargin: 16
+                    size: "sm"
+                    variant: "secondary"
+                    shape: "plus"
+                    text: "New rule"
+                    onClicked: dashboard.editRule(null)
                 }
                 Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
@@ -2127,6 +2382,10 @@ Item {
                             Layout.topMargin: 12
                             Accessible.role: Accessible.Graphic
                             Accessible.name: "Cost per " + (dashboard.statsRange === "24h" ? "hour" : "day")
+                            // Where the bars start and how wide each is, from the last paint, for the hover's bar.
+                            property real plotLeft: 0
+                            property real plotBar: 0
+                            property int hovered: -1
                             onPaint: {
                                 const ctx = getContext("2d")
                                 ctx.clearRect(0, 0, width, height)
@@ -2134,14 +2393,18 @@ Item {
                                 const buckets = dashboard.statsDetail.buckets
                                 let highest = 0
                                 for (const bucket of buckets) highest = Math.max(highest, bucket.cost)
-                                const left = 56
+                                const ticks = highest > 0 ? 4 : 1
+                                ctx.font = `${Theme.small}px sans-serif`
+                                // The axis as wide as its widest label: a fixed 56 px cut "under $0.01" (round 12).
+                                const labels = []
+                                for (let i = 0; i <= ticks; i++) labels.push(D.axisDollars(highest * i / ticks))
+                                let left = 24
+                                for (const label of labels) left = Math.max(left, Math.ceil(ctx.measureText(label).width) + 14)
                                 const right = 8
                                 const top = 8
                                 const bottom = 24
                                 const plotWidth = Math.max(0, width - left - right)
                                 const plotHeight = Math.max(0, height - top - bottom)
-                                const ticks = highest > 0 ? 4 : 1
-                                ctx.font = `${Theme.small}px sans-serif`
                                 ctx.textAlign = "right"
                                 ctx.textBaseline = "middle"
                                 ctx.fillStyle = Theme.t3
@@ -2154,15 +2417,18 @@ Item {
                                     ctx.moveTo(left, y)
                                     ctx.lineTo(width - right, y)
                                     ctx.stroke()
-                                    ctx.fillText(D.dollars(highest * ratio), left - 8, y)
+                                    ctx.fillText(labels[i], left - 8, y)
                                 }
                                 const barWidth = plotWidth / buckets.length
-                                ctx.fillStyle = Theme.accent
+                                plotLeft = left
+                                plotBar = barWidth
                                 for (let i = 0; i < buckets.length; i++) {
                                     const barHeight = highest === 0 ? 0 : buckets[i].cost / highest * plotHeight
+                                    ctx.fillStyle = i === hovered ? Theme.accentInk : Theme.accent
                                     if (barHeight > 0)
                                         ctx.fillRect(left + i * barWidth + barWidth * 0.15, top + plotHeight - barHeight, Math.max(1, barWidth * 0.7), barHeight)
                                 }
+                                ctx.fillStyle = Theme.t3
                                 const labelStep = Math.max(1, Math.ceil(72 / Math.max(1, barWidth)))
                                 ctx.textAlign = "center"
                                 ctx.textBaseline = "alphabetic"
@@ -2172,6 +2438,30 @@ Item {
                                 }
                             }
                             Connections { target: dashboard; function onStampChanged() { statsChart.requestPaint() } }
+                            onHoveredChanged: requestPaint()
+                            // A bar under the pointer says its day (or hour), cost and requests, as the web's chart does.
+                            MouseArea {
+                                id: statsHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                                onPositionChanged: (mouse) => {
+                                    const count = dashboard.statsDetail === null ? 0 : dashboard.statsDetail.buckets.length
+                                    const at = statsChart.plotBar > 0 ? Math.floor((mouse.x - statsChart.plotLeft) / statsChart.plotBar) : -1
+                                    statsChart.hovered = at >= 0 && at < count ? at : -1
+                                }
+                                onExited: statsChart.hovered = -1
+                            }
+                            ToolTip {
+                                readonly property var bucket: statsChart.hovered < 0 || dashboard.statsDetail === null ? null
+                                    : dashboard.statsDetail.buckets[statsChart.hovered] ?? null
+                                visible: bucket !== null
+                                x: Math.min(statsChart.width - width, Math.max(0, statsChart.plotLeft + (statsChart.hovered + 0.5) * statsChart.plotBar - width / 2))
+                                y: -height - 4
+                                text: bucket === null ? ""
+                                    : Qt.formatDateTime(new Date(bucket.at), dashboard.statsRange === "24h" ? "ddd d MMM, hh:mm AP" : "ddd d MMM")
+                                      + "\n" + D.dollars(bucket.cost) + " · " + D.requestWords(bucket.requests)
+                            }
                         }
                         Label {
                             visible: dashboard.statsDetail !== null && dashboard.statsDetail.buckets.length > 0
@@ -2187,7 +2477,7 @@ Item {
                             Layout.rightMargin: 16
                             Label { Layout.fillWidth: true; text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
                             Label { Layout.preferredWidth: 72; text: "Requests"; color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
-                            Label { Layout.preferredWidth: 64; text: "Cost"; color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                            Label { Layout.preferredWidth: 84; text: "Cost"; color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
                         }
                         Repeater {
                             model: dashboard.statsDetail === null ? [] : dashboard.statsDetail.models
@@ -2215,12 +2505,15 @@ Item {
                                                 width: parent.width * (statsModelRow.topCost <= 0 ? 0 : statsModelRow.modelData.cost / statsModelRow.topCost)
                                                 height: parent.height
                                                 radius: 2
-                                                color: `hsl(${(statsModelRow.index * 67) % 360}, 60%, 52%)`
+                                                // Qt.hsla, not a CSS "hsl(…)" string: a color property does not read
+                                                // those and drew the bar black (round 12). The canvases' own strings work.
+                                                color: Qt.hsla(((statsModelRow.index * 67) % 360) / 360, 0.6, 0.52, 1)
                                             }
                                         }
                                     }
                                     Label { Layout.preferredWidth: 72; text: Qt.locale("en_US").toString(statsModelRow.modelData.requests); color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
-                                    Label { Layout.preferredWidth: 64; text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                                    // As wide as "under $0.01", which at 64 px ran over the requests beside it (round 12).
+                                    Label { Layout.preferredWidth: 84; text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
                                 }
                             }
                         }
@@ -2233,6 +2526,8 @@ Item {
                             onClicked: dashboard.openStats()
                         }
                     }
+                }
+                }
                 }
                 Label { visible: dashboard.problem !== ""; Layout.fillWidth: true; Layout.margins: 16; text: dashboard.problem; color: Theme.bad; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Accessible.role: Accessible.AlertMessage }
                 Item { Layout.preferredHeight: 12 }

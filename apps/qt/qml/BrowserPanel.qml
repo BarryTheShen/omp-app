@@ -349,9 +349,11 @@ ScrollView {
                 }
             }
         }
+        // Before the app's browser runs: what it is and Start (the web's `!app.running` block). It showed only while it
+        // ran, so Start was never offered (live test, round 12).
         ColumnLayout {
             Layout.fillWidth: true
-            visible: panel.statusValue !== null && panel.statusValue.app.running
+            visible: panel.statusValue !== null && !panel.statusValue.app.running
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Layout.bottomMargin: 8

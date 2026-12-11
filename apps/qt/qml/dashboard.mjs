@@ -24,6 +24,14 @@ export function dollars(cost) {
   return usageSpend(cost);
 }
 
+/** A chart axis's dollars as the web's axis writes them (Intl, at most two decimals): "$0", "$0.01", "$1.5", "$1,234". */
+export function axisDollars(cost) {
+  const cents = Math.round(cost * 100);
+  const rest = cents % 100;
+  const fraction = rest === 0 ? "" : rest % 10 === 0 ? `.${rest / 10}` : `.${String(rest).padStart(2, "0")}`;
+  return `$${count(Math.trunc(cents / 100))}${fraction}`;
+}
+
 export function compact(value) {
   return short(value);
 }
@@ -66,8 +74,40 @@ export function taskWords(task) {
   return task.text;
 }
 
-export function todoWords(item) {
-  return item.title;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Midnight here, on `today`'s day. */
+function startOf(today) {
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+/** A due day as the web's list says it (`todos.ts` dayWords): today, tomorrow, yesterday, else "Sat, Dec 12". */
+export function dayWords(day, today = new Date()) {
+  const [year, month, date] = day.split("-").map(Number);
+  const at = new Date(year, month - 1, date);
+  const days = Math.round((at.getTime() - startOf(today).getTime()) / 86_400_000);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return `${WEEKDAYS[at.getDay()]}, ${MONTHS[at.getMonth()]} ${at.getDate()}`;
+}
+
+/** Whether a to-do not done yet was due before today (its due words turn the bad colour, as the web's). */
+export function todoOverdue(item, today = new Date()) {
+  if (item.due === null || item.state === "done" || item.state === "dropped") return false;
+  const [year, month, date] = item.due.split("-").map(Number);
+  return new Date(year, month - 1, date).getTime() < startOf(today).getTime();
+}
+
+/** The small words under a to-do's title, as the web's row: Doing, Dropped, its due day, Notes. */
+export function todoNote(item, today = new Date()) {
+  const words = [];
+  if (item.state === "doing") words.push("Doing");
+  if (item.state === "dropped") words.push("Dropped");
+  if (item.due !== null) words.push(`Due ${dayWords(item.due, today)}`);
+  if (item.notes !== "") words.push("Notes");
+  return words.join(" · ");
 }
 
 export function listMarkdown(items, lists) {
@@ -88,7 +128,6 @@ export function listMarkdown(items, lists) {
   return `${blocks.join("\n\n")}\n`;
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const two = (n) => String(n).padStart(2, "0");
 /** A task's time as the web's `Intl.DateTimeFormat({weekday: "short", hour, minute})` writes it: "Fri 09:30". */
 const taskClock = {
@@ -161,6 +200,18 @@ export function durationWords(ms) {
 export function percentOf(text) {
   const value = Number(text.trim());
   return Number.isInteger(value) && value >= 1 && value <= 100 ? value : null;
+}
+
+/** A clock time as the rules keep it, `HH:MM` from 00:00 to 23:59. */
+export function isClock(text) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+}
+
+/** A chat's name in a rule's list, as the web's (`usageControl.ts` chatName). */
+export function chatName(id, running) {
+  const chat = running.find((each) => each.threadId === id);
+  if (chat !== undefined && chat.title !== null) return chat.title;
+  return chat === undefined ? `A chat not running (${id.slice(0, 8)})` : "New chat";
 }
 
 export function usageScopeWords(rule, scope) {

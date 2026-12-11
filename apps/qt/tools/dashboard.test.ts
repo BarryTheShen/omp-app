@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import {
+  axisDollars,
+  chatName,
+  isClock,
   dashboardLabel,
   dollars,
   durationWords,
@@ -19,7 +22,8 @@ import {
   taskChoices,
   taskStatusWords,
   taskWords,
-  todoWords,
+  todoNote,
+  todoOverdue,
   usageCacheWords,
   usageHoldWords,
   usageReasonWords,
@@ -119,6 +123,8 @@ test("dashboard number and chat-state words match the web", () => {
   expect(requestWords(1)).toBe("1 request");
   expect(requestWords(1234)).toBe("1,234 requests");
   expect(dollars(0.004)).toBe("under $0.01");
+  // The chart's axis: four ticks of "under $0.01" said nothing (round 12); the web's axis writes plain dollars.
+  expect([0, 0.004, 0.0123, 1.5, 1234].map(axisDollars)).toEqual(["$0", "$0", "$0.01", "$1.5", "$1,234"]);
   expect(percent(0.125)).toBe("12.5%");
   expect(STATE_WORDS).toEqual({
     working: "Working",
@@ -139,9 +145,33 @@ test("the to-do list renders as Markdown with a heading and state details per li
   );
 });
 
-test("dashboard task and to-do titles and task targets preserve their source words", () => {
+test("dashboard task titles and task targets preserve their source words", () => {
   expect(taskWords({ text: "Send the update" })).toBe("Send the update");
-  expect(todoWords({ title: "Read the notes" })).toBe("Read the notes");
+});
+
+test("a to-do's small words and overdue mark follow the web's row", () => {
+  const today = new Date(2026, 11, 11);
+  const item = (more) => ({ state: "open", due: null, notes: "", ...more });
+  expect(todoNote(item({}), today)).toBe("");
+  expect(todoNote(item({ state: "doing", due: "2026-12-11", notes: "n" }), today)).toBe("Doing · Due today · Notes");
+  expect(todoNote(item({ due: "2026-12-12" }), today)).toBe("Due tomorrow");
+  expect(todoNote(item({ due: "2026-12-10" }), today)).toBe("Due yesterday");
+  expect(todoNote(item({ state: "dropped", due: "2026-12-19" }), today)).toBe("Dropped · Due Sat, Dec 19");
+  expect(todoOverdue(item({ due: "2026-12-10" }), today)).toBe(true);
+  expect(todoOverdue(item({ due: "2026-12-11" }), today)).toBe(false);
+  expect(todoOverdue(item({ state: "done", due: "2026-12-01" }), today)).toBe(false);
+});
+
+test("a rule's clock times and chat names follow the web's editor", () => {
+  expect(["08:00", "23:59", "00:00"].every(isClock)).toBe(true);
+  expect(["8:00", "24:00", "12:60", "", "12:00 PM"].some(isClock)).toBe(false);
+  const running = [
+    { threadId: "chat-one-id", title: "Plan" },
+    { threadId: "chat-two-id", title: null },
+  ];
+  expect(chatName("chat-one-id", running)).toBe("Plan");
+  expect(chatName("chat-two-id", running)).toBe("New chat");
+  expect(chatName("gone1234-5678", running)).toBe("A chat not running (gone1234)");
 });
 
 test("task timing and completion states use the web's words", () => {

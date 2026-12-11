@@ -77,6 +77,7 @@ export const ICONS = [
   "moon",
   "monitor",
   "pause",
+  "play",
   "square-pen",
   "triangle-exclamation-point",
   "pencil-line",
