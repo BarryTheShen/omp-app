@@ -18,43 +18,53 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
 - inputText: "burst 1"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 2"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 3"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 4"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 5"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 6"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 7"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 8"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 9"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - tapOn:
     id: "message-box"
 - inputText: "burst 10"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "Queue this message for later"
 - extendedWaitUntil:
     visible: "10 messages wait for the reply's end"
     timeout: 15000
