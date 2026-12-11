@@ -31,9 +31,12 @@ appId: app.ompapp.native
     timeout: 20000
 - takeScreenshot: f13-workbench
 - tapOn: "Phone made thread.*"
+# Open its chat is in the thread's details sheet (ThreadHead).
+- tapOn: "Phone made thread: details"
 - extendedWaitUntil:
     visible: "Open its chat"
     timeout: 20000
+- tapOn: "Done"
 - swipe:
     start: "30%,55%"
     end: "95%,55%"

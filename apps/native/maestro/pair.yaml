@@ -25,9 +25,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Chats|Welcome to omp"
     timeout: 30000
+# On a slow simulator the welcome came 8 s and more after "Chats" (run 48792536563, part 3): wait for it longer, and put
+# it away again right before the tap in case it came late.
 - extendedWaitUntil:
     visible: "Welcome to omp"
-    timeout: 8000
+    timeout: 25000
     optional: true
 - runFlow:
     when:
@@ -37,6 +39,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 30000
+- runFlow:
+    when:
+      visible: "Welcome to omp"
+    commands:
+      - tapOn: "Done"
 - tapOn: "Chats"
 - extendedWaitUntil:
     visible: "Fix the build, .*"

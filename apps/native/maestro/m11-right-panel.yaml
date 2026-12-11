@@ -23,7 +23,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Close the details"
     timeout: 10000
-- assertVisible: "Usage"
+# The panel opens on the tab it showed last (a flow before may have left it anywhere); its bar is always there.
+- assertVisible: "More modules"
 - takeScreenshot: m11-panel-swiped
 - swipe:
     start: "30%,45%"

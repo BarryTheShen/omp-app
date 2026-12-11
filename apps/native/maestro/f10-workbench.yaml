@@ -28,8 +28,10 @@ appId: app.ompapp.native
 - tapOn: "Bug"
 - takeScreenshot: f10-new
 - tapOn: "Open"
+# The thread's kind, tags and Close sit in its details sheet (ThreadBar's "<title>: details", ThreadHead).
+- tapOn: "Phone made thread: details"
 - extendedWaitUntil:
-    visible: "Bug"
+    visible: "Kind: Bug"
     timeout: 20000
 - tapOn: "Add a tag"
 - extendedWaitUntil:
@@ -45,6 +47,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Reopen"
     timeout: 15000
+- tapOn: "Done"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Closed 1"
