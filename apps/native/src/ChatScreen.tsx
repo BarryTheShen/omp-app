@@ -25,6 +25,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -448,13 +449,21 @@ export function ChatScreen({
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
    * past its end: a jump during iOS's bounce back cut it short, a jitter at the bottom (2026-12-02).
+   *
+   * Straight to the scroll view's end, not FlashList's `scrollToEnd`: with the last row not drawn yet (rows just read in
+   * above, or a fast scroll down to the end) that one steps toward the row's estimated place and holds the list's own
+   * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (`prepend` trace
+   * on the owner's phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
    */
   const pinEnd = useCallback(() => {
     if (!following.current || dragging.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
     sampleLanding(true);
-    list.current?.scrollToEnd({ animated: false });
+    // FlashList types the ref as ScrollView's component; it holds the instance.
+    (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
+      animated: false,
+    });
   }, [sampleLanding]);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
