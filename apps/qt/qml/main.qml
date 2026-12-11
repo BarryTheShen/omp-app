@@ -371,6 +371,20 @@ ApplicationWindow {
             focusBeforePaneMode = null
         }
     }
+    // The keyboard through the chat list: the chat row `step` rows on from item `from` (-1: before the first) takes the
+    // focus, scrolled into view; false when there is none that way.
+    function focusChatRow(from, step) {
+        const items = chatList.model
+        for (let index = from + step; index >= 0 && index < items.length; index += step) {
+            if (items[index].kind !== "row") continue
+            chatList.positionViewAtIndex(index, ListView.Contain)
+            const loaded = chatList.itemAtIndex(index)
+            if (loaded === null || loaded.item === null) return false
+            loaded.item.forceActiveFocus(Qt.TabFocusReason)
+            return true
+        }
+        return false
+    }
     // Workspaces (#14 P5): new, close, reopen, next and previous, as the web's.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: session.newWorkspace() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {
@@ -981,6 +995,10 @@ ApplicationWindow {
                             leftPadding: 0
                             rightPadding: 0
                             Keys.onEscapePressed: text = ""
+                            // Tab or Down goes on to the chats (`focusChatRow`): Qt's own Tab order does not reach the
+                            // list's rows.
+                            Keys.onTabPressed: (event) => { event.accepted = root.focusChatRow(-1, 1) }
+                            Keys.onDownPressed: (event) => { event.accepted = root.focusChatRow(-1, 1) }
                             onTextChanged: {
                                 if (text.trim() === "") session.searchByMeaning("")
                                 else meaningPause.restart()
@@ -1031,6 +1049,7 @@ ApplicationWindow {
                     delegate: Loader {
                         id: entry
                         required property var modelData
+                        required property int index
                         width: ListView.view.width
                         sourceComponent: modelData.kind === "header" ? sectionHeader : modelData.kind === "workspace" ? workspaceRow : chatRow
                         Component {
@@ -1213,6 +1232,10 @@ ApplicationWindow {
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onAskStop: (item) => confirm.ask("stop", item)
+                                // Up from the first row goes back to the search.
+                                onStepFocus: (step) => {
+                                    if (!root.focusChatRow(entry.index, step) && step < 0) search.forceActiveFocus()
+                                }
                             }
                         }
                     }

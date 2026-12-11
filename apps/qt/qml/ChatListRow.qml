@@ -29,6 +29,29 @@ Rectangle {
     color: selected ? Theme.l2 : hover.hovered || menu.opened ? Theme.l1 : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: ChatList.spoken(item)
+    // By keyboard as the web's row buttons: Tab reaches it, Enter or Space opens the chat, the Menu key or Shift+F10
+    // its menu. The rows took no focus, so the list could not be used without a mouse (live test, round 7).
+    activeFocusOnTab: !renaming
+    border.width: activeFocus ? 2 : 0
+    border.color: Theme.accent
+    function openIt() { if (!renaming) session.openChat(item.id, item.sessionFile || "") }
+    function showMenu() { if (entries.length > 0) menu.popup(row, 8, row.height) }
+    Keys.onReturnPressed: openIt()
+    Keys.onEnterPressed: openIt()
+    Keys.onSpacePressed: openIt()
+    Keys.onMenuPressed: showMenu()
+    Keys.onTabPressed: stepFocus(1)
+    Keys.onBacktabPressed: stepFocus(-1)
+    Keys.onDownPressed: stepFocus(1)
+    Keys.onUpPressed: stepFocus(-1)
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier) {
+            showMenu()
+            event.accepted = true
+        }
+    }
+    /** The next (1) or previous (-1) row should take the focus (the list knows where that is). */
+    signal stepFocus(int step)
     onItemChanged: if (pending !== "" && item.title === pending) pending = ""
 
     function act(action) {
@@ -59,7 +82,7 @@ Rectangle {
     HoverHandler { id: hover }
     TapHandler {
         acceptedButtons: Qt.LeftButton
-        onTapped: if (!row.renaming) row.session.openChat(row.item.id, row.item.sessionFile || "")
+        onTapped: row.openIt()
     }
     TapHandler {
         acceptedButtons: Qt.RightButton

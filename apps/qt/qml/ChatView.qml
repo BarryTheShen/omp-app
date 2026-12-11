@@ -1381,6 +1381,12 @@ Rectangle {
                                 } else if (view.menuOpen && event.key === Qt.Key_Tab && view.menuRows.length > 0) {
                                     view.takeMenuRow(view.menuActive)
                                     event.accepted = true
+                                } else if (event.key === Qt.Key_Tab && !modified && !alt && !shift) {
+                                    // Tab goes to the next control, as the web's box does; it typed a tab character,
+                                    // and the keyboard could not leave the box (live test, round 7).
+                                    const next = box.nextItemInFocusChain(true)
+                                    if (next) next.forceActiveFocus(Qt.TabFocusReason)
+                                    event.accepted = true
                                 } else if (event.matches(StandardKey.Paste)) {
                                     event.accepted = view.pasteAttachments()
                                 } else if (event.key === Qt.Key_Backtab && !modified && !alt) {
