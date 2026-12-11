@@ -257,13 +257,31 @@ impl Connection {
     }
 
     /// Follows `stream` (`<port>/<event>[/<scope>]`), from after `after_seq` when given; its events come on the channel,
-    /// which ends with the connection.
+    /// which ends with the connection. The server refuses a seq it no longer holds the events after (`conflict`: it keeps
+    /// the newest frames only); the stream is then followed from now on, as the web client does. Unanswered, a long
+    /// chat opened from 0 had no live events at all (live test, round 7).
     pub fn subscribe(&self, stream: &str, after_seq: Option<u64>) -> Result<mpsc::UnboundedReceiver<Event>, Ended> {
         let (events, receiver) = mpsc::unbounded_channel();
         self.shared.streams.lock().unwrap().insert(stream.to_owned(), events);
-        let frame = ClientFrame::Subscribe { id: self.id(), stream: stream.into(), after_seq };
+        let id = self.id();
+        if after_seq.is_some() {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let (done, answer) = oneshot::channel();
+                self.shared.waiting.lock().unwrap().insert(id.clone(), done);
+                let (out, shared, again, key) = (self.out.clone(), Arc::clone(&self.shared), self.id(), stream.to_owned());
+                runtime.spawn(async move {
+                    let Ok(Err(refused)) = answer.await else { return };
+                    if refused.code == "conflict" && shared.streams.lock().unwrap().contains_key(&key) {
+                        let frame = ClientFrame::Subscribe { id: again, stream: key, after_seq: None };
+                        let _ = out.send(Message::text(frame.to_text()));
+                    }
+                });
+            }
+        }
+        let frame = ClientFrame::Subscribe { id: id.clone(), stream: stream.into(), after_seq };
         if let Err(why) = self.send(&frame) {
             self.shared.streams.lock().unwrap().remove(stream);
+            self.shared.waiting.lock().unwrap().remove(&id);
             return Err(why);
         }
         Ok(receiver)
