@@ -186,6 +186,21 @@ Item {
     property string todoEditState: "open"
     readonly property PortCalls calls: PortCalls {}
 
+    // Pauses or continues a chat through its own omp, as the web's Chats section: opened for the call (a view of this
+    // connection's, counted by the server, so a tab of it stays open), the request, and let go after. The port has no
+    // pause of its own: a call of `A0.chatSession.pause` was refused (live test, round 6).
+    function hold(threadId, method) {
+        const ask = method === "pause" ? "pause it" : "continue it"
+        const failed = (words) => dashboard.problem = "Could not " + ask + ": " + words
+        dashboard.problem = ""
+        calls.call("A0.chatSession", "open", { threadId: threadId }, () => {
+            const release = (then) => calls.call("A0.chatSession", "close", { threadId: threadId }, then, then)
+            calls.call("A0.chatSession", "request", { threadId: threadId, method: method, params: {} },
+                () => release(() => dashboard.read()),
+                (words) => release(() => failed(words)))
+        }, failed)
+    }
+
     function read() {
         dashboard.now = Date.now()
         calls.call("A0.runningChats", "list", {}, (answer) => { dashboard.running = answer.chats; dashboard.runningReady = true; dashboard.stamp++ }, (words) => { dashboard.runningReady = true; dashboard.problem = words })
@@ -1071,13 +1086,7 @@ Item {
                                         shape: modelData.state === "paused" ? "play" : "pause"
                                         text: modelData.state === "paused" ? "Continue" : "Pause"
                                         Accessible.name: (modelData.state === "paused" ? "Continue " : "Pause ") + (modelData.title || "New chat")
-                                        onClicked: dashboard.calls.call(
-                                            "A0.chatSession",
-                                            modelData.state === "paused" ? "resume" : "pause",
-                                            { threadId: modelData.threadId },
-                                            () => dashboard.read(),
-                                            (words) => dashboard.problem = words,
-                                        )
+                                        onClicked: dashboard.hold(modelData.threadId, modelData.state === "paused" ? "resume" : "pause")
                                     }
                                     AppButton {
                                         size: "sm"
