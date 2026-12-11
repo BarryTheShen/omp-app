@@ -386,6 +386,12 @@ impl ChatState {
         self.notices.retain(|(notice, _, _)| *notice != id);
     }
 
+    /// A `!!` command or `$$` code sent from here: once omp runs it, its row says it is kept out of the model's context
+    /// (the web's `expectShell`; omp's own events do not say).
+    pub fn expect_shell(&mut self, input: &str) {
+        self.excluded.insert(input.to_owned());
+    }
+
     /// The page the running sign-in asks to open, `{url, instructions?}`, or null.
     pub fn sign_in(&self) -> Value {
         self.sign_in.clone().unwrap_or(Value::Null)

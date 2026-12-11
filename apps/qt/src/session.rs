@@ -1105,6 +1105,11 @@ pub mod qobject {
         #[cxx_name = "runShell"]
         fn run_shell(self: Pin<&mut Session>, python: bool, input: &QString, excluded: bool);
 
+        /// Stops the running `!` command (omp's `abort_bash`); omp records it as cancelled.
+        #[qinvokable]
+        #[cxx_name = "stopShell"]
+        fn stop_shell(self: Pin<&mut Session>);
+
         /// Switches the chat to a role's model and level (the role as `roles` lists it, JSON).
         #[qinvokable]
         #[cxx_name = "chooseRole"]
@@ -1535,6 +1540,8 @@ enum Command {
     Regroup,
     /// A notice's × (its id).
     DismissNotice(i64),
+    /// A `!!` command or `$$` code sent from here (its input): its row says "not in context" once omp runs it.
+    ExpectShell(String),
     /// The toast's time is up (its id).
     DismissToast(i64),
     /// The sign-in ended: its page goes.
@@ -2576,6 +2583,10 @@ fn follow_chat(
                         Command::DismissNotice(id) => {
                             state.dismiss_notice(id);
                             dirty = true;
+                            continue;
+                        }
+                        Command::ExpectShell(input) => {
+                            state.expect_shell(&input);
                             continue;
                         }
                         Command::DismissToast(id) => {
@@ -5137,11 +5148,27 @@ impl qobject::Session {
     pub fn run_shell(self: Pin<&mut Self>, python: bool, input: &QString, excluded: bool) {
         let input = input.to_string();
         let Some((thread_id, connection)) = self.chat_link() else { return };
+        if excluded {
+            if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+                let _ = chat.commands.send(Command::ExpectShell(input.clone()));
+            }
+        }
         let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
         let mine = chats.load(Ordering::SeqCst);
         runtime().spawn(async move {
             if let Err(error) = models::run_shell(&connection, &thread_id, python, &input, excluded).await {
                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+            }
+        });
+    }
+
+    pub fn stop_shell(self: Pin<&mut Self>) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (qt, chats) = (self.qt_thread(), Arc::clone(&self.rust().chat_generation));
+        let mine = chats.load(Ordering::SeqCst);
+        runtime().spawn(async move {
+            if let Err(error) = models::request(&connection, &thread_id, "abort_bash", json!({})).await {
+                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not stopped: {error}"))]);
             }
         });
     }

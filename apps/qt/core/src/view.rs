@@ -316,6 +316,7 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
         Row::Shell { run, .. } => json!({
             "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
             "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
+            "truncated": run.truncated, "excludeFromContext": run.exclude_from_context,
         }),
         Row::Notice { id, text, level, .. } => {
             json!({ "kind": "notice", "key": key, "id": id, "text": text, "level": level })

@@ -2084,7 +2084,9 @@ Rectangle {
         }
     }
 
-    // A `!` or `$` run: what was run and what it printed.
+    // A `!` or `$` run: what was run and what it printed, then how it ended, as the web's `ShellBlock`: "running…" with
+    // Stop for a `!` command, "cancelled", "exit N" (in red when not 0), "ended" without a code; and "not in context" for
+    // `!!`/`$$`. Qt showed nothing for exit 0 and had the web's `$`/`>>>` marks the wrong way round (live test, round 20).
     Component {
         id: shellRow
         Rectangle {
@@ -2103,18 +2105,36 @@ Rectangle {
                 anchors.margins: 8
                 anchors.leftMargin: 12
                 spacing: 4
-                Label {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: (r.row.method === "python" ? "$ " : "! ") + r.row.input
-                    color: Theme.t1
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.px(13)
-                    wrapMode: Text.WrapAnywhere
+                    spacing: 8
+                    Label {
+                        text: r.row.method === "python" ? ">>>" : "$"
+                        color: Theme.t3
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: r.row.input
+                        color: Theme.t1
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(13)
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    Label {
+                        visible: r.row.excludeFromContext === true
+                        text: "not in context"
+                        color: Theme.t3
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                    }
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: r.row.output !== ""
-                    text: r.row.output
+                    // Its trailing newline drew an empty line above the ending (the web's `trimEnd`).
+                    visible: text !== ""
+                    text: (r.row.output || "").replace(/\s+$/, "")
                     color: Theme.t2
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(12)
@@ -2122,13 +2142,28 @@ Rectangle {
                     maximumLineCount: 30
                     elide: Text.ElideRight
                 }
-                Label {
-                    text: r.row.running ? "Running…"
-                        : r.row.cancelled ? "Stopped"
-                        : r.row.exitCode === null || r.row.exitCode === 0 ? "" : "Exit " + r.row.exitCode
-                    visible: text !== ""
-                    color: r.row.exitCode ? Theme.bad : Theme.t3
-                    font.pixelSize: Theme.px(12)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    readonly property bool failed: !r.row.running && !r.row.cancelled
+                                                   && r.row.exitCode !== null && r.row.exitCode !== undefined && r.row.exitCode !== 0
+                    Label {
+                        text: (r.row.running ? "running…"
+                            : r.row.cancelled ? "cancelled"
+                            : r.row.exitCode === null || r.row.exitCode === undefined ? "ended"
+                            : "exit " + r.row.exitCode) + (r.row.truncated ? " · output cut short" : "")
+                        color: parent.failed ? Theme.bad : Theme.t3
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                    }
+                    Item { Layout.fillWidth: true }
+                    // omp can stop a running `!` command; a `$` run has no stop in omp's host.
+                    AppButton {
+                        visible: r.row.running && r.row.method === "bash"
+                        text: "Stop"
+                        Accessible.name: "Stop the command"
+                        onClicked: view.session.stopShell()
+                    }
                 }
             }
         }
