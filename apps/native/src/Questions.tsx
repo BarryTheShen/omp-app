@@ -18,16 +18,8 @@ import type {
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
 import {
   type AskQuestion,
   answerSummary,
@@ -45,6 +37,7 @@ import {
   useSecondsLeft,
 } from "../../ui/src/chat/asks";
 import { signInHref } from "../../ui/src/chat/signInHref";
+import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { colors } from "./theme";
 
@@ -59,7 +52,7 @@ export function QuestionCard({
   onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
-  const { height } = useWindowDimensions();
+  const cap = useCardCap();
   const [sending, setSending] = useState(false);
   const answer = async (value: HostDialogAnswer) => {
     setSending(true);
@@ -144,8 +137,8 @@ export function QuestionCard({
   }
 
   return (
-    // A pixel cap (55% of the screen): a percentage of the box's auto-height parent would be no cap at all.
-    <View style={[styles.card, { maxHeight: height * 0.55 }]}>
+    // A pixel cap (`useCardCap`): a percentage of the box's auto-height parent would be no cap at all.
+    <Animated.View style={[styles.card, cap]}>
       {/* A tap on a button while a field has the keyboard up acts at once, not only closing the keyboard. */}
       <ScrollView
         automaticallyAdjustsScrollIndicatorInsets={false}
@@ -156,7 +149,7 @@ export function QuestionCard({
         {body}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 
