@@ -270,8 +270,8 @@ private:
 /**
  * How the window keeps up on this computer (round 28: the owner's laptop lagged where the test screens did not): a tick
  * every 100 ms that comes late means the app was busy that long and could not draw or take a click. `shown` once, when
- * the first window is on screen, with how long that took from start; `stalls` each minute that had any, with how many
- * waits passed 250 ms, the longest and their sum.
+ * the first window is on screen, with how long that took from start; `stall` for each wait past 250 ms, with its length,
+ * so the line's time sits beside the click or key just before it (at most 20 a minute).
  */
 class Stalls : public QObject
 {
@@ -300,30 +300,20 @@ private:
                 }
             }
         }
-        if (waited > 250) {
-            ++count;
-            worst = qMax(worst, waited);
-            total += waited - 100;
-        }
         if (minute.elapsed() >= 60000) {
-            if (count > 0)
-                probe("stalls", {{QStringLiteral("count"), count},
-                                 {QStringLiteral("worstMs"), worst},
-                                 {QStringLiteral("totalMs"), total},
-                                 {QStringLiteral("atMs"), sinceStart.elapsed()}});
-            count = 0;
-            worst = 0;
-            total = 0;
+            told = 0;
             minute.restart();
+        }
+        if (waited > 250 && told < 20) {
+            ++told;
+            probe("stall", {{QStringLiteral("ms"), waited}, {QStringLiteral("atMs"), sinceStart.elapsed()}});
         }
     }
     QTimer tick;
     QElapsedTimer last;
     QElapsedTimer minute;
     bool shown = false;
-    int count = 0;
-    qint64 worst = 0;
-    qint64 total = 0;
+    int told = 0;
 };
 
 } // namespace
