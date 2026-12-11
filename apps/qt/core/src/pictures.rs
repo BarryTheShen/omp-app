@@ -71,6 +71,24 @@ impl Picture {
     }
 }
 
+/// The most pictures one Workbench message carries, and their bytes together (`A0.workThreads`
+/// `WORK_THREAD_IMAGES_MAX`, `WORK_THREAD_IMAGE_BYTES_MAX`).
+pub const THREAD_PICTURES_MAX: usize = 8;
+pub const THREAD_PICTURE_BYTES_MAX: u64 = 10 * 1024 * 1024;
+
+/// Whether a file of `size` bytes goes with a Workbench message as a picture, after the `held` pictures of `held_bytes`
+/// its box has: its type, or why not.
+pub fn thread_picture(name: &str, size: u64, held: usize, held_bytes: u64) -> Result<&'static str, String> {
+    let mime = picture_type(name).ok_or_else(|| format!("{name} is not a picture: PNG, JPEG, GIF or WebP."))?;
+    if held >= THREAD_PICTURES_MAX {
+        return Err(format!("A message in a thread takes at most {THREAD_PICTURES_MAX} pictures."));
+    }
+    if held_bytes + size > THREAD_PICTURE_BYTES_MAX {
+        return Err(format!("{name} is not added: a message's pictures take at most 10 MB together."));
+    }
+    Ok(mime)
+}
+
 /// Where sent pictures are kept: `$XDG_CACHE_HOME/omp-desktop/pictures`, else `~/.cache/omp-desktop/pictures`.
 pub fn cache_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
@@ -150,6 +168,16 @@ mod tests {
         assert_eq!(picture_type("notes.pdf"), None);
         assert_eq!(picture_type("png"), None);
         assert_eq!(picture_type("image.svg"), None);
+    }
+
+    #[test]
+    fn a_thread_message_takes_eight_pictures_of_ten_megabytes_together() {
+        assert_eq!(thread_picture("a.png", 100, 0, 0), Ok("image/png"));
+        assert_eq!(thread_picture("a.png", 100, 7, 0), Ok("image/png"));
+        assert!(thread_picture("a.png", 100, 8, 0).unwrap_err().contains("at most 8"));
+        assert_eq!(thread_picture("a.png", 4 * 1024 * 1024, 1, 6 * 1024 * 1024), Ok("image/png"));
+        assert!(thread_picture("a.png", 4 * 1024 * 1024 + 1, 1, 6 * 1024 * 1024).unwrap_err().contains("10 MB"));
+        assert!(thread_picture("notes.pdf", 100, 0, 0).unwrap_err().contains("not a picture"));
     }
 
     #[test]

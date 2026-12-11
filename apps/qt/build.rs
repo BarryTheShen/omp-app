@@ -59,6 +59,8 @@ fn main() {
         QmlFile::from("qml/DebugLogSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
         QmlFile::from("qml/ThreadView.qml"),
+        QmlFile::from("qml/BoxPictures.qml"),
+        QmlFile::from("qml/RemoveButton.qml"),
         QmlFile::from("qml/ThreadRow.qml"),
         QmlFile::from("qml/ThreadAsk.qml"),
         QmlFile::from("qml/PanelButton.qml"),

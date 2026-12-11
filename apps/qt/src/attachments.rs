@@ -85,6 +85,21 @@ impl Held {
     }
 }
 
+/// A picture for a Workbench box: its bytes as the thread call takes them, its size for its marker, a thumbnail file.
+fn box_picture(name: String, picture: Picture) -> Value {
+    let thumb = pictures::saved_url(&picture.mime, &picture.data).unwrap_or_default();
+    let (width, height) = picture.size.map_or((Value::Null, Value::Null), |(width, height)| (json!(width), json!(height)));
+    json!({
+        "name": name,
+        "mimeType": picture.mime,
+        "data": picture.data,
+        "bytes": picture.bytes,
+        "width": width,
+        "height": height,
+        "thumb": thumb,
+    })
+}
+
 /// Shows what the box holds now.
 fn show(qt: &Qt) {
     let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.show_attachments());
@@ -331,6 +346,69 @@ impl qobject::Session {
     pub fn clipboard_files(&self) -> QString {
         let found = json!({ "uriList": clipboard::clipboard_uri_list(), "text": clipboard::clipboard_text() });
         QString::from(found.to_string().as_str())
+    }
+
+    /// Pictures for a Workbench box (a thread's message carries them as `images`): each file at `paths` (JSON) read as
+    /// one, after the `held` pictures of `held_bytes` the box has. JSON `{added, problem}`; each added picture is
+    /// `{name, mimeType, data, bytes, width, height, thumb}`.
+    pub fn read_pictures(&self, paths: &QString, held: i32, held_bytes: f64) -> QString {
+        let paths: Vec<String> = serde_json::from_str(&paths.to_string()).unwrap_or_default();
+        let mut count = usize::try_from(held).unwrap_or(0);
+        let mut bytes = held_bytes.max(0.0) as u64;
+        let mut added = Vec::new();
+        let mut problem = String::new();
+        for path in paths.into_iter().map(PathBuf::from) {
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let size = match std::fs::metadata(&path) {
+                Ok(meta) if meta.is_file() => meta.len(),
+                Ok(_) => {
+                    problem = format!("{name} is not added: only pictures are, not folders.");
+                    continue;
+                }
+                Err(error) => {
+                    problem = format!("Could not add {name}: {error}");
+                    continue;
+                }
+            };
+            let mime = match pictures::thread_picture(&name, size, count, bytes) {
+                Ok(mime) => mime,
+                Err(why) => {
+                    problem = why;
+                    continue;
+                }
+            };
+            match std::fs::read(&path) {
+                Ok(read) => {
+                    added.push(box_picture(name, Picture::new(mime, &read)));
+                    count += 1;
+                    bytes += size;
+                }
+                Err(error) => problem = format!("Could not add {name}: {error}"),
+            }
+        }
+        QString::from(json!({ "added": added, "problem": problem }).to_string().as_str())
+    }
+
+    /// The picture copied to the clipboard, for a Workbench box (as `readPictures` answers one, with `problem`); empty
+    /// when no picture was copied.
+    pub fn clipboard_picture(&self, held: i32, held_bytes: f64) -> QString {
+        let mut mime = String::new();
+        let read = clipboard::clipboard_picture(&mut mime);
+        if read.is_empty() {
+            return QString::default();
+        }
+        let extension = match mime.as_str() {
+            "image/jpeg" => "jpg",
+            "image/gif" => "gif",
+            "image/webp" => "webp",
+            _ => "png",
+        };
+        let name = format!("Pasted image.{extension}");
+        let answer = match pictures::thread_picture(&name, read.len() as u64, usize::try_from(held).unwrap_or(0), held_bytes.max(0.0) as u64) {
+            Ok(mime) => json!({ "added": [box_picture(name, Picture::new(mime, &read))], "problem": "" }),
+            Err(why) => json!({ "added": [], "problem": why }),
+        };
+        QString::from(answer.to_string().as_str())
     }
 
     pub fn remove_attachment(self: Pin<&mut Self>, id: i32) {

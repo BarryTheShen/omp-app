@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "threads.mjs" as T
+import "attach.mjs" as Attach
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
 
@@ -200,10 +201,11 @@ FocusScope {
         threadProblem = ""
         call(method, args, () => { wb.threadBusy = false }, (words) => { wb.threadBusy = false; wb.threadProblem = words })
     }
-    function reply(id, text, typed) {
+    function reply(id, text, typed, images) {
         threadBusy = true
         threadProblem = ""
-        call("message", { id: id, text: text }, () => {
+        const args = images !== undefined && images.length > 0 ? { id: id, text: text, images: images } : { id: id, text: text }
+        call("message", args, () => {
             wb.threadBusy = false
             wb.replied(id, typed)
         }, (words) => { wb.threadBusy = false; wb.threadProblem = words })
@@ -222,15 +224,19 @@ FocusScope {
     }
     function openFromBox() {
         const typed = compose.text
-        const message = T.threadFromMessage(typed)
+        const sent = composePics.payload(typed)
+        const message = T.threadFromMessage(sent.text)
         if (message === null || messageBusy || here === "") return
         messageBusy = true
         messageProblem = ""
         // Not always a question: the chat that takes it sorts it, and names it (its title is the start of the message).
-        call("open", { title: message.title, text: message.text, kind: "new", fromMessage: true, to: { kind: "chat", threadId: here } },
+        const args = { title: message.title, text: message.text, kind: "new", fromMessage: true, to: { kind: "chat", threadId: here } }
+        if (sent.images.length > 0) args.images = sent.images
+        call("open", args,
              (thread) => {
                  wb.messageBusy = false
                  compose.text = T.afterSend(compose.text, typed)
+                 composePics.clear()
                  wb.opened(thread.id)
              },
              (words) => { wb.messageBusy = false; wb.messageProblem = words })
@@ -531,13 +537,33 @@ FocusScope {
                         implicitHeight: composeColumn.implicitHeight + 12
                         radius: Theme.radius(10)
                         color: Theme.card
-                        border.color: compose.activeFocus ? Theme.l4 : Theme.l3
+                        border.color: compose.activeFocus || composeDrop.containsDrag ? Theme.l4 : Theme.l3
+                        // Pictures dropped on the box go in at the caret, as the web's box takes them.
+                        DropArea {
+                            id: composeDrop
+                            anchors.fill: parent
+                            onEntered: (drag) => { drag.accepted = drag.hasUrls }
+                            onDropped: (drop) => {
+                                if (!drop.hasUrls) return
+                                const addresses = []
+                                for (const address of drop.urls) addresses.push(String(address))
+                                composePics.addPaths(Attach.copiedPaths(addresses.join("\n"), ""))
+                                drop.accept(Qt.CopyAction)
+                            }
+                        }
                         ColumnLayout {
                             id: composeColumn
                             x: 8
                             y: 6
                             width: parent.width - 16
                             spacing: 0
+                            BoxPictures {
+                                id: composePics
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: 6
+                                session: wb.session
+                                box: compose
+                            }
                             RowLayout {
                                 id: composeRow
                                 Layout.fillWidth: true
@@ -560,6 +586,8 @@ FocusScope {
                                             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                                                 event.accepted = true
                                                 wb.openFromBox()
+                                            } else if (event.matches(StandardKey.Paste)) {
+                                                event.accepted = composePics.paste()
                                             }
                                         }
                                     }
@@ -571,8 +599,9 @@ FocusScope {
                                 spacing: 4
                                 Label {
                                     Layout.fillWidth: true
-                                    text: wb.messageProblem !== "" ? wb.messageProblem : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
-                                    color: wb.messageProblem !== "" ? Theme.bad : Theme.t3
+                                    text: wb.messageProblem !== "" ? wb.messageProblem : composePics.problem !== "" ? composePics.problem
+                                        : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
+                                    color: wb.messageProblem !== "" || composePics.problem !== "" ? Theme.bad : Theme.t3
                                     font.pixelSize: Theme.px(11)
                                     elide: Text.ElideRight
                                 }
@@ -580,9 +609,9 @@ FocusScope {
                                     implicitWidth: 28
                                     implicitHeight: 28
                                     Accessible.name: "Add images"
-                                    enabled: false
                                     ToolTip.visible: hovered
-                                    ToolTip.text: "Adding images is not supported here"
+                                    ToolTip.text: "Add images"
+                                    onClicked: composePics.pick()
                                     contentItem: Item {
                                         Icon { anchors.centerIn: parent; shape: "image-plus"; size: 16; color: parent.parent.hovered ? Theme.t1 : Theme.t3 }
                                     }

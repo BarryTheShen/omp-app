@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
+import "attach.mjs" as Attach
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
@@ -30,10 +31,31 @@ FocusScope {
     property bool atEnd: true
     property bool stepsOpen: false
     property bool renaming: false
+    /**
+     * Each entry picture's bytes as a `data:` address, by "thread/name", read once with the thread's `image` call (the
+     * web's `EntryImages`); "" while it reads, null when it could not be read.
+     */
+    property var pictureUrls: ({})
+    function readPicture(name) {
+        const key = threadId + "/" + name
+        if (pictureUrls[key] !== undefined) return
+        const reading = Object.assign({}, pictureUrls)
+        reading[key] = ""
+        pictureUrls = reading
+        const shown = (url) => {
+            const next = Object.assign({}, view.pictureUrls)
+            next[key] = url
+            view.pictureUrls = next
+        }
+        bench.call("image", { id: threadId, name: name },
+                   (read) => shown(read === null ? null : "data:" + read.mimeType + ";base64," + read.data),
+                   () => shown(null))
+    }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
         placed = false
         atEnd = true
+        timeline.readAt = null
         stepsOpen = false
         renaming = false
     }
@@ -42,7 +64,8 @@ FocusScope {
     function sendReply() {
         const text = reply.text.trim()
         if (text === "" || busy) return
-        bench.reply(threadId, text, reply.text)
+        const sent = replyPics.payload(text)
+        bench.reply(threadId, sent.text, reply.text, sent.images)
     }
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
     function markSeen() {
@@ -63,6 +86,7 @@ FocusScope {
         function onReplied(id, sent) {
             if (id !== view.threadId) return
             reply.text = T.afterSend(reply.text, sent)
+            replyPics.clear()
             view.atEnd = true
         }
     }
@@ -553,9 +577,46 @@ FocusScope {
                                 }
                                 onSaid: (text) => view.bench.said(text)
                             }
-                            Repeater {
-                                model: entryItem.entry.images ?? []
-                                Label { required property var modelData; text: "▣ " + modelData.name; color: Theme.t3; font.pixelSize: Theme.px(11) }
+                            // The entry's pictures, drawn as the web draws them (at most 160 px high).
+                            Flow {
+                                Layout.fillWidth: true
+                                visible: (entryItem.entry.images ?? []).length > 0
+                                spacing: 6
+                                Repeater {
+                                    model: entryItem.entry.images ?? []
+                                    delegate: Rectangle {
+                                        id: entryPicture
+                                        required property var modelData
+                                        required property int index
+                                        readonly property var url: view.pictureUrls[view.threadId + "/" + modelData.name]
+                                        readonly property bool ready: picture.status === Image.Ready
+                                        width: ready ? picture.width + 2 : 130
+                                        height: ready ? picture.height + 2 : 96
+                                        radius: Theme.radius(6)
+                                        color: ready ? "transparent" : Theme.l1
+                                        border.color: Theme.l2
+                                        Component.onCompleted: view.readPicture(modelData.name)
+                                        Image {
+                                            id: picture
+                                            x: 1
+                                            y: 1
+                                            readonly property real fit: implicitHeight > 0
+                                                ? Math.min(1, 160 / implicitHeight, (timeline.width - 48) / implicitWidth) : 1
+                                            width: implicitWidth * fit
+                                            height: implicitHeight * fit
+                                            source: typeof entryPicture.url === "string" ? entryPicture.url : ""
+                                            asynchronous: true
+                                            Accessible.name: "Image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length
+                                        }
+                                        Label {
+                                            anchors.centerIn: parent
+                                            visible: !entryPicture.ready
+                                            text: entryPicture.url === null ? "Not found" : "Loading…"
+                                            color: Theme.t3
+                                            font.pixelSize: Theme.px(11)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -572,7 +633,30 @@ FocusScope {
                 }
             }
             onContentHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
-            onMovementEnded: view.atEnd = atYEnd
+            onMovementEnded: {
+                view.atEnd = atYEnd
+                readAt = view.atEnd ? null : topEntry()
+            }
+            // The entry at the top and how far into it, while the reader is up in the timeline: an entry that arrives
+            // replaces the whole model (`view.entries`), and ListView started again at the first entry (live test,
+            // round 11: entry 01 after reading 18 to 25). Put back after each new model.
+            property var readAt: null
+            function topEntry() {
+                const index = indexAt(width / 2, contentY + 1)
+                const item = index < 0 ? null : itemAtIndex(index)
+                const entry = index < 0 ? undefined : view.entries[index]
+                return item === null || entry === undefined ? null : { id: entry.id, into: contentY - item.y }
+            }
+            function putBack() {
+                const at = readAt
+                if (at === null || view.atEnd) return
+                const index = view.entries.findIndex((entry) => entry.id === at.id)
+                if (index < 0) return
+                positionViewAtIndex(index, ListView.Beginning)
+                const item = itemAtIndex(index)
+                if (item !== null) contentY = item.y + at.into
+            }
+            onModelChanged: if (readAt !== null && !view.atEnd) Qt.callLater(putBack)
             onCountChanged: {
                 if (count === 0) return
                 if (!view.placed) {
@@ -594,12 +678,31 @@ FocusScope {
             Layout.fillWidth: true
             Layout.margins: 8
             spacing: 4
+            BoxPictures {
+                id: replyPics
+                Layout.fillWidth: true
+                session: view.bench.session
+                box: reply
+            }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: replyRow.implicitHeight + 12
                 radius: Theme.radius(10)
                 color: Theme.card
-                border.color: reply.activeFocus ? Theme.l4 : Theme.l3
+                border.color: reply.activeFocus || replyDrop.containsDrag ? Theme.l4 : Theme.l3
+                // Pictures dropped on the box go in at the caret, as the web's box takes them.
+                DropArea {
+                    id: replyDrop
+                    anchors.fill: parent
+                    onEntered: (drag) => { drag.accepted = drag.hasUrls }
+                    onDropped: (drop) => {
+                        if (!drop.hasUrls) return
+                        const addresses = []
+                        for (const address of drop.urls) addresses.push(String(address))
+                        replyPics.addPaths(Attach.copiedPaths(addresses.join("\n"), ""))
+                        drop.accept(Qt.CopyAction)
+                    }
+                }
                 RowLayout {
                     id: replyRow
                     x: 8
@@ -625,9 +728,24 @@ FocusScope {
                                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                                     event.accepted = true
                                     view.sendReply()
+                                } else if (event.matches(StandardKey.Paste)) {
+                                    event.accepted = replyPics.paste()
                                 }
                             }
                         }
+                    }
+                    ToolButton {
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        Layout.alignment: Qt.AlignBottom
+                        Accessible.name: "Add images"
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Add images"
+                        onClicked: replyPics.pick()
+                        contentItem: Item {
+                            Icon { anchors.centerIn: parent; shape: "image-plus"; size: 16; color: parent.parent.hovered ? Theme.t1 : Theme.t3 }
+                        }
+                        background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l1 : "transparent" }
                     }
                     RoundSend {
                         enabled: !view.busy && reply.text.trim() !== ""
@@ -637,9 +755,9 @@ FocusScope {
                 }
             }
             Label {
-                visible: view.busy || view.bench.threadProblem !== ""
-                text: view.bench.threadProblem !== "" ? view.bench.threadProblem : "Sending…"
-                color: view.bench.threadProblem !== "" ? Theme.bad : Theme.t3
+                visible: view.busy || view.bench.threadProblem !== "" || replyPics.problem !== ""
+                text: view.bench.threadProblem !== "" ? view.bench.threadProblem : replyPics.problem !== "" ? replyPics.problem : "Sending…"
+                color: view.bench.threadProblem !== "" || replyPics.problem !== "" ? Theme.bad : Theme.t3
                 font.pixelSize: Theme.px(11)
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap

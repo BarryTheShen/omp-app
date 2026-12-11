@@ -1305,6 +1305,17 @@ pub mod qobject {
         #[cxx_name = "clipboardFiles"]
         fn clipboard_files(self: &Session) -> QString;
 
+        /// Pictures for a Workbench box: the files at `paths` (JSON) read as pictures after the `held` pictures of
+        /// `held_bytes` the box has (JSON `{added, problem}`).
+        #[qinvokable]
+        #[cxx_name = "readPictures"]
+        fn read_pictures(self: &Session, paths: &QString, held: i32, held_bytes: f64) -> QString;
+
+        /// The picture copied to the clipboard for a Workbench box, as `readPictures` answers; empty without one.
+        #[qinvokable]
+        #[cxx_name = "clipboardPicture"]
+        fn clipboard_picture(self: &Session, held: i32, held_bytes: f64) -> QString;
+
         /// Takes an attachment out of the box: its upload stops, and a file this box uploaded leaves the chat's folder.
         #[qinvokable]
         #[cxx_name = "removeAttachment"]

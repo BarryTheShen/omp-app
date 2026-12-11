@@ -2532,18 +2532,4 @@ Rectangle {
         }
         background: Rectangle { radius: Theme.radius(6); color: button.hovered ? Theme.l1 : "transparent" }
     }
-    // × on an attachment's chip: takes it out of the box.
-    component RemoveButton: ToolButton {
-        id: remove
-        property string label: ""
-        implicitWidth: 20
-        implicitHeight: 20
-        Accessible.name: label
-        ToolTip.visible: hovered
-        ToolTip.text: label
-        contentItem: Item {
-            Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: remove.hovered ? Theme.t1 : Theme.t3 }
-        }
-        background: Rectangle { radius: Theme.radius(4); color: remove.hovered ? Theme.l2 : "transparent" }
-    }
 }
