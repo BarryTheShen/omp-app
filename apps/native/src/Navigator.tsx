@@ -90,7 +90,8 @@ type Screens = {
   Dashboard: DrawerOpened;
   Settings: DrawerOpened;
   SettingsTab: { readonly tabId: string; readonly title: string };
-  SettingsApp: undefined;
+  /** Opened at one of its sections when a settings search found it. */
+  SettingsApp: { readonly section?: string } | undefined;
   SettingsRoles: undefined;
   SettingsRole: { readonly roleId: string; readonly title: string };
 };
@@ -681,7 +682,9 @@ export function Navigator({
                             onTab={(tabId, title) =>
                               navigation.push("SettingsTab", { tabId, title })
                             }
-                            onApp={() => navigation.push("SettingsApp")}
+                            onApp={(section) =>
+                              navigation.push("SettingsApp", section === undefined ? undefined : { section })
+                            }
                           />,
                         )
                       }
@@ -694,8 +697,15 @@ export function Navigator({
                         fullScreenGestureEnabled: true,
                       }}
                     >
-                      {() =>
-                        strip(<AppScreen client={client} origin={origin} onForget={onForget} />)
+                      {({ route }) =>
+                        strip(
+                          <AppScreen
+                            client={client}
+                            origin={origin}
+                            onForget={onForget}
+                            section={route.params?.section}
+                          />,
+                        )
                       }
                     </Stack.Screen>
                     <Stack.Screen

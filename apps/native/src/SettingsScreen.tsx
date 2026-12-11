@@ -9,11 +9,32 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
 import { SettingRow } from "./settings/SettingRow";
 import { type Settings, setThisFolder, useSettings } from "./settings/useSettings";
 import { colors } from "./theme";
+
+/**
+ * The web's App sections (`appSections.ts`) that this phone's App screen has: a search finds them by their title or
+ * words and opens the App screen at them (it found only omp's settings: "voice" missed Voice input; live test,
+ * 2026-12-11). Themes, Set up, Workspaces and Keys are the desktop's.
+ */
+const PHONE_SECTIONS = new Set([
+  "version",
+  "look",
+  "group-tools",
+  "voice",
+  "quick-prompts",
+  "server",
+  "omp",
+  "search",
+  "devices",
+  "notifications",
+  "sharing",
+  "debug-log",
+]);
 
 export function SettingsScreen({
   client,
@@ -25,7 +46,8 @@ export function SettingsScreen({
   /** The chat list's folder: This folder's `.omp`. */
   folder: FolderPath | null;
   onTab: (tabId: string, label: string) => void;
-  onApp: () => void;
+  /** Settings → App, at one of its sections (`PHONE_SECTIONS`) when a search found it. */
+  onApp: (section?: string) => void;
 }) {
   const settings = useSettings(client, folder);
   const [query, setQuery] = useState("");
@@ -59,10 +81,10 @@ export function SettingsScreen({
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       {config.problem === null ? null : <Text style={styles.problem}>{config.problem}</Text>}
       {needle !== "" ? (
-        <SearchResults settings={settings} needle={needle} query={query.trim()} />
+        <SearchResults settings={settings} needle={needle} query={query.trim()} onApp={onApp} />
       ) : (
         <View style={styles.list}>
-          <SectionRow label="App" onPress={onApp} />
+          <SectionRow label="App" onPress={() => onApp()} />
           <Text style={styles.heading}>omp</Text>
           {(data?.tabs ?? []).map((tab) => {
             const changed = changedIn(tab.id);
@@ -146,20 +168,32 @@ export function ScopeSwitch({
   );
 }
 
-/** What the search finds, under each tab's name in omp's order. */
+/** What the search finds: the App screen's sections first, then omp's settings under each tab's name in omp's order. */
 function SearchResults({
   settings,
   needle,
   query,
+  onApp,
 }: {
   settings: Settings;
   needle: string;
   query: string;
+  onApp: (section?: string) => void;
 }) {
   const found = settings.visible.filter((def) => matches(def, needle));
-  if (found.length === 0) return <Text style={styles.muted}>No settings match “{query}”.</Text>;
+  const sections = appSectionsMatching(needle, true).filter((section) => PHONE_SECTIONS.has(section.id));
+  if (found.length === 0 && sections.length === 0)
+    return <Text style={styles.muted}>No settings match “{query}”.</Text>;
   return (
     <View>
+      {sections.length === 0 ? null : (
+        <View>
+          <Text style={styles.heading}>App</Text>
+          {sections.map((section) => (
+            <SectionRow key={section.id} label={section.title} onPress={() => onApp(section.id)} />
+          ))}
+        </View>
+      )}
       {(settings.data?.tabs ?? []).map((tab) => {
         const inTab = found.filter((def) => def.tab === tab.id);
         if (inTab.length === 0) return null;
