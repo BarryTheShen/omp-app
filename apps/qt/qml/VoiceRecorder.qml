@@ -10,7 +10,9 @@ Item {
     id: voice
     objectName: "voice-input"
     visible: ready || phase !== "idle"
-    implicitHeight: phase === "idle" ? 32 : 112
+    // Nothing above the box while idle: the mic sits beside Send (`ChatView`), as the web's; the recorder's own strip
+    // shows while it records or reviews. Kept visible (its Alt+V shortcut works) at no height.
+    implicitHeight: phase === "idle" ? 0 : 112
     focus: phase !== "idle"
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Escape) {
@@ -28,7 +30,10 @@ Item {
     required property var session
     required property var chatView
     required property var box
-    property bool ready: false
+    // Voice input on and a server named (`session.speechSettings`, followed as the web's `useVoiceSettings`): the mic
+    // shows as soon as Settings turns it on, in a chat already open.
+    readonly property var settings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
+    readonly property bool ready: settings !== null && settings !== undefined && settings.enabled && settings.servers.length > 0
     property string phase: "idle"
     property string errorText: ""
     property string outputUrl: ""
@@ -38,7 +43,6 @@ Item {
     property int elapsedMs: 0
     property double recordedMs: 0
     property double currentSegmentMs: 0
-    property var settings: null
     property var recordings: []
     property bool sendAfter: false
     property bool cancelAfter: false
@@ -54,12 +58,6 @@ Item {
     property var pendingAudioFiles: []
     readonly property PortCalls calls: PortCalls {}
 
-    function readSettings() {
-        calls.call("A1.speechToText", "settings", {}, (answer) => {
-            settings = answer.settings
-            ready = answer.settings.enabled && answer.settings.servers.length > 0
-        }, () => { ready = false })
-    }
     function start() {
         if (!ready || phase !== "idle") return
         errorText = ""
@@ -313,7 +311,7 @@ Item {
         box.cursorPosition = start + text.length
         box.forceActiveFocus()
     }
-    Component.onCompleted: { readSettings(); readRecent() }
+    Component.onCompleted: readRecent()
 
     CaptureSession {
         audioInput: AudioInput {}
@@ -380,26 +378,11 @@ Item {
         onActivated: voice.start()
     }
 
-    RowLayout {
-        visible: voice.phase === "idle" && voice.ready
-        spacing: 4
-        Button {
-            id: startVoice
-            Accessible.name: "Voice input"
-            ToolTip.visible: hovered
-            ToolTip.text: "Voice input: start recording (Enter is Done, Esc cancels)"
-            onClicked: voice.start()
-            contentItem: RowLayout {
-                spacing: 5
-                Icon { shape: "mic"; size: 16; color: startVoice.enabled ? Theme.t1 : Theme.t3 }
-                Label { text: "Voice input"; color: Theme.t1; font.pixelSize: Theme.px(13) }
-            }
-        }
-        SettingRow.Plain {
-            text: "Recent recordings"
-            onClicked: { voice.readRecent(); recentDialog.open() }
-        }
+    function openRecent() {
+        readRecent()
+        recentDialog.open()
     }
+
     ColumnLayout {
         visible: voice.phase !== "idle"
         width: parent.width
@@ -458,43 +441,37 @@ Item {
  
     }
 
-    Dialog {
+    // The app's own dialog (as the web's): a plain Dialog was white on the dark theme (live test, 2026-12-10).
+    AppDialog {
         id: recentDialog
         title: "Recent recordings"
-        modal: true
-        width: Math.min(560, parent.width - 40)
-        height: Math.min(560, parent.height - 40)
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Close
+        description: "What you said, kept on the server with its audio. A part that couldn't be transcribed keeps its audio for Retry."
+        wide: 560
         onClosed: voice.stopPlayback()
-        contentItem: ColumnLayout {
+        footer: [
+            Item { Layout.fillWidth: true },
+            AppButton { size: "sm"; variant: "outline"; text: "Close"; onClicked: recentDialog.close() }
+        ]
+        Label {
+            Layout.fillWidth: true
+            visible: voice.audioProblem !== ""
+            text: voice.audioProblem
+            color: Theme.bad
+            wrapMode: Text.Wrap
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: voice.recordings.length === 0
+            text: "No recordings yet."
+            color: Theme.t3
+            horizontalAlignment: Text.AlignHCenter
+        }
+        ListView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, (recentDialog.parent ? recentDialog.parent.height : 600) - 220)
+            clip: true
             spacing: 8
-            Label {
-                Layout.fillWidth: true
-                text: "What you said, kept on the server with its audio. A part that couldn't be transcribed keeps its audio for Retry."
-                color: Theme.t3
-                wrapMode: Text.Wrap
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: voice.audioProblem !== ""
-                text: voice.audioProblem
-                color: Theme.bad
-                wrapMode: Text.Wrap
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: voice.recordings.length === 0
-                text: "No recordings yet."
-                color: Theme.t3
-                horizontalAlignment: Text.AlignHCenter
-            }
-            ListView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 8
-                model: voice.recordings
+            model: voice.recordings
                 delegate: ColumnLayout {
                     id: recentRecording
                     required property var modelData
@@ -504,7 +481,7 @@ Item {
                     readonly property int failedCount: modelData.pieces.filter((piece) => piece.state === "failed").length
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: new Date(recentRecording.modelData.startedAt).toLocaleString(); color: Theme.t3; font.pixelSize: Theme.small }
+                        Label { text: Voice.recordedAt(recentRecording.modelData.startedAt); color: Theme.t3; font.pixelSize: Theme.small }
                         Label { text: "·"; color: Theme.t3; font.pixelSize: Theme.small }
                         Label {
                             text: Voice.recordingLength(recentRecording.modelData.pieces.reduce((sum, piece) => sum + piece.ms, 0))
@@ -575,7 +552,6 @@ Item {
                     }
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 }
-            }
         }
     }
 }

@@ -1320,6 +1320,30 @@ Rectangle {
                         }
                         Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxProblem === "" }
 
+                        // Voice input, as the web box's mic beside Send: click records, right-click lists recent
+                        // recordings. Shown while voice input is on and a server is named (followed live).
+                        Button {
+                            id: micButton
+                            objectName: "voice-button"
+                            visible: voiceRecorder.ready && voiceRecorder.phase === "idle"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            Accessible.name: "Voice input"
+                            ToolTip.visible: hovered
+                            ToolTip.text: "Voice input (Alt+V) · right-click: recent recordings"
+                            onClicked: voiceRecorder.start()
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: voiceRecorder.openRecent()
+                            }
+                            contentItem: Item {
+                                Icon { anchors.centerIn: parent; shape: "mic"; size: 16; color: micButton.hovered ? Theme.t1 : Theme.t2 }
+                            }
+                            background: Rectangle {
+                                radius: Theme.radius(6)
+                                color: micButton.hovered ? Theme.l1 : "transparent"
+                            }
+                        }
                         // Send; while omp works it steers the reply, and with nothing typed or attached it is Stop.
                         Button {
                             id: sendButton

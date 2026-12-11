@@ -435,30 +435,29 @@ ColumnLayout {
         onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) voice.stopAudio()
         onErrorOccurred: (error, message) => { voice.said = message; voice.failed = true; voice.stopAudio() }
     }
-    Dialog {
+    // The app's own dialog (as the web's): a plain Dialog was white on the dark theme (live test, 2026-12-10).
+    AppDialog {
         id: recentDialog
         title: "Recent recordings"
-        modal: true
-        width: Math.min(560, parent.width - 40)
-        height: Math.min(560, parent.height - 40)
-        anchors.centerIn: Overlay.overlay
-        standardButtons: Dialog.Close
+        description: "What you said, kept on the server with its audio. A part that couldn't be transcribed keeps its audio for Retry."
+        wide: 560
         onClosed: voice.stopAudio()
-        contentItem: ListView {
+        footer: [
+            Item { Layout.fillWidth: true },
+            AppButton { size: "sm"; variant: "outline"; text: "Close"; onClicked: recentDialog.close() }
+        ]
+        Label {
+            Layout.fillWidth: true
+            visible: voice.recordings.length === 0
+            text: "No recordings yet."
+            color: Theme.t3
+            horizontalAlignment: Text.AlignHCenter
+        }
+        ListView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, (recentDialog.parent ? recentDialog.parent.height : 600) - 220)
             clip: true
-            header: Label {
-                width: recentDialog.width - 40
-                text: "What you said, kept on the server with its audio. A part that couldn't be transcribed keeps its audio for Retry."
-                color: Theme.t3
-                wrapMode: Text.Wrap
-            }
-            footer: Label {
-                width: recentDialog.width - 40
-                visible: voice.recordings.length === 0
-                text: "No recordings yet."
-                color: Theme.t3
-                horizontalAlignment: Text.AlignHCenter
-            }
+            spacing: 8
             model: voice.recordings
             delegate: ColumnLayout {
                 id: savedRecording
@@ -467,7 +466,7 @@ ColumnLayout {
                 readonly property int failedCount: modelData.pieces.filter((piece) => piece.state === "failed").length
                 Label {
                     Layout.fillWidth: true
-                    text: new Date(savedRecording.modelData.startedAt).toLocaleString() + " · "
+                    text: Voice.recordedAt(savedRecording.modelData.startedAt) + " · "
                         + Voice.recordingLength(savedRecording.modelData.pieces.reduce((sum, piece) => sum + piece.ms, 0))
                     color: Theme.t3
                     wrapMode: Text.Wrap

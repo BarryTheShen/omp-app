@@ -70,6 +70,9 @@ pub mod qobject {
         /// omp's saved secrets (`A1.secretStore`), followed from connect time, as JSON: `{result: SecretsList}` or
         /// `{problem}`; empty before the first read. Never a value: those come one at a time (`portCall` `reveal`).
         #[qproperty(QString, secrets)]
+        /// Voice input's settings (`A1.speechToText` `settings`), followed from connect time as the web's
+        /// `useVoiceSettings`, as JSON (the port's answer); empty before the first read or on a server without voice.
+        #[qproperty(QString, speech_settings, cxx_name = "speechSettings")]
         /// The chat's part of its provider's 5-hour window and its budget (`readUsageParts`), as JSON: `{shares,
         /// budget}` (`budget` a percent or null) or `{problem}`; empty before a read.
         #[qproperty(QString, usage_parts, cxx_name = "usageParts")]
@@ -1651,6 +1654,7 @@ pub struct SessionRust {
     whole_chat: QString,
     usage_limits: QString,
     secrets: QString,
+    speech_settings: QString,
     usage_parts: QString,
     usage_said: QString,
     side_questions: QString,
@@ -1774,6 +1778,8 @@ enum Change {
     UsageLimits(String),
     /// omp's saved secrets (JSON, `secrets`).
     Secrets(String),
+    /// Voice input's settings (JSON, `speechSettings`).
+    SpeechSettings(String),
 }
 
 /// One change to the open chat's properties.
@@ -1867,6 +1873,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::UsageLimits(json) => session.as_mut().set_usage_limits(QString::from(json.as_str())),
                 Change::Secrets(json) => session.as_mut().set_secrets(QString::from(json.as_str())),
+                Change::SpeechSettings(json) => session.as_mut().set_speech_settings(QString::from(json.as_str())),
             }
         }
     });
@@ -2083,6 +2090,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -5681,6 +5689,25 @@ async fn follow_secrets(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
             break;
         }
         apply(&qt, &generation, mine, vec![Change::Secrets(json!({ "result": event.payload["list"] }).to_string())]);
+    }
+    connection.unsubscribe(&stream);
+}
+
+/// Voice input's settings: read once, then each change from anywhere (this app's Settings, the web's, another device),
+/// as the web's `useVoiceSettings`. The message box's mic shows from them: read only when the box was made, turning
+/// voice input on left an open chat without it (live test, 2026-12-10).
+async fn follow_speech_settings(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    const SPEECH: &str = "A1.speechToText";
+    let stream = format!("{SPEECH}/settingsChanged");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    if let Ok(read) = connection.call(SPEECH, "settings", json!({})).await {
+        apply(&qt, &generation, mine, vec![Change::SpeechSettings(read.to_string())]);
+    }
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        apply(&qt, &generation, mine, vec![Change::SpeechSettings(event.payload.to_string())]);
     }
     connection.unsubscribe(&stream);
 }

@@ -58,6 +58,9 @@ Item {
             spacing: 16
             ColumnLayout {
                 Layout.fillWidth: true
+                // Its own cap would be its widest visible child's (the description's 54 characters), and the control
+                // then sat right after it mid-row; the web's controls sit at the row's right edge (live test, 2026-12-10).
+                Layout.maximumWidth: Number.POSITIVE_INFINITY
                 spacing: 2
                 RowLayout {
                     spacing: 6
@@ -89,7 +92,10 @@ Item {
                           + S.escapeHtml(row.def.description)
                     color: Theme.t3
                     font.pixelSize: Theme.small
-                    lineHeight: 1.625
+                    // The web's leading-relaxed: 1.625 × the font size. A proportional lineHeight multiplies the font's
+                    // own line spacing instead, and wrapped descriptions read double-spaced (live test, 2026-12-10).
+                    lineHeight: Math.round(Theme.small * 1.625)
+                    lineHeightMode: Text.FixedHeight
                     wrapMode: Text.Wrap
                     TextMetrics { id: zeroWidth; font.family: Theme.sans; font.pixelSize: Theme.small; text: "0" }
                 }

@@ -4,6 +4,7 @@ import {
   canFinish,
   clock,
   microphoneError,
+  recordedAt,
   recordingLength,
   status,
 } from "../qml/voice.mjs";
@@ -45,4 +46,10 @@ test("microphone failures use the web's permission, device, busy, and fallback w
   expect(microphoneError("Backend stopped")).toBe(
     "The microphone could not start: Backend stopped",
   );
+});
+
+test("a recording's start reads as the web's list shows it, in local time", () => {
+  expect(recordedAt(new Date(2026, 11, 6, 1, 14).getTime())).toBe("Dec 6, 1:14 AM");
+  expect(recordedAt(new Date(2026, 0, 31, 12, 5).getTime())).toBe("Jan 31, 12:05 PM");
+  expect(recordedAt(new Date(2026, 6, 4, 0, 0).getTime())).toBe("Jul 4, 12:00 AM");
 });

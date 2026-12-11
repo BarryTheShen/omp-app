@@ -24,6 +24,19 @@ export function byteLength(base64) {
   return (base64.length / 4) * 3 - padding;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * When a recording started, as the web's list shows it ("Dec 6, 1:14 AM", local time). Qt's JavaScript has no Intl
+ * options, and its own toLocaleString() read "Sunday, 6 December 2026 07:14:25 UTC+00:00:01" (live test, 2026-12-10).
+ */
+export function recordedAt(ms) {
+  const at = new Date(ms);
+  const hours = at.getHours();
+  const minutes = String(at.getMinutes()).padStart(2, "0");
+  return `${MONTHS[at.getMonth()]} ${at.getDate()}, ${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`;
+}
+
 export function recordingLength(ms) {
   const seconds = Math.round(ms / 1000);
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
