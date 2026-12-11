@@ -805,14 +805,17 @@ Rectangle {
                 onPressedChanged: if (!pressed) view.placeBar()
                 Timer { id: barShown; interval: 900 }
             }
-            // The wheel and touchpad as Zen scrolls; a move up lets go of the end, a move that ends there takes it.
+            // The wheel and touchpad as Zen scrolls; a move up lets go of the end, a move that ends there takes it. A move
+            // never lets go by settling: scrolling down at the end while a reply streams settled in a frame where the
+            // reply had just grown, read as not at the end, and the view stopped following (the owner's stutter,
+            // 2026-12-11).
             SmoothScroll {
                 parent: transcript
                 anchors.fill: parent
                 z: 10
                 flickable: transcript
                 onMoved: (up) => { if (up) transcript.follow = false }
-                onSettled: transcript.follow = transcript.atYEnd
+                onSettled: if (!transcript.follow) transcript.follow = transcript.atYEnd
             }
             // Why a link did not open (`view.say`), over the foot of the transcript.
             Rectangle {

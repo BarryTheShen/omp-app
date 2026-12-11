@@ -62,6 +62,9 @@ Item {
         }
         if (event.angleDelta.y === 0) return
         const delta = -event.angleDelta.y / 120 * notchPixels
+        // Down at the end with nothing running: nothing to move, and a move there fought a list that keeps itself at
+        // its end as it grows (a streaming reply).
+        if (delta > 0 && mode === "" && flickable.contentY >= maxY() - 0.5) return
         let speed = 0
         let aim = flickable.contentY
         if (mode === "wheel") {
