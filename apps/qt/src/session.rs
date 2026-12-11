@@ -3174,10 +3174,15 @@ impl qobject::Session {
         self.as_mut().inbox_seen();
     }
 
+    /// Try again: the saved chat opens again; a new chat whose omp could not start (it has no id yet) starts again. It
+    /// opened an empty id before, which the server refuses ("Too small … at threadId"), so the pane stayed failed (round 16).
     pub fn reopen(self: Pin<&mut Self>) {
         let open = self.rust().shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
-        if let Some((id, file)) = open {
-            self.open_chat(&QString::from(id.as_str()), &QString::from(file.unwrap_or_default().as_str()));
+        match open {
+            Some((id, file)) if !id.is_empty() => {
+                self.open_chat(&QString::from(id.as_str()), &QString::from(file.unwrap_or_default().as_str()))
+            }
+            _ => self.blank_chat(),
         }
     }
 
