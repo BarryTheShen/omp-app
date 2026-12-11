@@ -559,6 +559,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // is closed, and a page that was away longer knows its link is gone without asking (`linkCheck.ts`).
       idleTimeout: LINK_SILENCE_LIMIT_SECONDS,
       sendPings: true,
+      // A client that stops reading (an app frozen, a phone suspended) while its chats stream fills Bun's buffer for it;
+      // past the limit Bun drops frames. The link is then closed, so the client sees it end and comes back with a fresh
+      // read: kept open, it went on with a reply cut off mid-line that no event finished (live test, 2026-12-11).
+      closeOnBackpressureLimit: true,
       open: (socket) => {
         if (socket.data.accessLink && options.deviceAccess !== undefined) {
           socket.data.access = options.deviceAccess.hub.attach(
@@ -617,8 +621,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const dispatcherSocket = {
           id: socket.data.id,
           send: (frame: ServerFrame) => {
-            // Bun drops what is sent on a closed connection (status 0): the session ends as the socket's close would end it.
+            // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
+            // and the socket with it: a session closed under an open socket left the client waiting on a link that
+            // carried nothing more.
             if (socket.send(JSON.stringify(ServerFrameSchema.parse(frame))) === 0) {
+              socket.close(1011, "Frames were dropped: reconnect.");
               throw new Error("The connection has closed.");
             }
           },
