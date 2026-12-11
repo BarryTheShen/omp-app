@@ -79,6 +79,36 @@ Rectangle {
         linkSaid = text
         linkSaidFor.restart()
     }
+
+    // A sent message's file saved to this computer (its chip, as the web's downloads it): it is in the chat's own
+    // folder (`local://`), which `downloadSent` asks the chat for. Clicking a chip did nothing (live test, round 6).
+    property string sentFileName: ""
+    property bool sentFileSaving: false
+    function downloadSent(name) {
+        sentFileName = name
+        sentFileDialog.selectedFile = session.homeFolder() + "/" + encodeURIComponent(name)
+        sentFileDialog.open()
+    }
+    FileDialog {
+        id: sentFileDialog
+        title: "Download"
+        fileMode: FileDialog.SaveFile
+        currentFolder: view.session.homeFolder()
+        onAccepted: {
+            const local = Attach.copiedPaths(String(selectedFile), "")[0]
+            if (local === undefined) return
+            view.sentFileSaving = true
+            view.session.downloadSent(view.sentFileName, local)
+        }
+    }
+    Connections {
+        target: view.session
+        function onFilesActed(action, folder, path, detail, code, message) {
+            if (action !== "download" || !view.sentFileSaving || path !== view.sentFileName) return
+            view.sentFileSaving = false
+            view.say(code === "" && message === "" ? "Saved " + path + "." : "Could not save " + path + ": " + message)
+        }
+    }
     Timer { id: linkSaidFor; interval: 5000; onTriggered: view.linkSaid = "" }
     // Text put into the box at its caret, over what is selected, the caret after it (Files' Mention in chat).
     function insertText(text) {
@@ -1719,8 +1749,15 @@ Rectangle {
                                     width: Math.min(bubbleColumn.width, sentFileRow.implicitWidth + 20)
                                     height: 28
                                     radius: Theme.radius(6)
-                                    color: "transparent"
+                                    color: sentFileHover.hovered ? Theme.l1 : "transparent"
                                     border.color: Theme.l3
+                                    // Saves the file to this computer, as the web's chip downloads it.
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Download " + modelData.name
+                                    ToolTip.visible: sentFileHover.hovered
+                                    ToolTip.text: "Download"
+                                    HoverHandler { id: sentFileHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: view.downloadSent(sentFile.modelData.name) }
                                     RowLayout {
                                         id: sentFileRow
                                         anchors.fill: parent

@@ -884,6 +884,12 @@ pub mod qobject {
         #[cxx_name = "downloadFile"]
         fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString) -> i32;
 
+        /// Saves a file a sent message names (its chip) to `dest`: it is in the chat's own folder (`local://`), which
+        /// the chat's omp names; then as `downloadFile`, ending with `filesActed("download")` for `name`.
+        #[qinvokable]
+        #[cxx_name = "downloadSent"]
+        fn download_sent(self: Pin<&mut Session>, name: &QString, dest: &QString);
+
         /// Uploads the file at `local` on this computer to `path` of `folder`: over one there with `overwrite`, else
         /// never. Its id, for `uploadSent`, `cancelTransfer` and the `filesActed("upload")` it ends with.
         #[qinvokable]
@@ -4280,6 +4286,24 @@ impl qobject::Session {
                 .map_err(|message| (if stop() { "cancelled".to_owned() } else { String::new() }, message))
         });
         id
+    }
+
+    pub fn download_sent(self: Pin<&mut Self>, name: &QString, dest: &QString) {
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        let (name, dest) = (name.to_string(), dest.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let folder = upload::local_folder(&connection, &thread_id).await;
+            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                let text = |value: &str| QString::from(value);
+                match folder {
+                    Ok(folder) => {
+                        session.as_mut().download_file(&text(&folder), &text(&name), &text(&dest));
+                    }
+                    Err(message) => session.files_acted(text("download"), text(""), text(&name), text(""), text(""), text(&message)),
+                }
+            });
+        });
     }
 
     pub fn upload_file(self: Pin<&mut Self>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32 {
