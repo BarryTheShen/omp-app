@@ -56,7 +56,7 @@ jobs:
           cd "$RUNNER_TEMP"
           gh release download bun-v1.3.14 --repo oven-sh/bun --pattern "$ASSET.zip" --pattern SHASUMS256.txt
           grep " $ASSET.zip\$" SHASUMS256.txt | (command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -)
-          unzip -q "$ASSET.zip"
+          { unzip -q "$ASSET.zip" 2>/dev/null || 7z x -y -bd "$ASSET.zip" >/dev/null; }  # windows-latest dropped unzip (2026-12-11)
           echo "$RUNNER_TEMP/$ASSET" >>"$GITHUB_PATH"
           "$RUNNER_TEMP/$ASSET/bun" --version
 
@@ -84,7 +84,7 @@ jobs:
           cd "$RUNNER_TEMP/chat-host-bun"
           gh release download bun-v1.4.5 --repo oven-sh/bun --pattern "$ASSET.zip" --pattern SHASUMS256.txt
           grep " $ASSET.zip\$" SHASUMS256.txt | (command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -)
-          unzip -q "$ASSET.zip"
+          { unzip -q "$ASSET.zip" 2>/dev/null || 7z x -y -bd "$ASSET.zip" >/dev/null; }  # windows-latest dropped unzip (2026-12-11)
           echo "CHAT_HOST_BUN=$RUNNER_TEMP/chat-host-bun/$ASSET/bun" >>"$GITHUB_ENV"
 
       - name: Build the app's command and its chat host for this system
@@ -139,7 +139,7 @@ jobs:
             cd "$RUNNER_TEMP/bun-$version"
             gh release download "bun-v$version" --repo oven-sh/bun --pattern "$ASSET.zip" --pattern SHASUMS256.txt
             grep " $ASSET.zip\$" SHASUMS256.txt | (command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -)
-            unzip -q "$ASSET.zip"
+            { unzip -q "$ASSET.zip" 2>/dev/null || 7z x -y -bd "$ASSET.zip" >/dev/null; }  # windows-latest dropped unzip (2026-12-11)
           done
           echo "$RUNNER_TEMP/bun-1.3.14/$ASSET" >>"$GITHUB_PATH"
           echo "CHAT_HOST_BUN=$RUNNER_TEMP/bun-1.4.5/$ASSET/bun" >>"$GITHUB_ENV"
