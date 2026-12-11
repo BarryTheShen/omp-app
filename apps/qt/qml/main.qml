@@ -504,7 +504,7 @@ ApplicationWindow {
                 renameTab: () => {
                     const open = shownTab()
                     if (!open) return
-                    root.listShown = true
+                    root.showList()
                     root.renamingWorkspace = open.id
                 },
                 closeTab: () => {
@@ -667,6 +667,21 @@ ApplicationWindow {
     }
     // Whether the chat list shows beside the chat (Ctrl+B hides and shows it, as the web app's).
     property bool listShown: true
+    /**
+     * A side panel open in a window too narrow for it beside the list and a chat of `chatLeast` (the web's #8, `App.tsx`
+     * `crowded`): the list steps aside while the panel is open, so the chat keeps its room. Showing the list then puts
+     * the panel away; stepping aside never changes `listShown`.
+     */
+    readonly property bool crowded: panel !== "" && width < listWidth + railWidth + panelOwn + chatLeast
+    readonly property bool listVisible: listShown && !crowded
+    function showList() {
+        if (crowded) panel = ""
+        listShown = true
+    }
+    function toggleList() {
+        if (listVisible) listShown = false
+        else showList()
+    }
     /** The side panel's names in its header (the rail's titles). */
     readonly property var panelTitles: ({ usage: "Usage", agents: "Agents", progress: "Progress", jobs: "Jobs",
         workbench: "Workbench", questions: "Questions", files: "Files", ports: "Ports", browser: "Browser", access: "Agent access" })
@@ -743,14 +758,14 @@ ApplicationWindow {
             try { tabs = JSON.parse(session.workspaces || "[]") } catch (error) { tabs = [] }
             const shown = tabs.find((tab) => tab.active)
             if (shown === undefined) return
-            root.listShown = true
+            root.showList()
             root.renamingWorkspace = shown.id
         }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("chatList").hotkey)
         enabled: root.paired
-        onActivated: root.listShown = !root.listShown
+        onActivated: root.toggleList()
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("sidePanel").hotkey)
@@ -918,7 +933,7 @@ ApplicationWindow {
 
         Rectangle {
             id: sidebar
-            visible: root.listShown
+            visible: root.listVisible
             Layout.fillHeight: true
             Layout.preferredWidth: root.listWidth
             color: Theme.page
@@ -1421,13 +1436,32 @@ ApplicationWindow {
             Layout.bottomMargin: 6
             Layout.rightMargin: 6
             spacing: 6
-        // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one.
-        WorkspaceStrip {
+        // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one; while the list is hidden,
+        // the button that brings it back starts the row (the web's `TabStrip` `strip`).
+        RowLayout {
             Layout.fillWidth: true
-            shown: !root.listShown
-            appSession: session
-            chats: root.chats
-            openTitle: root.openTitle
+            visible: !root.listVisible
+            spacing: 4
+            ToolButton {
+                id: showListButton
+                objectName: "chat-list-show"
+                Accessible.name: "Show the chat list"
+                ToolTip.visible: hovered
+                ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
+                onClicked: root.showList()
+                implicitWidth: 28
+                implicitHeight: 28
+                contentItem: Item {
+                    Icon { anchors.centerIn: parent; shape: "panel-left-open"; color: showListButton.hovered ? Theme.t1 : Theme.t3 }
+                }
+                background: Rectangle { radius: Theme.radius(6); color: showListButton.hovered ? Theme.l1 : "transparent" }
+            }
+            WorkspaceStrip {
+                Layout.fillWidth: true
+                appSession: session
+                chats: root.chats
+                openTitle: root.openTitle
+            }
         }
         // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
         // own (`PaneExtra`). The layout is the window session's (`session.panes`), kept on this computer.

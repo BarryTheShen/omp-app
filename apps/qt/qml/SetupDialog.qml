@@ -409,7 +409,7 @@ Popup {
                     }
                 }
             }
-            Label { visible: setup.problem !== ""; text: setup.problem; color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+            Label { Layout.fillWidth: true; visible: setup.problem !== ""; text: setup.problem; color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
         }
         ColumnLayout {
             Layout.fillWidth: true

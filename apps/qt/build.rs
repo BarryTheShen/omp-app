@@ -183,6 +183,7 @@ fn main() {
         "qml/icons/monitor.svg",
         "qml/icons/moon.svg",
         "qml/icons/panel-left-close.svg",
+        "qml/icons/panel-left-open.svg",
         "qml/icons/pause.svg",
         "qml/icons/pin-off.svg",
         "qml/icons/sun.svg",

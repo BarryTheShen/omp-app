@@ -574,7 +574,10 @@ Item {
                             Layout.rightMargin: 16
                             Layout.bottomMargin: 16
                             Layout.preferredHeight: 704
-                            columns: width >= 700 ? 2 : 1
+                            // From the box's width, which the window sets: from the grid's own, two columns kept it at
+                            // their least width (over 700), so a narrower window never went to one and the section ran
+                            // past its box (live test, round 9).
+                            columns: workbenchPart.width - 34 >= 700 ? 2 : 1
                             columnSpacing: 12
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -978,6 +981,9 @@ Item {
                             Layout.bottomMargin: 14
                             spacing: 5
                             Label {
+                                // Filled, so it wraps: a layout holds an unfilled item at its unwrapped width, and this
+                                // one set the whole column's least width (the Briefing and Workbench ran past their box).
+                                Layout.fillWidth: true
                                 visible: dashboard.questions !== null && D.openQuestionsIn(dashboard.questions) === 0
                                 text: "No chat is stopped waiting for you. When omp stops a chat to ask you, the question shows here and above the chat's message box."
                                 color: Theme.t3
@@ -1124,6 +1130,7 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label {
+                        Layout.fillWidth: true
                         visible: dashboard.tasks !== null && dashboard.tasks.tasks.filter((task) => task.state === "waiting").length === 0 && !dashboard.taskForm
                         text: "No task waits. A task is a message for a chat, sent as soon as the chat is free, after its window resets, or at a time."
                         color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
@@ -1689,7 +1696,7 @@ Item {
                             text: dashboard.mirrorToken
                             onTextChanged: dashboard.mirrorToken = text
                         }
-                        Label { text: "The page's id (its block id, as Copy ID gives it)"; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                        Label { Layout.fillWidth: true; text: "The page's id (its block id, as Copy ID gives it)"; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
                         AppField { Layout.fillWidth: true; placeholderText: "20240101120000-abcdefg"; text: dashboard.mirrorTarget; onTextChanged: dashboard.mirrorTarget = text }
                         RowLayout {
                             AppButton {
@@ -1803,6 +1810,7 @@ Item {
                     Layout.leftMargin: 16
                 }
                 Label {
+                    Layout.fillWidth: true
                     visible: dashboard.shares !== null && dashboard.shares.providers.length === 0
                     text: "Each chat's part shows from the next reading of your accounts."
                     color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Layout.leftMargin: 16
@@ -1881,6 +1889,7 @@ Item {
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
                 }
                 Label {
+                    Layout.fillWidth: true
                     visible: dashboard.usageRules !== null && dashboard.usageRules.rules.length === 0
                     text: "No rules yet. A rule pauses the chats you pick, or every chat on a provider, while a condition holds: a window's use, the pace, or the hours of the day."
                     color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
@@ -1897,7 +1906,7 @@ Item {
                         onTextChanged: dashboard.ruleName = text
                     }
                     AppField { Layout.fillWidth: true; placeholderText: "5-hour window percent (1 to 100)"; Accessible.name: "5-hour window percent"; text: dashboard.ruleFiveHour; onTextChanged: dashboard.ruleFiveHour = text }
-                    Label { text: dashboard.ruleDraft === null ? "This rule pauses every chat while its 5-hour window reaches this percent." : "Change the rule's name and 5-hour threshold; its other conditions and chat scope stay as they are."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                    Label { Layout.fillWidth: true; text: dashboard.ruleDraft === null ? "This rule pauses every chat while its 5-hour window reaches this percent." : "Change the rule's name and 5-hour threshold; its other conditions and chat scope stay as they are."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
                     RowLayout {
                         SettingRow.Plain { filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
                         SettingRow.Plain { text: "Cancel"; onClicked: { dashboard.ruleForm = false; dashboard.ruleDraft = null } }
@@ -1998,6 +2007,7 @@ Item {
                     }
                 }
                 Label {
+                    Layout.fillWidth: true
                     visible: dashboard.usageQueue !== null && dashboard.usageQueue.chats.length > 0
                     text: "Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused for you to resume."
                     color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap; Layout.leftMargin: 16
@@ -2083,6 +2093,7 @@ Item {
                             }
                         }
                         Label {
+                            Layout.fillWidth: true
                             visible: dashboard.statsDetail === null
                             text: "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."
                             color: Theme.t3

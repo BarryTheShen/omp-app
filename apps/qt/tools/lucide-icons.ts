@@ -69,6 +69,7 @@ export const ICONS = [
   "tag",
   "x",
   "panel-left-close",
+  "panel-left-open",
   "app-window",
   "pin-off",
   "keyboard",
