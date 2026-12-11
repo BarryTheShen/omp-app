@@ -147,6 +147,8 @@ describe("the chats that run, from every folder (D1)", () => {
       { threadId: id("waiting"), folder: "/w/c", busy: true, pausedAt: 2 },
       { threadId: id("idle-a"), folder: "/w/b", busy: false, pausedAt: null },
       { threadId: id("unwritten"), folder: "/w/a", busy: false, pausedAt: null },
+      // Kept ready behind a New chat: not listed.
+      { threadId: id("provisional-0b6e"), folder: "/w/a", busy: false, pausedAt: null },
     ];
     const titles = new Map<string, string | null>([
       ["idle-b", "Beta"],
