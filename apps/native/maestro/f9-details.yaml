@@ -11,15 +11,15 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
+- eraseText: 200
 - inputText: "details please"
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 120000
-- tapOn: ".*, chat menu"
 - tapOn: "Details"
 - extendedWaitUntil:
-    visible: "Todos"
+    visible: "Progress"
     timeout: 10000
 - assertVisible: "Set a goal…"
 - takeScreenshot: f9-progress

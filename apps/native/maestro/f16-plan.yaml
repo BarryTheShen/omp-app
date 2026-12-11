@@ -16,7 +16,10 @@ appId: app.ompapp.native
     visible: "Copy reply"
     timeout: 120000
 - tapOn: "Attach"
-- tapOn: "This chat"
+- scrollUntilVisible:
+    element: "Model, roles and plan mode"
+    direction: DOWN
+- tapOn: "Model, roles and plan mode"
 - extendedWaitUntil:
     visible: "Plan mode"
     timeout: 10000

@@ -9,6 +9,7 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
+- eraseText: 200
 - inputText: "edit me later"
 - tapOn: "Send"
 - extendedWaitUntil:

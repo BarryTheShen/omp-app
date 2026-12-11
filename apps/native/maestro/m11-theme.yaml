@@ -26,7 +26,8 @@ appId: app.ompapp.native
 - takeScreenshot: theme-mocha-drawer
 - tapOn: "Settings"
 - tapOn: "App"
-- extendedWaitUntil:
-    visible: "Theme: Catppuccin Mocha"
-    timeout: 20000
+- scrollUntilVisible:
+    element: "Catppuccin Mocha"
+    direction: DOWN
+- assertVisible: "Catppuccin Mocha"
 - takeScreenshot: theme-mocha-settings

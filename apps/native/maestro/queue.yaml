@@ -21,7 +21,7 @@ appId: app.ompapp.native
     id: "message-box"
 - inputText: "queued while it works"
 - longPressOn: "Send"
-- tapOn: "Queue this message for later"
+- tapOn: "After this reply"
 - extendedWaitUntil:
     visible: "1 message waits for the reply's end"
     timeout: 15000

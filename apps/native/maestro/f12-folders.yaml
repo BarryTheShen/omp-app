@@ -1,6 +1,5 @@
-# The folder at the top of the drawer: "Open a folder…" takes a path (FOLDER, made by sim-check.ts), the list shows
-# that folder's chats (none yet) and New chat starts one there; "Folders with chats" lists it, and picking the server's
-# own folder (the launch folder, `workspace`) goes back to its chats.
+# The drawer lists this second-folder chat separately under "Running in other folders", outside workspace's chats.
+# Selecting workspace returns to its chat list; the second-folder item remains available in the other-folders section.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -48,7 +47,7 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: ".*workspace"
 - extendedWaitUntil:
-    notVisible: "hello from the second folder.*"
+    visible: "hello from the second folder.*"
     timeout: 20000
 - assertNotVisible: "Folder: .*second"
 - takeScreenshot: f12-back

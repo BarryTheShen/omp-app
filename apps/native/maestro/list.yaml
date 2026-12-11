@@ -27,7 +27,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Why does the build fail?"
     timeout: 20000
-- assertVisible: "2 steps"
+- assertVisible: "2 tool calls"
 - takeScreenshot: chat-open
 # The edge swipe opens the drawer again.
 - swipe:

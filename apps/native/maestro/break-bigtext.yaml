@@ -12,6 +12,9 @@ appId: app.ompapp.native
     visible: "Start a new chat"
     timeout: 10000
 - takeScreenshot: bigtext-drawer
+- scrollUntilVisible:
+    element: "Fix the build, .*"
+    direction: DOWN
 - tapOn: "Fix the build, .*"
 - extendedWaitUntil:
     visible: "Why does the build fail?"

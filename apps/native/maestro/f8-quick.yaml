@@ -12,6 +12,9 @@ appId: app.ompapp.native
     visible:
       id: "message-box"
     timeout: 30000
+- tapOn:
+    id: "message-box"
+- eraseText: 200
 - tapOn: "Quick prompts"
 - extendedWaitUntil:
     visible: "Continue"

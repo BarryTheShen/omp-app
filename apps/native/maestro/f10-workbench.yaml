@@ -15,7 +15,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 120000
-- tapOn: ".*, chat menu"
+- tapOn: "Details"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Open 0"

@@ -14,6 +14,9 @@ appId: app.ompapp.native
     visible: "This server runs .*"
     timeout: 20000
 - takeScreenshot: f14-app
+- scrollUntilVisible:
+    element: "Quick prompts"
+    direction: DOWN
 - tapOn:
     id: "quick-prompts"
 - inputText: "\nRun the tests"

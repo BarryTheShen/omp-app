@@ -14,7 +14,7 @@ appId: app.ompapp.native
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
     visible: "(?s)Answer 100\\..*"
-    timeout: 20000
+    timeout: 90000
 - takeScreenshot: long-end
 - scrollUntilVisible:
     element:

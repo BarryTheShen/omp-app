@@ -15,7 +15,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "pong"
     timeout: 60000
-- hideKeyboard
+- tapOn: "hello"
 - swipe:
     start: "85%,45%"
     end: "15%,45%"

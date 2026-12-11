@@ -7,7 +7,10 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 - tapOn: "Attach"
-- tapOn: "This chat"
+- scrollUntilVisible:
+    element: "Model, roles and plan mode"
+    direction: DOWN
+- tapOn: "Model, roles and plan mode"
 - extendedWaitUntil:
     visible: "Done"
     timeout: 10000
