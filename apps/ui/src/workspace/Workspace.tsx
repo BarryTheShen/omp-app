@@ -196,11 +196,14 @@ export interface WorkspaceView {
   readonly side: string | null;
 }
 
-/** A chat pane's parameters; none for the side pane's, a file pane's or the dashboard's, which show no chat. */
+/**
+ * A chat pane's parameters; none for the side pane's (`{ panel }`), a file pane's or the dashboard's, which show no
+ * chat. Only a chat pane's parameters hold a target.
+ */
 const paramsOf = (params: unknown): ChatPanelParams | undefined =>
-  isFilePane(params) || isDashboardPane(params)
-    ? undefined
-    : (params as ChatPanelParams | undefined);
+  typeof params === "object" && params !== null && "target" in params
+    ? (params as ChatPanelParams)
+    : undefined;
 
 /** A pane that shows a chat: not the side panel, not a file, not the dashboard. */
 const isChatPane = (panel: IDockviewPanel): boolean =>

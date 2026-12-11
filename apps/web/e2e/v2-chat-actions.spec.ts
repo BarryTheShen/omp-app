@@ -149,6 +149,31 @@ realTest.describe("new UI chat rename and delete", () => {
   );
 
   realTest(
+    "a chat is deleted while the side panel is open: no error, and the panel stays (desktop live test, round 14)",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
+      await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible({ timeout: 60_000 });
+      const rail = page.getByRole("navigation", { name: "Side panel" });
+      await rail.getByRole("button", { name: "Workbench", exact: true }).click();
+      await expect(page.getByText("No open threads.")).toBeVisible({ timeout: 30_000 });
+
+      await choose(page, "Seeded chat 2", "Delete…");
+      await page
+        .getByRole("alertdialog", { name: "Delete this chat?" })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await expect(chats(page).getByRole("button", { name: /^Seeded chat 2/ })).toHaveCount(0, {
+        timeout: 60_000,
+      });
+      await expect(chats(page).getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText("No open threads.")).toBeVisible();
+      await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a chat put out of its pane is let go: another tab can then delete it",
     async ({ realApp }) => {
       const first = await realApp.open({ path: "/" });
