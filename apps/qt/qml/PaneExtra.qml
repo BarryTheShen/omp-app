@@ -39,6 +39,9 @@ Item {
     signal panelWanted(string name)
     signal paletteWanted()
     signal keyUsed(string key)
+    /** This pane's chat may want its name read from its file (`main.qml` nameIfUnknown), and the name read. */
+    signal nameWanted(var chatSession)
+    signal chatNamed(string threadId, string title)
 
     visible: !first
 
@@ -113,13 +116,20 @@ Item {
                     else own.blankChat()
                 }
                 // The pane keeps its chat once the chat has something in it: a new chat has no file until its first
-                // message, and is gone once this pane's session lets it go.
+                // message, and is gone once this pane's session lets it go. Only once this session is linked and has
+                // opened the pane's chat: a start while the server could not be reached forgot every such pane's chat
+                // (live test, round 19).
                 function keep() {
+                    if (!own.opened || own.state !== "connected") return
                     const wanted = PaneKeep.keptChat(own.chatId, own.transcript)
                     if (wanted !== null && wanted !== pane.threadId) pane.windowSession.setPaneChat(pane.paneId, wanted, "")
                 }
                 onChatIdChanged: keep()
-                onTranscriptChanged: keep()
+                onTranscriptChanged: {
+                    keep()
+                    pane.nameWanted(own)
+                }
+                onChatNamed: (threadId, title) => pane.chatNamed(threadId, title)
             }
             ChatView {
                 anchors.fill: parent

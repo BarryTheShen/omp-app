@@ -88,6 +88,22 @@ Rectangle {
         acceptedButtons: Qt.RightButton
         onTapped: if (row.entries.length > 0) menu.popup()
     }
+    /** The row is dragged onto the windows (`main.qml` chatDropAt): where the pointer is, in the window; then let go. */
+    signal dragMoved(point scene)
+    signal dragDropped(point scene)
+    property point dragAt
+    // A chat dragged from the list opens where it is let go (#2771), as the web's rows (`startChatDrag`). The list
+    // scrolls with the wheel; a drag of a row is the row's.
+    DragHandler {
+        target: null
+        enabled: !row.renaming
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
+        onCentroidChanged: if (active) {
+            row.dragAt = centroid.scenePosition
+            row.dragMoved(row.dragAt)
+        }
+        onActiveChanged: if (!active) row.dragDropped(row.dragAt)
+    }
 
     RowLayout {
         anchors.fill: parent

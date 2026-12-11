@@ -13,6 +13,7 @@ import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
 import "dashboard.mjs" as Dash
 import "threads.mjs" as Threads
+import "panedrop.mjs" as PaneDrop
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -143,6 +144,25 @@ ApplicationWindow {
             return []
         }
     }
+    /**
+     * Every chat's name the list has given in this window, older chats a search found included: a window, its header and
+     * its workspace keep naming such a chat once the search is let go (they said "New chat", phone live test, round 8).
+     */
+    property var chatNames: ({})
+    function noteChatNames(rows) {
+        let next = null
+        for (const chat of rows) {
+            if (!chat.id || root.chatNames[chat.id] === chat.title) continue
+            if (next === null) next = Object.assign({}, root.chatNames)
+            next[chat.id] = chat.title
+        }
+        if (next !== null) root.chatNames = next
+    }
+    onChatsChanged: noteChatNames(root.chats)
+    // The older chats a search read are rows of the Chats section only (`older`), not of `chats`.
+    onChatSectionsChanged: noteChatNames(root.chatSections.flatMap((section) => section.rows.filter((row) => row.older)))
+    /** The chats with a name, as the window's headers and workspaces look them up: `chatNames` as rows. */
+    readonly property var namedChats: Object.keys(root.chatNames).map((id) => ({ id: id, title: root.chatNames[id] }))
     // What the side panels show of the open chat (todos, goal, subagents), or null.
     readonly property var chatDetails: {
         try {
@@ -173,9 +193,16 @@ ApplicationWindow {
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
     // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
     // omp notifies (`Complete` while completion.notify is on, `Stopped with error` while error.notify is).
-    readonly property string openTitle: {
-        const open = root.chats.find((chat) => chat.id === session.chatId)
-        return open ? open.title : ""
+    readonly property string openTitle: root.chatNames[session.chatId] || ""
+    /** The chats whose name was asked of their file once (`nameOpenChat`). */
+    property var namesAsked: ({})
+    /** A saved chat `chatSession` shows that the list has not named (older than its first page): its file names it. */
+    function nameIfUnknown(chatSession) {
+        const id = chatSession.chatId
+        if (id === "" || root.chatNames[id] !== undefined || root.namesAsked[id]) return
+        // A chat with nothing in it has no file yet.
+        if (chatSession.transcript === "" || chatSession.transcript === "[]") return
+        if (chatSession.nameOpenChat()) root.namesAsked[id] = true
     }
     property bool waitedBefore: false
     Connections {
@@ -199,6 +226,8 @@ ApplicationWindow {
         function onTurnSettled(body) {
             if (!root.active) session.notify(root.openTitle === "" ? "omp" : root.openTitle, body)
         }
+        function onTranscriptChanged() { root.nameIfUnknown(session) }
+        function onChatNamed(threadId, title) { root.noteChatNames([{ id: threadId, title: title }]) }
         // Another chat waits for you or ended its turn (the inbox's new rows), notified as the web's window does.
         function onChatNotice(summary, body) {
             if (!root.active) session.notify(summary, body)
@@ -425,6 +454,83 @@ ApplicationWindow {
         parent: Overlay.overlay
         hostWindow: root
         onCompleted: (id) => session.keepTourDone(id)
+    }
+    // A chat dragged from the list onto the windows (#2771), as the web's: where it would land is lit and named while it
+    // is dragged (`panedrop.mjs`), and it opens there when let go.
+    property var chatDrop: null
+    /** Where a chat let go at `scene` (a point of the window) lands: its window, that window's box and the region; null off the windows. */
+    function chatDropAt(scene) {
+        const at = paneArea.mapFromItem(null, scene.x, scene.y)
+        for (const pane of paneArea.paneList) {
+            const place = paneArea.placeOf(pane)
+            if (!place.shown) continue
+            const box = { x: place.x * paneArea.width, y: place.y * paneArea.height,
+                          width: place.width * paneArea.width, height: place.height * paneArea.height }
+            const region = PaneDrop.regionAt(box.width, box.height, at.x - box.x, at.y - box.y)
+            if (region === null) continue
+            // A blank window takes the chat wherever it is let go (the web's `isBlank`); a file or the dashboard is no
+            // chat's window, so the chat goes beside it.
+            const chatWindow = !pane.filePath && !pane.dashboard
+            const blank = chatWindow && !pane.threadId
+            return { pane: pane, box: box, region: blank ? "center" : region === "center" && !chatWindow ? "right" : region }
+        }
+        return null
+    }
+    /** The session that shows window `id`'s chat; null while that window's own session is not there yet. */
+    function paneSessionOf(id) {
+        if (paneArea.firstPane !== null && paneArea.firstPane.id === id) return session
+        for (let i = 0; i < extraPanes.count; ++i) {
+            const item = extraPanes.itemAt(i)
+            if (item !== null && item.paneId === id) return item.paneSession
+        }
+        return null
+    }
+    /** Opens chat `item` (a list row) where `drop` (`chatDropAt`) says: in that window's place, or split off its side. */
+    function dropChat(drop, item) {
+        const id = item.id
+        const file = item.sessionFile || ""
+        const shownIn = paneArea.paneList.find((each) => each.threadId === id)
+        // Let go on its own window: that window takes the caret.
+        if (shownIn !== undefined && shownIn.id === drop.pane.id) return session.focusPane(shownIn.id)
+        // One window shows each chat: the one that shows it gives it up (the web's `dropChat`).
+        if (shownIn !== undefined) session.closePane(shownIn.id)
+        session.focusPane(drop.pane.id)
+        if (drop.region === "center") {
+            // The window keeps the chat with its file first: a chat opened by its id alone can fail to open again.
+            session.setPaneChat(drop.pane.id, id, file)
+            const own = root.paneSessionOf(drop.pane.id)
+            if (own !== null) own.openChat(id, file)
+            return
+        }
+        session.splitPane(drop.region)
+        session.setPaneChat(paneArea.focusedId, id, file)
+    }
+    Rectangle {
+        id: dropGuide
+        parent: paneArea
+        z: 100
+        visible: root.chatDrop !== null
+        readonly property var part: visible ? PaneDrop.guideOf(root.chatDrop.region) : ({ x: 0, y: 0, width: 0, height: 0 })
+        x: visible ? root.chatDrop.box.x + part.x * root.chatDrop.box.width : 0
+        y: visible ? root.chatDrop.box.y + part.y * root.chatDrop.box.height : 0
+        width: visible ? part.width * root.chatDrop.box.width : 0
+        height: visible ? part.height * root.chatDrop.box.height : 0
+        radius: Theme.radius(6)
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
+        Rectangle { anchors.fill: parent; radius: parent.radius; color: Theme.accent; opacity: 0.12 }
+        Label {
+            anchors.centerIn: parent
+            text: dropGuide.visible ? PaneDrop.LABELS[root.chatDrop.region] : ""
+            color: Theme.t1
+            font.pixelSize: Theme.px(12)
+            font.weight: Font.Medium
+            padding: 6
+            leftPadding: 10
+            rightPadding: 10
+            background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: Theme.accent }
+        }
     }
     // The link-loss banner stays out of brief network blips and offers the web app's recovery actions.
     ConnectionBanner {
@@ -723,8 +829,8 @@ ApplicationWindow {
         // Its name, else its first chat's title (the web's `labels`; the chat's title as the list has it until the
         // workspace keeps it).
         for (const tab of tabs) {
-            const chat = tab.firstThreadId ? root.chats.find((each) => each.id === tab.firstThreadId) : undefined
-            items.push({ kind: "workspace", tab: tab, label: tab.title || tab.firstTitle || (chat !== undefined && chat.title ? chat.title : "New workspace") })
+            const title = tab.firstThreadId ? root.chatNames[tab.firstThreadId] : undefined
+            items.push({ kind: "workspace", tab: tab, label: tab.title || tab.firstTitle || title || "New workspace" })
         }
         return items
     }
@@ -1303,6 +1409,12 @@ ApplicationWindow {
                                 item: entry.modelData
                                 session: root.chatSession
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
+                                onDragMoved: (scene) => root.chatDrop = root.chatDropAt(scene)
+                                onDragDropped: (scene) => {
+                                    const drop = root.chatDropAt(scene)
+                                    root.chatDrop = null
+                                    if (drop !== null) root.dropChat(drop, entry.modelData)
+                                }
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onAskStop: (item) => confirm.ask("stop", item)
                                 // Up from the first row goes back to the search.
@@ -1517,7 +1629,7 @@ ApplicationWindow {
             WorkspaceStrip {
                 Layout.fillWidth: true
                 appSession: session
-                chats: root.chats
+                chats: root.namedChats
                 openTitle: root.openTitle
             }
         }
@@ -1774,7 +1886,7 @@ Rectangle {
                             opacity: zoomedAway ? 0 : 1
                             enabled: !zoomedAway
                             headed: paneFrame.headed
-                            chats: root.chats
+                            chats: root.namedChats
                             sideFocused: root.panelFocus
                             onPressedIn: root.panelFocus = false
                             onDashboardMade: (view) => root.dashboardView = view
@@ -1790,6 +1902,8 @@ Rectangle {
                             onPanelWanted: (name) => root.panel = name
                             onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
                             onKeyUsed: (key) => root.keyUsed(key)
+                            onNameWanted: (chatSession) => root.nameIfUnknown(chatSession)
+                            onChatNamed: (threadId, title) => root.noteChatNames([{ id: threadId, title: title }])
                         }
                     }
                 }

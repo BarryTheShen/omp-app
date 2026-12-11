@@ -927,6 +927,13 @@ pub mod qobject {
         #[cxx_name = "searchOlderChats"]
         fn search_older_chats(self: Pin<&mut Session>, on: bool);
 
+        /// Reads the open chat's name from its file (`readSessionRow`): `chatNamed` with it. For a window whose chat the
+        /// list has not read (older than its first page), which said "New chat" (live test, round 19). False while the
+        /// chat has no file to read yet.
+        #[qinvokable]
+        #[cxx_name = "nameOpenChat"]
+        fn name_open_chat(self: Pin<&mut Session>) -> bool;
+
         /// Uploads the file at `local` on this computer to `path` of `folder`: over one there with `overwrite`, else
         /// never. Its id, for `uploadSent`, `cancelTransfer` and the `filesActed("upload")` it ends with.
         #[qinvokable]
@@ -1149,6 +1156,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "turnSettled"]
         fn turn_settled(self: Pin<&mut Session>, body: QString);
+
+        /// Chat `thread_id`'s name as its file has it (`nameOpenChat`).
+        #[qsignal]
+        #[cxx_name = "chatNamed"]
+        fn chat_named(self: Pin<&mut Session>, thread_id: QString, title: QString);
 
         /// Another chat started waiting for you (`Waiting for you`) or ended its turn with what omp notifies
         /// (`Complete`), titled with its name: the window raises it while in the background.
@@ -4495,6 +4507,22 @@ impl qobject::Session {
             }
             apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
         });
+    }
+
+    pub fn name_open_chat(self: Pin<&mut Self>) -> bool {
+        let shared = Arc::clone(&self.rust().shared);
+        let open = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
+        let (Some((thread_id, Some(file))), Some(connection)) = (open, shared.connection()) else { return false };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            // A file that cannot be read leaves the name the window has.
+            let Ok(row) = connection.call(SESSION_FILES, "readSessionRow", json!({ "sessionFile": file })).await else { return };
+            let title = omp_core::chat_list::title_of(&row);
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.chat_named(QString::from(thread_id.as_str()), QString::from(title.as_str()))
+            });
+        });
+        true
     }
 
     pub fn upload_file(self: Pin<&mut Self>, folder: &QString, path: &QString, local: &QString, overwrite: bool) -> i32 {
