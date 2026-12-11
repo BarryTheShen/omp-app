@@ -7,6 +7,8 @@ ToolButton {
     id: chip
     objectName: "plan"
     required property var session
+    /** A box short of room (below 22rem, as the web's): the map only. */
+    property bool compact: false
     readonly property var status: {
         try {
             return session.plan === "" ? null : JSON.parse(session.plan)
@@ -26,6 +28,7 @@ ToolButton {
         spacing: 6
         Icon { anchors.verticalCenter: parent.verticalCenter; shape: "map"; size: 14 }
         Label {
+            visible: !chip.compact
             anchors.verticalCenter: parent.verticalCenter
             text: "Plan"
             color: Theme.t1

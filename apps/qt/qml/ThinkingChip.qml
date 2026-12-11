@@ -8,6 +8,8 @@ ToolButton {
     id: chip
     objectName: "thinking"
     required property var session
+    /** A box short of room (below 22rem, as the web's): the brain only. */
+    property bool compact: false
     readonly property var levels: {
         try {
             return session.levels === "" ? null : JSON.parse(session.levels)
@@ -28,6 +30,7 @@ ToolButton {
         spacing: 6
         Icon { anchors.verticalCenter: parent.verticalCenter; shape: "brain"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
         Label {
+            visible: !chip.compact
             anchors.verticalCenter: parent.verticalCenter
             text: chip.session.thinking
             color: chip.hovered ? Theme.t1 : Theme.t2

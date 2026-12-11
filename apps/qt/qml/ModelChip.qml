@@ -12,6 +12,11 @@ ToolButton {
     id: chip
     objectName: "model"
     required property var session
+    /** The widest the chip may be: in a box short of room its name shortens (the web's truncated model name). */
+    property real maxWidth: Number.POSITIVE_INFINITY
+    /** Its width with the whole name, whatever `maxWidth` says. */
+    readonly property real naturalWidth: implicitContentWidth + leftPadding + rightPadding
+    implicitWidth: Math.min(maxWidth, naturalWidth)
     /** "Roles and models…" at the menu's foot: the Models dialog, at the chat's role. */
     signal hubWanted(string role)
     readonly property var model: {

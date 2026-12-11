@@ -357,6 +357,20 @@ ApplicationWindow {
     Shortcut { sequence: "["; enabled: root.paneMode; onActivated: session.cyclePane(-1) }
     Shortcut { sequence: "]"; enabled: root.paneMode; onActivated: session.cyclePane(1) }
     Shortcut { sequence: "Escape"; enabled: root.paneMode; onActivated: root.paneMode = false }
+    // In window mode the keys are the window's. A text box that keeps the focus gets the keys a Shortcut would take
+    // (Qt lets it claim them first): "=" was typed into the message box (live test, round 7), as arrows and [ ] would
+    // move its caret. The focus waits on this item until the mode ends, then goes back.
+    Item { id: paneModeKeys }
+    property Item focusBeforePaneMode: null
+    onPaneModeChanged: {
+        if (paneMode) {
+            focusBeforePaneMode = activeFocusItem
+            paneModeKeys.forceActiveFocus()
+        } else if (focusBeforePaneMode !== null) {
+            focusBeforePaneMode.forceActiveFocus()
+            focusBeforePaneMode = null
+        }
+    }
     // Workspaces (#14 P5): new, close, reopen, next and previous, as the web's.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("newTab").hotkey); enabled: root.paired; onActivated: session.newWorkspace() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closeTab").hotkey); enabled: root.paired; onActivated: {

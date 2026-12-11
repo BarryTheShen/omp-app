@@ -522,7 +522,24 @@ Rectangle {
         // (at the very top the list itself would show the new rows and push it down).
         if (anchor !== null && firstBefore !== null && rowsModel.count > 0 && rowsModel.get(0).key !== firstBefore)
             putBack(anchor)
+        // A chat come back to: where it was read, once its rows are here; a row no longer held opens it at its end.
+        if (placeWanted !== null && rowsModel.count > 0) {
+            const wanted = placeWanted
+            placeWanted = null
+            for (let index = 0; index < rowsModel.count; index++) {
+                if (rowsModel.get(index).key !== wanted.key) continue
+                transcript.follow = false
+                putBack(wanted, false)
+                transcript.readAt = wanted
+                break
+            }
+        }
     }
+    // Each chat's reading place while another is shown (`onScreen`'s anchor; none for a chat read at its end), and the
+    // one the chat being opened goes back to.
+    property var places: ({})
+    property string placeChat: ""
+    property var placeWanted: null
 
     // The first row on screen, by key, how far its top is from the view's top, and how much of it is above the view (a
     // share of its height: a long reply is one row, and a resize wraps its own text again too).
@@ -568,8 +585,12 @@ Rectangle {
         if (height <= 0 || heights[key] === height) return
         heights[key] = height
         barTopsStale = true
-        Qt.callLater(placeBar)
+        placeBarSoon.restart()
     }
+    // The bar placed and the read row put back on the next turn of the event loop, by timers the view owns: a call
+    // queued with Qt.callLater ran after a pane's view was torn down ("readTops is not a function", round 7).
+    Timer { id: placeBarSoon; interval: 0; onTriggered: view.placeBar() }
+    Timer { id: rewrapSoon; interval: 0; onTriggered: view.putRewrapped() }
     function readTops() {
         if (!barTopsStale && barTops.length === rowsModel.count + 1) return barTops
         const keys = []
@@ -638,6 +659,12 @@ Rectangle {
         target: view.session
         function onTranscriptChanged() { view.sync(view.session.transcript) }
         function onChatIdChanged() {
+            // The chat left keeps its reading place, and the one shown comes back to its own, as the web's keep theirs:
+            // a chat switched away from and back to opened at its end (live test, round 7).
+            if (view.placeChat !== "") view.places[view.placeChat] = transcript.follow ? null : transcript.readAt
+            view.placeChat = view.session.chatId
+            view.placeWanted = view.places[view.placeChat] || null
+            transcript.readAt = null
             transcript.follow = true
             view.waitingToSend = false
             view.boxProblem = ""
@@ -739,7 +766,7 @@ Rectangle {
                 if (!rewrapping)
                     rewrapAnchor = readAt
                 rewrapping = true
-                Qt.callLater(view.putRewrapped)
+                rewrapSoon.restart()
                 rewrapSettle.restart()
             }
             Timer {
@@ -751,12 +778,15 @@ Rectangle {
                     transcript.readAt = view.onScreen()
                 }
             }
+            // To the end on the next turn of the event loop, if the reader still follows it then: a chat come back to
+            // takes its reading place while its rows arrive (`sync`), after these were asked for.
+            function toEnd() { if (follow) positionViewAtEnd() }
             onContentHeightChanged: {
-                if (follow) Qt.callLater(positionViewAtEnd)
-                else if (rewrapping) Qt.callLater(view.putRewrapped)
+                if (follow) Qt.callLater(toEnd)
+                else if (rewrapping) rewrapSoon.restart()
             }
-            onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
-            onHeightChanged: Qt.callLater(view.placeBar)
+            onCountChanged: if (follow) Qt.callLater(toEnd)
+            onHeightChanged: placeBarSoon.restart()
             // The bar (`view.placeBar`, `view.scrollToShare`): shown while it is hovered or pressed and for a moment after
             // the reader scrolls, as the web's; wheel scrolling sets contentY itself, so ListView never counted as moving
             // and the bar showed only under the pointer (round 5).
@@ -958,12 +988,17 @@ Rectangle {
                     sourceSize: Qt.size(36, 36)
                     opacity: 0.9
                 }
+                // Each piece no wider than the column, so a narrow window wraps it rather than cutting it off at its
+                // sides (three windows side by side, live test round 7).
                 Label {
                     Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: parent.width
                     text: "What are we working on?"
                     color: Theme.t1
                     font.pixelSize: Theme.px(16)
                     font.weight: Font.Medium
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter
@@ -976,6 +1011,7 @@ Rectangle {
                 }
                 KeyHints {
                     Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: parent.width
                     hints: [["/", "commands"], ["@", "files"], ["!", "shell"], ["Enter", "send"]]
                 }
             }
@@ -1409,52 +1445,96 @@ Rectangle {
                     }
 
                     // The box's tools (`px-2 pb-2`, 4 apart).
+                    // One row at any width, Send at its end, as the web's (#2845's narrow panels): short of room, the
+                    // model's name shortens, and below 22rem the thinking level and Plan show only their icons;
+                    // narrower still (three windows side by side) the controls scroll sideways and Send keeps its
+                    // place. It was cut off at the window's edge (live test, round 7).
                     RowLayout {
+                        id: boxTools
+                        readonly property bool narrow: width < Math.round(352 * Theme.rem)
                         visible: voiceRecorder.phase === "idle"
                         Layout.fillWidth: true
                         Layout.leftMargin: 8
                         Layout.rightMargin: 8
                         Layout.bottomMargin: 8
                         spacing: 4
-                        BoxButton {
-                            objectName: "attach-files"
-                            shape: "paperclip"
-                            label: "Attach files"
-                            tip: "Attach files, or drop them on the box"
-                            onClicked: picker.open()
-                        }
-                        BoxButton {
-                            objectName: "add-secret"
-                            shape: "key-round"
-                            label: "Add a secret"
-                            tip: "Add a secret: the AI sees only its placeholder"
-                            focusPolicy: Qt.TabFocus
-                            onClicked: addSecret.open()
-                        }
-                        ModelChip { id: modelChip; session: view.session; onHubWanted: (role) => view.hubWanted(role) }
-                        ThinkingChip { session: view.session }
-                        PlanChip { id: planChip; session: view.session }
-                        GoalChip {
-                            session: view.session
-                            goal: {
-                                try { return JSON.parse(view.session.chatDetails || "{}").goal || null } catch (error) { return null }
-                            }
-                        }
-                        // The `!`/`$` mode the text is in, as the web box's badge.
-                        Rectangle {
-                            objectName: "shell-mode"
-                            visible: view.shell !== null
-                            implicitWidth: shellLabel.implicitWidth + 16
-                            implicitHeight: 22
-                            radius: Theme.radius(6)
-                            color: Theme.l2
-                            Label {
-                                id: shellLabel
-                                anchors.centerIn: parent
-                                text: view.shell === null ? "" : view.shell.method + (view.shell.excludeFromContext ? " · not in context" : "")
-                                color: Theme.t1
-                                font.family: Theme.mono
-                                font.pixelSize: Theme.px(12)
+                        Flickable {
+                            id: boxToolsScroll
+                            // The strip's controls besides the model's chip, which takes the room they leave (its whole
+                            // name when there is room): counted from them, not the row, so the sizes make no loop.
+                            readonly property real others: [attachTool, secretTool, thinkingChip, planChip, goalChip, shellBadge]
+                                .filter((item) => item.visible).reduce((sum, item) => sum + item.width + boxToolsRow.spacing, 0)
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: others + modelChip.naturalWidth
+                            Layout.maximumWidth: others + modelChip.naturalWidth
+                            implicitHeight: boxToolsRow.implicitHeight
+                            contentWidth: boxToolsRow.implicitWidth
+                            contentHeight: height
+                            clip: contentWidth > width
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+                            Row {
+                                id: boxToolsRow
+                                height: boxToolsScroll.height
+                                spacing: 4
+                                BoxButton {
+                                    id: attachTool
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    objectName: "attach-files"
+                                    shape: "paperclip"
+                                    label: "Attach files"
+                                    tip: "Attach files, or drop them on the box"
+                                    onClicked: picker.open()
+                                }
+                                BoxButton {
+                                    id: secretTool
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    objectName: "add-secret"
+                                    shape: "key-round"
+                                    label: "Add a secret"
+                                    tip: "Add a secret: the AI sees only its placeholder"
+                                    focusPolicy: Qt.TabFocus
+                                    onClicked: addSecret.open()
+                                }
+                                ModelChip {
+                                    id: modelChip
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    maxWidth: boxTools.narrow ? Math.max(Math.round(48 * Theme.rem), boxToolsScroll.width - boxToolsScroll.others) : Number.POSITIVE_INFINITY
+                                    session: view.session
+                                    onHubWanted: (role) => view.hubWanted(role)
+                                }
+                                ThinkingChip { id: thinkingChip; anchors.verticalCenter: parent.verticalCenter; compact: boxTools.narrow; session: view.session }
+                                PlanChip { id: planChip; anchors.verticalCenter: parent.verticalCenter; compact: boxTools.narrow; session: view.session }
+                                GoalChip {
+                                    id: goalChip
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    session: view.session
+                                    goal: {
+                                        try { return JSON.parse(view.session.chatDetails || "{}").goal || null } catch (error) { return null }
+                                    }
+                                }
+                                // The `!`/`$` mode the text is in, as the web box's badge.
+                                Rectangle {
+                                    id: shellBadge
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    objectName: "shell-mode"
+                                    visible: view.shell !== null
+                                    implicitWidth: shellLabel.implicitWidth + 16
+                                    width: implicitWidth
+                                    implicitHeight: 22
+                                    height: implicitHeight
+                                    radius: Theme.radius(6)
+                                    color: Theme.l2
+                                    Label {
+                                        id: shellLabel
+                                        anchors.centerIn: parent
+                                        text: view.shell === null ? "" : view.shell.method + (view.shell.excludeFromContext ? " · not in context" : "")
+                                        color: Theme.t1
+                                        font.family: Theme.mono
+                                        font.pixelSize: Theme.px(12)
+                                    }
+                                }
                             }
                         }
                         Label {
