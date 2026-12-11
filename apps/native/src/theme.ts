@@ -73,8 +73,37 @@ export function takeWebLook(next: Readonly<Record<string, string>> | undefined):
 export const hasWebLook = (): boolean => web !== null;
 
 /**
+ * Code's colours before a theme with its own was kept (a new install, a theme kept before them): the web app's default
+ * Tern themes' (`styles/themes.css`, GitHub's own), dark or light, so code is coloured from the first start.
+ */
+const FIRST_CODE: Readonly<Record<ThemeMode, Readonly<Record<string, string>>>> = {
+  dark: {
+    "--syn-keyword": "#ff7b72",
+    "--syn-string": "#a5d6ff",
+    "--syn-number": "#79c0ff",
+    "--syn-comment": "#9198a1",
+    "--syn-function": "#d2a8ff",
+    "--syn-type": "#d2a8ff",
+    "--syn-property": "#7ee787",
+    "--syn-variable": "#ffa657",
+    "--syn-operator": "#ff7b72",
+  },
+  light: {
+    "--syn-keyword": "#cf222e",
+    "--syn-string": "#0a3069",
+    "--syn-number": "#0550ae",
+    "--syn-comment": "#59636e",
+    "--syn-function": "#6639ba",
+    "--syn-type": "#6639ba",
+    "--syn-property": "#0550ae",
+    "--syn-variable": "#953800",
+    "--syn-operator": "#cf222e",
+  },
+};
+
+/**
  * The colours a web view in the app (a tool step's view) draws with: CSS custom properties by the names its stylesheets
- * read. The theme's own when kept, else the nearest of the phone's colours (no code colours: code shows in one colour).
+ * read. The theme's own when kept, else the nearest of the phone's colours and the default themes' code colours.
  */
 export function webLook(): Readonly<Record<string, string>> {
   return (
@@ -89,6 +118,7 @@ export function webLook(): Readonly<Record<string, string>> {
       "--border": colors.border,
       "--bg-raised": colors.surface,
       "--panel": colors.background,
+      ...FIRST_CODE[mode],
     }
   );
 }
