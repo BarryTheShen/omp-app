@@ -17,7 +17,7 @@ import {
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { FlashList } from "@shopify/flash-list";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -41,6 +41,7 @@ import { failureText, readBytes, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
+import { codeLines, languageOf, type SyntaxRole } from "./syntax";
 import { colors, webLook } from "./theme";
 import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
 
@@ -398,7 +399,7 @@ export function FileScreen({
           </ScrollView>
         </LinkPlace>
       ) : text !== null ? (
-        <CodeView text={text} wrap={wrap} />
+        <CodeView text={text} wrap={wrap} name={name} />
       ) : shown.image !== null ? (
         <ImageView uri={shown.image} fit={fit} name={name} />
       ) : (
@@ -453,15 +454,51 @@ export function FileScreen({
   );
 }
 
-/** Text in a fixed-width face, in blocks of lines so a long file scrolls as a list; unwrapped, it scrolls sideways. */
-function CodeView({ text, wrap }: { text: string; wrap: boolean }) {
-  const lines = text.split("\n");
-  const blocks: string[] = [];
+/** A run's colour: the theme's code colour for its role, the text's own when the theme has none (an older kept theme). */
+function runColor(role: SyntaxRole | null): string {
+  if (role === null) return colors.text;
+  const name =
+    role === "addition" ? "--ok-ink" : role === "deletion" ? "--bad-ink" : `--syn-${role}`;
+  const value = webLook()[name];
+  return value !== undefined && /^(#|rgb)/.test(value) ? value : colors.text;
+}
+
+/**
+ * Text in a fixed-width face, in blocks of lines so a long file scrolls as a list; unwrapped, it scrolls sideways.
+ * Code is coloured as in the web app (`syntax.ts`), the whole file at once, so a comment or string over several lines
+ * keeps its colour across blocks.
+ */
+function CodeView({ text, wrap, name }: { text: string; wrap: boolean; name: string }) {
+  const runs = useMemo(() => codeLines(text, languageOf(name)), [text, name]);
+  const lines = runs ?? text.split("\n");
+  const blocks: { readonly at: number; readonly text: string | null }[] = [];
   for (let at = 0; at < lines.length; at += BLOCK_LINES)
-    blocks.push(lines.slice(at, at + BLOCK_LINES).join("\n"));
-  const block = (each: string) => (
+    blocks.push({
+      at,
+      text: runs === null ? (lines as string[]).slice(at, at + BLOCK_LINES).join("\n") : null,
+    });
+  const block = (each: { readonly at: number; readonly text: string | null }) => (
     <Text selectable style={styles.code}>
-      {each}
+      {each.text ??
+        (runs ?? []).slice(each.at, each.at + BLOCK_LINES).map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are the block's in order
+          <Text key={index}>
+            {index > 0 ? "\n" : ""}
+            {line.map((run, at) => (
+              <Text
+                // biome-ignore lint/suspicious/noArrayIndexKey: the runs are the line's in order
+                key={at}
+                style={{
+                  color: runColor(run.role),
+                  fontStyle: run.italic ? "italic" : "normal",
+                  fontWeight: run.bold ? "600" : "normal",
+                }}
+              >
+                {run.text}
+              </Text>
+            ))}
+          </Text>
+        ))}
     </Text>
   );
   if (wrap)
@@ -469,7 +506,7 @@ function CodeView({ text, wrap }: { text: string; wrap: boolean }) {
       <FlashList
         automaticallyAdjustsScrollIndicatorInsets={false}
         data={blocks}
-        keyExtractor={(_, index) => String(index)}
+        keyExtractor={(each) => String(each.at)}
         renderItem={({ item }) => block(item)}
         contentContainerStyle={styles.page}
       />
@@ -481,11 +518,8 @@ function CodeView({ text, wrap }: { text: string; wrap: boolean }) {
     >
       <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
         <View>
-          {blocks.map((each, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the blocks are the text's parts in order
-            <Text key={index} selectable style={styles.code}>
-              {each}
-            </Text>
+          {blocks.map((each) => (
+            <View key={each.at}>{block(each)}</View>
           ))}
         </View>
       </ScrollView>
