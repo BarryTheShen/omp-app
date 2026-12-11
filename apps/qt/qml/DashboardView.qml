@@ -40,6 +40,33 @@ Item {
     property string todoShow: "open"
     property string todoSearch: ""
     property string todoList: "To do"
+    /** The list's changes, newest first (`A0.todos.history`), as the web's list shows them under its items. */
+    property var todoChanges: []
+    property bool todoHistoryOpen: false
+    property bool todoCopied: false
+    /** The items the list shows now: the filter (To do, Done, All) and the search. */
+    function shownTodos() {
+        if (board === null) return []
+        const needle = todoSearch.trim().toLowerCase()
+        return board.items.filter((item) => D.showsTodo(todoShow, item.state)
+            && (needle === ""
+                || item.title.toLowerCase().indexOf(needle) !== -1
+                || item.notes.toLowerCase().indexOf(needle) !== -1
+                || item.list.toLowerCase().indexOf(needle) !== -1))
+    }
+    function undoTodo(change) {
+        calls.call("A0.todos", "undo", { change: change.id }, () => dashboard.read(), (words) => dashboard.problem = "Could not take it back: " + words)
+    }
+    function copyTodos() {
+        todoClipboard.text = D.listMarkdown(shownTodos(), board === null ? ["To do"] : board.lists)
+        todoClipboard.selectAll()
+        todoClipboard.copy()
+        todoClipboard.text = ""
+        todoCopied = true
+        todoCopiedTimer.restart()
+    }
+    TextEdit { id: todoClipboard; visible: false }
+    Timer { id: todoCopiedTimer; interval: 2000; onTriggered: dashboard.todoCopied = false }
     /** The palette's Add a to-do (`typing`) and Open the to-do list: the dashboard at its to-do list. */
     function openTodos(typing) {
         todoShow = "open"
@@ -224,6 +251,7 @@ Item {
         calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        calls.call("A0.todos", "history", {}, (answer) => dashboard.todoChanges = answer.changes, (words) => dashboard.problem = words)
         calls.call("A0.todos", "mirror", {}, (answer) => {
             dashboard.todoMirror = answer
             if (answer.address !== null) dashboard.mirrorAddress = answer.address
@@ -1580,12 +1608,7 @@ Item {
                         font.pixelSize: Theme.body
                     }
                     Repeater {
-                        model: dashboard.board === null ? [] : dashboard.board.items.filter((item) =>
-                            D.showsTodo(dashboard.todoShow, item.state)
-                            && (dashboard.todoSearch.trim() === ""
-                                || item.title.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1
-                                || item.notes.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1
-                                || item.list.toLowerCase().indexOf(dashboard.todoSearch.trim().toLowerCase()) !== -1))
+                        model: dashboard.shownTodos()
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
@@ -1787,6 +1810,60 @@ Item {
                                 visible: dashboard.editingTodo === modelData.id
                                 text: "Cancel"
                                 onClicked: dashboard.editingTodo = ""
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    visible: dashboard.todoChanges.length > 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 8
+                    spacing: 2
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                    // The newest change with its Undo, then Copy as Markdown and All changes, as the web's list
+                    // (round 14: Qt's list had none of them).
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            text: dashboard.todoChanges.length === 0 ? ""
+                                : D.todoChangeLine(dashboard.todoChanges[0]) + " at " + Qt.formatTime(new Date(dashboard.todoChanges[0].at), "hh:mm AP")
+                            color: Theme.t3
+                            font.pixelSize: Theme.small
+                            wrapMode: Text.Wrap
+                        }
+                        AppButton { size: "xs"; variant: "ghost"; text: "Undo"; onClicked: dashboard.undoTodo(dashboard.todoChanges[0]) }
+                        AppButton { size: "xs"; variant: "ghost"; text: dashboard.todoCopied ? "Copied" : "Copy as Markdown"; onClicked: dashboard.copyTodos() }
+                        AppButton {
+                            size: "xs"
+                            variant: "ghost"
+                            text: dashboard.todoHistoryOpen ? "Hide the changes" : "All changes"
+                            onClicked: dashboard.todoHistoryOpen = !dashboard.todoHistoryOpen
+                        }
+                    }
+                    Repeater {
+                        model: dashboard.todoHistoryOpen ? dashboard.todoChanges.slice(0, 50) : []
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: D.todoChangeLine(modelData)
+                                color: Theme.t2
+                                font.pixelSize: Theme.small
+                                elide: Text.ElideRight
+                            }
+                            Label { text: Qt.formatTime(new Date(modelData.at), "hh:mm AP"); color: Theme.t3; font.pixelSize: Theme.small }
+                            AppButton {
+                                size: "xs"
+                                variant: "ghost"
+                                text: "Undo"
+                                Accessible.name: "Undo: " + D.todoChangeLine(modelData)
+                                onClicked: dashboard.undoTodo(modelData)
                             }
                         }
                     }

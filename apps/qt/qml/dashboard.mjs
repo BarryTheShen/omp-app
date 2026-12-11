@@ -182,6 +182,46 @@ export function showsTodo(show, state) {
   return show === "all" || (show === "done" ? state === "done" : state === "open" || state === "doing");
 }
 
+/** Who made a to-do change, as the web's list says it (`todos.ts` authorWords). */
+export function todoAuthor(author) {
+  if (author.kind === "person") return "You";
+  if (author.kind === "siyuan") return "A tick in SiYuan";
+  return author.title ?? "A chat";
+}
+
+/** What a to-do change did, in the web's words (`todos.ts` changeWords): "marked done", "added", "moved to School". */
+export function todoChangeWords(change) {
+  const { before, after } = change;
+  switch (change.action) {
+    case "add":
+      return "added";
+    case "remove":
+      return "removed";
+    case "undo":
+      return "took back a change to";
+    case "move":
+      return `moved to ${after?.list ?? "another list"}`;
+    case "update":
+      if (before !== null && after !== null && before.state !== after.state) {
+        return after.state === "done"
+          ? "marked done"
+          : after.state === "doing"
+            ? "started"
+            : after.state === "dropped"
+              ? "dropped"
+              : "opened again";
+      }
+      if (before !== null && after !== null && before.title !== after.title) return "renamed";
+      return "changed";
+  }
+  return "changed";
+}
+
+/** One change's line: "You removed “Milk”". */
+export function todoChangeLine(change) {
+  return `${todoAuthor(change.author)} ${todoChangeWords(change)} “${change.title}”`;
+}
+
 export function reorderBefore(items, id, beforeId) {
   const ordered = items.slice();
   const from = ordered.findIndex((item) => item.id === id);

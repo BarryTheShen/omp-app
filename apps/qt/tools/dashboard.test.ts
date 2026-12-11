@@ -16,6 +16,7 @@ import {
   requestWords,
   runningSummary,
   showsTodo,
+  todoChangeLine,
   STATE_WORDS,
   spendWords,
   targetWords,
@@ -60,6 +61,30 @@ test("todo filters and reorder preserve the visible server ordering", () => {
   expect(reorderBefore(items, "c", "a").map((item) => item.id)).toEqual(["c", "a", "b"]);
   expect(reorderBefore(items, "a", null).map((item) => item.id)).toEqual(["b", "c", "a"]);
   expect(reorderBefore(items, "missing", "a")).toEqual(items);
+});
+
+test("a to-do change reads as the web's list says it: who, what it did, the item", () => {
+  const item = (state: string, title = "Milk") => ({ state, title, list: "To do" });
+  const change = (action: string, before: unknown, after: unknown, author: unknown = { kind: "person" }) => ({
+    action,
+    before,
+    after,
+    author,
+    title: "Milk",
+  });
+  expect(todoChangeLine(change("remove", item("open"), null))).toBe("You removed “Milk”");
+  expect(todoChangeLine(change("update", item("open"), item("done"), { kind: "chat", title: "Fix the build" }))).toBe(
+    "Fix the build marked done “Milk”",
+  );
+  expect(todoChangeLine(change("update", item("done"), item("open"), { kind: "siyuan" }))).toBe(
+    "A tick in SiYuan opened again “Milk”",
+  );
+  expect(todoChangeLine(change("update", item("open"), item("open", "Oat milk"), { kind: "chat" }))).toBe(
+    "A chat renamed “Milk”",
+  );
+  expect(todoChangeLine(change("move", item("open"), { ...item("open"), list: "School" }))).toBe(
+    "You moved to School “Milk”",
+  );
 });
 
 test("usage helper words keep the web's rule and pace semantics", () => {
