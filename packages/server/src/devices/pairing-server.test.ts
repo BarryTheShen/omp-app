@@ -68,9 +68,11 @@ function post(
   return fetch(`${app.url}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 }
 
+/** The key a response's Set-Cookie gives, under the device cookie's plain or port-named name. */
 const keyOf = (response: Response): string =>
-  (response.headers.get("set-cookie") ?? "").match(new RegExp(`${DEVICE_COOKIE}=([^;]+)`))?.[1] ??
-  "";
+  (response.headers.get("set-cookie") ?? "").match(
+    new RegExp(`${DEVICE_COOKIE}(?:-\\d+)?=([^;]+)`),
+  )?.[1] ?? "";
 
 /**
  * Opens the WebSocket as a page would (its own origin, or the Tailscale address), and resolves with its welcome or its
@@ -82,6 +84,8 @@ function connect(
   app: AppServer,
   options: {
     readonly key?: string;
+    /** The whole Cookie header instead of `key`'s. */
+    readonly cookie?: string;
     readonly token?: string;
     readonly device?: string;
     readonly offered?: string;
@@ -98,6 +102,7 @@ function connect(
   const headers: Record<string, string> =
     options.from === "https" ? { origin: REMOTE.origin, host: REMOTE.host } : { origin: app.url };
   if (options.key !== undefined) headers.cookie = `${DEVICE_COOKIE}=${options.key}`;
+  if (options.cookie !== undefined) headers.cookie = options.cookie;
   const query = new URLSearchParams({
     ...(options.token === undefined ? {} : { token: options.token }),
     ...(options.device === undefined ? {} : { device: options.device }),
@@ -473,8 +478,27 @@ describe("device pairing on a running server", () => {
     );
     const page = await fetch(`${app.url}/`, { headers: { cookie: `${DEVICE_COOKIE}=${key}` } });
     expect(page.status).toBe(200);
-    expect(page.headers.get("set-cookie") ?? "").toContain(`${DEVICE_COOKIE}=${key}`);
+    expect(page.headers.get("set-cookie") ?? "").toContain(
+      `${DEVICE_COOKIE}-${new URL(app.url).port}=${key}`,
+    );
     const other = await fetch(`${app.url}/`);
     expect(other.headers.get("set-cookie")).toBeNull();
+  });
+
+  test("another server on the same host keeps its own pairing: the cookie is named for this server's port", async () => {
+    const { app, pairing } = await serve();
+    const { code } = pairing.desk.newCode();
+    const paired = await post(app, PAIRING_PATHS.code, { code, name: "Laptop", kind: "browser" });
+    const port = new URL(app.url).port;
+    expect(paired.headers.get("set-cookie") ?? "").toContain(`${DEVICE_COOKIE}-${port}=`);
+    const key = keyOf(paired);
+    // The browser also holds other servers' cookies for this host: the plain name (an older server) and another port's.
+    const other = "0".repeat(key.length);
+    const both = `${DEVICE_COOKIE}=${other}; ${DEVICE_COOKIE}-1=${other}; ${DEVICE_COOKIE}-${port}=${key}`;
+    expect((await connect(app, { cookie: both })).welcome).toBe(true);
+    // A browser paired before the cookie was named for its port: its plain cookie still works, and the page renames it.
+    expect((await connect(app, { cookie: `${DEVICE_COOKIE}=${key}` })).welcome).toBe(true);
+    const page = await fetch(`${app.url}/`, { headers: { cookie: `${DEVICE_COOKIE}=${key}` } });
+    expect(page.headers.get("set-cookie") ?? "").toContain(`${DEVICE_COOKIE}-${port}=${key}`);
   });
 });

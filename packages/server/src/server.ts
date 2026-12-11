@@ -390,7 +390,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     if (devices === undefined || page.status !== 200) return page;
     const key = deviceKeyOf(request);
     if (key === undefined || devices.store.deviceForKey(key) === undefined) return page;
-    page.headers.append("Set-Cookie", deviceCookie(key, overHttps(request)));
+    page.headers.append("Set-Cookie", deviceCookie(key, request, overHttps(request)));
     return page;
   };
 
