@@ -48,6 +48,9 @@ appId: app.ompapp.native
     visible: "Reopen"
     timeout: 15000
 - tapOn: "Done"
+# Done leaves the thread open over the chat: back to the chat, then its details, then Workbench.
+- tapOn: "Chat"
+- tapOn: "Details"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Closed 1"

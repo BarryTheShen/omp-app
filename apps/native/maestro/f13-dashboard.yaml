@@ -26,6 +26,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Briefing"
     timeout: 20000
+# F10 closed its thread: it is under Closed.
+- tapOn: "Closed.*"
 - extendedWaitUntil:
     visible: "Phone made thread.*"
     timeout: 20000
