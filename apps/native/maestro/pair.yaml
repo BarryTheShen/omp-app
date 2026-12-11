@@ -25,25 +25,25 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Chats|Welcome to omp"
     timeout: 30000
-# On a slow simulator the welcome came 8 s and more after "Chats" (run 48792536563, part 3): wait for it longer, and put
-# it away again right before the tap in case it came late.
+# On a slow simulator the welcome came 8 s and more after "Chats", and a Done tapped while it still slid up did not put
+# it away (runs 48792536563 and 48803314147): wait for it longer, and tap Done until it is gone.
 - extendedWaitUntil:
     visible: "Welcome to omp"
     timeout: 25000
     optional: true
-- runFlow:
-    when:
+- repeat:
+    while:
       visible: "Welcome to omp"
+    times: 6
     commands:
+      - waitForAnimationToEnd:
+          timeout: 3000
       - tapOn: "Done"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 30000
-- runFlow:
-    when:
-      visible: "Welcome to omp"
-    commands:
-      - tapOn: "Done"
 - tapOn: "Chats"
 - extendedWaitUntil:
     visible: "Fix the build, .*"
