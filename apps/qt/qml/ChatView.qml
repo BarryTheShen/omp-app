@@ -493,22 +493,30 @@ Rectangle {
             putBack(anchor)
     }
 
-    // The first row on screen, by key, and how far its top is from the view's top.
+    // The first row on screen, by key, how far its top is from the view's top, and how much of it is above the view (a
+    // share of its height: a long reply is one row, and a resize wraps its own text again too).
     function onScreen() {
         for (let y = transcript.contentY; y < transcript.contentY + transcript.height; y += 8) {
             const index = transcript.indexAt(transcript.width / 2, y)
             if (index < 0) continue
             const item = transcript.itemAtIndex(index)
-            return { key: rowsModel.get(index).key, offset: item ? item.y - transcript.contentY : 0 }
+            const offset = item ? item.y - transcript.contentY : 0
+            const above = item && offset < 0 && item.height > 0 ? -offset / item.height : 0
+            return { key: rowsModel.get(index).key, offset: offset, above: above }
         }
         return null
     }
 
-    function putBack(anchor) {
+    // The row back where it was: the same offset, or (`byShare`, after a resize) the same share of it above the view.
+    function putBack(anchor, byShare) {
         for (let index = 0; index < rowsModel.count; index++) {
             if (rowsModel.get(index).key !== anchor.key) continue
             transcript.positionViewAtIndex(index, ListView.Beginning)
-            transcript.contentY -= anchor.offset
+            const item = transcript.itemAtIndex(index)
+            if (byShare && item && anchor.above > 0)
+                transcript.contentY = item.y + anchor.above * item.height
+            else
+                transcript.contentY -= anchor.offset
             return
         }
     }
@@ -591,12 +599,30 @@ Rectangle {
             // end takes it again. Near the top the next older messages are read; the list keeps the rows on screen in
             // place when they arrive above them.
             property bool follow: true
+            // The row being read and where it sits, kept while the reader is up in the chat: a narrower or wider view
+            // wraps every row above it again, so the same contentY showed rows 105 lines earlier after a resize from
+            // 1280 to 900 px (live test, 2026-12-10). After a width change the row goes back where it was.
+            property var readAt: null
+            property bool rewrapping: false
             onMovementEnded: follow = atYEnd
             onContentYChanged: {
                 if (bar.pressed)
                     follow = atYEnd
+                if (!follow && !rewrapping)
+                    readAt = view.onScreen()
                 if (contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder)
                     view.session.loadOlder()
+            }
+            onWidthChanged: {
+                if (follow || readAt === null)
+                    return
+                const anchor = readAt
+                rewrapping = true
+                Qt.callLater(() => {
+                    view.putBack(anchor, true)
+                    rewrapping = false
+                    readAt = view.onScreen()
+                })
             }
             onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
             onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
