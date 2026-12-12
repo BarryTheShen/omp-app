@@ -66,8 +66,12 @@ appId: app.ompapp.native
 - tapOn:
     id: "task-message"
 - inputText: "Phone task for later"
-# The keyboard covers the form's lower controls; taps there hit keys.
-- hideKeyboard
+# The keyboard covers the form's lower controls (taps there hit keys): a drag down through it puts it away (the
+# page's interactive keyboard dismissal).
+- swipe:
+    start: "50%,45%"
+    end: "50%,98%"
+    duration: 400
 - tapOn: "At a time"
 - tapOn: "In an hour"
 # The keyboard covers the form's lower half: the page scrolls up to Queue it.

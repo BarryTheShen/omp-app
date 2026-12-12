@@ -59,6 +59,15 @@ appId: app.ompapp.native
       notVisible: "Closed 1"
     commands:
       - tapOn: "Chat"
+# Back from the thread lands on the details' Workbench when they were open under it; otherwise on the chat.
+- extendedWaitUntil:
+    visible: "Closed 1"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Closed 1"
+    commands:
       - tapOn: "Details"
       - tapOn: "Workbench"
 - extendedWaitUntil:
