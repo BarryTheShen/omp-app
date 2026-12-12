@@ -24,12 +24,15 @@ export function dollars(cost) {
   return usageSpend(cost);
 }
 
-/** A chart axis's dollars as the web's axis writes them (Intl, at most two decimals): "$0", "$0.01", "$1.5", "$1,234". */
-export function axisDollars(cost) {
-  const cents = Math.round(cost * 100);
-  const rest = cents % 100;
-  const fraction = rest === 0 ? "" : rest % 10 === 0 ? `.${rest / 10}` : `.${String(rest).padStart(2, "0")}`;
-  return `$${count(Math.trunc(cents / 100))}${fraction}`;
+/** A tick of a cost axis whose highest bar is `highest`, as the web's `axisCost`: "$0", cents ("$0.01", "$1.50",
+ * "$1,234.00"), or as many places as that bar needs so the ticks do not all read "$0" ("$0.0004"), at most six. */
+export function axisDollars(cost, highest = cost) {
+  if (cost === 0) return "$0";
+  const places = highest > 0 ? Math.min(6, Math.max(2, Math.ceil(-Math.log10(highest)) + 1)) : 2;
+  const fixed = cost.toFixed(places);
+  const [whole, fraction] = fixed.split(".");
+  const shown = fraction.length > 2 ? fraction.replace(/0+$/, "").padEnd(2, "0") : fraction;
+  return `$${count(Number(whole))}.${shown}`;
 }
 
 export function compact(value) {
@@ -129,13 +132,88 @@ export function listMarkdown(items, lists) {
 }
 
 const two = (n) => String(n).padStart(2, "0");
-/** A task's time as the web's `Intl.DateTimeFormat({weekday: "short", hour, minute})` writes it: "Fri 09:30". */
+/** "03:24 AM", as an en-US `Intl.DateTimeFormat({hour: "2-digit", minute: "2-digit"})` writes it. */
+const clock12 = (day) => {
+  const hours = day.getHours();
+  return `${two(hours % 12 || 12)}:${two(day.getMinutes())} ${hours < 12 ? "AM" : "PM"}`;
+};
+/** A task's time as the web's `taskClock` (`Intl.DateTimeFormat({weekday: "short", hour, minute})`) writes it in an
+ * en-US browser: "Sat 03:24 AM". */
 const taskClock = {
   format(at) {
     const day = new Date(at);
-    return `${WEEKDAYS[day.getDay()]} ${two(day.getHours())}:${two(day.getMinutes())}`;
+    return `${WEEKDAYS[day.getDay()]} ${clock12(day)}`;
   },
 };
+
+/** A time as the time picker holds it, local: "2026-12-12T09:30" (the web's `localInput`, `taskTime.ts`). */
+export function localInput(ms) {
+  const at = new Date(ms);
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+/** The picker's value as epoch ms, or null when it holds no time (the web's `fromLocalInput`). */
+export function fromLocalInput(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
+  if (match === null) return null;
+  const [, year, month, date, hour, minute] = match.map(Number);
+  const at = new Date(year, month - 1, date, hour, minute);
+  return at.getMonth() === month - 1 && at.getDate() === date ? at.getTime() : null;
+}
+
+const QUARTER_MS = 15 * 60_000;
+/** An hour from `now`, to the next quarter: where the picker starts, and its first quick time. */
+export const inAnHour = (now) => Math.ceil((now + 60 * 60_000) / QUARTER_MS) * QUARTER_MS;
+
+/** The quick times above the picker, as the web's `quickTimes`: in an hour, tonight at 11 p.m., tomorrow at 9. */
+export function quickTimes(now) {
+  const at = (days, hour) => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + days);
+    day.setHours(hour, 0, 0, 0);
+    return day.getTime();
+  };
+  const tonight = at(0, 23);
+  return [
+    { label: "In an hour", at: inAnHour(now) },
+    tonight > now ? { label: "Tonight, 11 p.m.", at: tonight } : { label: "Tomorrow night, 11 p.m.", at: at(1, 23) },
+    { label: "Tomorrow, 9 a.m.", at: at(1, 9) },
+  ];
+}
+
+/** When a picked time goes, as the web's `timeWords`: "Sat, Dec 12, 3:30 AM". */
+export function timeWords(ms) {
+  const at = new Date(ms);
+  const hours = at.getHours();
+  return `${WEEKDAYS[at.getDay()]}, ${MONTHS[at.getMonth()]} ${at.getDate()}, ${hours % 12 || 12}:${two(at.getMinutes())} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+/** The picker's value with its day moved by `days`, its hour or its minute set; an unreadable value starts from `now`
+ * an hour on. */
+export function pickerSet(value, change, now = Date.now()) {
+  const at = new Date(fromLocalInput(value) ?? inAnHour(now));
+  if (change.days !== undefined) at.setDate(at.getDate() + change.days);
+  if (change.hour !== undefined) at.setHours(change.hour);
+  if (change.minute !== undefined) at.setMinutes(change.minute);
+  return localInput(at.getTime());
+}
+
+/** The day of a picker's value in words ("Sat, Dec 12"), and whether it is today, so the day cannot go earlier. */
+export function pickerDay(value, now = Date.now()) {
+  const at = new Date(fromLocalInput(value) ?? inAnHour(now));
+  return {
+    words: `${WEEKDAYS[at.getDay()]}, ${MONTHS[at.getMonth()]} ${at.getDate()}`,
+    today: startOf(at).getTime() <= startOf(new Date(now)).getTime(),
+    hour: at.getHours(),
+    minute: at.getMinutes(),
+  };
+}
+
+/** The day's hours for the picker's hour list: "12 AM" … "11 PM". */
+export const HOUR_CHOICES = Array.from({ length: 24 }, (_, hour) => ({
+  value: hour,
+  label: `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`,
+}));
 
 export function whenWords(task) {
   if (task.when.kind === "free") return "As soon as its chat is free";

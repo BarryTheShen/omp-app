@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import {
   axisDollars,
+  fromLocalInput,
+  localInput,
+  pickerDay,
+  pickerSet,
+  quickTimes,
+  timeWords,
   chatName,
   isClock,
   dashboardLabel,
@@ -149,7 +155,9 @@ test("dashboard number and chat-state words match the web", () => {
   expect(requestWords(1234)).toBe("1,234 requests");
   expect(dollars(0.004)).toBe("under $0.01");
   // The chart's axis: four ticks of "under $0.01" said nothing (round 12); the web's axis writes plain dollars.
-  expect([0, 0.004, 0.0123, 1.5, 1234].map(axisDollars)).toEqual(["$0", "$0", "$0.01", "$1.5", "$1,234"]);
+  expect([0, 0.0123, 1.5, 1234].map((cost) => axisDollars(cost, 1234))).toEqual(["$0", "$0.01", "$1.50", "$1,234.00"]);
+  // Tiny bars: the ticks differ instead of all reading "$0" (the web's axisCost).
+  expect([0, 0.0001, 0.0002, 0.0004].map((cost) => axisDollars(cost, 0.00041))).toEqual(["$0", "$0.0001", "$0.0002", "$0.0004"]);
   expect(percent(0.125)).toBe("12.5%");
   expect(STATE_WORDS).toEqual({
     working: "Working",
@@ -216,4 +224,27 @@ test("task timing and completion states use the web's words", () => {
   expect(partWords(1.04)).toBe("1%");
   expect(spendWords(0)).toBe("$0.00");
   expect(spendWords(1.2)).toBe("$1.20");
+});
+
+test("the task time picker keeps local times as the web's picker, and its quick times are the web's", () => {
+  const now = new Date(2026, 11, 12, 2, 23).getTime();
+  expect(localInput(now)).toBe("2026-12-12T02:23");
+  expect(fromLocalInput("2026-12-12T02:23")).toBe(now);
+  expect(fromLocalInput("2026-02-30T09:00")).toBeNull();
+  expect(fromLocalInput("tomorrow")).toBeNull();
+  expect(quickTimes(now).map((quick) => [quick.label, localInput(quick.at)])).toEqual([
+    ["In an hour", "2026-12-12T03:30"],
+    ["Tonight, 11 p.m.", "2026-12-12T23:00"],
+    ["Tomorrow, 9 a.m.", "2026-12-13T09:00"],
+  ]);
+  const late = new Date(2026, 11, 12, 23, 30).getTime();
+  expect(quickTimes(late)[1].label).toBe("Tomorrow night, 11 p.m.");
+  expect(timeWords(new Date(2026, 11, 12, 15, 5).getTime())).toBe("Sat, Dec 12, 3:05 PM");
+  // The day moves across a month's end; the hour and minute are set alone.
+  expect(pickerSet("2026-12-31T09:30", { days: 1 }, now)).toBe("2027-01-01T09:30");
+  expect(pickerSet("2026-12-12T09:30", { hour: 0, minute: 45 }, now)).toBe("2026-12-12T00:45");
+  expect(pickerDay("2026-12-12T09:30", now)).toEqual({ words: "Sat, Dec 12", today: true, hour: 9, minute: 30 });
+  expect(pickerDay("2026-12-13T09:30", now).today).toBe(false);
+  // A waiting task's time reads as the web's in an en-US browser.
+  expect(whenWords({ when: { kind: "at", at: new Date(2026, 11, 12, 3, 24).getTime() }, after: null })).toBe("At Sat 03:24 AM");
 });

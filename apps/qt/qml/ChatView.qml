@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
+import "dashboard.mjs" as D
 import "inchat.mjs" as Inchat
 import "btw.mjs" as Btw
 import "keys.mjs" as KeyTable
@@ -1596,6 +1597,112 @@ Rectangle {
                         }
                         Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxProblem === "" }
 
+                        // Queue for later, as the web box's clock beside the mic (`QueueLater.tsx`, #14): once words
+                        // alone are typed in a chat that is open, the message becomes a task for this chat, sent as
+                        // soon as it is free, after its window resets, or at a time; it waits on the dashboard's Tasks.
+                        Button {
+                            id: laterButton
+                            objectName: "queue-later"
+                            visible: box.text.trim() !== "" && !view.holding && view.session.chatId !== ""
+                            enabled: view.session.state === "connected"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            Accessible.name: "Queue for later"
+                            ToolTip.visible: hovered && !laterPopup.visible
+                            ToolTip.text: "Queue for later"
+                            onClicked: laterPopup.visible ? laterPopup.close() : laterPopup.open()
+                            contentItem: Item {
+                                Icon { anchors.centerIn: parent; shape: "clock"; size: 16; color: laterButton.hovered || laterPopup.visible ? Theme.t1 : Theme.t2 }
+                            }
+                            background: Rectangle {
+                                radius: Theme.radius(6)
+                                color: laterButton.hovered || laterPopup.visible ? Theme.l1 : "transparent"
+                            }
+                            Popup {
+                                id: laterPopup
+                                property string when: "free"
+                                property string at: ""
+                                property string problem: ""
+                                property bool saving: false
+                                width: 300
+                                x: laterButton.width - width
+                                y: -height - 6
+                                padding: 12
+                                onOpened: {
+                                    problem = ""
+                                    at = D.localInput(D.inAnHour(Date.now()))
+                                }
+                                function queue() {
+                                    const text = box.text.trim()
+                                    if (text === "" || saving) return
+                                    let goes = { kind: when }
+                                    if (when === "at") {
+                                        const ms = D.fromLocalInput(at)
+                                        if (ms === null) {
+                                            problem = "Pick the time it goes."
+                                            return
+                                        }
+                                        goes = { kind: "at", at: ms }
+                                    }
+                                    saving = true
+                                    problem = ""
+                                    const sent = box.text
+                                    laterCalls.call("A0.tasks", "add", { text: text, target: { kind: "chat", threadId: view.session.chatId }, when: goes }, () => {
+                                        saving = false
+                                        // What was typed since stays in the box, as the web's `queueLater`.
+                                        const now = box.text
+                                        box.text = now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now
+                                        laterPopup.close()
+                                    }, (words) => {
+                                        saving = false
+                                        problem = words
+                                    })
+                                }
+                                background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.l3 }
+                                contentItem: ColumnLayout {
+                                    spacing: 4
+                                    Accessible.role: Accessible.Dialog
+                                    Accessible.name: "Queue for later"
+                                    Keys.onReturnPressed: (event) => {
+                                        if (event.modifiers & Qt.ShiftModifier) return
+                                        laterPopup.queue()
+                                    }
+                                    Label { text: "Queue this message for later"; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
+                                    ButtonGroup { id: laterGroup }
+                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "When this chat is free"; checked: laterPopup.when === "free"; onClicked: laterPopup.when = "free" }
+                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "After its window resets"; checked: laterPopup.when === "reset"; onClicked: laterPopup.when = "reset" }
+                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "At a time"; checked: laterPopup.when === "at"; onClicked: laterPopup.when = "at" }
+                                    WhenPicker {
+                                        visible: laterPopup.when === "at"
+                                        Layout.fillWidth: true
+                                        value: laterPopup.at
+                                        onPicked: (value) => laterPopup.at = value
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: "It waits on the dashboard's Tasks and goes only while this chat is free: no turn running, not paused."
+                                        color: Theme.t3
+                                        font.pixelSize: Theme.px(12)
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Label {
+                                        visible: laterPopup.problem !== ""
+                                        Layout.fillWidth: true
+                                        text: laterPopup.problem
+                                        color: Theme.bad
+                                        font.pixelSize: Theme.px(12)
+                                        wrapMode: Text.Wrap
+                                    }
+                                    SettingRow.Plain {
+                                        filled: true
+                                        text: "Queue it"
+                                        enabled: !laterPopup.saving
+                                        onClicked: laterPopup.queue()
+                                    }
+                                }
+                            }
+                            PortCalls { id: laterCalls }
+                        }
                         // Voice input, as the web box's mic beside Send: click records, right-click lists recent
                         // recordings. Shown while voice input is on and a server is named (followed live).
                         Button {

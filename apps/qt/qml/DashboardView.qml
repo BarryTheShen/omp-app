@@ -350,8 +350,8 @@ Item {
         }
         let when
         if (taskWhen === "at") {
-            const at = Date.parse(taskAt)
-            if (!Number.isFinite(at)) {
+            const at = D.fromLocalInput(taskAt)
+            if (at === null) {
                 taskProblem = "Pick the time it goes."
                 return
             }
@@ -1248,7 +1248,7 @@ Item {
                             dashboard.taskDraft = ""
                             dashboard.editingTask = ""
                             dashboard.taskWhen = "free"
-                            dashboard.taskAt = Qt.formatDateTime(new Date(Date.now() + 3600000), "yyyy-MM-ddTHH:mm")
+                            dashboard.taskAt = D.localInput(D.inAnHour(Date.now()))
                             dashboard.taskTarget = D.taskChoices(dashboard.running)[0]?.value || ""
                             dashboard.taskForm = true
                         }
@@ -1435,13 +1435,12 @@ Item {
                                         }
                                     }
                                 }
-                                TextField {
+                                WhenPicker {
                                     visible: dashboard.taskWhen === "at"
-                                    Layout.preferredWidth: 288
-                                    placeholderText: "YYYY-MM-DDTHH:mm"
-                                    Accessible.name: "Time"
-                                    text: dashboard.taskAt
-                                    onTextChanged: dashboard.taskAt = text
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 26
+                                    value: dashboard.taskAt
+                                    onPicked: (value) => dashboard.taskAt = value
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -1522,7 +1521,7 @@ Item {
                                         dashboard.editingTask = modelData.id
                                         dashboard.taskDraft = modelData.text
                                         dashboard.taskWhen = modelData.when.kind
-                                        dashboard.taskAt = Qt.formatDateTime(new Date(modelData.when.kind === "at" ? modelData.when.at : modelData.after || Date.now() + 3600000), "yyyy-MM-ddTHH:mm")
+                                        dashboard.taskAt = D.localInput(modelData.when.kind === "at" ? modelData.when.at : modelData.after || D.inAnHour(Date.now()))
                                         dashboard.taskForm = true
                                     }
                                 }
@@ -2486,7 +2485,7 @@ Item {
                                 ctx.font = `${Theme.small}px sans-serif`
                                 // The axis as wide as its widest label: a fixed 56 px cut "under $0.01" (round 12).
                                 const labels = []
-                                for (let i = 0; i <= ticks; i++) labels.push(D.axisDollars(highest * i / ticks))
+                                for (let i = 0; i <= ticks; i++) labels.push(D.axisDollars(highest * i / ticks, highest))
                                 let left = 24
                                 for (const label of labels) left = Math.max(left, Math.ceil(ctx.measureText(label).width) + 14)
                                 const right = 8

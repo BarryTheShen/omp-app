@@ -73,6 +73,7 @@ fn main() {
         QmlFile::from("qml/AccessPanel.qml"),
         QmlFile::from("qml/BrowserPanel.qml"),
         QmlFile::from("qml/UpdatePopup.qml"),
+        QmlFile::from("qml/WhenPicker.qml"),
         QmlFile::from("qml/SmoothScroll.qml"),
         QmlFile::from("qml/ComposerMenu.qml"),
         QmlFile::from("qml/ChatListRow.qml"),
