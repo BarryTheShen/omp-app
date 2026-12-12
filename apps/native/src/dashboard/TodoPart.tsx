@@ -137,7 +137,8 @@ export function TodoPart({
             onPress={() => pickList(lists, "To the list", setList)}
             style={kit.grow}
           >
-            <Text style={kit.muted}>To {list} ▾</Text>
+            {/* "List: To do", not "To To do": the default list is called "To do" (round 14 on the phone). */}
+            <Text style={kit.muted}>List: {list} ▾</Text>
           </Pressable>
           <Button label="Add" primary disabled={title.trim() === ""} onPress={add} />
         </View>
