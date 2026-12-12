@@ -27,7 +27,13 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { fromLocalInput, quickTimes, timeWords } from "../../../ui/src/chat/taskTime";
+import {
+  fromLocalInput,
+  inAnHour,
+  localInput,
+  quickTimes,
+  timeWords,
+} from "../../../ui/src/chat/taskTime";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   TASKS_LATER,
@@ -295,6 +301,11 @@ function TaskForm({
               }
             },
             "plain-text",
+            // Starts at the time set, or an hour on, so a change is a digit or two: no empty field to type a date into.
+            localInput(
+              goes.kind === "at" && goes.at !== null ? goes.at : inAnHour(Date.now()),
+            ).replace("T", " "),
+            "numbers-and-punctuation",
           );
       },
     );
