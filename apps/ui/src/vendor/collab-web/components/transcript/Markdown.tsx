@@ -411,6 +411,21 @@ function clickIn(
 		review?.(proposal.previousElementSibling?.querySelector("code")?.textContent ?? "");
 		return;
 	}
+	// omp-app: a formula's LaTeX, shown under it with Copy by a click on the formula (its Copy copies it).
+	const copyTex = target?.closest("button[data-copy-tex]");
+	if (copyTex instanceof HTMLButtonElement) {
+		void copy(copyTex.parentElement?.querySelector("code")?.textContent ?? "").then(
+			() => sayForAMoment(copyTex, "Copied"),
+			() => sayForAMoment(copyTex, "Couldn't copy"),
+		);
+		return;
+	}
+	const formula = target?.closest(".katex");
+	// A drag that selects part of a formula is a selection, not a click on it.
+	if (formula instanceof HTMLElement && window.getSelection()?.isCollapsed !== false) {
+		toggleTex(formula);
+		return;
+	}
 	const button = target?.closest("button[data-copy-code]");
 	if (!(button instanceof HTMLButtonElement)) return;
 	const text = button.parentElement?.querySelector("code")?.textContent ?? "";
@@ -418,6 +433,33 @@ function clickIn(
 		() => sayForAMoment(button, "Copied"),
 		() => sayForAMoment(button, "Couldn't copy"),
 	);
+}
+
+/**
+ * omp-app: shows a formula's LaTeX right after it, with a Copy button, or hides it again. KaTeX keeps the source in its
+ * MathML's annotation, so the markup needs nothing more; a display formula gets it on a line of its own under it.
+ */
+export function toggleTex(formula: HTMLElement): void {
+	const holder = formula.closest(".tr-math") ?? formula;
+	const next = holder.nextElementSibling;
+	if (next?.classList.contains("tr-tex-source")) {
+		next.remove();
+		return;
+	}
+	const tex = formula.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? "";
+	if (tex === "") return;
+	const source = document.createElement("span");
+	source.className = "tr-tex-source";
+	const code = document.createElement("code");
+	code.textContent = tex;
+	const copy = document.createElement("button");
+	copy.type = "button";
+	copy.dataset.copyTex = "";
+	copy.className = "tr-code-copy";
+	copy.setAttribute("aria-label", "Copy LaTeX");
+	copy.textContent = "Copy";
+	source.append(code, copy);
+	holder.after(source);
 }
 
 function sayForAMoment(button: HTMLButtonElement, said: string): void {
