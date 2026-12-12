@@ -12,9 +12,10 @@ appId: app.ompapp.native
     direction: DOWN
     centerElement: true
 - tapOn: "Long chat, .*"
+# A hundred turns can take over a minute to open on the busy runner (its first screen is the spinner).
 - extendedWaitUntil:
     visible: "(?s).*Answer 100\\..*"
-    timeout: 20000
+    timeout: 90000
 - tapOn:
     id: "message-box"
 - extendedWaitUntil:
