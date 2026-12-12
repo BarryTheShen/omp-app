@@ -7,10 +7,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { seriesColor } from "./palette";
 import { problemWords } from "./problems";
 import {
+  axisCost,
   bucketWords,
   compact,
   costWords,
-  dollars,
   durationWords,
   percent,
   STATS_RANGES as RANGES,
@@ -158,7 +158,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
                     minTickGap={24}
                   />
                   <YAxis
-                    tickFormatter={(cost: number) => dollars.format(cost)}
+                    tickFormatter={(cost: number) => axisCost(cost, highest)}
                     tickLine={false}
                     axisLine={false}
                     width={56}
