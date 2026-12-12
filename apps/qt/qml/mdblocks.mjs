@@ -14,6 +14,9 @@ const PLACEHOLDER_LINE = /^ {0,3}(\$\$(?:[A-Z0-9]+_)?[A-Z0-9]{8,}(?::[ULCM])?\$\
 const THREAD_WORD = /[a-z0-9]{6,32}/g;
 // A letter, digit or `_` of any script (Qt's engine has no `\p{…}`: every character past ASCII counts).
 const WORD_CHAR = /[A-Za-z0-9_\u00aa-\uffff]/;
+/** The link an inline formula is wrapped in: a click on it shows its LaTeX (`MdBlocks.qml`). */
+export const TEX_LINK = "omp-tex:";
+
 /** An own-line display opener, `$$` or `\[` alone on its line (`math.ts`). */
 const OPENER_LINE = /^ {0,3}(?:\$\$|\\\[)[ \t]*\n?$/;
 
@@ -218,11 +221,16 @@ export function inlineHtml(tokens, style, inLink) {
         case "math": {
             // Typeset as the web's KaTeX (`style.equation`, the session's); its source where it does not parse.
             const drawn = style.equation ? style.equation(token.text, token.display) : null;
-            if (drawn !== null && !token.display)
-                out += '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height)
+            if (drawn !== null && !token.display) {
+                const image = '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height)
                     + '" style="vertical-align: middle"/>';
-            else if (drawn !== null)
-                out += '<br/><img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height) + '"/><br/>';
+                // A click shows its LaTeX with Copy (`MdBlocks.qml`, as the web's `toggleTex`); inside a link it stays the link's.
+                out += inLink ? image : '<a href="' + TEX_LINK + encodeURIComponent(token.text) + '" style="text-decoration:none;">' + image + "</a>";
+            }
+            else if (drawn !== null) {
+                const image = '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height) + '"/>';
+                out += "<br/>" + (inLink ? image : '<a href="' + TEX_LINK + encodeURIComponent(token.text) + '" style="text-decoration:none;">' + image + "</a>") + "<br/>";
+            }
             else out += escapeHtml(token.raw || token.text);
             break;
         }

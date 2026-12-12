@@ -30,6 +30,7 @@ ColumnLayout {
 
     /** A run of rich text: selectable, its links followed by the MarkdownText. */
     component Rich: TextEdit {
+        id: rich
         property string html: ""
         property real size: list.owner.fontSize
         property real leading: list.owner.leading
@@ -45,9 +46,73 @@ ColumnLayout {
         font.italic: list.owner.italic
         font.weight: list.owner.weight
         selectionColor: Theme.accentFill
-        onLinkActivated: (link) => list.owner.follow(link)
-        HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+        onLinkActivated: (link) => {
+            if (link.startsWith(Md.TEX_LINK))
+                list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), rich, richHover.point.position)
+            else list.owner.follow(link)
+        }
+        HoverHandler { id: richHover; cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
     }
+
+    /**
+     * A formula's LaTeX, with Copy, under the point clicked in `item` (the web's `toggleTex` shows it after the formula).
+     * Made at the first click: a reply's blocks are many, and few of them are ever asked.
+     */
+    property var texPopup: null
+    function showTex(tex, item, at) {
+        if (list.texPopup === null) list.texPopup = texPopupMaker.createObject(list)
+        const point = item.mapToItem(list, at.x, at.y)
+        list.texPopup.tex = tex
+        list.texPopup.x = Math.max(0, Math.min(point.x - 12, list.width - list.texPopup.width))
+        list.texPopup.y = point.y + 12
+        list.texPopup.open()
+    }
+    Component {
+        id: texPopupMaker
+        Popup {
+            id: texPopup
+            property string tex: ""
+            width: Math.min(texRow.implicitWidth + leftPadding + rightPadding, Math.max(160, list.width))
+            padding: 6
+            leftPadding: 10
+            background: Rectangle { radius: Theme.radius(6); color: Theme.raise; border.color: Theme.l3 }
+            onClosed: copyTex.text = "Copy"
+            // The clipboard is reached through a text field (QML has no clipboard of its own).
+            TextEdit { id: clipboardHelper; visible: false }
+            contentItem: RowLayout {
+                id: texRow
+                spacing: 8
+                Accessible.role: Accessible.Dialog
+                Accessible.name: "LaTeX"
+                TextEdit {
+                    Layout.fillWidth: true
+                    text: texPopup.tex
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: Theme.t1
+                    selectionColor: Theme.accentFill
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(12)
+                    Accessible.name: "LaTeX: " + texPopup.tex
+                }
+                SettingRow.Plain {
+                    id: copyTex
+                    outlined: true
+                    text: "Copy"
+                    Accessible.name: "Copy LaTeX"
+                    onClicked: {
+                        clipboardHelper.text = texPopup.tex
+                        clipboardHelper.selectAll()
+                        clipboardHelper.copy()
+                        clipboardHelper.text = ""
+                        copyTex.text = "Copied"
+                    }
+                }
+            }
+        }
+    }
+
 
     Component {
         id: paragraph
@@ -271,6 +336,11 @@ ColumnLayout {
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentWidth > width
             clip: true
+            // A click shows its LaTeX with Copy (`showTex`), as an inline formula's.
+            TapHandler {
+                cursorShape: Qt.PointingHandCursor
+                onTapped: (point) => list.showTex(shown.tex, shown, point.position)
+            }
             Image {
                 visible: shown.drawn !== null
                 x: Math.max(0, (shown.contentWidth - width) / 2)
