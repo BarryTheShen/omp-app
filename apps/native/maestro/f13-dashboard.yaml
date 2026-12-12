@@ -118,6 +118,16 @@ appId: app.ompapp.native
     notVisible: "Done: Buy a phone case"
     timeout: 20000
 - tapOn: "Usage"
+# A tap while the tab row still settles can miss: tap again if the page did not change.
+- extendedWaitUntil:
+    visible: "Usage windows"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Usage windows"
+    commands:
+      - tapOn: "Usage"
 - extendedWaitUntil:
     visible: "Usage windows"
     timeout: 20000
