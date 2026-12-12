@@ -60,26 +60,53 @@ GridLayout {
                         font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
-                    // A keycap per alternative, at the row's right; many or wide ones wrap within half the column, so
-                    // they never run over the words (the Windows group's four-way chords).
-                    Flow {
+                    // A keycap per alternative, at the row's right, in the web's order: the line fills left to right
+                    // and wraps within half the column, each line flush right (the web's `flex-wrap justify-end`), so
+                    // many or wide ones never run over the words (the Windows group's four-way chords).
+                    ColumnLayout {
                         Layout.alignment: Qt.AlignTop
-                        // Half a column, from the list's own width: a group's width is still being laid out here.
-                        Layout.preferredWidth: Math.min(natural.implicitWidth, keyList.columnWidth * 0.5)
                         Layout.maximumWidth: keyList.columnWidth * 0.5
                         spacing: 4
-                        layoutDirection: Qt.RightToLeft
+                        // The caps' indices on each line, from their widths on one line (`natural`).
+                        readonly property var lines: {
+                            const most = keyList.columnWidth * 0.5
+                            const out = []
+                            let line = []
+                            let used = 0
+                            for (let i = 0; i < naturalCaps.count; i++) {
+                                const cap = naturalCaps.itemAt(i)
+                                const width = cap === null ? 0 : cap.implicitWidth
+                                if (line.length > 0 && used + 4 + width > most) {
+                                    out.push(line)
+                                    line = []
+                                    used = 0
+                                }
+                                used += (line.length > 0 ? 4 : 0) + width
+                                line.push(i)
+                            }
+                            if (line.length > 0) out.push(line)
+                            return out
+                        }
                         Repeater {
-                            model: binding.modelData.caps
-                            KeyCap {}
+                            model: parent.lines
+                            Row {
+                                required property var modelData
+                                Layout.alignment: Qt.AlignRight
+                                spacing: 4
+                                Repeater {
+                                    model: parent.modelData.map((at) => binding.modelData.caps[at])
+                                    KeyCap {}
+                                }
+                            }
                         }
                     }
-                    // The caps' width on one line, for the Flow above (a hidden item takes no room in a layout).
+                    // The caps' widths on one line, for the lines above (a hidden item takes no room in a layout).
                     Row {
                         id: natural
                         visible: false
                         spacing: 4
                         Repeater {
+                            id: naturalCaps
                             model: binding.modelData.caps
                             KeyCap {}
                         }

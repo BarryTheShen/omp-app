@@ -38,8 +38,11 @@ Popup {
                 font.pixelSize: Math.round(16 * Theme.rem)
                 font.weight: Font.Medium
             }
-            KeyList {
+            // Made while the sheet shows: its four groups of rows took ~25 ms of every start (round 33's profile).
+            Loader {
                 Layout.fillWidth: true
+                active: sheet.visible
+                sourceComponent: KeyList {}
             }
         }
     }

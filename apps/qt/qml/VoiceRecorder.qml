@@ -70,6 +70,7 @@ Item {
         autoContinue = false
         recordingId = "qt-" + startedAt.toString(36) + "-" + Math.floor(Math.random() * 0xFFFFFF).toString(36)
         outputUrl = session.voiceFileUrl()
+        captureMade = true
         recorder.record()
     }
     function stop(send, cancel) {
@@ -313,23 +314,32 @@ Item {
     }
     Component.onCompleted: readRecent()
 
-    CaptureSession {
-        audioInput: AudioInput {}
-        recorder: MediaRecorder {
-            id: recorder
-            outputLocation: voice.outputUrl
-            mediaFormat.fileFormat: MediaFormat.Wave
-            mediaFormat.audioCodec: MediaFormat.Wave
-            audioSampleRate: 16000
-            audioChannelCount: 1
-            onRecorderStateChanged: {
-                if (recorderState === MediaRecorder.RecordingState && voice.phase === "starting") voice.phase = "recording"
-                if (recorderState === MediaRecorder.StoppedState && voice.phase === "sending") voice.upload()
-            }
-            onErrorOccurred: (error, message) => {
-                voice.outputUrl = ""
-                voice.phase = "error"
-                voice.errorText = message === "" ? Voice.status("error", 0) : Voice.microphoneError(message)
+    // The microphone's session, made at the first recording, not with each pane: Qt Multimedia takes about 20 ms to
+    // make one, on every chat pane the app opens at start (round 33's start-up profile).
+    property bool captureMade: false
+    readonly property var recorder: capture.item === null ? null : capture.item.recorder
+    Loader {
+        id: capture
+        active: voice.captureMade
+        sourceComponent: Component {
+            CaptureSession {
+                audioInput: AudioInput {}
+                recorder: MediaRecorder {
+                    outputLocation: voice.outputUrl
+                    mediaFormat.fileFormat: MediaFormat.Wave
+                    mediaFormat.audioCodec: MediaFormat.Wave
+                    audioSampleRate: 16000
+                    audioChannelCount: 1
+                    onRecorderStateChanged: {
+                        if (recorderState === MediaRecorder.RecordingState && voice.phase === "starting") voice.phase = "recording"
+                        if (recorderState === MediaRecorder.StoppedState && voice.phase === "sending") voice.upload()
+                    }
+                    onErrorOccurred: (error, message) => {
+                        voice.outputUrl = ""
+                        voice.phase = "error"
+                        voice.errorText = message === "" ? Voice.status("error", 0) : Voice.microphoneError(message)
+                    }
+                }
             }
         }
     }
