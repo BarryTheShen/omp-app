@@ -13,11 +13,16 @@ public struct ServerProblem: Error, Equatable, Sendable, CustomStringConvertible
 
 /// The iPhone app's own connection to the paired server, as its page makes one (`@omp-app/client`): the app's
 /// WebSocket at `/ws`, signed in by the device key in the `Sec-WebSocket-Protocol` header (`omp-app`, then
-/// `omp-app.device.<key>`), from the app's own origin (`capacitor://localhost`, which the server takes device keys from).
+/// `omp-app.device.<key>`), from the server's own origin (`https://host`, as the app's own socket sends: the server lets
+/// in no other page from afar; `capacitor://localhost`, the Capacitor app's, went with it on 2026-12-09).
 /// A `hello` names the protocol; the server's `welcome` opens it; each `call` is answered by a `result` with its id.
 /// Used for the watch's requests and the widget's glance, with or without the app's page.
 public final class ServerConnection: @unchecked Sendable {
-    public static let appOrigin = "capacitor://localhost"
+    /// The `Origin` a connection to `server` sends: its scheme, host and any port, nothing after.
+    static func originHeader(for server: URL) -> String? {
+        guard let scheme = server.scheme, let host = server.host else { return nil }
+        return server.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
+    }
     static let appProtocol = "omp-app/1"
 
     private let task: URLSessionWebSocketTask
@@ -32,7 +37,8 @@ public final class ServerConnection: @unchecked Sendable {
         parts?.path = "/ws"
         guard let url = parts?.url else { throw ServerProblem("The server's address is not valid.") }
         var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue(appOrigin, forHTTPHeaderField: "Origin")
+        guard let header = originHeader(for: origin) else { throw ServerProblem("The server's address is not valid.") }
+        request.setValue(header, forHTTPHeaderField: "Origin")
         request.setValue("omp-app, omp-app.device.\(key)", forHTTPHeaderField: "Sec-WebSocket-Protocol")
         let events = SocketEvents()
         let session = URLSession(configuration: .ephemeral, delegate: events, delegateQueue: nil)
