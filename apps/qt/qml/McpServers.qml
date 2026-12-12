@@ -85,6 +85,9 @@ ColumnLayout {
         session.hostRequest("mcp:reauth", "mcp_reauth", JSON.stringify({ name: name }))
     }
     Component.onCompleted: read()
+    // Shown again (Settings opened again, its Tools page picked): read again, as the web's page is made again each time;
+    // the list has no change events, so a server another device added or removed stayed as it was (round 31).
+    onVisibleChanged: if (visible) read()
     onChatOpenChanged: read()
     onFolderChanged: read()
     Connections {
