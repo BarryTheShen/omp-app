@@ -88,6 +88,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Task: Phone task for later"
     timeout: 20000
+# The tab row is wider than the screen: To do is past its right edge until the row is swiped.
+- swipe:
+    start: "90%,14%"
+    end: "15%,14%"
+    duration: 400
 - tapOn:
     text: "To do"
     index: 0

@@ -79,10 +79,26 @@ appId: app.ompapp.native
     id: "workbench-message"
 - inputText: "Check the sign-in page"
 - tapOn: "Open a thread for it"
+# The new thread opens over the chat (its kind, New, is in the header's details); back from it lands on the details'
+# Workbench, or on the chat.
 - extendedWaitUntil:
-    visible: "New"
+    visible: "Check the sign-in page.*"
     timeout: 20000
-- tapOn: "Workbench"
+- runFlow:
+    when:
+      visible: "Write in the thread.*"
+    commands:
+      - tapOn: "Chat"
+- extendedWaitUntil:
+    visible: "Search threads"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Search threads"
+    commands:
+      - tapOn: "Details"
+      - tapOn: "Workbench"
 - tapOn: "Search threads"
 - inputText: "tag:ios"
 - extendedWaitUntil:
