@@ -160,8 +160,8 @@ function parsePinnedIds(snapshot: FileSnapshot): ThreadId[] {
  * Reads and toggles omp's global `<agentDir>/session-pins.json` (session-pins.ts:10-73): pins are
  * keyed by session id so they survive `/move` renames. Every write is a compare-and-swap through
  * fs/'s atomic file writer, so a concurrent omp write surfaces as a retryable `conflict` instead of
- * a lost update, and change events (from fs/'s file watcher) report external edits — including a
- * real omp process toggling a pin — without echoing this store's own writes.
+ * a lost update. Change events cover this store's own writes (said once, as the write ends) and external edits
+ * from fs/'s file watcher, including a real omp process toggling a pin; the watcher does not repeat the store's own.
  */
 export class SessionPinStoreService {
   readonly agentDir: string;
@@ -218,14 +218,15 @@ export class SessionPinStoreService {
       throw toFailure(error, "write session pins");
     }
     this.adoptKnownIds(nextIds);
-    return {
-      sessionId: args.sessionId,
-      pinned: args.pinned,
-      revision: computeRevision(result.hash),
-    };
+    const revision = computeRevision(result.hash);
+    // Every other client (another tab, the desktop app, the phone) hears of it: the watcher stays quiet about this
+    // store's own write, and before this nothing told them, so a pin set in one app showed in the others only after
+    // a restart (live test, round 30).
+    await this.emit({ sessionId: args.sessionId, pinned: args.pinned, revision });
+    return { sessionId: args.sessionId, pinned: args.pinned, revision };
   }
 
-  /** Subscribes to pin changes from outside this store (another tab, or a real omp process). */
+  /** Subscribes to pin changes: this store's writes (from any client) and edits from outside it (a real omp process). */
   subscribe(listener: SessionPinChangeListener): () => void {
     this.#listeners.add(listener);
     this.ensureWatcher();
