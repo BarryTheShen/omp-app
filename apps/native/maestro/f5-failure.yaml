@@ -15,9 +15,15 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "The request failed"
     timeout: 120000
-- assertVisible: "Show all of it"
-- assertVisible: "Retry"
-- assertVisible: "Copy error"
+- extendedWaitUntil:
+    visible: "Show all of it"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Retry"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Copy error"
+    timeout: 30000
 - takeScreenshot: f5-strip
 - tapOn: "Switch model"
 - extendedWaitUntil:

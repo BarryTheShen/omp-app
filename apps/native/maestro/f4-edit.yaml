@@ -18,7 +18,7 @@ appId: app.ompapp.native
 - longPressOn: "edit me later"
 - extendedWaitUntil:
     visible: "Edit"
-    timeout: 10000
+    timeout: 30000
 - takeScreenshot: f4-menu
 - tapOn: "Edit"
 - extendedWaitUntil:

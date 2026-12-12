@@ -44,6 +44,8 @@ appId: app.ompapp.native
 - tapOn:
     id: "bark-device-key"
 - inputText: "AbCdEfGh12"
+# Return ends the field and puts the keyboard away: Save sits under the keyboard, where a tap hit a key instead.
+- pressKey: Enter
 - tapOn: "Save Bark"
 - extendedWaitUntil:
     visible: "Notifications also go to https://api.day.app."
