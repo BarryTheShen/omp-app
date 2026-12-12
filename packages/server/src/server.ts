@@ -441,6 +441,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const answer = await appUpdatesRoute(request, url, {
           dir: options.appUpdates.dir,
           deviceForKey: (key) => devices.store.deviceForKey(key)?.id,
+          ...(options.logger === undefined
+            ? {}
+            : {
+                log: (event: string, fields: Readonly<Record<string, string | number | boolean>>) =>
+                  options.logger?.info(event, fields),
+              }),
           origin: (each) =>
             `${overHttps(each) ? "https" : "http"}://${each.headers.get("host") ?? `127.0.0.1:${bunServer.port ?? port}`}`,
         });

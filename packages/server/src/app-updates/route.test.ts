@@ -184,6 +184,38 @@ describe("app updates", () => {
     expect(plain?.headers.get("content-encoding")).toBeNull();
   });
 
+  test("each file's sending is logged when it ends: all of it, or how much went before the app went away", async () => {
+    const lines: Record<string, string | number | boolean>[] = [];
+    const url = new URL(
+      `https://server.example/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`,
+    );
+    const headers = { [DEVICE_KEY_HEADER]: KEY };
+    const log = (event: string, fields: Readonly<Record<string, string | number | boolean>>) => {
+      if (event === "app-updates.asset") lines.push({ ...fields });
+    };
+    const whole = await appUpdatesRoute(new Request(url.href, { headers }), url, {
+      ...options(),
+      log,
+    });
+    const body = await whole?.text();
+    expect(body).toBe("console.log('new bundle');");
+    expect(whole?.headers.get("content-length")).toBe(String(body?.length));
+    expect(lines).toEqual([
+      expect.objectContaining({
+        whole: true,
+        sent: body?.length,
+        total: body?.length,
+        gzip: false,
+      }),
+    ]);
+    const left = await appUpdatesRoute(new Request(url.href, { headers }), url, {
+      ...options(),
+      log,
+    });
+    await left?.body?.cancel();
+    expect(lines[1]).toEqual(expect.objectContaining({ whole: false }));
+  });
+
   test("an update the app reports as failed to launch is never offered again; the one before it is", async () => {
     const newer = String(Number(PUBLISHED) + 60_000);
     const folder = path.join(dir, RUNTIME, newer);
