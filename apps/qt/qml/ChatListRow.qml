@@ -30,7 +30,7 @@ Rectangle {
 
     height: item.place ? 44 : 32
     radius: Theme.radius(6)
-    color: selected ? Theme.l2 : hover.hovered || menu.opened ? Theme.l1 : "transparent"
+    color: selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: ChatList.spoken(item)
     // By keyboard as the web's row buttons: Tab reaches it, Enter or Space opens the chat, the Menu key or Shift+F10
@@ -39,7 +39,16 @@ Rectangle {
     border.width: activeFocus ? 2 : 0
     border.color: Theme.accent
     function openIt() { if (!renaming) row.openWanted(item.id, item.sessionFile || "") }
-    function showMenu() { if (entries.length > 0) menu.popup(row, 8, row.height) }
+    function showMenu() { if (entries.length > 0) popMenu(row, 8, row.height) }
+    // The menu is made the first time it opens: made with every row, its items took most of the time the list needed to
+    // draw again (a chat opened, a workspace changed: about 60 ms of every such change, round 28).
+    property var menu: null
+    readonly property bool menuOpen: menu !== null && menu.opened
+    function popMenu(at, x, y) {
+        if (menu === null) menu = menuMaker.createObject(row)
+        if (at === undefined) menu.popup()
+        else menu.popup(at, x, y)
+    }
     Keys.onReturnPressed: openIt()
     Keys.onEnterPressed: openIt()
     Keys.onSpacePressed: openIt()
@@ -90,7 +99,7 @@ Rectangle {
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
-        onTapped: if (row.entries.length > 0) menu.popup()
+        onTapped: if (row.entries.length > 0) row.popMenu()
     }
     /** The row is dragged onto the windows (`main.qml` chatDropAt): where the pointer is, in the window; then let go. */
     signal dragMoved(point scene)
@@ -196,7 +205,7 @@ Rectangle {
         // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
         RowButton {
             visible: row.item.menu && !row.renaming
-            opacity: hover.hovered || menu.opened ? 1 : 0
+            opacity: hover.hovered || row.menuOpen ? 1 : 0
             shape: row.item.pinned ? "pin-off" : "pin"
             tip: row.item.pinned ? "Unpin" : "Pin"
             onClicked: row.act("pin")
@@ -205,23 +214,25 @@ Rectangle {
             id: more
             Layout.leftMargin: -8
             visible: row.entries.length > 0 && !row.renaming
-            opacity: hover.hovered || menu.opened ? 1 : 0
+            opacity: hover.hovered || row.menuOpen ? 1 : 0
             shape: "ellipsis"
             tip: "More"
-            onClicked: menu.popup(more, 0, more.height)
+            onClicked: row.popMenu(more, 0, more.height)
         }
     }
 
-    AppMenu {
-        id: menu
-        Repeater {
-            model: row.entries
-            AppMenuItem {
-                required property var modelData
-                text: modelData.text
-                shape: modelData.shape
-                danger: modelData.danger === true
-                onTriggered: row.act(modelData.action)
+    Component {
+        id: menuMaker
+        AppMenu {
+            Repeater {
+                model: row.entries
+                AppMenuItem {
+                    required property var modelData
+                    text: modelData.text
+                    shape: modelData.shape
+                    danger: modelData.danger === true
+                    onTriggered: row.act(modelData.action)
+                }
             }
         }
     }

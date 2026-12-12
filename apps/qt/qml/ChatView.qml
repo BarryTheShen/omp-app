@@ -496,6 +496,7 @@ Rectangle {
     // The rows, kept by key: a row whose JSON changed is set in place, a new key inserted, a gone one removed. A key the
     // list does not hold yet is inserted without a search, so a window of older rows goes in front in one pass.
     function sync(text) {
+        const started = Date.now()
         let rows = []
         try {
             rows = JSON.parse(text || "[]")
@@ -506,9 +507,16 @@ Rectangle {
         view.barTopsStale = true
         const held = new Set()
         for (let index = 0; index < rowsModel.count; index++) held.add(rowsModel.get(index).key)
+        // A chat just opened (or another in its place): its rows go in at once, one change for the list rather than one
+        // for each row, which held the window still for about half a second as a chat opened (round 28).
+        const fresh = rows.length > 0 && !rows.some((row) => held.has(row.key))
         const firstBefore = rowsModel.count > 0 ? rowsModel.get(0).key : null
-        const anchor = transcript.follow ? null : onScreen()
-        for (let at = 0; at < rows.length; at++) {
+        const anchor = transcript.follow || fresh ? null : onScreen()
+        if (fresh) {
+            rowsModel.clear()
+            rowsModel.append(rows.map((row) => ({ key: row.key, json: JSON.stringify(row) })))
+        }
+        for (let at = 0; !fresh && at < rows.length; at++) {
             const row = rows[at]
             const json = JSON.stringify(row)
             if (at < rowsModel.count && rowsModel.get(at).key === row.key) {
@@ -545,6 +553,9 @@ Rectangle {
                 break
             }
         }
+        // A slow pass shows in the app's log (sent to the server with the other probe lines).
+        const took = Date.now() - started
+        if (took > 100) console.info("probe chat-sync " + JSON.stringify({ ms: took, rows: rows.length, fresh: fresh }))
     }
     // Each chat's reading place while another is shown (`onScreen`'s anchor; none for a chat read at its end), and the
     // one the chat being opened goes back to.

@@ -1236,8 +1236,21 @@ ApplicationWindow {
                     clip: true
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
-                    // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
-                    model: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
+                    // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`). A new list
+                    // that says the same as the one shown is not taken: each new one made every row again (opening a
+                    // chat, which touches the workspaces, redrew the whole list, round 28).
+                    readonly property var wanted: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
+                    property var shown: []
+                    property string shownKey: ""
+                    function take() {
+                        const key = JSON.stringify(wanted)
+                        if (key === shownKey) return
+                        shownKey = key
+                        shown = wanted
+                    }
+                    onWantedChanged: take()
+                    Component.onCompleted: take()
+                    model: shown
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
                     // The tours' "tabs": the Workspaces section (its header and rows, the web's `WorkspaceList`), an
                     // empty item over them, placed again while a tour runs (rows are made and moved as the list scrolls).

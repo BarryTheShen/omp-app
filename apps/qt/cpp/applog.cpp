@@ -318,6 +318,8 @@ private:
 
 } // namespace
 
+#include <QQmlDebuggingEnabler>
+
 void install_probes()
 {
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
@@ -325,6 +327,15 @@ void install_probes()
         return;
     app->installEventFilter(new Probes(app));
     new Stalls(app);
+    // For measuring where the window's time goes (`qmlprofiler --attach localhost -p <port>`): with
+    // OMP_DESKTOP_QML_PROFILE=<port> the app waits at start for the profiler to connect, and quits by itself after
+    // OMP_DESKTOP_QML_PROFILE_SECONDS (so the profiler gets a whole trace). Off otherwise.
+    if (const int port = qEnvironmentVariableIntValue("OMP_DESKTOP_QML_PROFILE"); port > 0) {
+        QQmlDebuggingEnabler::enableDebugging(true);
+        QQmlDebuggingEnabler::startTcpDebugServer(port, QQmlDebuggingEnabler::WaitForClient);
+        if (const int seconds = qEnvironmentVariableIntValue("OMP_DESKTOP_QML_PROFILE_SECONDS"); seconds > 0)
+            QTimer::singleShot(seconds * 1000, app, &QCoreApplication::quit);
+    }
     QScreen *screen = app->primaryScreen();
     probe("start", {{QStringLiteral("platform"), QGuiApplication::platformName()},
                     {QStringLiteral("scale"), screen ? screen->devicePixelRatio() : 1.0},
