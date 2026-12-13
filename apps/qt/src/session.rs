@@ -962,10 +962,11 @@ pub mod qobject {
         fn home_folder(self: &Session) -> QString;
 
         /// An equation of a reply typeset as the web's KaTeX does (`omp_core::math`): JSON `{url, width, height,
-        /// baseline}` (an SVG `data:` address, pixels), or "" when the LaTeX does not parse.
+        /// baseline}` (an SVG `data:` address, pixels), or "" when the LaTeX does not parse. `x_height` is the text's
+        /// x-height for an equation set inside a line (0 for one that stands alone).
         #[qinvokable]
         #[cxx_name = "equation"]
-        fn equation(self: &Session, tex: &QString, display: bool, color: &QString, px: f64) -> QString;
+        fn equation(self: &Session, tex: &QString, display: bool, color: &QString, px: f64, x_height: f64) -> QString;
 
         /// A Mermaid diagram of a reply drawn in the theme's colours (`omp_core::diagram`): JSON `{url, width, height}`
         /// (an SVG `data:` address, pixels), or "" when it does not parse. `colors` is JSON `{dark, background, surface,
@@ -4648,8 +4649,8 @@ impl qobject::Session {
         std::fs::metadata(local.to_string()).map_or(-1.0, |meta| meta.len() as f64)
     }
 
-    pub fn equation(&self, tex: &QString, display: bool, color: &QString, px: f64) -> QString {
-        let Some(drawn) = omp_core::math::equation(&tex.to_string(), display, &color.to_string(), px) else {
+    pub fn equation(&self, tex: &QString, display: bool, color: &QString, px: f64, x_height: f64) -> QString {
+        let Some(drawn) = omp_core::math::equation(&tex.to_string(), display, &color.to_string(), px, x_height) else {
             return QString::default();
         };
         let view = json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height, "baseline": drawn.baseline });

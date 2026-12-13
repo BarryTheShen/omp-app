@@ -60,9 +60,15 @@ ColumnLayout {
         const said = md.session.svgImage(svg)
         return said === "" ? null : JSON.parse(said)
     }
+    /** The text's face, whose x-height sets an equation inside a line on the text's baseline (`omp_core::math`). */
+    FontMetrics {
+        id: textMetrics
+        font.family: md.fontFamily
+        font.pixelSize: md.fontSize
+    }
     /** An equation typeset in the text's colour and size by the session (`equation`), or null. */
     function typeset(tex, display) {
-        const said = md.session.equation(tex, display, String(md.color).slice(0, 7), md.fontSize)
+        const said = md.session.equation(tex, display, String(md.color).slice(0, 7), md.fontSize, textMetrics.xHeight)
         return said === "" ? null : JSON.parse(said)
     }
     readonly property var blocks: Md.blocks(markdown, knownIds, inlineStyle)

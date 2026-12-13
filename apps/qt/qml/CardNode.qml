@@ -518,7 +518,7 @@ Item {
                 const session = node.card !== null ? node.card.session : null
                 const tex = node.text(node.p.tex) || node.kids.filter(function (kid) { return typeof kid === "string" }).join("")
                 if (session === null || tex === "") return null
-                const said = session.equation(tex, node.p.display !== false, node.hex(Theme.t1), Theme.body)
+                const said = session.equation(tex, node.p.display !== false, node.hex(Theme.t1), Theme.body, 0)
                 return said === "" ? null : JSON.parse(said)
             }
             implicitWidth: drawn !== null ? Math.ceil(drawn.width) : 0
