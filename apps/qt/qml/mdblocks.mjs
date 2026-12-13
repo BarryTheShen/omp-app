@@ -160,7 +160,8 @@ function unescapeHtml(raw) {
 /**
  * The colours and faces inline text is drawn in: `link` (the accent's ink), `codeFill` and `codeInk` (a code span's chip
  * and words, `syntax.css`), `mono` (code's face), `codeSize` (0.86 of the text's size, in pixels), and `equation(tex,
- * display)`, which typesets an equation (`{url, width, height}`, or null where it does not parse).
+ * display, scale)`, which typesets an equation at `scale` of the text's size (`{url, width, height}`, or null where it
+ * does not parse).
  */
 function codeChip(text, style) {
     return '<span style="font-family:\'' + style.mono + '\'; font-size:' + style.codeSize + 'px; color:' + style.codeInk
@@ -325,7 +326,8 @@ function blocksOf(tokens, style, inItem) {
             break;
         case "heading": {
             const words = plain(token.tokens);
-            out.push({ kind: "h", level: token.depth, html: inlineHtml(token.tokens, style, false), slug: headingSlug(words), text: words });
+            const html = inlineHtml(token.tokens, sized(style, headingPx(token.depth) / 14), false);
+            out.push({ kind: "h", level: token.depth, html: html, slug: headingSlug(words), text: words });
             break;
         }
         case "code": {
@@ -351,18 +353,18 @@ function blocksOf(tokens, style, inItem) {
                 }),
             });
             break;
-        case "table":
+        case "table": {
+            const cells = sized(style, TABLE_PX / 14);
             out.push({
                 kind: "table",
                 align: token.align.map(function (each) { return each || "left"; }),
-                head: token.header.map(function (cell) { return inlineHtml(cell.tokens, style, false); }),
-                rows: token.rows.map(function (row) { return row.map(function (cell) { return inlineHtml(cell.tokens, style, false); }); }),
+                head: token.header.map(function (cell) { return inlineHtml(cell.tokens, cells, false); }),
+                rows: token.rows.map(function (row) { return row.map(function (cell) { return inlineHtml(cell.tokens, cells, false); }); }),
             });
-            {
-                const chart = chartBlock(token, style);
-                if (chart !== null) out.push(chart);
-            }
+            const chart = chartBlock(token, style);
+            if (chart !== null) out.push(chart);
             break;
+        }
         case "hr":
             out.push({ kind: "hr" });
             break;
@@ -392,6 +394,26 @@ function blocksOf(tokens, style, inItem) {
         block.gap = index === 0 ? 0 : Math.max(margin(out[index - 1], 1), margin(block, 0));
     }
     return out;
+}
+
+/** A table's words, in px to the text's 14 (`.tr-md table { font-size: 12.5px }`). */
+export const TABLE_PX = 12.5;
+
+/** A heading's size, in px to the text's 14: collab-web's 17, 15, 14 and 13 (`index.css`). */
+export function headingPx(level) {
+    return level === 1 ? 17 : level === 2 ? 15 : level === 3 ? 14 : 13;
+}
+
+/**
+ * `style` for words drawn at `scale` of the text's size (a heading's, a table's): code chips and equations scale with
+ * them, as the web's `em` sizes do.
+ */
+function sized(style, scale) {
+    if (scale === 1) return style;
+    return Object.assign({}, style, {
+        codeSize: Math.round(style.codeSize * scale * 10) / 10,
+        equation: style.equation ? function (tex, display) { return style.equation(tex, display, scale); } : style.equation,
+    });
 }
 
 /** The blocks of `markdown`, with the thread ids in `ids` (or null) as links, in `style` (see `codeChip`). */

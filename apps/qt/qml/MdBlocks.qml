@@ -126,8 +126,8 @@ ColumnLayout {
             objectName: "heading"
             property string slug: head.slug || ""
             html: head.html
-            // collab-web's 17, 15, 14 and 13 px to its 14, scaled with the text (`index.css`), semibold, 1.3 apart.
-            size: Math.round(list.owner.fontSize * (head.level === 1 ? 17 : head.level === 2 ? 15 : head.level === 3 ? 14 : 13) / 14)
+            // collab-web's sizes to its 14, scaled with the text (`Md.headingPx`), semibold, 1.3 apart.
+            size: Math.round(list.owner.fontSize * Md.headingPx(head.level) / 14)
             leading: 1.3
             font.weight: Font.DemiBold
         }
@@ -299,10 +299,10 @@ ColumnLayout {
                                 : tableView.grid.align[parent.column] === "center" ? Text.AlignHCenter : Text.AlignLeft
                             readonly property string html: parent.header ? tableView.grid.head[parent.column]
                                 : tableView.grid.rows[parent.row - 1][parent.column]
-                            text: '<p style="margin:0; line-height:' + Math.round(12.5 * 1.55) + 'px;">' + html + "</p>"
+                            text: '<p style="margin:0; line-height:' + Math.round(Md.TABLE_PX * 1.55) + 'px;">' + html + "</p>"
                             color: Theme.t1
                             font.family: list.owner.fontFamily
-                            font.pixelSize: Math.round(list.owner.fontSize * 12.5 / 14)
+                            font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14)
                             font.weight: parent.header ? 550 : Font.Normal
                             selectionColor: Theme.accentFill
                             onLinkActivated: (link) => list.owner.follow(link)

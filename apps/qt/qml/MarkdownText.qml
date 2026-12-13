@@ -66,9 +66,10 @@ ColumnLayout {
         font.family: md.fontFamily
         font.pixelSize: md.fontSize
     }
-    /** An equation typeset in the text's colour and size by the session (`equation`), or null. */
-    function typeset(tex, display) {
-        const said = md.session.equation(tex, display, String(md.color).slice(0, 7), md.fontSize, textMetrics.xHeight)
+    /** An equation typeset in the text's colour at `scale` of its size (a heading's, a table's) by the session, or null. */
+    function typeset(tex, display, scale) {
+        const by = scale === undefined ? 1 : scale
+        const said = md.session.equation(tex, display, hex(md.color), md.fontSize * by, textMetrics.xHeight * by)
         return said === "" ? null : JSON.parse(said)
     }
     readonly property var blocks: Md.blocks(markdown, knownIds, inlineStyle)

@@ -38,6 +38,19 @@ describe("blocks", () => {
     expect(html).toContain('href="omp-thread:mx772rugka1b7v"');
     expect(html).not.toContain("omp-thread:abcdefgh");
   });
+
+  test("code and equations in a heading or a table take its size, as the web's em sizes do", () => {
+    const asked: number[] = [];
+    const style = { ...STYLE, equation: (_tex: string, _display: boolean, scale = 1) => {
+      asked.push(scale);
+      return { url: "data:,", width: 10, height: 10 };
+    } };
+    const out = blocks("# `a` $x$\n\nSee `b` $y$\n\n| `c` | $z$ |\n|-|-|\n| 1 | 2 |\n", null, style);
+    expect(asked).toEqual([17 / 14, 1, 12.5 / 14]);
+    expect(out[0].html).toContain(`font-size:${Math.round(12 * 17 / 14 * 10) / 10}px`);
+    expect(out[1].html).toContain("font-size:12px");
+    expect(out[2].head[0]).toContain(`font-size:${Math.round(12 * 12.5 / 14 * 10) / 10}px`);
+  });
 });
 
 describe("inline text", () => {
