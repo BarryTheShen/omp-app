@@ -84,7 +84,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
-import { chatHostCommand, ompCommand } from "../src/omp-host/chat-command";
+import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import {
   type A0PortContext,
   AppUpdater,
@@ -123,9 +123,9 @@ import {
   adoptRunningHosts,
   findExternalOmp,
   hostsFolder,
+  leaseProgram,
   logOmpProcess,
   OmpProcessRegistry,
-  ompSessionOwnersDir,
   restartsWhenSettled,
   sessionLeaseProbe,
   spawnDetachedOmpProcess,
@@ -284,6 +284,16 @@ export async function createCompositionServer(
   const systemdScope = detachedHosts && systemdUserScopes(env);
   // A given program is started as `ompCommand` starts any: a `.ts`/`.js` script under Bun on Windows (`programOf`).
   const ompCmd = ompCommand({ binary: options.ompBin ?? chatHostBinary });
+  // Which chats a live omp holds (omp's leases, in omp's daemon since 19.5.0), asked of the chat host program.
+  const leaseProbe =
+    options.leaseProbe ??
+    sessionLeaseProbe(
+      leaseProgram({
+        program: chatHostProgram({ binary: chatHostBinary }),
+        env,
+        cwd: launchFolder,
+      }),
+    );
   logger.info("start", {
     version: serverVersion,
     pid: process.pid,
@@ -553,19 +563,12 @@ export async function createCompositionServer(
       agentCall: async (chat, call) =>
         answerThreadCall(workThreadStore, { ...chat, title: await chatTitle(chat.threadId) }, call),
     },
-    leaseProbe:
-      options.leaseProbe ??
-      sessionLeaseProbe({ ownersDir: () => ompSessionOwnersDir(env, homeDir) }),
+    leaseProbe,
     replay,
     resolveThread,
     latestThread,
     externalOmp: (threadId, sessionFile, hostPid) =>
-      findExternalOmp({
-        sessionId: threadId,
-        sessionFile,
-        ownersDir: ompSessionOwnersDir(env, homeDir),
-        ownPid: hostPid,
-      }),
+      findExternalOmp({ sessionId: threadId, sessionFile, lease: leaseProbe, ownPid: hostPid }),
     capabilities,
     usableModels: () => listUsableModels(ompCmd, env, launchFolder),
     serverInfo: {
@@ -633,7 +636,7 @@ export async function createCompositionServer(
     appDataDir,
     chats: processRegistry,
     // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
-    leaseProbe: sessionLeaseProbe({ ownersDir: () => ompSessionOwnersDir(env, homeDir) }),
+    leaseProbe,
     views: a0Runtime.views,
   });
   // The questions chats asked with ask_async before Workbench, carried into threads once, in the background.

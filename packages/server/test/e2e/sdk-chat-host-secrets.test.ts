@@ -282,7 +282,7 @@ describe("a secret saved while a chat runs", () => {
 
         const run = `printf %s '${placeholder}' > job.txt; cat job.txt`;
         await chat.client.request("prompt", {
-          text: `call_tool bash ${JSON.stringify({ command: run, async: true })}`,
+          text: `call_tool bash ${JSON.stringify({ command: `{ ${run}; } &`, timeout: 60 })}`,
         });
         await chat.next(resultOf("1"));
         // The job ends at once; its note starts a turn of its own, and the chat settles after that turn.

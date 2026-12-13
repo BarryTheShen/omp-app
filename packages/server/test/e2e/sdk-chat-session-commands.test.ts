@@ -132,8 +132,8 @@ describe("the A1 command gateway on the chat host", () => {
         expect(await gateway.run({ threadId, command: "/compact" })).toMatchObject({
           agentInvoked: false,
         });
-        // A chat of one turn is too small for omp to compact: it prints "Compaction failed: Nothing to compact (session
-        // too small)" after the run has settled, which is the background result the gateway watches for.
+        // A chat of one turn is too small for omp to compact: it prints "Nothing to compact (session too small)"
+        // after the run has settled, which is the background result the gateway watches for.
         expect(await until(() => compactions[0])).toEqual({ threadId, outcome: "failed" });
       },
       90_000,

@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { probeSessionLease, type SessionLeaseOptions } from "./session-lease";
+import type { SessionLeaseProbeFunction } from "./session-lease";
 
 /**
  * Whether another omp is writing a chat: `running` when a live omp holds the chat's lease or names its
@@ -65,8 +65,11 @@ export async function readProcessTable(
   }
 }
 
-export interface ExternalOmpOptions extends SessionLeaseOptions {
+export interface ExternalOmpOptions {
+  readonly sessionId: string;
   readonly sessionFile: string;
+  /** omp's lease for the chat (`sessionLeaseProbe`). */
+  readonly lease: SessionLeaseProbeFunction;
   /** The pid of the rename host this server started; it is not another omp. */
   readonly ownPid?: number;
   /** Defaults to `readProcessTable()`; injected by tests. */
@@ -75,12 +78,12 @@ export interface ExternalOmpOptions extends SessionLeaseOptions {
 
 /**
  * Whether another omp is writing the chat. The lease decides: an omp that has written the chat holds
- * it. The process list is a second look, for an omp that names the file. Without the process list the
- * answer is `unknown`, and without the lease (off Linux) an empty process list means `none`.
+ * it. The process list is a second look, for an omp that names the file. Without the process list, or
+ * when omp could not tell about the lease, the answer is `unknown`.
  */
 export async function findExternalOmp(options: ExternalOmpOptions): Promise<ExternalOmpState> {
-  const lease = await probeSessionLease(options);
-  if (lease === "held") return "running";
+  const lease = await options.lease(options.sessionId);
+  if (lease === "active") return "running";
   const table = await (options.readTable ?? readProcessTable)();
   if (table === undefined) return "unknown";
   if (
@@ -88,5 +91,5 @@ export async function findExternalOmp(options: ExternalOmpOptions): Promise<Exte
   ) {
     return "running";
   }
-  return lease === "free" || lease === "unsupported" ? "none" : "unknown";
+  return lease === "inactive" ? "none" : "unknown";
 }

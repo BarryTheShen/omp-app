@@ -16,9 +16,9 @@ import { ChatSessionPortRuntime } from "../../src/ports/A0/chat-session";
 import type { A0PortContext } from "../../src/ports/A0/context";
 import {
   findExternalOmp,
+  leaseProgram,
   OmpProcessRegistry,
   type OmpProcessRegistryOptions,
-  ompSessionOwnersDir,
   sessionLeaseProbe,
   spawnOmpProcess,
 } from "../../src/process";
@@ -69,7 +69,7 @@ export function chatSessionPorts() {
       } = {},
     ): Promise<PortSetup> {
       const { home, folder, env } = await chats.prepare(options);
-      const ownersDir = ompSessionOwnersDir(env, home);
+      const leases = sessionLeaseProbe(leaseProgram({ program: command, env, cwd: folder }));
       const registry = new OmpProcessRegistry({
         createProcess: (processOptions) =>
           spawnOmpProcess({
@@ -106,12 +106,17 @@ export function chatSessionPorts() {
           options.externalOmp ??
           (options.realLeases === true
             ? (threadId, sessionFile, hostPid) =>
-                findExternalOmp({ sessionId: threadId, sessionFile, ownersDir, ownPid: hostPid })
+                findExternalOmp({
+                  sessionId: threadId,
+                  sessionFile,
+                  lease: leases,
+                  ownPid: hostPid,
+                })
             : async () => "none"),
         ...(options.leaseProbe !== undefined
           ? { leaseProbe: options.leaseProbe }
           : options.realLeases === true
-            ? { leaseProbe: sessionLeaseProbe({ ownersDir: () => ownersDir }) }
+            ? { leaseProbe: leases }
             : {}),
       };
       const runtime = new ChatSessionPortRuntime(context);

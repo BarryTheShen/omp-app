@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { firstPromptTextOf, MESSAGE_PART_SEPARATOR } from "@omp-app/contracts";
+import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
 import type {
   ParseWarning,
@@ -284,7 +285,7 @@ class SessionFold implements SummaryFold {
     this.#status = statusOfMessage(message);
     if (message.role === "assistant") this.#assistantTurns++;
     if (this.#firstPrompt === null && message.role === "user") {
-      this.#firstPrompt = promptLine(message.content);
+      this.#firstPrompt = promptLine(withSecretPlaceholders(message).content);
     }
   }
 }

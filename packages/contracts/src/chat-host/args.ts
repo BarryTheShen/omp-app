@@ -13,3 +13,10 @@ export const CHAT_HOST_CHAT_ARG = "__omp_app_chat";
  * with this host's socket would delete it and take its place.
  */
 export const CHAT_HOST_SOCKET_ARG = "--app-host-socket";
+
+/**
+ * The first argument that makes the chat host program answer which chats a live omp holds (omp's session leases, kept
+ * by omp's daemon since 19.5.0): one JSON array of chat ids per line on stdin, one `{held, unknown}` line per request on
+ * stdout, until stdin closes. The server keeps one such program while it asks.
+ */
+export const CHAT_HOST_LEASES_ARG = "__omp_app_leases";

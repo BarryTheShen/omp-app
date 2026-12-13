@@ -160,4 +160,29 @@ describe("what is on show, for a server that attaches later", () => {
       { type: "ui_widget", widgetKey: "other", widgetLines: ["Everywhere"] },
     ]);
   });
+
+  test("a conversation switch takes its widgets off show and keeps statuses; a failed switch puts back what the new conversation did not set", () => {
+    const { ui, events } = harness();
+    ui.setStatus("plan", "Planning");
+    ui.setWidget("notes", ["2 blocks"]);
+    ui.setWidget("hint", ["Attached"], { placement: "belowEditor" });
+    const switched = ui.stageSessionSwitchTeardown();
+    expect(events.slice(3)).toEqual([
+      { type: "ui_widget", widgetKey: "notes" },
+      { type: "ui_widget", widgetKey: "hint" },
+    ]);
+    expect(ui.shown()).toEqual([{ type: "ui_status", statusKey: "plan", statusText: "Planning" }]);
+    switched.commit();
+    expect(ui.shown()).toHaveLength(1);
+
+    ui.setWidget("notes", ["1 block"]);
+    const failed = ui.stageSessionSwitchTeardown();
+    ui.setWidget("notes", ["new conversation's"]);
+    ui.setWidget("hint", undefined);
+    failed.rollback();
+    expect(ui.shown()).toEqual([
+      { type: "ui_status", statusKey: "plan", statusText: "Planning" },
+      { type: "ui_widget", widgetKey: "notes", widgetLines: ["new conversation's"] },
+    ]);
+  });
 });

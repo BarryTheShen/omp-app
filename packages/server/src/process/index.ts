@@ -22,4 +22,4 @@ export {
   OmpProcessRegistry,
   type OmpProcessRegistryOptions,
 } from "./registry";
-export { ompSessionOwnersDir, sessionLeaseProbe } from "./session-lease";
+export { leaseProgram, sessionLeaseProbe } from "./session-lease";

@@ -8,7 +8,6 @@ export {
   parseTitleSlotLine,
 } from "./parser";
 export {
-  defaultSessionOwnersRoot,
   defaultSessionsRoot,
   sessionBucketName,
   sessionBucketPath,

@@ -18,6 +18,7 @@ import type { AssistantMessageEvent } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import { toWireEvent, type WireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { ChatEvent, DeltaMessageUpdate, EventOptions } from "@omp-app/contracts/chat-host";
+import { withSecretPlaceholders } from "../omp-host/user-text";
 
 type MessageStart = Extract<AgentSessionEvent, { type: "message_start" }>;
 type ToolStart = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
@@ -47,8 +48,9 @@ export class SessionEventStream {
       case "message_start": {
         const messageId = this.#mintId();
         this.#open.push(messageId);
-        this.#messages.set(messageId, event.message);
-        this.#emit({ ...event, messageId });
+        const message = withSecretPlaceholders(event.message);
+        this.#messages.set(messageId, message);
+        this.#emit({ ...event, message, messageId });
         return;
       }
       case "message_update": {
@@ -73,7 +75,7 @@ export class SessionEventStream {
       case "message_end": {
         const messageId = this.#open.pop() ?? this.#mintId();
         this.#messages.delete(messageId);
-        this.#emit({ ...event, messageId });
+        this.#emit({ ...event, message: withSecretPlaceholders(event.message), messageId });
         return;
       }
       case "tool_execution_start":

@@ -2,6 +2,7 @@ import type { FileHandle } from "node:fs/promises";
 import { open, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { AppFailure, EntryId } from "@omp-app/contracts";
+import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { isJsonObject } from "./parser";
 
 /** A tool output or bash output longer than this is shortened to its head and tail. */
@@ -534,6 +535,16 @@ const UNREAD_ASSISTANT_FIELDS = ["inputTransformations", "requestControls", "con
  * (2026-12-03: 22.6 of 31.9 MB over its last 6,000 entries), which a phone on a relayed link waited seconds for. The
  * session file keeps them all; `readEntryOutput` still gives the whole entry.
  */
+/**
+ * A person's message with the secret placeholders omp kept only in its chips back in its text (`withSecretPlaceholders`).
+ */
+function withUserPlaceholders(entry: Record<string, unknown>): Record<string, unknown> {
+  const message = entry.message;
+  if (!isJsonObject(message) || message.role !== "user") return entry;
+  const shown = withSecretPlaceholders(message);
+  return shown === message ? entry : { ...entry, message: shown };
+}
+
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
@@ -647,7 +658,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
 
       nextParent = parsed.record.parentId;
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(parsed.entry), request.outputBytes),
+        cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -715,7 +726,10 @@ async function readEntryWindowFromIndex(
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(await readEntry(file, id, record)), request.outputBytes),
+        cutOutputs(
+          leaveOutUnread(withUserPlaceholders(await readEntry(file, id, record))),
+          request.outputBytes,
+        ),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");

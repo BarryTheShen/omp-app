@@ -86,6 +86,7 @@ import {
   type ShellRunResult,
   SIGN_IN_ADDRESS_PROMPT,
 } from "@omp-app/contracts/chat-host";
+import { withSecretPlaceholders } from "../omp-host/user-text";
 import { BtwController } from "./btw";
 import { extensionCompletions, stackProviders } from "./completions";
 import { SessionEventStream } from "./events";
@@ -398,6 +399,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     },
     uiContext: ui,
   });
+  // Extensions' widgets belong to one conversation (omp 19.4.10): `/new` and a switch take them off, as on omp's
+  // terminal, and the incoming conversation's `session_switch` hooks set their own.
+  session.onBeforeSessionSwitchHooks(() => ui.stageSessionSwitchTeardown());
   session.subscribe((event) => {
     // omp's queue report names its messages by text only: the pictures they carry go with it (`QueuedImages`).
     if (event.type === "queue_update") {
@@ -683,7 +687,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         leafId: session.sessionManager.getLeafId(),
         messageCount: messages.length,
       };
-      return pageMessages(messages, snapshot, { cursor, limit });
+      return pageMessages(messages.map(withSecretPlaceholders), snapshot, { cursor, limit });
     },
     get_branch_messages: async () => ({ messages: session.getUserMessagesForBranching() }),
     new_session: async ({ parentSession }, sequence) => {
@@ -1208,7 +1212,6 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       }
       text = builtin.prompt;
     }
-
     const start = await startPrompt({
       ticket,
       results,

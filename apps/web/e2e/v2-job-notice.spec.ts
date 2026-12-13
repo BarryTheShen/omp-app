@@ -13,7 +13,7 @@ realTest.describe("new UI background job notices", () => {
     await startNewChat(page);
     const box = page.getByRole("textbox", { name: "Message" });
     await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
-    // The fake model starts `sleep 2; echo quick-done` in the background; omp delivers its end two seconds later.
+    // The fake model starts `sleep 2 && echo quick-done` in the background; omp delivers its end two seconds later.
     await box.fill("run_quick_background");
     await box.press("Enter");
 
