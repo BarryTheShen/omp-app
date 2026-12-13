@@ -31,6 +31,13 @@ Rectangle {
     }
     Timer { id: fadeAfter; interval: toast.shownMs; onTriggered: toast.leaving = true }
     Timer { id: doneAfter; interval: toast.shownMs + 260; onTriggered: if (toast.shown) toast.done(toast.shown.id) }
+    // Solid, as the web's (`pointer-events-auto`): a click or a wheel on it does not reach the transcript under it.
+    MouseArea {
+        anchors.fill: parent
+        enabled: toast.visible
+        acceptedButtons: Qt.AllButtons
+        onWheel: (wheel) => wheel.accepted = true
+    }
 
     Rectangle {
         x: 14

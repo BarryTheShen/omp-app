@@ -79,6 +79,15 @@ Rectangle {
         }
     }
 
+    // The card is solid: a click or a wheel on its text or its edges stays with it, as on the web's popup, rather than
+    // reaching the server's row and its menu under it. Under the column, so its buttons and text still get theirs.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: (wheel) => wheel.accepted = true
+    }
+
     ColumnLayout {
         id: column
         anchors.fill: parent
