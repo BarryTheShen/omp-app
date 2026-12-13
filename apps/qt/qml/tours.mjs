@@ -6016,10 +6016,36 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "omp-19-5-1",
+    "title": "omp 19.5.1",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "message-box",
+        "title": "omp 19.5.1",
+        "text": "Your chats run on omp 19.5.1 now, up from 19.4.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "message-box"
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-13-omp-19-5-1",
+    "when": "2026-12-13T08:47:22Z",
+    "summary": "Your chats run on omp 19.5.1 now, up from 19.4.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    "tours": [
+      "omp-19-5-1"
+    ]
+  },
   {
     "id": "2026-12-10-omp-19-4-9",
     "when": "2026-12-10T06:41:19Z",
