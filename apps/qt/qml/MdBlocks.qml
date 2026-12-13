@@ -46,12 +46,14 @@ ColumnLayout {
         font.italic: list.owner.italic
         font.weight: list.owner.weight
         selectionColor: Theme.accentFill
-        onLinkActivated: (link) => {
-            if (link.startsWith(Md.TEX_LINK))
-                list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), rich, richHover.point.position)
-            else list.owner.follow(link)
-        }
+        onLinkActivated: (link) => list.activate(link, rich, richHover.point.position)
         HoverHandler { id: richHover; cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+    }
+
+    /** A link clicked at `at` in `item`: a formula's shows its LaTeX (`showTex`), any other is followed. */
+    function activate(link, item, at) {
+        if (link.startsWith(Md.TEX_LINK)) list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), item, at)
+        else list.owner.follow(link)
     }
 
     /**
@@ -305,7 +307,11 @@ ColumnLayout {
                             font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14)
                             font.weight: parent.header ? 550 : Font.Normal
                             selectionColor: Theme.accentFill
-                            onLinkActivated: (link) => list.owner.follow(link)
+                            onLinkActivated: (link) => list.activate(link, cellText, cellHover.point.position)
+                            HoverHandler {
+                                id: cellHover
+                                cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor
+                            }
                         }
                     }
                 }
