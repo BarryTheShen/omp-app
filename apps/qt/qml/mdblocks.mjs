@@ -16,6 +16,8 @@ const THREAD_WORD = /[a-z0-9]{6,32}/g;
 const WORD_CHAR = /[A-Za-z0-9_\u00aa-\uffff]/;
 /** The link an inline formula is wrapped in: a click on it shows its LaTeX (`MdBlocks.qml`). */
 export const TEX_LINK = "omp-tex:";
+/** KaTeX's `errorColor`, the colour of a formula that does not parse. */
+export const KATEX_ERROR = "#cc0000";
 
 /** An own-line display opener, `$$` or `\[` alone on its line (`math.ts`). */
 const OPENER_LINE = /^ {0,3}(?:\$\$|\\\[)[ \t]*\n?$/;
@@ -220,7 +222,8 @@ export function inlineHtml(tokens, style, inLink) {
             break;
         }
         case "math": {
-            // Typeset as the web's KaTeX (`style.equation`, the session's); its source where it does not parse.
+            // Typeset as the web's KaTeX (`style.equation`, the session's); where it does not parse, its source without
+            // the delimiters in KaTeX's error red, as `throwOnError: false` draws it (`math.ts`); without a typesetter, as typed.
             const drawn = style.equation ? style.equation(token.text, token.display) : null;
             if (drawn !== null && !token.display) {
                 const image = '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height)
@@ -232,6 +235,7 @@ export function inlineHtml(tokens, style, inLink) {
                 const image = '<img src="' + drawn.url + '" width="' + Math.ceil(drawn.width) + '" height="' + Math.ceil(drawn.height) + '"/>';
                 out += "<br/>" + (inLink ? image : '<a href="' + TEX_LINK + encodeURIComponent(token.text) + '" style="text-decoration:none;">' + image + "</a>") + "<br/>";
             }
+            else if (style.equation) out += '<span style="color:' + KATEX_ERROR + ';">' + escapeHtml(token.text) + "</span>";
             else out += escapeHtml(token.raw || token.text);
             break;
         }

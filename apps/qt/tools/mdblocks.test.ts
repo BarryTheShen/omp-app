@@ -88,7 +88,9 @@ test("an equation is typeset where the style can, its source kept where it canno
   expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain('<img src="data:x^2:false" width="31" height="19" style="vertical-align: middle"/>');
   // A click on an inline formula shows its LaTeX (MdBlocks.qml): it is a link carrying its source.
   expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain('<a href="omp-tex:x%5E2" style="text-decoration:none;"><img src="data:x^2:false"');
-  expect(blocks("so $bad$ here", null, typeset)[0].html).toContain("$bad$");
+  // One that does not parse: its source in KaTeX's error red, as the web's `throwOnError: false`; untypeset, as typed.
+  expect(blocks("so $bad$ here", null, typeset)[0].html).toContain('<span style="color:#cc0000;">bad</span>');
+  expect(blocks("so $bad$ here", null, STYLE)[0].html).toContain("$bad$");
   expect(blocks("$$\nx\n$$\n", null, typeset)[0]).toMatchObject({ kind: "math", drawn: { url: "data:x:true" } });
 });
 

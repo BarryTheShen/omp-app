@@ -363,11 +363,13 @@ ColumnLayout {
                 visible: shown.drawn === null
                 y: 7
                 width: shown.width
-                text: "$$" + shown.tex + "$$"
+                // As KaTeX's `throwOnError: false` draws it: the source, without its delimiters, in its error red.
+                text: shown.tex
+                textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                color: list.owner.color
-                font.family: Theme.mono
-                font.pixelSize: list.owner.fontSize * 0.86
+                color: Md.KATEX_ERROR
+                font.family: list.owner.fontFamily
+                font.pixelSize: list.owner.fontSize
             }
         }
     }
