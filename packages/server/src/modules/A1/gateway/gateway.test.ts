@@ -344,9 +344,9 @@ describe("OmpCommandGatewayService", () => {
     expect(outcomes).toEqual([]);
     session.emit({
       type: "command_output",
-      text: "Compaction complete. Tokens: 120000 -> 28000 (saved 92000).",
+      text: "Compacted. Tokens: 120000 -> 28000 (saved 92000).",
     });
-    session.emit({ type: "command_output", text: "Compaction complete." });
+    session.emit({ type: "command_output", text: "Compacted." });
     await flush();
     expect(outcomes).toEqual([{ threadId, outcome: "saved" }]);
   });
@@ -359,7 +359,7 @@ describe("OmpCommandGatewayService", () => {
     await flush();
     answerLocally(session.sent());
     await future;
-    session.emit({ type: "command_output", text: "Compaction failed: nothing to compact." });
+    session.emit({ type: "command_output", text: "Nothing to compact (session too small)" });
     await flush();
     expect(outcomes).toEqual([{ threadId, outcome: "failed" }]);
   });
@@ -372,7 +372,7 @@ describe("OmpCommandGatewayService", () => {
     await flush();
     answerLocally(session.sent());
     await future;
-    session.emit({ type: "command_output", text: "Compaction complete." });
+    session.emit({ type: "command_output", text: "Compacted." });
     await flush();
     expect(outcomes).toEqual([]);
   });

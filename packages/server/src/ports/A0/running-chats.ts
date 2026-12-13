@@ -118,16 +118,22 @@ export function createRunningChatsRuntime(context: RunningChatsContext): {
 
   const handlers = {
     list: async (): Promise<{ chats: RunningChat[] }> => {
+      // Not the chats kept ready behind a window's New chat (`provisional-…`): no one's chat yet, they showed as "New
+      // chat · Idle" with a Pause and an Open that could not open them, and a task sent to one failed (live test, round
+      // 12). A kept-ready chat joins the list once it takes its first message and gets its own id.
       const chats = await Promise.all(
-        context.held().map(
-          async (chat): Promise<RunningChat> => ({
-            threadId: chat.threadId,
-            folder: chat.folder as FolderPath,
-            title: await context.titleOf(chat.threadId).catch(() => null),
-            sessionFile: context.sessionFileOf(chat.threadId) ?? null,
-            state: stateOf(chat, context.waitingFor(chat.threadId)),
-          }),
-        ),
+        context
+          .held()
+          .filter((chat) => !chat.threadId.startsWith("provisional-"))
+          .map(
+            async (chat): Promise<RunningChat> => ({
+              threadId: chat.threadId,
+              folder: chat.folder as FolderPath,
+              title: await context.titleOf(chat.threadId).catch(() => null),
+              sessionFile: context.sessionFileOf(chat.threadId) ?? null,
+              state: stateOf(chat, context.waitingFor(chat.threadId)),
+            }),
+          ),
       );
       chats.sort(
         (left, right) =>

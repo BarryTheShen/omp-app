@@ -334,11 +334,19 @@ function backgroundJobCountOf(prompt: string): number {
   return 0;
 }
 
-/** One bash call per job with `async`, so each starts a background job that outlives the turn. */
+/**
+ * A bash call that starts `command` in the background (`&`, omp 19.4.10 dropped bash's `async`). Its deadline makes it a
+ * job that holds the chat's run, so its end wakes the chat; omp lists the job by `command`.
+ */
+function inBackground(command: string, seconds: number): Record<string, unknown> {
+  return { command: `${command} &`, timeout: seconds };
+}
+
+/** One bash call per job, so each starts a background job that outlives the turn. */
 function backgroundStarts(count: number): Reply {
   const tools: ToolCall[] = Array.from({ length: count }, (_, index) => ({
     tool: "bash",
-    args: { command: `sleep 120; echo job-${index}`, async: true },
+    args: inBackground(`sleep 120 && echo job-${index}`, 600),
     id: `call_background_${index}`,
   }));
   return { tools };
@@ -355,17 +363,17 @@ function staleBackgroundStarts(): Reply {
     tools: [
       {
         tool: "bash",
-        args: { command: "sleep 4; echo short-done", async: true },
+        args: inBackground("sleep 4 && echo short-done", 600),
         id: "call_stale_0",
       },
       {
         tool: "bash",
-        args: { command: "sleep 900; echo long-job", async: true },
+        args: inBackground("sleep 900 && echo long-job", 1200),
         id: "call_stale_1",
       },
       {
         tool: "bash",
-        args: { command: "sleep 25; echo later-done", async: true },
+        args: inBackground("sleep 25 && echo later-done", 600),
         id: "call_stale_2",
       },
     ],
@@ -408,27 +416,27 @@ function namedBackgroundStart(prompt: string): Reply | undefined {
   if (prompt.includes("run_quick_background"))
     return {
       tool: "bash",
-      args: { command: "sleep 2; echo quick-done", async: true },
+      args: inBackground("sleep 2 && echo quick-done", 600),
       id: "call_quick_background",
     };
   if (prompt.includes("run_second_background"))
     return {
       tool: "bash",
-      args: { command: "sleep 120; echo second-job", async: true },
+      args: inBackground("sleep 120 && echo second-job", 600),
       id: "call_second_background",
     };
   const usageJob = /usage_limit_after_job (\w+)/.exec(prompt);
   if (usageJob?.[1] !== undefined)
     return {
       tool: "bash",
-      args: { command: `sleep 2; echo usage-limit-job-done-${usageJob[1]}`, async: true },
+      args: inBackground(`sleep 2 && echo usage-limit-job-done-${usageJob[1]}`, 600),
       id: `call_usage_limit_${usageJob[1]}`,
     };
   const twiceJob = /usage_limit_twice (\w+)/.exec(prompt);
   if (twiceJob?.[1] !== undefined)
     return {
       tool: "bash",
-      args: { command: `sleep 4; echo usage-limit-twice-done-${twiceJob[1]}`, async: true },
+      args: inBackground(`sleep 4 && echo usage-limit-twice-done-${twiceJob[1]}`, 600),
       id: `call_usage_twice_${twiceJob[1]}`,
     };
   const runningJob = /usage_limit_job_running (\w+)/.exec(prompt);
@@ -437,12 +445,12 @@ function namedBackgroundStart(prompt: string): Reply | undefined {
       tools: [
         {
           tool: "bash",
-          args: { command: `sleep 900; echo long-job-${runningJob[1]}`, async: true },
+          args: inBackground(`sleep 900 && echo long-job-${runningJob[1]}`, 1200),
           id: `call_usage_running_long_${runningJob[1]}`,
         },
         {
           tool: "bash",
-          args: { command: `sleep 2; echo usage-limit-running-done-${runningJob[1]}`, async: true },
+          args: inBackground(`sleep 2 && echo usage-limit-running-done-${runningJob[1]}`, 600),
           id: `call_usage_running_short_${runningJob[1]}`,
         },
       ],
@@ -1222,10 +1230,10 @@ function reply(request: Request): Reply {
   if (serve !== null)
     return {
       tool: "bash",
-      args: {
-        command: `timeout 60 bun -e "require('node:http').createServer((q, s) => s.end('served-by-chat')).listen(${serve[1] ?? 0}, '127.0.0.1')"`,
-        async: true,
-      },
+      args: inBackground(
+        `timeout 60 bun -e "require('node:http').createServer((q, s) => s.end('served-by-chat')).listen(${serve[1] ?? 0}, '127.0.0.1')"`,
+        120,
+      ),
       thinking: "I should start a server.",
     };
   if (prompt.includes("run_bash"))

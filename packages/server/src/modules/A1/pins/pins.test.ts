@@ -184,7 +184,7 @@ describe("SessionPinStoreService", () => {
     store.dispose();
   });
 
-  test("emits external pin deltas, suppresses own writes, and reports malformed external edits", async () => {
+  test("emits its own writes once and external pin deltas, and reports malformed external edits", async () => {
     const home = await temporaryDirectory();
     const store = new SessionPinStoreService({
       homeDir: home,
@@ -210,16 +210,21 @@ describe("SessionPinStoreService", () => {
     const errorUnsubscribe = errorStore.subscribe(() => undefined);
     await writeFile(store.filePath, "not json", "utf8");
     await waitUntil(() => errors.some((error) => error.appError.code === "invalid_args"));
-    // Neither our own set nor the malformed external edit is a pin change.
-    expect(events).toEqual([]);
+    // Our own set is told once (every other client must hear of it); the watcher does not repeat it, and the malformed
+    // external edit is not a pin change.
+    expect(events).toEqual([{ sessionId: sessionA, pinned: true }]);
 
     await writePins(store.filePath, [sessionA, sessionB]);
-    await waitUntil(() => events.length === 1);
-    expect(events).toEqual([{ sessionId: sessionB, pinned: true }]);
+    await waitUntil(() => events.length === 2);
+    expect(events).toEqual([
+      { sessionId: sessionA, pinned: true },
+      { sessionId: sessionB, pinned: true },
+    ]);
 
     await writePins(store.filePath, ["session-c"]);
-    await waitUntil(() => events.length === 4);
+    await waitUntil(() => events.length === 5);
     expect(events).toEqual([
+      { sessionId: sessionA, pinned: true },
       { sessionId: sessionB, pinned: true },
       { sessionId: "session-c", pinned: true },
       { sessionId: sessionA, pinned: false },

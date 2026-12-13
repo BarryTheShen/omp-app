@@ -100,6 +100,11 @@ realTest.describe("new UI settings", () => {
       await expect(results.locator("mark")).toHaveText(["per-session goal"]);
       await search.fill("no such setting anywhere");
       await expect(sheet(page)).toContainText("No settings match “no such setting anywhere”.");
+      // Enter opens the first App section the search found, as a click would, so a keyboard reaches it at once.
+      await search.fill("voice input");
+      await search.press("Enter");
+      await expect(search).toHaveValue("");
+      await expect(sheet(page).getByRole("region", { name: "Voice input settings" })).toBeInViewport();
       await page.keyboard.press("Control+Comma");
       await expect(sheet(page)).toHaveCount(0);
 

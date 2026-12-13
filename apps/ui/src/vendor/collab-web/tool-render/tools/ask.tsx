@@ -2,51 +2,12 @@
 import type { ReactNode } from "react";
 import { Badge, InvalidArg, Note, ResultText, Row } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
-import { detailsRecord, isRecord, normalizeWs, str, truncate } from "../util";
+import { detailsRecord, formOutline, isRecord, normalizeWs, str, truncate } from "../util";
 
 /** One named field's question and its answer text, as the TUI records them. */
 interface AskAnswer {
 	question: string;
 	answer: string;
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-/** Text content of an HTML fragment: tags dropped, common entities decoded, whitespace folded. */
-function htmlText(fragment: string): string {
-	const decoded = fragment
-		.replace(/<[^>]*>?/g, " ")
-		.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
-			if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? entity;
-			const point = code[1] === "x" || code[1] === "X" ? Number.parseInt(code.slice(2), 16) : Number(code.slice(1));
-			return Number.isInteger(point) && point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
-		});
-	return normalizeWs(decoded);
-}
-
-/**
- * Coarse outline of a (possibly still streaming) form without a DOM: fieldset
- * legends, else the captions and labels before its first control, plus how
- * many distinct named controls it has.
- */
-function formOutline(html: string): { headings: string[]; fields: number } {
-	const names = new Set<string>();
-	for (const match of html.matchAll(/<(input|select|textarea)\b([^>]*)>?/gi)) {
-		const attrs = match[2] ?? "";
-		if (/\btype\s*=\s*["']?(hidden|submit|button|reset|image)\b/i.test(attrs)) continue;
-		const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
-		const value = name?.[1] ?? name?.[2] ?? name?.[3];
-		if (value) names.add(value);
-	}
-	const legends = [...html.matchAll(/<legend\b[^>]*>([\s\S]*?)(?:<\/legend>|$)/gi)]
-		.map(match => htmlText(match[1] ?? ""))
-		.filter(Boolean);
-	if (legends.length > 0) return { headings: legends, fields: names.size };
-	const first = /<(?:p|label|h[1-6])\b[^>]*>([\s\S]*?)(?:<(?:input|select|textarea|\/p|\/label|\/h[1-6])\b|$)/i.exec(
-		html,
-	);
-	const caption = first ? htmlText(first[1] ?? "") : "";
-	return { headings: caption ? [caption] : [], fields: names.size };
 }
 
 /** Answers from `result.details`; null when the result carries none (error, cancel, older sessions). */

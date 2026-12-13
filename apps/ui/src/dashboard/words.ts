@@ -46,6 +46,20 @@ export function costWords(cost: number): string {
   return cost > 0 && cost < 0.005 ? "under $0.01" : dollars.format(cost);
 }
 
+/**
+ * A tick of a cost axis whose highest bar is `highest`: cents, or as many places as that bar needs so the ticks do not
+ * all read "$0.00" ("$0.0004"), at most six.
+ */
+export function axisCost(cost: number, highest: number): string {
+  const places = highest > 0 ? Math.min(6, Math.max(2, Math.ceil(-Math.log10(highest)) + 1)) : 2;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cost === 0 ? 0 : 2,
+    maximumFractionDigits: places,
+  }).format(cost);
+}
+
 /** Milliseconds as "1.4 s" or "850 ms"; "none" with no request. */
 export function durationWords(ms: number | null): string {
   if (ms === null) return "none";

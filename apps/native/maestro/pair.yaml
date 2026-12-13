@@ -18,21 +18,32 @@ appId: app.ompapp.native
       - tapOn: "One-time code"
       - inputText: ${CODE}
       - tapOn: "Pair"
-# Paired: the app opens into its newest chat; ☰ ("Chats") shows the server's chats in the drawer.
+# Paired: the app opens into its newest chat; ☰ ("Chats") shows the server's chats in the drawer. A new phone also gets
+# the welcome (What's new with the tours) by itself 1.5 s after the chat shows (`WhatsNewAtLaunch`), and on a slow
+# simulator it can be up before "Chats" is seen, covering it (run 48747920692 stopped here in every part). So either one
+# ends the wait; Done puts the welcome away, as a person would, and it does not come back at the next launch.
+- extendedWaitUntil:
+    visible: "Chats|Welcome to omp"
+    timeout: 30000
+# On a slow simulator the welcome came 8 s and more after "Chats", and a Done tapped while it still slid up did not put
+# it away (runs 48792536563 and 48803314147): wait for it longer, and tap Done until it is gone.
+- extendedWaitUntil:
+    visible: "Welcome to omp"
+    timeout: 25000
+    optional: true
+- repeat:
+    while:
+      visible: "Welcome to omp"
+    times: 6
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn: "Done"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 30000
-# A new phone gets the welcome (What's new with the tours) by itself 1.5 s after the chat shows (`WhatsNewAtLaunch`):
-# Done puts it away, as a person would, and it does not come back at the next launch.
-- extendedWaitUntil:
-    visible: "Welcome to omp"
-    timeout: 8000
-    optional: true
-- runFlow:
-    when:
-      visible: "Welcome to omp"
-    commands:
-      - tapOn: "Done"
 - tapOn: "Chats"
 - extendedWaitUntil:
     visible: "Fix the build, .*"

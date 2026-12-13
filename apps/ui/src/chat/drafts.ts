@@ -192,6 +192,21 @@ export class ChatDraft {
   }
 
   /**
+   * A new chat that has an id and a message in it: its text is no longer kept under the pane's key, and the copy there
+   * goes. The phone shows every new chat under one key, so text left in this chat's box would otherwise come back in
+   * the next new chat's (native CI, 2026-12-11). Before an id, or for a saved chat's draft, it does nothing; a draft
+   * never read nor typed in has no copy there to delete.
+   */
+  leaveNewChatKey(): void {
+    if (this.#loadScope !== null || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
+    this.#keys.shift();
+    if (this.#text === null) return;
+    void local()
+      .del(this.#loadKey)
+      .catch(() => undefined);
+  }
+
+  /**
    * Follows the app's copy of this chat's draft while a window shows it: a text another window or browser saved, sent or
    * cleared becomes this draft's while nothing of this window's own waits to be written (what is typed here wins, as its
    * write would), and `listener` hears the text held before and the new one, so the box takes it only while it still

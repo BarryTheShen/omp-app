@@ -43,14 +43,21 @@ export function ompCommand(options: OmpCommandOptions = {}): readonly string[] {
 }
 
 /**
- * The program and leading arguments that start one chat on the chat host's own protocol (SDK plan H5.3): the compiled
- * program, or our entry from source on the Bun that runs the server, then its `chat` command. The chat's own arguments
- * follow.
+ * The chat host program, before its first argument: the compiled program, or our entry from source on the Bun that runs
+ * the server.
+ */
+export function chatHostProgram(options: OmpCommandOptions = {}): readonly string[] {
+  return options.binary === undefined
+    ? [process.execPath, chatHostEntry()]
+    : programOf(options.binary);
+}
+
+/**
+ * The program and leading arguments that start one chat on the chat host's own protocol (SDK plan H5.3): the chat host
+ * program, then its `chat` command. The chat's own arguments follow.
  */
 export function chatHostCommand(options: ChatCommandOptions = {}): readonly string[] {
-  const program =
-    options.binary === undefined ? [process.execPath, chatHostEntry()] : programOf(options.binary);
-  const command = [...program, CHAT_HOST_CHAT_ARG];
+  const command = [...chatHostProgram(options), CHAT_HOST_CHAT_ARG];
   return options.wrapper === undefined ? command : [...programOf(options.wrapper), ...command];
 }
 

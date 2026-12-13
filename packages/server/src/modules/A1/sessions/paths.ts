@@ -91,18 +91,3 @@ export function defaultSessionsRoot(options: SessionsRootOptions = {}): string {
   }
   return path.join(profileRoot, "agent", "sessions");
 }
-
-/** The machine-global state root where omp names owner leases. */
-export function defaultSessionOwnersRoot(home: string = os.homedir()): string {
-  const xdgState = process.env.XDG_STATE_HOME;
-  if ((process.platform === "linux" || process.platform === "darwin") && xdgState) {
-    const xdgRoot = path.join(path.resolve(xdgState), "omp");
-    if (fs.existsSync(xdgRoot)) return path.join(xdgRoot, "run", "session-owners");
-  }
-  return path.join(
-    path.resolve(home),
-    process.env.PI_CONFIG_DIR || ".omp",
-    "run",
-    "session-owners",
-  );
-}

@@ -31,6 +31,15 @@ export interface AppUpdatesOptions {
   readonly deviceForKey: (key: string) => string | undefined;
   /** The address the app reached the server at (`https://host`), for the assets' URLs. */
   readonly origin: (request: Request) => string;
+  /**
+   * Each file's sending, once it ends: how much of it went before the app finished reading or went away. An app that
+   * reports "Asset download response was empty" (its download broke off after the answer began, 2026-12-12) shows
+   * here as a file sent in part, or as no line at all when its request never came.
+   */
+  readonly log?: (
+    event: string,
+    fields: Readonly<Record<string, string | number | boolean>>,
+  ) => void;
 }
 
 interface Metadata {
@@ -296,11 +305,68 @@ async function asset(
     ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
   };
   const gzipOk = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
-  if (gzipOk && !PACKED.has(ext.toLowerCase()))
-    return new Response(await gzipOf(join(folder, file)), {
-      headers: { ...headers, "Content-Encoding": "gzip" },
-    });
-  return new Response(Bun.file(join(folder, file)), { headers });
+  const packed = gzipOk && !PACKED.has(ext.toLowerCase());
+  const bytes = packed
+    ? await gzipOf(join(folder, file))
+    : new Uint8Array(await Bun.file(join(folder, file)).arrayBuffer());
+  const sent = {
+    ...headers,
+    ...(packed ? { "Content-Encoding": "gzip" } : {}),
+    "Content-Length": String(bytes.byteLength),
+  };
+  if (options.log === undefined) return new Response(bytes, { headers: sent });
+  const log = options.log;
+  const started = Date.now();
+  const fields = {
+    update: published,
+    file: file.split("/").at(-1) ?? file,
+    gzip: packed,
+    total: bytes.byteLength,
+  };
+  return new Response(
+    watchedBody(bytes, (gone, whole) =>
+      log("app-updates.asset", {
+        ...fields,
+        sent: gone,
+        whole,
+        ms: Date.now() - started,
+      }),
+    ),
+    { headers: sent },
+  );
+}
+
+/** Chunks a file is sent in, so a reader that goes away part way is seen. */
+const CHUNK = 64 * 1024;
+
+/** `bytes` as a stream that calls `ended` once: with how many went, and whether all did (false: the reader left). */
+function watchedBody(
+  bytes: Uint8Array,
+  ended: (sent: number, whole: boolean) => void,
+): ReadableStream<Uint8Array> {
+  let at = 0;
+  let over = false;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (at >= bytes.byteLength) {
+        controller.close();
+        if (!over) {
+          over = true;
+          ended(at, true);
+        }
+        return;
+      }
+      const next = Math.min(at + CHUNK, bytes.byteLength);
+      controller.enqueue(bytes.subarray(at, next));
+      at = next;
+    },
+    cancel() {
+      if (!over) {
+        over = true;
+        ended(at, false);
+      }
+    },
+  });
 }
 
 /** Answers a request under `/app-updates/`, or undefined for any other path. */
@@ -312,8 +378,13 @@ export async function appUpdatesRoute(
   if (!url.pathname.startsWith(APP_UPDATES_PREFIX)) return undefined;
   if (request.method !== "GET") return json(405, { error: "Method not allowed." });
   const key = request.headers.get(DEVICE_KEY_HEADER) ?? "";
-  if (key === "" || options.deviceForKey(key) === undefined)
+  if (key === "" || options.deviceForKey(key) === undefined) {
+    options.log?.("app-updates.refused", {
+      path: url.pathname.slice(APP_UPDATES_PREFIX.length, 120),
+      key: key !== "",
+    });
     return json(401, { error: "Only a paired device gets the app's updates." });
+  }
   if (url.pathname === MANIFEST_PATH) return manifest(request, options, key);
   if (url.pathname.startsWith(ASSETS_PREFIX)) return asset(request, url.pathname, options);
   return json(404, { error: "Not found." });

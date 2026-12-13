@@ -11,6 +11,7 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
+- eraseText: 200
 - inputText: "ask_user please"
 - tapOn: "Send"
 - extendedWaitUntil:

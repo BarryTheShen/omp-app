@@ -1,5 +1,5 @@
 {
-  "omp": "19.4.9",
+  "omp": "19.5.1",
   "tabs": [
     {
       "id": "appearance",
@@ -1026,6 +1026,16 @@
       "terminalOnly": true
     },
     {
+      "key": "display.stepSummaries",
+      "tab": "appearance",
+      "group": "Display",
+      "type": "boolean",
+      "label": "Step Summaries",
+      "description": "Caption each tool-calling step in plain English above its usage row; a step of reads folded into a read group has no row of its own and stays uncaptioned. Each caption sends a small request to the tiny role's model, which may be another provider unless models.offline is on. The request carries the step's text and its tool calls and results, but not your request or the model's thinking.",
+      "default": false,
+      "condition": "tokenUsageShown"
+    },
+    {
       "key": "display.cacheMissMarker",
       "tab": "appearance",
       "group": "Display",
@@ -1365,15 +1375,6 @@
       "type": "boolean",
       "label": "Progress updates instead of summaries",
       "description": "Show the short progress notes a model writes between tool calls instead of thinking summaries (Claude Fable 5, Mythos 5.1+, Opus 5.5, Sonnet 5.5)",
-      "default": false
-    },
-    {
-      "key": "relocateForeignReasoning",
-      "tab": "model",
-      "group": "Thinking",
-      "type": "boolean",
-      "label": "Carry Foreign Reasoning to Claude",
-      "description": "After switching to Claude, keep code blocks and technical notes from other models' reasoning in their tool results instead of dropping that reasoning",
       "default": false
     },
     {
@@ -2298,7 +2299,7 @@
       "type": "boolean",
       "label": "Anthropic Cache Keepalive",
       "description": "Keep a Claude subscription session's 1-hour prompt cache warm while you are active, renewing it every 30 seconds (Anthropic `cache-keepalive-2026-09-03` beta, when your account offers it). While renewed, the cache expires about 5 minutes after the last renewal instead of 1 hour after the last request.",
-      "default": false
+      "default": true
     },
     {
       "key": "providers.autoThinkingMaxEffort",
@@ -3314,6 +3315,34 @@
       "terminalOnly": true
     },
     {
+      "key": "composer.predictionTimeoutMs",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "number",
+      "label": "Prediction Timeout",
+      "description": "How long to wait for a prediction; one that has not arrived by then is no longer shown. Raise it on slow providers where predictions regularly time out",
+      "default": 15000,
+      "choices": [
+        {
+          "value": "5000",
+          "label": "5 seconds"
+        },
+        {
+          "value": "15000",
+          "label": "15 seconds"
+        },
+        {
+          "value": "30000",
+          "label": "30 seconds"
+        },
+        {
+          "value": "60000",
+          "label": "1 minute"
+        }
+      ],
+      "condition": "composerPredictionsEnabled"
+    },
+    {
       "key": "spelling.autocorrect",
       "tab": "interaction",
       "group": "Input",
@@ -4115,7 +4144,9 @@
         "remote",
         "snapcompact",
         "handoff",
+        "spotlight",
         "shake",
+        "smolscan",
         "soft"
       ],
       "choices": [
@@ -4135,14 +4166,24 @@
           "description": "Generate a handoff document and continue from it as the compaction summary"
         },
         {
-          "value": "soft",
-          "label": "Soft compaction",
-          "description": "Summarize in place with a compaction model without using server compaction"
+          "value": "spotlight",
+          "label": "Spotlight",
+          "description": "Rank conversation context against the followup query with Spotlight and progressively trim to budget"
         },
         {
           "value": "shake",
           "label": "Shake",
-          "description": "Drop recoverable heavy content in place without an LLM call"
+          "description": "Progressively compact and elide recoverable heavy content in place without an LLM call"
+        },
+        {
+          "value": "smolscan",
+          "label": "Smolscan",
+          "description": "Have the @smol model scan the turn index, mark key turns verbatim, and deliver a grounded digest"
+        },
+        {
+          "value": "soft",
+          "label": "Soft compaction",
+          "description": "Summarize in place with a compaction model without using server compaction"
         }
       ],
       "ordered": true
@@ -4335,9 +4376,59 @@
       "group": "Compaction",
       "type": "boolean",
       "label": "Idle Compaction",
-      "description": "Compact context while idle when token count exceeds threshold",
-      "default": false,
+      "description": "Compact context when idle exceeds threshold (warm-prefix methods run on the idle timer; prefix-free methods run on cold resumption)",
+      "default": true,
       "terminalOnly": true
+    },
+    {
+      "key": "compaction.idleMethodOrder",
+      "tab": "context",
+      "group": "Compaction",
+      "type": "array",
+      "label": "Idle Compaction Method Order",
+      "description": "Preferred fallback order for idle compaction; prefix-free methods (spotlight, shake, smolscan, snapcompact) defer to cold resumption while warm-prefix methods (remote, handoff, soft) run on the idle timer",
+      "default": [
+        "spotlight",
+        "shake"
+      ],
+      "choices": [
+        {
+          "value": "remote",
+          "label": "Server compaction",
+          "description": "Use provider-native server compaction (OpenAI Responses compact, Anthropic compaction beta, including on Bedrock) when the active route supports it"
+        },
+        {
+          "value": "snapcompact",
+          "label": "Snapcompact",
+          "description": "Archive history onto dense bitmap images the active vision model reads back; no LLM call"
+        },
+        {
+          "value": "handoff",
+          "label": "Handoff",
+          "description": "Generate a handoff document and continue from it as the compaction summary"
+        },
+        {
+          "value": "spotlight",
+          "label": "Spotlight",
+          "description": "Rank conversation context against the followup query with Spotlight and progressively trim to budget"
+        },
+        {
+          "value": "shake",
+          "label": "Shake",
+          "description": "Progressively compact and elide recoverable heavy content in place without an LLM call"
+        },
+        {
+          "value": "smolscan",
+          "label": "Smolscan",
+          "description": "Have the @smol model scan the turn index, mark key turns verbatim, and deliver a grounded digest"
+        },
+        {
+          "value": "soft",
+          "label": "Soft compaction",
+          "description": "Summarize in place with a compaction model without using server compaction"
+        }
+      ],
+      "ordered": true
     },
     {
       "key": "compaction.idleThresholdTokens",
@@ -4440,6 +4531,37 @@
       "label": "Elide Uneventful Results",
       "description": "Prune tool results flagged contextually useless (no matches, timed-out waits) once consumed (cache-aware)",
       "default": true
+    },
+    {
+      "key": "compaction.spotlightTargetTokens",
+      "tab": "context",
+      "group": "Compaction",
+      "type": "number",
+      "label": "Spotlight Target Tokens",
+      "description": "Target token budget for Spotlight contextual compaction and progressive trimming",
+      "default": 64000,
+      "choices": [
+        {
+          "value": "32000",
+          "label": "32K tokens"
+        },
+        {
+          "value": "48000",
+          "label": "48K tokens"
+        },
+        {
+          "value": "64000",
+          "label": "64K tokens"
+        },
+        {
+          "value": "96000",
+          "label": "96K tokens"
+        },
+        {
+          "value": "128000",
+          "label": "128K tokens"
+        }
+      ]
     },
     {
       "key": "snapcompact.systemPrompt",
@@ -5343,8 +5465,8 @@
       "group": "Editing",
       "type": "enum",
       "label": "Edit Mode",
-      "description": "Select the edit tool variant (replace, patch, hashline, or apply_patch); magic takes described changes that a fast model writes; none removes the edit tool and keeps bash enabled",
-      "default": "hashline",
+      "description": "Select the edit tool variant (sloppy, replace, patch, hashline, or apply_patch); magic takes described changes that a fast model writes; none removes the edit tool and keeps bash enabled",
+      "default": "sloppy",
       "values": [
         "apply_patch",
         "hashline",
@@ -5727,24 +5849,6 @@
       "default": false
     },
     {
-      "key": "bash.autoBackground.enabled",
-      "tab": "shell",
-      "group": "Bash",
-      "type": "boolean",
-      "label": "Bash Auto-Background",
-      "description": "Automatically background long-running bash commands and deliver the result later",
-      "default": true
-    },
-    {
-      "key": "bash.reapBackground",
-      "tab": "shell",
-      "group": "Bash",
-      "type": "boolean",
-      "label": "Reap Background Processes",
-      "description": "Remind the agent about processes its bash calls left running (`cmd &`, `nohup`) when it stops, and kill the `&` ones at session end unless registered as services; off in non-interactive runs (print, RPC, ACP)",
-      "default": true
-    },
-    {
       "key": "bash.gitGuard",
       "tab": "shell",
       "group": "Bash",
@@ -5867,15 +5971,6 @@
       "type": "boolean",
       "label": "Fresh Workpool Agents",
       "description": "Spawn a new subagent for every workpool item instead of reusing workers or batching queued items",
-      "default": false
-    },
-    {
-      "key": "eval.autoBackground.enabled",
-      "tab": "shell",
-      "group": "Eval & Runtimes",
-      "type": "boolean",
-      "label": "Eval Auto-Background",
-      "description": "Automatically background long-running eval cells and deliver the result later",
       "default": false
     },
     {
@@ -6918,15 +7013,6 @@
       ]
     },
     {
-      "key": "async.enabled",
-      "tab": "tools",
-      "group": "Execution",
-      "type": "boolean",
-      "label": "Async Execution",
-      "description": "Enable async bash commands and background task execution",
-      "default": true
-    },
-    {
       "key": "async.maxJobs",
       "tab": "tools",
       "group": "Execution",
@@ -6941,7 +7027,7 @@
       "group": "Execution",
       "type": "boolean",
       "label": "Wake Print Mode on Job Results",
-      "description": "In print mode (-p, --mode json), keep running after the last prompt while this run's background jobs are active, and start another turn in the same session with each job's result; exits once no job or result is pending. Off: print mode exits after its prompts and cancels running jobs, and slow bash/eval calls are not auto-backgrounded",
+      "description": "In print mode (-p, --mode json), keep running after the last prompt for managed job results and wake the session to handle them. Shell children left running with & do not hold the final answer. Off: print mode exits after its prompts, and slow bash/eval calls stay in the foreground",
       "default": true,
       "terminalOnly": true
     },
@@ -7125,7 +7211,7 @@
       "group": "Available Tools",
       "type": "boolean",
       "label": "Browser",
-      "description": "Enable the browser eval prelude for scripted browser automation",
+      "description": "Enable the browser eval prelude and the headless browser fallback for URL reads",
       "default": true
     },
     {
@@ -7152,6 +7238,60 @@
       "type": "string",
       "label": "Browser Relay URL",
       "description": "Override local browser relay discovery, for example to reach a relay forwarded from another machine."
+    },
+    {
+      "key": "browser.relayBrowser",
+      "tab": "tools",
+      "group": "Grep & Browser",
+      "type": "enum",
+      "label": "Browser Relay Browser",
+      "description": "The browser `omp browser-relay install` registers the extension in and `omp browser-relay chill` restarts. Auto picks Google Chrome when installed, else the first supported browser found; a named browser that is not installed is reported, never replaced by another.",
+      "default": "auto",
+      "values": [
+        "auto",
+        "chrome",
+        "chrome-beta",
+        "chrome-dev",
+        "chrome-canary",
+        "chromium",
+        "brave",
+        "helium"
+      ],
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "description": "Google Chrome when installed, else the first browser found"
+        },
+        {
+          "value": "chrome",
+          "label": "Google Chrome"
+        },
+        {
+          "value": "chrome-beta",
+          "label": "Google Chrome Beta"
+        },
+        {
+          "value": "chrome-dev",
+          "label": "Google Chrome Dev"
+        },
+        {
+          "value": "chrome-canary",
+          "label": "Google Chrome Canary"
+        },
+        {
+          "value": "chromium",
+          "label": "Chromium"
+        },
+        {
+          "value": "brave",
+          "label": "Brave"
+        },
+        {
+          "value": "helium",
+          "label": "Helium"
+        }
+      ]
     },
     {
       "key": "browser.headless",
@@ -7488,6 +7628,15 @@
       "default": false
     },
     {
+      "key": "dev.perfSampling",
+      "tab": "tools",
+      "group": "Developer",
+      "type": "boolean",
+      "label": "Background CPU Sampling",
+      "description": "While an agent run is active, CPU-profile every thread for 5-20 s at random intervals; the daemon aggregates CPU hotspots and event-loop stalls into perf/perf.db under the agent dir",
+      "default": false
+    },
+    {
       "key": "task.isolation.enabled",
       "tab": "tasks",
       "group": "Isolation",
@@ -7794,7 +7943,7 @@
       "group": "Subagents",
       "type": "boolean",
       "label": "Batch Task Calls",
-      "description": "Switch the task tool to its batch shape: one call carries { context, tasks[] } — one subagent per item, with an optional per-item agent (defaulting to the session spawn-policy agent), per-item isolation, and a required shared context prepended to every assignment. With async.enabled=true, each spawn runs as an independent background agent with the normal idle/parked lifecycle; otherwise the call blocks for merged results. Disable to restore the flat single-spawn schema.",
+      "description": "Switch the task tool to its batch shape: one call carries { context, tasks[] } — one subagent per item, with an optional per-item agent (defaulting to the session spawn-policy agent), per-item isolation, and a required shared context prepended to every assignment. Nonblocking agents return job IDs; blocking agents return inline. Disable to restore the flat single-spawn schema.",
       "default": true
     },
     {
@@ -8080,8 +8229,17 @@
       "group": "Subagents",
       "type": "number",
       "label": "Agent Idle TTL",
-      "description": "How long an idle subagent stays live in memory before being parked to disk (ms). Parked agents are revived automatically when messaged or resumed. 0 keeps idle agents live until exit.",
+      "description": "How long an idle subagent stays live in memory before being parked to disk (ms). Parked agents are revived automatically when messaged or resumed. 0 turns the timer off; Max Idle Agents still applies.",
       "default": 420000
+    },
+    {
+      "key": "task.maxIdleAgents",
+      "tab": "tasks",
+      "group": "Subagents",
+      "type": "number",
+      "label": "Max Idle Agents",
+      "description": "How many finished subagents stay live in memory at once. Beyond this, the ones idle longest are parked to disk right away, even before their idle TTL; they are revived automatically when messaged or resumed. 0 removes the limit.",
+      "default": 16
     },
     {
       "key": "task.softRequestBudget",
@@ -8445,8 +8603,17 @@
       "group": "Services",
       "type": "record",
       "label": "Max In-Flight Requests",
-      "description": "Maximum concurrent LLM requests per provider id (for example \"openai\" or \"anthropic\"), shared across local OMP processes with this config root. Omitted providers are unlimited.",
+      "description": "Maximum concurrent LLM requests per provider id (for example \"openai\" or \"anthropic\"), shared across local OMP processes with this config root. Omitted providers use their auth rule's cap, if any, and are otherwise unlimited; an entry may lower that cap but never raise it.",
       "default": {}
+    },
+    {
+      "key": "providers.anthropic.dumpRefusals",
+      "tab": "providers",
+      "group": "Privacy",
+      "type": "boolean",
+      "label": "Save Refused Requests",
+      "description": "When Claude refuses a request, save the request and the reply streamed before the refusal to ~/.omp/logs/http-400-requests/ (kept 7 days, 64 MB total); the error names the file",
+      "default": false
     },
     {
       "key": "providers.ollama-cloud.maxConcurrency",
@@ -9567,6 +9734,15 @@
           "description": "Uses r.jina.ai reader (JINA_API_KEY optional)"
         }
       ]
+    },
+    {
+      "key": "providers.webSearchProviderChoice",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Model Picks Search Engine",
+      "description": "Let the model pick one engine from your web search chain per request. A picked engine does not fall back to the rest of the chain.",
+      "default": false
     },
     {
       "key": "providers.webKeyless",

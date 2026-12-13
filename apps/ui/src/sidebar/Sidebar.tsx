@@ -75,7 +75,7 @@ import type { WorkspacesStore } from "../workspace/workspaces";
 import { useFolded } from "./folding";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
-import type { ChatList } from "./useChatList";
+import { type ChatList, searchableChats } from "./useChatList";
 import { WorkspaceList } from "./WorkspaceList";
 
 /** How long the pointer rests on a chat before it is read ahead. */
@@ -210,6 +210,12 @@ export function Sidebar({
   /** On a phone: the row swiped open, showing Pin and Delete; one at a time. */
   const [swiped, setSwiped] = useState<ThreadId | null>(null);
   const needle = query.trim().toLowerCase();
+  // A search looks through the chats past the list's first page too: read once as it starts.
+  const searching = needle !== "";
+  const readOlder = list.readOlder;
+  useEffect(() => {
+    if (searching) readOlder();
+  }, [searching, readOlder]);
   /** Workspaces, Needs you, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
@@ -217,7 +223,7 @@ export function Sidebar({
   // The server lists chats by their file's latest write. A running chat writes nothing while a reply streams or a tool
   // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: running chats come first,
   // each part in the list's order.
-  const matching = list.sessions.filter(
+  const matching = (needle === "" ? list.sessions : searchableChats(list)).filter(
     (session) => needle === "" || titleOf(session).toLowerCase().includes(needle),
   );
   const shown = [
@@ -476,7 +482,11 @@ export function Sidebar({
           {[...starting.map(startingRow), ...rest.map(row)]}
         </Section>
         {needle !== "" && shown.length === 0 && starting.length === 0 && elsewhere.length === 0 && (
-          <p className="px-2 py-1 text-xs text-t3">No chat's title has "{query.trim()}".</p>
+          <p className="px-2 py-1 text-xs text-t3">
+            {list.readingOlder
+              ? "Looking through older chats…"
+              : `No chat's title has "${query.trim()}".`}
+          </p>
         )}
         <ByMeaning
           client={client}

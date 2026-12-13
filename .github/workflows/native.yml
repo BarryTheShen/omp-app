@@ -336,7 +336,7 @@ jobs:
           sleep 10
           mkdir -p apps/native/sim-check
           xcrun simctl io "$device" screenshot apps/native/sim-check/first-screen.png
-          xcrun simctl spawn "$device" launchctl list | grep -q 'UIKitApplication:app.ompapp.native' \
+          xcrun simctl spawn "$device" launchctl list | grep 'UIKitApplication:app.ompapp.native' >/dev/null \
             || { echo "the app is not running ten seconds after launch"; exit 1; }
           echo "SIM_UDID=$device" >>"$GITHUB_ENV"
 

@@ -4,7 +4,6 @@ import { appendFile, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node
 import * as path from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 import { sessionLeaseProbe } from "../../../process";
-import { leaseSocketName } from "../../../process/session-lease";
 import {
   parseSessionContent,
   parseTitleSlotLine,
@@ -65,14 +64,6 @@ async function writeSession(
 
 async function removeRoot(root: string): Promise<void> {
   await rm(root, { recursive: true, force: true });
-}
-function unixSocketTable(names: readonly string[] = []): string {
-  const header = "Num RefCount Protocol Flags Type St Inode Path";
-  const rows = names.map(
-    (name, index) =>
-      `${index.toString(16).padStart(16, "0")}: 00000003 00000000 00000000 0002 03 ${1000 + index} ${name}`,
-  );
-  return [header, ...rows].join("\n");
 }
 
 describe("omp session bucket rule", () => {
@@ -372,7 +363,7 @@ describe("SessionFileStore", () => {
       await removeRoot(root);
     }
   });
-  test("reads the socket table once for a listing, not once per chat", async () => {
+  test("asks omp about a listing's chats in one question, not once per chat", async () => {
     const root = await makeTempRoot();
     try {
       const sessionsRoot = path.join(root, "sessions");
@@ -386,16 +377,11 @@ describe("SessionFileStore", () => {
           }),
         ),
       );
-      let table = unixSocketTable();
+      const held = new Set<string>();
       let reads = 0;
-      const ownersDir = path.join(root, "owners");
-      const leaseProbe = sessionLeaseProbe({
-        ownersDir: () => ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => {
-          reads += 1;
-          return table;
-        },
+      const leaseProbe = sessionLeaseProbe(async () => {
+        reads += 1;
+        return { held: [...held], unknown: [] };
       });
       const store = new SessionFileStore({
         sessionsRoot,
@@ -409,7 +395,7 @@ describe("SessionFileStore", () => {
       expect(first.sessions.every((session) => session.liveness.lease === "free")).toBe(true);
       expect(reads).toBe(1);
 
-      table = unixSocketTable([`@${leaseSocketName("two", ownersDir)}`]);
+      held.add("two");
       const second = await store.listSessions({ folder: cwd });
       expect(second.sessions.find((session) => session.id === "two")?.liveness.lease).toBe("held");
       expect(reads).toBe(2);
@@ -418,12 +404,11 @@ describe("SessionFileStore", () => {
     }
   });
 
-  test("direct session lookups read the lease table fresh", async () => {
+  test("direct session lookups ask omp afresh", async () => {
     const root = await makeTempRoot();
     try {
       const sessionsRoot = path.join(root, "sessions");
       const cwd = path.join(root, "workspace");
-      const ownersDir = path.join(root, "owners");
       await Promise.all(
         ["one", "two"].map((id, index) =>
           writeSession(path.join(sessionsRoot, "-workspace", `${id}.jsonl`), {
@@ -433,15 +418,11 @@ describe("SessionFileStore", () => {
           }),
         ),
       );
-      let table = unixSocketTable();
+      const held = new Set<string>();
       let reads = 0;
-      const leaseProbe = sessionLeaseProbe({
-        ownersDir: () => ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => {
-          reads += 1;
-          return table;
-        },
+      const leaseProbe = sessionLeaseProbe(async () => {
+        reads += 1;
+        return { held: [...held], unknown: [] };
       });
       const store = new SessionFileStore({
         sessionsRoot,
@@ -451,7 +432,7 @@ describe("SessionFileStore", () => {
       });
 
       expect((await store.findSession("one"))?.liveness.lease).toBe("free");
-      table = unixSocketTable([`@${leaseSocketName("two", ownersDir)}`]);
+      held.add("two");
       expect((await store.findSession("two"))?.liveness.lease).toBe("held");
       expect(reads).toBe(2);
     } finally {

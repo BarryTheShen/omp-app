@@ -216,4 +216,12 @@ final class PairedServerTests: XCTestCase {
         XCTAssertNil(PairedServer.parseSaved(Data(#"{"origin":"https://x","key":""}"#.utf8)))
         XCTAssertNil(PairedServer.parseSaved(Data("not json".utf8)))
     }
+
+    /// The server lets a paired device in from afar only from its own origin: a widget or watch that sent another (the
+    /// Capacitor app's `capacitor://localhost`) was turned away from Dec 9 on ("origin not allowed").
+    func testTheConnectionSendsTheServersOwnOrigin() {
+        XCTAssertEqual(ServerConnection.originHeader(for: URL(string: "https://server.example.ts.net/")!), "https://server.example.ts.net")
+        XCTAssertEqual(ServerConnection.originHeader(for: URL(string: "https://test.example.ts.net:4451")!), "https://test.example.ts.net:4451")
+        XCTAssertEqual(ServerConnection.originHeader(for: URL(string: "http://127.0.0.1:4317/app")!), "http://127.0.0.1:4317")
+    }
 }

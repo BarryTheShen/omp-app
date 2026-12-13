@@ -50,6 +50,7 @@ import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { cfgEnabledModels } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { all, type ProtocolHost } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { daemonClient } from "@oh-my-pi/pi-coding-agent/daemon/client";
 import { initializeWithSettings } from "@oh-my-pi/pi-coding-agent/discovery";
 import {
   clearPluginRootsAndCaches,
@@ -152,6 +153,9 @@ export interface ChatSession {
 /** Where omp's launch notices go: omp prints them on stderr in a protocol mode, and so does the chat host. */
 export type NoticeSink = (message: string) => void;
 
+/** How long a chat's start waits for omp's daemon to answer (`createChatSession`). */
+const DAEMON_WAIT_MS = 5_000;
+
 /**
  * Builds the chat's session from its launch flags (`--resume <file>`, `--model …`, `--allow-home`, …), in the process
  * folder the server started the host in. Rejects with a readable message when the chat cannot start.
@@ -175,6 +179,17 @@ export async function createChatSession(
       : preloadPluginRoots(home, getProjectDir());
   // Awaited below; this keeps an early failure from also being an unhandled rejection.
   pluginPreload.catch(() => undefined);
+  // omp 19.5 keeps each chat's ownership lease in its daemon, and a lease taken while no daemon runs guards this process
+  // alone: an omp started later on the same chat (a terminal's `omp-app tui`) would write the chat's file too. So the
+  // daemon is started (or found) while the chat starts, and is up before the chat is opened below. A daemon that does
+  // not answer within `DAEMON_WAIT_MS` (or fails) leaves the chat to start as omp would without one.
+  const daemonUp = Promise.race([
+    daemonClient("startup-only").then(
+      (client) => client.close(),
+      () => undefined,
+    ),
+    Bun.sleep(DAEMON_WAIT_MS),
+  ]);
   if (!parsed.trustedExtensions?.length) {
     injectOmpExtensionCliRoots(
       [...(parsed.extensions ?? []), ...(parsed.hooks ?? [])],
@@ -249,6 +264,7 @@ export async function createChatSession(
       "--resume needs the session to resume: an app chat has no session picker",
     );
   }
+  await daemonUp;
   const sessionManager = await createSessionManager(parsed, cwd, settings, cannotAskToMove, {
     nativeFlagOwnership: "preliminary",
   });
@@ -305,6 +321,9 @@ export async function createChatSession(
   sessionOptions.tuiTranscript = false;
   // As omp's terminal does: omp names an untitled chat from its first message once the reply starts (`title.generator`).
   sessionOptions.autoTitle = true;
+  // As omp's terminal does (omp 19.4.10+): a chat's `&` jobs with a deadline wake it, its services (`o2ctl services`)
+  // work, and `&` children left at the chat's end are stopped. omp's SDK default (`externalHost`) gives none of these.
+  sessionOptions.backgroundLifecycle = "interactive";
   sessionOptions.settings = settings;
   sessionOptions.onPrewalkWarning = (warning) => notice(`Warning: ${warning}`);
   await initTelemetryExport(cfgTelemetryOtlpExportEnabled.get(settings));

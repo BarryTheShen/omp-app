@@ -22,6 +22,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import type { ExtensionTheme } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/render-types";
 import type { AutocompleteProviderFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import type { SessionUiTeardown } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import {
@@ -292,6 +293,26 @@ export class HostUIContext implements ExtensionUIContext {
     if (cleared) this.#shown.delete(key);
     else this.#shown.set(key, event);
     this.#emit(event);
+  }
+
+  /**
+   * Takes the outgoing conversation's widgets off show before omp switches conversations (`onBeforeSessionSwitchHooks`,
+   * omp 19.4.10, as its terminal parks them). A switch that fails puts back each one the incoming hooks did not set.
+   */
+  stageSessionSwitchTeardown(): SessionUiTeardown {
+    const parked = [...this.#shown].filter(([key]) => key.startsWith("widget:"));
+    for (const [key, event] of parked) {
+      if (event.type === "ui_widget")
+        this.#show(key, { type: "ui_widget", widgetKey: event.widgetKey }, true);
+    }
+    return {
+      commit: () => {},
+      rollback: () => {
+        for (const [key, event] of parked) {
+          if (!this.#shown.has(key)) this.#show(key, event, false);
+        }
+      },
+    };
   }
 
   get askDialog(): ExtensionUIContext["askDialog"] {

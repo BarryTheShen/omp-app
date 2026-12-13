@@ -53,10 +53,15 @@ export function inspectJob(session: AgentSession, jobId: string): JobDetail | nu
   const reported = typeof details?.exitCode === "number" ? details.exitCode : undefined;
   // omp: bash reports only non-zero exits; a completed command exited 0.
   const exitCode = reported ?? (job.type === "bash" && job.status === "completed" ? 0 : undefined);
+  // A `cmd &` job (omp 19.4.10+, `shellChild`) ends with its exit line as its result and the end of its output kept apart
+  // (`resultTail`, as omp's wait reads it, `async/wait-output.ts`).
+  const tail = job.origin === "shellChild" ? job.resultTail : undefined;
   const output =
     job.status === "running"
       ? job.progressText
-      : (job.resultText ?? job.errorText ?? job.progressText);
+      : tail !== undefined
+        ? [...tail.lines, ...(tail.fragment ? [tail.fragment] : [])].join("\n")
+        : (job.resultText ?? job.errorText ?? job.progressText);
   const cut = output !== undefined && output.length > JOB_OUTPUT_MAX_CHARS;
   const artifactId = details?.meta?.truncation?.artifactId;
   return {

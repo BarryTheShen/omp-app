@@ -543,13 +543,13 @@ describe("A1.9 port registrations", () => {
     }
   });
 
-  test("publishes a store change onto the scoped replay stream", async () => {
+  test("publishes a store change onto the stream the chat lists follow", async () => {
     const context = createContext();
     const { dispatcher } = createDispatcher(context);
     const socket = createSocket("connection-2");
     const session = dispatcher.open(socket);
     hello(session);
-    const stream = streamKey("A1.sessionPinStore", "changed", "session-1");
+    const stream = streamKey("A1.sessionPinStore", "changed");
     session.receive(JSON.stringify({ type: "subscribe", id: "subscription-1", stream }));
     await settle();
     const pinStore = context.sessionPinStore as unknown as TestPinStore;

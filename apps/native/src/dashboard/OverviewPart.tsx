@@ -18,7 +18,6 @@ import {
   bucketWords,
   compact,
   costWords,
-  dollars,
   durationWords,
   percent,
   requestWords,
@@ -89,13 +88,13 @@ export function OverviewPart({
       <View style={styles.tiles}>
         <Tile
           name="Spent in 24 hours"
-          value={today === null ? "…" : dollars.format(today.totals.cost)}
+          value={today === null ? "…" : costWords(today.totals.cost)}
           note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
           color={colors.accent}
         />
         <Tile
           name="Spent in 7 days"
-          value={week === null ? "…" : dollars.format(week.totals.cost)}
+          value={week === null ? "…" : costWords(week.totals.cost)}
           note={week === null ? "" : requestWords(week.totals.requests)}
         />
         <Tile

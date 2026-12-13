@@ -37,7 +37,7 @@ import { showPanel, togglePanel, usePanelState } from "../panels/panel-state";
 import { PANELS } from "../panels/registry";
 import { setSetupOpen } from "../setup/open";
 import { snippet, useMeaningSearch } from "../sidebar/meaning";
-import type { ChatList } from "../sidebar/useChatList";
+import { type ChatList, searchableChats } from "../sidebar/useChatList";
 import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
 import { THEMES } from "../theme/themes";
 import { startTour } from "../tour/runner";
@@ -323,10 +323,16 @@ export function Palette({
   // The chats closest in meaning, asked once typing pauses, while the palette shows chats.
   const meaning = useMeaningSearch(client, query, open && (scope === "All" || scope === "Chats"));
   const meaningMatches = meaning.kind === "found" ? meaning.matches : [];
-  // A chat whose title has the words is listed by its title already.
+  // A chat whose title has the words is listed by its title already; a search looks past the list's first page too.
   const typedWords = query.trim().toLowerCase();
+  const lookingForChats = open && typedWords !== "" && (scope === "All" || scope === "Chats");
+  const readOlder = list.readOlder;
+  useEffect(() => {
+    if (lookingForChats) readOlder();
+  }, [lookingForChats, readOlder]);
+  const chats = typedWords === "" ? list.sessions : searchableChats(list);
   const titled = new Set(
-    list.sessions
+    chats
       .filter((session) =>
         (session.displayTitle ?? session.title ?? session.firstPrompt ?? "")
           .toLowerCase()
@@ -526,7 +532,7 @@ export function Palette({
         label: file.path,
         run: () => close(() => focused?.composer?.insert(mentionText(file.path))),
       })),
-      ...list.sessions.map((session) => ({
+      ...chats.map((session) => ({
         key: `chat:${session.id}`,
         group: "Chats" as const,
         label: session.displayTitle ?? session.title ?? session.firstPrompt ?? "Untitled chat",

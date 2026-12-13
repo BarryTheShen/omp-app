@@ -1,181 +1,143 @@
-import { describe, expect, test } from "bun:test";
-import { join, resolve } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
-  leaseSocketName,
-  ompSessionOwnersDir,
-  probeSessionLease,
+  type LeaseReport,
+  leaseProgram,
+  parseLeaseReport,
   sessionLeaseProbe,
-  unixDatagramNames,
 } from "./session-lease";
 
-const sessionId = "01a00000-0000-7000-8000-00000000abcd";
-const ownersDir = "/fixture/home/.omp/run/session-owners";
-const otherOwnersDir = "/fixture/other/.omp/run/session-owners";
-
-/** A `/proc/net/unix` table: the header, then one row per socket (type 0001 stream, 0002 datagram). */
-function procNetUnix(rows: readonly { readonly type: string; readonly name?: string }[]): string {
-  const header = "Num       RefCount Protocol Flags    Type St Inode Path";
-  const lines = rows.map(
-    (row, index) =>
-      `${index.toString(16).padStart(16, "0")}: 00000003 00000000 00000000 ${row.type} 03 ${1000 + index}${row.name === undefined ? "" : ` ${row.name}`}`,
-  );
-  return [header, ...lines].join("\n");
-}
-
-describe("leaseSocketName", () => {
-  test("names the same lease for the same session and owners directory, whatever the spelling of the directory", () => {
-    const relative = leaseSocketName(sessionId, "fixture/home/.omp/run/session-owners");
-    expect(leaseSocketName(sessionId, `${resolve("fixture/home/.omp/run/session-owners")}/`)).toBe(
-      relative,
-    );
-    expect(relative).toMatch(/^omp-file-lock-[0-9a-f]{32}$/);
+describe("parseLeaseReport", () => {
+  test("reads omp's answer: the chats held and the chats it could not tell about", () => {
+    expect(parseLeaseReport('{"held":["a"],"unknown":["b","c"]}')).toEqual({
+      held: ["a"],
+      unknown: ["b", "c"],
+    });
   });
 
-  test("names a different lease for another session or another owners directory", () => {
-    const name = leaseSocketName(sessionId, ownersDir);
-    expect(leaseSocketName("01a00000-0000-7000-8000-00000000beef", ownersDir)).not.toBe(name);
-    expect(leaseSocketName(sessionId, otherOwnersDir)).not.toBe(name);
-  });
-
-  test("names a session id that is not a plain token by its hash, not by the id itself", () => {
-    const hostile = "../escape/session";
-    const name = leaseSocketName(hostile, ownersDir);
-    expect(name).toMatch(/^omp-file-lock-[0-9a-f]{32}$/);
-    expect(name).not.toBe(leaseSocketName(join(ownersDir, "escape"), ownersDir));
-  });
-});
-
-describe("ompSessionOwnersDir", () => {
-  // Built as the system writes paths: `/fixture/home/...` on Linux and macOS, `D:\fixture\home\...` on Windows.
-  const home = "/fixture/home";
-  test("is run/session-owners under the home directory, with omp's config directory name", () => {
-    expect(ompSessionOwnersDir({}, home)).toBe(
-      join(resolve(home), ".omp", "run", "session-owners"),
-    );
-    expect(ompSessionOwnersDir({ PI_CONFIG_DIR: ".alt" }, home)).toBe(
-      join(resolve(home), ".alt", "run", "session-owners"),
-    );
-  });
-
-  test("uses the XDG state root only when omp's own state root exists under it", () => {
-    const xdg = "/fixture/xdg-state-that-does-not-exist";
-    expect(ompSessionOwnersDir({ XDG_STATE_HOME: xdg }, home)).toBe(
-      join(resolve(home), ".omp", "run", "session-owners"),
-    );
-  });
-});
-
-describe("unixDatagramNames", () => {
-  test("keeps the named datagram sockets only", () => {
-    const table = procNetUnix([
-      { type: "0001", name: "@omp-file-lock-stream" },
-      { type: "0002", name: "@omp-file-lock-lease" },
-      { type: "0005", name: "@omp-file-lock-packet" },
-      { type: "0002" },
-    ]);
-    expect([...unixDatagramNames(table)]).toEqual(["@omp-file-lock-lease"]);
-  });
-
-  test("an empty table, or only its header, names nothing", () => {
-    expect(unixDatagramNames("")).toEqual(new Set());
-    expect(unixDatagramNames(procNetUnix([]))).toEqual(new Set());
-  });
-});
-
-describe("probeSessionLease", () => {
-  const lease = leaseSocketName(sessionId, ownersDir);
-
-  test("is held while a datagram socket bears the chat's lease name", async () => {
-    const table = procNetUnix([{ type: "0002", name: `@${lease}` }]);
-    await expect(
-      probeSessionLease({
-        sessionId,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => table,
-      }),
-    ).resolves.toBe("held");
-  });
-
-  test("is free when the name is only a stream socket, which omp's lease never is", async () => {
-    const table = procNetUnix([{ type: "0001", name: `@${lease}` }]);
-    await expect(
-      probeSessionLease({
-        sessionId,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => table,
-      }),
-    ).resolves.toBe("free");
-  });
-
-  test("is free when the lease belongs to another owners directory", async () => {
-    const table = procNetUnix([
-      { type: "0002", name: `@${leaseSocketName(sessionId, otherOwnersDir)}` },
-    ]);
-    await expect(
-      probeSessionLease({
-        sessionId,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => table,
-      }),
-    ).resolves.toBe("free");
-  });
-
-  test("is unknown when the socket table cannot be read", async () => {
-    await expect(
-      probeSessionLease({
-        sessionId,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => {
-          throw new Error("no /proc");
-        },
-      }),
-    ).resolves.toBe("unknown");
-  });
-
-  test("is unsupported off Linux, where the socket table is not read at all", async () => {
-    let reads = 0;
-    await expect(
-      probeSessionLease({
-        sessionId,
-        ownersDir,
-        platform: "darwin",
-        readUnixSockets: async () => {
-          reads += 1;
-          return "";
-        },
-      }),
-    ).resolves.toBe("unsupported");
-    expect(reads).toBe(0);
+  test("anything else is no answer", () => {
+    for (const line of [
+      "",
+      "not json",
+      "[]",
+      "null",
+      '{"held":["a"]}',
+      '{"held":[1],"unknown":[]}',
+    ]) {
+      expect(parseLeaseReport(line)).toBeUndefined();
+    }
   });
 });
 
 describe("sessionLeaseProbe", () => {
-  test("answers active while a live omp holds the chat, inactive when none does, and unknown where the lease cannot be read", async () => {
-    const lease = leaseSocketName(sessionId, ownersDir);
-    const answer = (
-      readUnixSockets: () => Promise<string>,
-      platform: "linux" | "darwin" = "linux",
-    ) => sessionLeaseProbe({ ownersDir: () => ownersDir, platform, readUnixSockets })(sessionId);
+  test("the chats asked in one turn go to omp in one question; held is active, unknown unknown, the rest inactive", async () => {
+    const asked: string[][] = [];
+    const probe = sessionLeaseProbe(async (ids) => {
+      asked.push([...ids]);
+      return { held: ["held-chat"], unknown: ["unsure-chat"] };
+    });
+    const answers = await Promise.all([
+      probe("held-chat"),
+      probe("unsure-chat"),
+      probe("free-chat"),
+      probe("held-chat"),
+    ]);
+    expect(answers).toEqual(["active", "unknown", "inactive", "active"]);
+    expect(asked).toEqual([["held-chat", "unsure-chat", "free-chat"]]);
 
-    // Only a datagram socket with the lease's name is omp's lease; a stream socket with that name is not.
-    expect(await answer(async () => procNetUnix([{ type: "0002", name: `@${lease}` }]))).toBe(
-      "active",
-    );
-    expect(await answer(async () => procNetUnix([{ type: "0001", name: `@${lease}` }]))).toBe(
-      "inactive",
-    );
-    expect(await answer(async () => procNetUnix([]))).toBe("inactive");
-    expect(
-      await answer(async () => {
-        throw new Error("the socket table cannot be read");
-      }),
-    ).toBe("unknown");
-    expect(
-      await answer(async () => procNetUnix([{ type: "0002", name: `@${lease}` }]), "darwin"),
-    ).toBe("unknown");
+    await probe("free-chat");
+    expect(asked).toEqual([["held-chat", "unsure-chat", "free-chat"], ["free-chat"]]);
+  });
+
+  test("no answer from omp is unknown for every chat asked", async () => {
+    const probe = sessionLeaseProbe(async () => undefined);
+    expect(await Promise.all([probe("one"), probe("two")])).toEqual(["unknown", "unknown"]);
+  });
+});
+
+describe("leaseProgram", () => {
+  let folder: string | undefined;
+  afterEach(async () => {
+    if (folder !== undefined) await rm(folder, { recursive: true, force: true });
+    folder = undefined;
+  });
+
+  /**
+   * A stand-in for the chat host's leases mode: each start adds a line to `STARTS`; it answers ids starting `held` as
+   * held and `unsure` as unknown, never answers a question naming `silent`, and exits on one naming `quit`.
+   */
+  const STAND_IN = `
+    const { appendFileSync } = require("node:fs");
+    appendFileSync(process.env.STARTS, process.argv.at(-1) + "\\n");
+    for await (const line of console) {
+      const ids = JSON.parse(line);
+      if (ids.includes("quit")) process.exit(3);
+      if (ids.includes("silent")) continue;
+      console.log(JSON.stringify({
+        held: ids.filter((id) => id.startsWith("held")),
+        unknown: ids.filter((id) => id.startsWith("unsure")),
+      }));
+    }
+  `;
+
+  async function standIn(options: { timeoutMs?: number; idleMs?: number } = {}) {
+    folder = await mkdtemp(join(tmpdir(), "omp-app-leases-"));
+    const starts = join(folder, "starts");
+    const lookup = leaseProgram({
+      program: [process.execPath, "-e", STAND_IN],
+      env: { ...(process.env as Record<string, string>), STARTS: starts },
+      cwd: folder,
+      ...options,
+    });
+    const startCount = async () =>
+      (await readFile(starts, "utf8").catch(() => "")).split("\n").filter(Boolean);
+    return { lookup, startCount };
+  }
+
+  test("one program answers question after question, with the leases mode's argument", async () => {
+    const { lookup, startCount } = await standIn();
+    expect(await lookup(["held-1", "free-1", "unsure-1"])).toEqual<LeaseReport>({
+      held: ["held-1"],
+      unknown: ["unsure-1"],
+    });
+    const both = await Promise.all([lookup(["free-2"]), lookup(["held-2"])]);
+    expect(both).toEqual([
+      { held: [], unknown: [] },
+      { held: ["held-2"], unknown: [] },
+    ]);
+    expect(await startCount()).toEqual(["__omp_app_leases"]);
+  });
+
+  test("a program that does not answer in time is stopped and answers nothing; the next question starts another", async () => {
+    const { lookup, startCount } = await standIn({ timeoutMs: 300 });
+    expect(await lookup(["silent"])).toBeUndefined();
+    expect(await lookup(["held-3"])).toEqual({ held: ["held-3"], unknown: [] });
+    expect(await startCount()).toHaveLength(2);
+  });
+
+  test("a program that ends answers nothing, and the next question starts another", async () => {
+    const { lookup, startCount } = await standIn();
+    expect(await lookup(["quit"])).toBeUndefined();
+    expect(await lookup(["held-4"])).toEqual({ held: ["held-4"], unknown: [] });
+    expect(await startCount()).toHaveLength(2);
+  });
+
+  test("a program that cannot start answers nothing", async () => {
+    const lookup = leaseProgram({
+      program: ["/nonexistent/omp-app-chat-host"],
+      env: {},
+      cwd: tmpdir(),
+    });
+    expect(await lookup(["held-5"])).toBeUndefined();
+  });
+
+  test("after a while without questions the program ends, and a later question starts it again", async () => {
+    const { lookup, startCount } = await standIn({ idleMs: 100 });
+    expect(await lookup(["held-6"])).toEqual({ held: ["held-6"], unknown: [] });
+    await Bun.sleep(400);
+    expect(await lookup(["held-7"])).toEqual({ held: ["held-7"], unknown: [] });
+    expect(await startCount()).toHaveLength(2);
   });
 });

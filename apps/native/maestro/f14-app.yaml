@@ -14,6 +14,14 @@ appId: app.ompapp.native
     visible: "This server runs .*"
     timeout: 20000
 - takeScreenshot: f14-app
+# The box itself, at a slow swipe: a fast one carried the page past the short section.
+- scrollUntilVisible:
+    element:
+      id: "quick-prompts"
+    direction: DOWN
+    speed: 40
+    visibilityPercentage: 50
+    timeout: 60000
 - tapOn:
     id: "quick-prompts"
 - inputText: "\nRun the tests"
@@ -33,8 +41,11 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Save Bark"
     direction: DOWN
-- tapOn: "Device key (in the Bark app)"
+- tapOn:
+    id: "bark-device-key"
 - inputText: "AbCdEfGh12"
+# Return ends the field and puts the keyboard away: Save sits under the keyboard, where a tap hit a key instead.
+- pressKey: Enter
 - tapOn: "Save Bark"
 - extendedWaitUntil:
     visible: "Notifications also go to https://api.day.app."

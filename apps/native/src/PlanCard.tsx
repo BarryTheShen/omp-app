@@ -6,24 +6,18 @@
  */
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import type { PlanProposal } from "../../ui/src/chat/store";
 import { planName } from "../../ui/src/plan/planName";
 import type { NativeChat } from "./chat";
+import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { colors } from "./theme";
 
 export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanProposal }) {
-  const { height } = useWindowDimensions();
+  const cap = useCardCap();
   const [plan, setPlan] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [approving, setApproving] = useState(false);
@@ -102,7 +96,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
     </>
   );
   return (
-    <View style={[styles.card, { maxHeight: height * 0.55 }]} accessibilityLabel={`Plan: ${name}`}>
+    <Animated.View style={[styles.card, cap]} accessibilityLabel={`Plan: ${name}`}>
       <Text style={styles.heading}>Plan ready for review</Text>
       <Text style={styles.name}>{name}</Text>
       {plan === null ? (
@@ -147,7 +141,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
           <View style={styles.sheetFoot}>{foot}</View>
         </View>
       </Modal>
-    </View>
+    </Animated.View>
   );
 }
 

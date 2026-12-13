@@ -82,6 +82,9 @@ export function DashboardScreen({
           key={part}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
+          // The keyboard's height is room at the page's end, so a form's lower half (a task's Queue it) scrolls up from
+          // under it, as Settings → App does.
+          automaticallyAdjustKeyboardInsets
         >
           {part === "Overview" ? (
             <>

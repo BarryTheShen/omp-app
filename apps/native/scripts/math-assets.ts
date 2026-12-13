@@ -1,8 +1,8 @@
 /**
- * The markdown library's math renderer (RaTeX: its prebuilt XCFramework, Swift sources and KaTeX fonts), which the
- * library's own postinstall downloads into its `ios/vendor`. Bun runs no dependency's postinstall here, and with math on
- * (`"enriched-markdown".enableMath` in package.json) the iOS build stops without it. Run after `bun install`, before
- * `expo prebuild`:
+ * The markdown library's native assets, which its own postinstall downloads: the math renderer (RaTeX: its prebuilt
+ * XCFramework, Swift sources and KaTeX fonts, into its `ios/vendor`) and the tree-sitter grammars that colour code
+ * blocks. Bun runs no dependency's postinstall here, and with math or code colours on (`"enriched-markdown"` in
+ * package.json) the iOS build stops without them. Run after `bun install`, before `expo prebuild`:
  *
  *   bun apps/native/scripts/math-assets.ts
  */

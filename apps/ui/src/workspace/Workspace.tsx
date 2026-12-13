@@ -196,11 +196,14 @@ export interface WorkspaceView {
   readonly side: string | null;
 }
 
-/** A chat pane's parameters; none for the side pane's, a file pane's or the dashboard's, which show no chat. */
+/**
+ * A chat pane's parameters; none for the side pane's (`{ panel }`), a file pane's or the dashboard's, which show no
+ * chat. Only a chat pane's parameters hold a target.
+ */
 const paramsOf = (params: unknown): ChatPanelParams | undefined =>
-  isFilePane(params) || isDashboardPane(params)
-    ? undefined
-    : (params as ChatPanelParams | undefined);
+  typeof params === "object" && params !== null && "target" in params
+    ? (params as ChatPanelParams)
+    : undefined;
 
 /** A pane that shows a chat: not the side panel, not a file, not the dashboard. */
 const isChatPane = (panel: IDockviewPanel): boolean =>
@@ -1094,6 +1097,11 @@ export function Workspace({
           const pane = api.getPanel(SIDE_PANE);
           if (panel === null) {
             pane?.api.close();
+            // Focus that was in the pane goes with it, onto the page itself: the chat's box takes it back, as it does
+            // when the pane opens beside it (desktop live test, round 13: 328 Tabs to reach the box again).
+            requestAnimationFrame(() => {
+              if (document.activeElement === null || document.activeElement === document.body) focusPane(api);
+            });
             return;
           }
           const title = panelOf(panel)?.title ?? "";
@@ -1138,6 +1146,7 @@ export function Workspace({
       chatPaneIn,
       commands,
       composers,
+      focusPane,
       controllers,
       folder,
       openChat,

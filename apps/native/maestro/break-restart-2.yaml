@@ -12,4 +12,4 @@ appId: app.ompapp.native
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "hello after restart"
-    timeout: 15000
+    timeout: 60000

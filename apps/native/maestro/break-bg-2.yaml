@@ -5,6 +5,7 @@ appId: app.ompapp.native
     stopApp: false
 - extendedWaitUntil:
     visible: "Copy reply"
-    timeout: 60000
+    # The steady reply takes a minute on a quiet computer and three on a busy runner.
+    timeout: 180000
 - assertVisible: "Send"
 - takeScreenshot: background-back

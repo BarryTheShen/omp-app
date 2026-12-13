@@ -35,7 +35,11 @@ export function Line({
   );
 }
 
-/** A labelled text field. */
+/**
+ * A labelled text field. A hidden one holds a key, not a password of this phone's: two in a row (Bark's device and
+ * encryption keys) read to iOS as a new account's password and its repeat, and it laid its yellow "Automatic Strong
+ * Password" cover over both (simulator check, 2026-12-11); marked as a one-time code, iOS offers no password.
+ */
 export function Field({ label, style, ...input }: { label: string } & TextInputProps) {
   return (
     <View style={styles.field}>
@@ -46,6 +50,7 @@ export function Field({ label, style, ...input }: { label: string } & TextInputP
         autoCorrect={false}
         placeholderTextColor={colors.muted}
         style={[styles.input, style]}
+        {...(input.secureTextEntry === true ? { textContentType: "oneTimeCode" as const } : {})}
         {...input}
       />
     </View>

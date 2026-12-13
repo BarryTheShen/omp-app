@@ -18,44 +18,115 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
 - inputText: "burst 1"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 2"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 3"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 4"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 5"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 6"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 7"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 8"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 9"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - tapOn:
     id: "message-box"
 - inputText: "burst 10"
-- tapOn: "Queue"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
 - extendedWaitUntil:
-    visible: "10 messages wait for the reply's end"
+    # The first may be taken already on a busy runner: then nine wait (all ten reaching omp is checked after).
+    visible: "(9|10) messages wait for the reply's end"
     timeout: 15000
 - takeScreenshot: burst-queued

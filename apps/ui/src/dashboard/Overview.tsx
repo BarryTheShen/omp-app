@@ -13,7 +13,7 @@ import { ChartContainer } from "@/components/ui/chart";
 import { follow } from "../follow";
 import { combinedShare, limitTone, resetsInWords } from "../panels/usage/usage-words";
 import { STATE_DOT, toneColor } from "./palette";
-import { compact, dollars, percent, requestWords, whole } from "./words";
+import { compact, costWords, percent, requestWords, whole } from "./words";
 
 /** omp's statistics for `range`, read once the dashboard shows (its first read can take omp a minute). */
 function useStats(client: AppClient, range: StatsRange): StatsSummary | null {
@@ -181,13 +181,13 @@ export function Overview({
       <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @5xl:grid-cols-5">
         <Tile
           name="Spent in 24 hours"
-          value={today === null ? "…" : dollars.format(today.totals.cost)}
+          value={today === null ? "…" : costWords(today.totals.cost)}
           note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
           tone="accent"
         />
         <Tile
           name="Spent in 7 days"
-          value={week === null ? "…" : dollars.format(week.totals.cost)}
+          value={week === null ? "…" : costWords(week.totals.cost)}
           note={week === null ? "" : requestWords(week.totals.requests)}
         />
         <Tile

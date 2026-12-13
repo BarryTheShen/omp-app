@@ -57,6 +57,7 @@ describe("scrubText", () => {
     const key = "aBcDeFgHiJ".repeat(4).concat("kLm");
     for (const sample of [
       `cookie omp-app-device=${key}`,
+      `cookie omp-app-device-4471=${key}`,
       `offered omp-app, omp-app.device.${key}`,
     ]) {
       const scrubbed = scrubText(sample);

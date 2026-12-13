@@ -29,7 +29,10 @@ export interface GateOptions {
   /** The port wanted (a service's own); another free one when it is taken. */
   readonly port: number;
   readonly target: GateTarget;
-  /** The names of the app's own cookies (a device's sign-in): they never reach a service, nor are set by one. */
+  /**
+   * The names of the app's own cookies (a device's sign-in): they never reach a service, nor are set by one. A name
+   * stands for itself and its port-named forms (`<name>-<port>`, `deviceCookieName`).
+   */
   readonly reserved: readonly string[];
   readonly logger?: Logger;
   /** A device opened the share for the first time: the list of devices it was opened on changed. */
@@ -141,11 +144,15 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     return value === undefined ? null : (sessions.get(value) ?? null);
   };
 
+  const isReserved = (name: string): boolean =>
+    name.startsWith(SHARE_COOKIE_PREFIX) ||
+    options.reserved.some((each) => name === each || name.startsWith(`${each}-`));
+
   /** The request's headers as the service sees them: its own host and origin, and none of the app's cookies. */
   const forwarded = (request: Request, url: URL): Headers => {
     const headers = new Headers(request.headers);
     const kept = cookiesOf(request.headers.get("cookie")).filter(
-      ([name]) => !name.startsWith(SHARE_COOKIE_PREFIX) && !options.reserved.includes(name),
+      ([name]) => !isReserved(name),
     );
     if (kept.length > 0)
       headers.set("cookie", kept.map(([name, value]) => `${name}=${value}`).join("; "));
@@ -235,7 +242,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     headers.delete("set-cookie");
     for (const cookie of response.headers.getSetCookie()) {
       const name = cookie.slice(0, cookie.indexOf("=")).trim();
-      if (name.startsWith(SHARE_COOKIE_PREFIX) || options.reserved.includes(name)) {
+      if (isReserved(name)) {
         options.logger?.warn("share.cookie_dropped", { share: shareId, cookie: name });
         continue;
       }

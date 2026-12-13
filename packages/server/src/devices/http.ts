@@ -95,7 +95,7 @@ export async function pairingRoute(
     try {
       const { device, key } = await store.add(name, kind, framing);
       options.logger?.info("device.paired", { via, kind, device: device.id.slice(0, 8) });
-      return { deviceId: device.id, cookie: deviceCookie(key, options.overHttps(request)), key };
+      return { deviceId: device.id, cookie: deviceCookie(key, request, options.overHttps(request)), key };
     } catch {
       return refused(500, "The device could not be saved.");
     }

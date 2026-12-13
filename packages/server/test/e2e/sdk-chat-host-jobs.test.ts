@@ -51,7 +51,7 @@ describe("the chat host's background jobs", () => {
         const { job } = await chat.client.request("inspect_job", { jobId: running.id });
         expect(job).toMatchObject({
           id: running.id,
-          command: "sleep 120; echo job-0",
+          command: "sleep 120 && echo job-0",
           outputCut: false,
         });
         // omp runs the command in its own shell: the job knows where it runs, and has no process of its own to name.

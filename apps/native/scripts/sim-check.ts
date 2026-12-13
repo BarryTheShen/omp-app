@@ -197,6 +197,10 @@ const server = await createCompositionServer({
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
   ompArgs: ["--model", "fake/fake-model"],
+  // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
+  // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
+  // within a minute; one left longer starts again from its file.
+  idleCloseMs: 90_000,
   logger: createLogger({ dir: ${JSON.stringify(dirs.logs)} }),
 });
 console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));

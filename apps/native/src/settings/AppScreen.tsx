@@ -5,8 +5,16 @@
  * desktop's parts (keys, workspaces, the desktop app's own update) are not here.
  */
 import type { AppClient } from "@omp-app/client";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import { useRef, useState } from "react";
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Icon } from "../chrome";
 import { colors } from "../theme";
 import { BundlePart } from "./app/BundlePart";
@@ -20,18 +28,37 @@ import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
 import { WhatsNewSheet } from "./WhatsNewSheet";
 
+/** The part a search's section is in: Group tool calls is in Look. */
+const PART_OF: Readonly<Record<string, string>> = { "group-tools": "look" };
+/** How long after the screen opens its section is kept in view while the parts above it fill in (each reads its own). */
+const KEEP_SECTION_MS = 2000;
+
 export function AppScreen({
   client,
   origin,
   onForget,
+  section,
 }: {
   client: AppClient;
   origin: string;
   onForget: () => void;
+  /** The section a settings search opened (`SettingsScreen`'s `PHONE_SECTIONS`): the screen opens at it. */
+  section?: string;
 }) {
   const [whatsNew, setWhatsNew] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const opened = useRef(Date.now());
+  const wanted = section === undefined ? undefined : (PART_OF[section] ?? section);
+  // A part laid out, or moved by the parts above it as they read in: the wanted one is brought to the top.
+  const at = (part: string) => ({
+    onLayout: (event: LayoutChangeEvent) => {
+      if (part !== wanted || Date.now() - opened.current > KEEP_SECTION_MS) return;
+      scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 8), animated: false });
+    },
+  });
   return (
     <ScrollView
+      ref={scroll}
       automaticallyAdjustsScrollIndicatorInsets={false}
       style={styles.screen}
       contentContainerStyle={styles.content}
@@ -45,7 +72,9 @@ export function AppScreen({
         Its version, how it looks, voice input, the server it is connected to, the omp it runs, the
         devices paired with it, and its debug log.
       </Text>
-      <VersionPart client={client} />
+      <View {...at("version")}>
+        <VersionPart client={client} />
+      </View>
       <BundlePart />
       <Pressable
         accessibilityRole="button"
@@ -57,16 +86,36 @@ export function AppScreen({
         <Icon name="chevron.right" size={12} color={colors.muted} />
       </Pressable>
       <WhatsNewSheet open={whatsNew} onClose={() => setWhatsNew(false)} />
-      <LookPart client={client} />
-      <VoicePart client={client} />
-      <QuickPromptsPart />
-      <ServerPart origin={origin} onForget={onForget} />
-      <OmpPart client={client} />
-      <SearchPart client={client} />
-      <DevicesPart client={client} />
-      <NotificationsPart client={client} />
-      <SharingPart client={client} />
-      <DebugPart client={client} />
+      <View {...at("look")}>
+        <LookPart client={client} />
+      </View>
+      <View {...at("voice")}>
+        <VoicePart client={client} />
+      </View>
+      <View {...at("quick-prompts")}>
+        <QuickPromptsPart />
+      </View>
+      <View {...at("server")}>
+        <ServerPart origin={origin} onForget={onForget} />
+      </View>
+      <View {...at("omp")}>
+        <OmpPart client={client} />
+      </View>
+      <View {...at("search")}>
+        <SearchPart client={client} />
+      </View>
+      <View {...at("devices")}>
+        <DevicesPart client={client} />
+      </View>
+      <View {...at("notifications")}>
+        <NotificationsPart client={client} />
+      </View>
+      <View {...at("sharing")}>
+        <SharingPart client={client} />
+      </View>
+      <View {...at("debug-log")}>
+        <DebugPart client={client} />
+      </View>
     </ScrollView>
   );
 }

@@ -23,7 +23,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Search chats"
     timeout: 10000
-- tapOn: ".*, chat menu"
+- tapOn: "Details"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Workbench"

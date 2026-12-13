@@ -178,11 +178,10 @@ export type LeaseProbeResult = "active" | "inactive" | "unknown" | boolean | nul
  * A probe should acquire and immediately release a free lease; `null` means
  * another process currently owns it.
  */
-export interface SessionLeaseProbe {
-  (sessionId: string, sessionFile: string): LeaseProbeResult | Promise<LeaseProbeResult>;
-  /** Returns a probe that shares one lease-table read across one session listing. */
-  forListing?(): SessionLeaseProbe;
-}
+export type SessionLeaseProbe = (
+  sessionId: string,
+  sessionFile: string,
+) => LeaseProbeResult | Promise<LeaseProbeResult>;
 
 export interface SessionFileStoreOptions {
   /** Defaults to omp's resolved `~/.omp/agent/sessions` equivalent. */
@@ -193,8 +192,6 @@ export interface SessionFileStoreOptions {
   readonly tempRoot?: string;
   /** Optional native lease bridge; omitted liveness is `unknown`. */
   readonly leaseProbe?: SessionLeaseProbe;
-  /** State-directory path made available to a native lease bridge. */
-  readonly ownersRoot?: string;
   readonly serverSessionIds?: ReadonlySet<string> | (() => ReadonlySet<string>);
   readonly serverOwnsSession?: (sessionId: string, sessionFile: string) => boolean;
   /** Whether this server's process registry is currently stopping the chat's omp. */

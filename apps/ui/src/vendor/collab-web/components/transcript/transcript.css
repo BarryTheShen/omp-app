@@ -798,6 +798,46 @@
 	margin: 0;
 }
 
+/* omp-app: a click on a formula shows its LaTeX after it, with Copy (toggleTex in Markdown.tsx). */
+.tr-md .katex {
+	cursor: pointer;
+}
+
+.tr-md .tr-tex-source {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	margin: 0 4px;
+	padding: 2px 4px 2px 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg-raised);
+	vertical-align: middle;
+}
+
+.tr-md .tr-math + .tr-tex-source {
+	display: flex;
+	margin: 0 0 8px;
+}
+
+.tr-md .tr-tex-source > code {
+	flex: 1;
+	min-width: 0;
+	overflow-x: auto;
+	white-space: pre;
+	font: 12px/1.5 var(--font-mono);
+}
+
+/* In the row, not over a corner as a code block's; relative so a finger's larger target (hover: none) stays its own. */
+.tr-md .tr-tex-source > .tr-code-copy {
+	position: relative;
+	top: 0;
+	right: 0;
+	flex: none;
+	opacity: 1;
+}
+
 /* ---- compact variant (agent drawer) ---- */
 
 .tr-root--compact {

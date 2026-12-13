@@ -18,16 +18,8 @@ import type {
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
 import {
   type AskQuestion,
   answerSummary,
@@ -45,6 +37,7 @@ import {
   useSecondsLeft,
 } from "../../ui/src/chat/asks";
 import { signInHref } from "../../ui/src/chat/signInHref";
+import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { colors } from "./theme";
 
@@ -59,7 +52,7 @@ export function QuestionCard({
   onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
-  const { height } = useWindowDimensions();
+  const cap = useCardCap();
   const [sending, setSending] = useState(false);
   const answer = async (value: HostDialogAnswer) => {
     setSending(true);
@@ -144,8 +137,8 @@ export function QuestionCard({
   }
 
   return (
-    // A pixel cap (55% of the screen): a percentage of the box's auto-height parent would be no cap at all.
-    <View style={[styles.card, { maxHeight: height * 0.55 }]}>
+    // A pixel cap (`useCardCap`): a percentage of the box's auto-height parent would be no cap at all.
+    <Animated.View style={[styles.card, cap]}>
       {/* A tap on a button while a field has the keyboard up acts at once, not only closing the keyboard. */}
       <ScrollView
         automaticallyAdjustsScrollIndicatorInsets={false}
@@ -156,7 +149,7 @@ export function QuestionCard({
         {body}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -187,6 +180,8 @@ function FormCard({
     (form.cards ?? []).map(() => null),
   );
   const cards = form.cards ?? [];
+  // Hide folds the form to one line until you are ready to answer, as the web's form card does (`FormDialog`).
+  const [hidden, setHidden] = useState(false);
   const setText = (index: number, value: string) =>
     setTexts((current) => current.map((each, at) => (at === index ? value : each)));
 
@@ -318,6 +313,21 @@ function FormCard({
     }
   };
 
+  if (hidden)
+    return (
+      <View style={styles.hiddenRow}>
+        <Text style={styles.hiddenText} numberOfLines={1}>
+          <Text style={styles.muted}>Question </Text>
+          {form.fields[0]?.question ?? cards[0]?.question}
+          {form.fields.length > 1 ? (
+            <Text style={styles.muted}> +{form.fields.length - 1} more</Text>
+          ) : null}
+        </Text>
+        <SmallButton label="Skip" disabled={sending} onPress={onSkip} />
+        <SmallButton label="Show" primary onPress={() => setHidden(false)} />
+      </View>
+    );
+
   return (
     <>
       {form.sections.map((section, sectionIndex) => (
@@ -356,7 +366,7 @@ function FormCard({
           ))}
         </View>
       ))}
-      <Buttons sending={sending} onSubmit={submit} onSkip={onSkip} />
+      <Buttons sending={sending} onSubmit={submit} onSkip={onSkip} onHide={() => setHidden(true)} />
     </>
   );
 }
@@ -852,17 +862,34 @@ function Buttons({
   sending,
   onSubmit,
   onSkip,
+  onHide,
   submitLabel = "Submit",
   skipLabel = "Skip",
 }: {
   sending: boolean;
   onSubmit?: () => void;
   onSkip: () => void;
+  /** Hide, at the left as the web's footer has it (omp's form). */
+  onHide?: () => void;
   submitLabel?: string;
   skipLabel?: string;
 }) {
   return (
     <View style={styles.buttons}>
+      {onHide === undefined ? null : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide"
+            accessibilityHint="Folds the questions to one line until you are ready to answer"
+            onPress={onHide}
+            style={({ pressed }) => [styles.button, styles.quiet, pressed && styles.dim]}
+          >
+            <Text style={styles.quietLabel}>Hide</Text>
+          </Pressable>
+          <View style={styles.spacer} />
+        </>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={skipLabel}

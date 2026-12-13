@@ -13,9 +13,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Commands"
     timeout: 30000
+# The list comes from the new chat's omp, which can take over a minute to start on the busy runner.
 - extendedWaitUntil:
     visible: "/compact.*"
-    timeout: 30000
+    timeout: 90000
 - takeScreenshot: f6-commands
 - tapOn: "/compact.*"
 - extendedWaitUntil:

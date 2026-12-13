@@ -39,13 +39,13 @@ realTest.describe("new UI Jobs panel", () => {
 
       await send(page, "run_background_job");
       const running = jobs(page).getByRole("button", {
-        name: /^sleep 120; echo job-0: bash, running, /,
+        name: /^sleep 120 && echo job-0: bash, running, /,
       });
       await expect(running).toBeVisible({ timeout: 90_000 });
       await expect(jobs(page)).toContainText("1 running");
       await running.click();
       await expect(job(page)).toContainText("Running");
-      await expect(job(page).getByText("sleep 120; echo job-0", { exact: true })).toBeVisible();
+      await expect(job(page).getByText("sleep 120 && echo job-0", { exact: true })).toBeVisible();
       await expect(job(page)).toContainText("Directory");
 
       await job(page).getByRole("button", { name: "Cancel job" }).click();
@@ -54,7 +54,7 @@ realTest.describe("new UI Jobs panel", () => {
       await expect(job(page).getByRole("button", { name: "Cancel job" })).toHaveCount(0);
       await job(page).getByRole("button", { name: "All jobs" }).click();
       await expect(
-        jobs(page).getByRole("button", { name: /^sleep 120; echo job-0: bash, cancelled, / }),
+        jobs(page).getByRole("button", { name: /^sleep 120 && echo job-0: bash, cancelled, / }),
       ).toBeVisible();
 
       expect(realApp.problems).toEqual([]);
@@ -70,7 +70,7 @@ realTest.describe("new UI Jobs panel", () => {
       await send(page, "run_quick_background");
       // omp keeps a finished job for 30 s once its result has reached the chat.
       const done = jobs(page).getByRole("button", {
-        name: /^sleep 2; echo quick-done: bash, done, /,
+        name: /^sleep 2 && echo quick-done: bash, done, /,
       });
       await expect(done).toBeVisible({ timeout: 90_000 });
       await done.click();

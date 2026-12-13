@@ -184,6 +184,15 @@ function SettingsSheet({
         value={query}
         className="min-w-0 flex-1 self-stretch bg-transparent text-sm text-t1 outline-none placeholder:text-t3"
         onChange={(event) => setQuery(event.target.value)}
+        // Enter opens the first App section the search found, as a click on it would: from the field a keyboard reached
+        // a result only after tabbing through every section (desktop live test, round 13).
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          const first = appSectionsMatching(needle, phone)[0];
+          if (first === undefined) return;
+          event.preventDefault();
+          openSection(first.id);
+        }}
       />
     </label>
   );

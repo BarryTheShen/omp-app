@@ -1,18 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { findExternalOmp, matchExternalOmp, readProcessTable } from "./external-omp";
-import { leaseSocketName } from "./session-lease";
+import type { SessionLease } from "./session-lease";
 
 const sessionId = "01a00000-0000-7000-8000-000000000010";
 const sessionFile = "/home/fixture/.omp/agent/sessions/-workspace/2026-09-01_01a00000.jsonl";
 const otherFile = "/home/fixture/.omp/agent/sessions/-workspace/2026-09-02_01a00001.jsonl";
-const ownersDir = "/home/fixture/.omp/run/session-owners";
 
-/** A `/proc/net/unix` table with one datagram socket named as omp names this chat's lease. */
-function tableWithLease(): string {
-  return [
-    "Num       RefCount Protocol Flags    Type St Inode Path",
-    `0000000000000000: 00000003 00000000 00000000 0002 03 9001 @${leaseSocketName(sessionId, ownersDir)}`,
-  ].join("\n");
+/** omp's answer about the chat's lease, whatever chat is asked. */
+function lease(answer: SessionLease) {
+  return async () => answer;
 }
 
 describe("matchExternalOmp", () => {
@@ -62,19 +58,22 @@ describe("findExternalOmp", () => {
 
   test("a live omp holding the chat's lease is running, and the process list is not needed", async () => {
     let listed = 0;
+    const asked: string[] = [];
     await expect(
       findExternalOmp({
         sessionId,
         sessionFile,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => tableWithLease(),
+        lease: async (id) => {
+          asked.push(id);
+          return "active";
+        },
         readTable: async () => {
           listed += 1;
           return "";
         },
       }),
     ).resolves.toBe("running");
+    expect(asked).toEqual([sessionId]);
     expect(listed).toBe(0);
   });
 
@@ -83,9 +82,7 @@ describe("findExternalOmp", () => {
       findExternalOmp({
         sessionId,
         sessionFile,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => "",
+        lease: lease("inactive"),
         readTable: async () => `4101 omp --resume ${sessionFile}`,
       }),
     ).resolves.toBe("running");
@@ -96,10 +93,8 @@ describe("findExternalOmp", () => {
       findExternalOmp({
         sessionId,
         sessionFile,
-        ownersDir,
+        lease: lease("inactive"),
         ownPid: 4107,
-        platform: "linux",
-        readUnixSockets: async () => "",
         readTable: async () => `4107 omp --resume ${sessionFile}`,
       }),
     ).resolves.toBe("none");
@@ -107,14 +102,7 @@ describe("findExternalOmp", () => {
 
   test("no lease and no omp naming the chat is none", async () => {
     await expect(
-      findExternalOmp({
-        sessionId,
-        sessionFile,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => "",
-        readTable: noProcesses,
-      }),
+      findExternalOmp({ sessionId, sessionFile, lease: lease("inactive"), readTable: noProcesses }),
     ).resolves.toBe("none");
   });
 
@@ -123,51 +111,27 @@ describe("findExternalOmp", () => {
       findExternalOmp({
         sessionId,
         sessionFile,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => "",
+        lease: lease("inactive"),
         readTable: async () => undefined,
       }),
     ).resolves.toBe("unknown");
   });
 
-  test("an unreadable lease table is unknown, even when the process list is empty", async () => {
+  test("a lease omp could not tell about is unknown, even when the process list is empty", async () => {
     await expect(
-      findExternalOmp({
-        sessionId,
-        sessionFile,
-        ownersDir,
-        platform: "linux",
-        readUnixSockets: async () => {
-          throw new Error("no /proc");
-        },
-        readTable: noProcesses,
-      }),
+      findExternalOmp({ sessionId, sessionFile, lease: lease("unknown"), readTable: noProcesses }),
     ).resolves.toBe("unknown");
   });
 
-  test("off Linux, where the lease cannot be probed, an empty process list is none", async () => {
+  test("an omp naming the chat is running even when omp could not tell about the lease", async () => {
     await expect(
       findExternalOmp({
         sessionId,
         sessionFile,
-        ownersDir,
-        platform: "darwin",
-        readTable: noProcesses,
+        lease: lease("unknown"),
+        readTable: async () => `4102 omp --session ${sessionId}`,
       }),
-    ).resolves.toBe("none");
-  });
-
-  test("off Linux, an unreadable process list is unknown", async () => {
-    await expect(
-      findExternalOmp({
-        sessionId,
-        sessionFile,
-        ownersDir,
-        platform: "darwin",
-        readTable: async () => undefined,
-      }),
-    ).resolves.toBe("unknown");
+    ).resolves.toBe("running");
   });
 });
 

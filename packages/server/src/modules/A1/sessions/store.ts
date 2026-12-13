@@ -20,12 +20,7 @@ import {
   heldByCopy,
 } from "./continuation";
 import { detectSessionLiveness } from "./liveness";
-import {
-  defaultSessionOwnersRoot,
-  defaultSessionsRoot,
-  sessionBucketName,
-  sessionBucketPath,
-} from "./paths";
+import { defaultSessionsRoot, sessionBucketName, sessionBucketPath } from "./paths";
 import { LISTING_READ_LIMITS, REFRESH_READ_LIMITS, ReadBudget } from "./read-budget";
 import { createSubagentScanCache, type SubagentScanCache } from "./subagent-cache";
 import {
@@ -328,7 +323,6 @@ export class SessionFileStore {
   readonly sessionsRoot: string;
   /** omp's blob store, where the pictures it saves beside a session are kept. */
   readonly blobsDir: string;
-  readonly ownersRoot: string;
   readonly #options: SessionFileStoreOptions;
   readonly #cwds = new Map<string, { size: number; mtimeMs: number; cwd: string | undefined }>();
   /** The facts each chat file's listing read. They are kept in the app data folder between starts when it is set. */
@@ -374,8 +368,8 @@ export class SessionFileStore {
 
   /** A worker's own session lease, read by `collectSubagentTranscripts`: `free` once no live omp holds that session. */
   #workerLease(): WorkerLeaseProbe {
-    // The probe is made for this listing alone, so the socket table is read once per listing, not once per worker.
-    const probe = this.#options.leaseProbe?.forListing?.() ?? this.#options.leaseProbe;
+    // The probe asks omp once for the workers a listing asks about in one turn (`sessionLeaseProbe`).
+    const probe = this.#options.leaseProbe;
     return async (sessionId, sessionFile) =>
       (await detectSessionLiveness(sessionId, sessionFile, probe)).lease;
   }
@@ -388,7 +382,6 @@ export class SessionFileStore {
     );
     // omp keeps its blob store beside its sessions folder: `<agent>/blobs` next to `<agent>/sessions`.
     this.blobsDir = path.join(path.dirname(this.sessionsRoot), "blobs");
-    this.ownersRoot = path.resolve(options.ownersRoot ?? defaultSessionOwnersRoot(options.home));
     this.#cache = new SummaryCache({
       ...(options.appDataDir === undefined
         ? {}
@@ -492,10 +485,7 @@ export class SessionFileStore {
     const start = found < 0 ? listed.length : found;
     const end = limit === undefined ? listed.length : start + limit;
     const page = listed.slice(start, end);
-    const leaseProbe = this.#options.leaseProbe?.forListing?.() ?? this.#options.leaseProbe;
-    const outcomes = await inBatches(page, (candidate) =>
-      this.#listingEntry(candidate, leaseProbe),
-    );
+    const outcomes = await inBatches(page, (candidate) => this.#listingEntry(candidate));
     const sessions: SessionFile[] = [];
     for (const outcome of outcomes) {
       parseWarnings.push(...outcome.parseWarnings);

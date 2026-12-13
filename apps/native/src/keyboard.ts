@@ -98,3 +98,16 @@ export function useRoomBelow(guess = 0) {
   }, [below, height]);
   return { below, ref, onLayout };
 }
+
+/**
+ * The tallest a card over the message box may be (omp's questions, a plan), frame by frame: 55% of the screen, or half
+ * the room above the keyboard while it is up. A fixed 55% of the screen with the keyboard up ran the card under the top
+ * bar and the status bar (live test round 10, 2026-12-11).
+ */
+export function useCardCap() {
+  const keyboard = useAnimatedKeyboard();
+  const { height } = useWindowDimensions();
+  return useAnimatedStyle(() => ({
+    maxHeight: keyboard.height.value > 0 ? (height - keyboard.height.value) * 0.5 : height * 0.55,
+  }));
+}

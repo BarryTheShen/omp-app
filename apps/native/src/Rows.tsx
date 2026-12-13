@@ -44,6 +44,7 @@ import { FailureStrip } from "./FailureStrip";
 import { FigureView } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
+import { bracketMath } from "./mathDelimiters";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
 import { styleLook } from "./styleLook";
@@ -89,6 +90,30 @@ export const ReaderToggleContext = createContext<() => void>(() => {});
 /** A message's menu opens after a hold this long: iOS's own context-menu hold, so a slow drag scrolls instead. */
 const LONG_PRESS_MS = 500;
 
+/** The code block's token colours from the theme's code colours; a role the theme lacks is left to the library. */
+function syntaxColors(): Record<string, string> {
+  const from: Readonly<Record<string, string>> = {
+    keyword: "--syn-keyword",
+    tag: "--syn-keyword",
+    operator: "--syn-operator",
+    string: "--syn-string",
+    number: "--syn-number",
+    constant: "--syn-number",
+    comment: "--syn-comment",
+    function: "--syn-function",
+    type: "--syn-type",
+    variable: "--syn-variable",
+    property: "--syn-property",
+    attribute: "--syn-property",
+  };
+  const colours: Record<string, string> = { punctuation: colors.text, embedded: colors.text };
+  for (const [token, name] of Object.entries(from)) {
+    const value = webLook()[name];
+    if (value !== undefined) colours[token] = value;
+  }
+  return colours;
+}
+
 const markdownStyle: MarkdownStyle = {
   paragraph: { color: colors.text, fontSize: 17, lineHeight: 25, marginBottom: 8 },
   h1: { color: colors.text, fontSize: 22, fontWeight: "700", marginTop: 6, marginBottom: 8 },
@@ -112,6 +137,9 @@ const markdownStyle: MarkdownStyle = {
     fontFamily: "Menlo",
     fontSize: 14.5,
   },
+  // Code in the theme's code colours, as the web's highlight.js tokens take `--syn-*` (`styles/syntax.css`): a tag as
+  // a keyword, an attribute as a property; punctuation and embedded code keep the text's colour. The library colours
+  // with its own grammars (`"enriched-markdown".enableCodeHighlight` in package.json).
   codeBlock: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -121,6 +149,7 @@ const markdownStyle: MarkdownStyle = {
     color: colors.text,
     fontSize: 13,
     marginBottom: 8,
+    syntaxColors: syntaxColors(),
   },
   link: { color: colors.accent, underline: false },
   // A quote as the web's (`.tr-md blockquote`): muted text on the chat itself behind the accent's bar. The library's own
@@ -234,7 +263,7 @@ export function Md({
   const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
       key={key}
-      markdown={linkThreadIds(markdown, known)}
+      markdown={linkThreadIds(bracketMath(markdown), known)}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming && last}

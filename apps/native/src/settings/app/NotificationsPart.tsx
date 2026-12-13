@@ -107,12 +107,14 @@ export function NotificationsPart({ client }: { client: AppClient }) {
               />
               <Field
                 label="Device key (in the Bark app)"
+                testID="bark-device-key"
                 secureTextEntry
                 value={deviceKey}
                 onChangeText={setDeviceKey}
               />
               <Field
                 label="Encryption key (if set in the Bark app: 16, 24 or 32 characters)"
+                testID="bark-encryption-key"
                 secureTextEntry
                 value={encryptionKey}
                 onChangeText={setEncryptionKey}
