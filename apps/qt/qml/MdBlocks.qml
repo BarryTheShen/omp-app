@@ -335,13 +335,15 @@ ColumnLayout {
             id: shown
             readonly property var drawn: parent ? parent.modelData.drawn : null
             readonly property string tex: parent ? parent.modelData.tex : ""
-            implicitHeight: (drawn !== null ? drawn.height : source.implicitHeight) + 14
+            implicitHeight: (drawn !== null ? drawn.height : source.implicitHeight) + 14 + (interactive ? 6 : 0)
             contentWidth: Math.max(width, drawn !== null ? drawn.width : 0)
             contentHeight: implicitHeight
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentWidth > width
             clip: true
+            // The web's `overflow-x: auto` bar, so a cut-off equation shows that it goes on.
+            ScrollBar.horizontal: ScrollBar { policy: shown.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; height: 6 }
             // A click shows its LaTeX with Copy (`showTex`), as an inline formula's.
             TapHandler {
                 cursorShape: Qt.PointingHandCursor
