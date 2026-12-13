@@ -52,7 +52,11 @@ ColumnLayout {
 
     /** A link clicked at `at` in `item`: a formula's shows its LaTeX (`showTex`), any other is followed. */
     function activate(link, item, at) {
-        if (link.startsWith(Md.TEX_LINK)) list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), item, at)
+        if (link.startsWith(Md.TEX_LINK)) {
+            // The click selected the formula's picture as text; drop that, so no highlight stays over it.
+            if (item.deselect) item.deselect()
+            list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), item, at)
+        }
         else list.owner.follow(link)
     }
 
@@ -75,6 +79,8 @@ ColumnLayout {
             id: texPopup
             property string tex: ""
             width: Math.min(texRow.implicitWidth + leftPadding + rightPadding, Math.max(160, list.width))
+            // Takes the keys while open, so Escape closes it (its close policy), as a click outside does.
+            focus: true
             padding: 6
             leftPadding: 10
             background: Rectangle { radius: Theme.radius(6); color: Theme.raise; border.color: Theme.l3 }
