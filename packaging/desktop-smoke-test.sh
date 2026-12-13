@@ -1016,6 +1016,17 @@ grep -q ' stop$' "$state/omp-app.log" || fail "end: the server log has no stop l
 for pid in $(grep -o 'pid=[0-9]*' "$state/omp-app.log" | cut -d= -f2 | sort -u); do
   is_alive "$pid" && fail "end: process $pid is still running after the server was stopped"
 done
+# omp's daemon (one per account, which a chat starts: it keeps omp's session leases since omp 19.5) is no process of the
+# app's: it outlives the chats by design, as for omp's own terminal. It is given a while to end by itself, then the test
+# stops it, so nothing of the run is left on the machine.
+for pid in $(run_processes); do
+  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -- '__omp_worker_daemon' || continue
+  if ! wait_gone "$pid" 10; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait_gone "$pid" 10 || kill -KILL "$pid" 2>/dev/null || true
+    note "end omp's daemon $pid ran on after the server stopped (omp's own design); the test stopped it"
+  fi
+done
 leftover=$(run_processes | tr '\n' ' ')
 [[ -z $leftover ]] || fail "end: processes of this run left: $leftover"
 note "end SIGTERM ended the server $server and its omp processes, and it removed its instance record; nothing of the run is left"
