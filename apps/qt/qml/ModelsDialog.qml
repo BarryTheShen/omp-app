@@ -356,16 +356,22 @@ Popup {
                 color: Theme.bad
                 font.pixelSize: Theme.small
             }
-            Label {
-                visible: parent.byName && parent.on !== null && parent.on !== undefined
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: parent.presets.edited === true
-                    ? "This chat changed " + parent.on + "'s roles: they stay in this chat until you save them as " + parent.on + "."
-                    : "Role changes stay in this chat until you save them as " + parent.on + "."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-            }
+        }
+        // Where role changes go while the chat is on a preset: under the row, not in the Flow, whose width a full-width
+        // wrapping label would feed back into (a polish loop that broke the whole dialog's layout).
+        Label {
+            readonly property var presetRow: presetPick.parent
+            visible: presetRow.visible && presetRow.byName && presetRow.on !== null && presetRow.on !== undefined
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.bottomMargin: 8
+            wrapMode: Text.Wrap
+            text: presetRow.presets.edited === true
+                ? "This chat changed " + presetRow.on + "'s roles: they stay in this chat until you save them as " + presetRow.on + "."
+                : "Role changes stay in this chat until you save them as " + presetRow.on + "."
+            color: Theme.t3
+            font.pixelSize: Theme.small
         }
         Rectangle {
             visible: hubDialog.hub !== null && hubDialog.hub.presets !== undefined
