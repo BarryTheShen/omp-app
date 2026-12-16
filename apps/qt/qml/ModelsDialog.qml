@@ -289,10 +289,14 @@ Popup {
                 implicitWidth: 192
                 enabled: !hubDialog.pending && parent.presets.names.length > 0
                 model: parent.byName && parent.on !== null ? parent.presets.names.concat(["No preset"]) : parent.presets.names
-                currentIndex: parent.on === null ? -1 : parent.presets.names.indexOf(parent.on)
-                displayText: currentIndex < 0
+                // A ComboBox sets its own index when its model changes, which drops a binding on `currentIndex`: the
+                // index is set again from the preset in use whenever either changes.
+                readonly property int wanted: parent.on === null || parent.on === undefined ? -1 : parent.presets.names.indexOf(parent.on)
+                onWantedChanged: currentIndex = wanted
+                onModelChanged: currentIndex = wanted
+                displayText: parent.on === null || parent.on === undefined
                     ? (parent.presets.names.length === 0 ? "No presets yet" : parent.byName ? "No preset" : "None matches")
-                    : (parent.presets.edited === true ? currentText + " (changed)" : currentText)
+                    : (parent.presets.edited === true ? parent.on + " (changed)" : parent.on)
                 Accessible.name: "Preset"
                 onActivated: (index) => {
                     if (index === parent.presets.names.length) hubDialog.preset("clear", "")
