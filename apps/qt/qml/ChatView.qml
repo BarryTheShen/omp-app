@@ -758,6 +758,11 @@ Rectangle {
             topMargin: 0
             bottomMargin: 16
             boundsBehavior: Flickable.StopAtBounds
+            // Rows are built this far beyond the view, not ListView's 320 px: it guesses the rows it has not built from
+            // the average of those it has, and beside one tall reply the few short rows under it (`model →` lines) were
+            // built and dropped in turn as the view moved, so the guess, the content's height and the end each followed
+            // the other without end. A chat ending that way opened blank and kept the CPU busy (live test, 2026-12-16).
+            cacheBuffer: 4000
             // At the end while the reader is there; a scroll up (by wheel, drag or the bar) lets go of it, back at the
             // end takes it again. Near the top the next older messages are read; the list keeps the rows on screen in
             // place when they arrive above them.
