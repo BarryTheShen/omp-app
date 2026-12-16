@@ -68,4 +68,13 @@ ComboBox {
     popup.height: Math.min(popup.contentItem.implicitHeight + popup.topPadding + popup.bottomPadding,
         picker.Window.height - popup.topMargin - popup.bottomMargin)
     popup.background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+    // The list itself, as the style would make it but without the Basic style's square frame inside the rounded one.
+    popup.contentItem: ListView {
+        clip: true
+        implicitHeight: contentHeight
+        model: picker.popup.visible ? picker.delegateModel : null
+        currentIndex: picker.highlightedIndex
+        highlightMoveDuration: 0
+        ScrollIndicator.vertical: ScrollIndicator {}
+    }
 }

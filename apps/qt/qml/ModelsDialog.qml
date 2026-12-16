@@ -829,6 +829,8 @@ Popup {
                             enabled: !hubDialog.pending
                             model: fallbackBox.candidates.map((each) => each.name + " (" + hubDialog.keyOf(each) + ")")
                             currentIndex: -1
+                            // A ComboBox picks its first entry whenever its model changes: nothing is chosen here.
+                            onModelChanged: currentIndex = -1
                             displayText: "Add a fallback…"
                             Accessible.name: "Add a fallback"
                             onActivated: (index) => {
