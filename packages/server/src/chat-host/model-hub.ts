@@ -14,18 +14,21 @@ import {
   acquireModelRoleMutation,
   applyModelPreset as applyOmpModelPreset,
   deleteModelPreset as deleteOmpModelPreset,
+  editSessionModelRole,
   findActiveModelPreset,
   formatModelPresetSwitch,
   getModelPresetNames,
-  isCleanModelPresetSwitch,
   isValidModelPresetName,
-  modelPresetSavedMessage,
-  saveModelPreset as saveOmpModelPreset,
+  saveSessionModelPreset,
+  sessionModelPresetInEffect,
 } from "@oh-my-pi/pi-coding-agent/config/model-presets";
 import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { getRoleInfo } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { formatModelSelectorValue } from "@oh-my-pi/pi-coding-agent/config/model-selector";
-import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
+import {
+  cfgModelRoleStorage,
+  hasSessionModelPresetEdits,
+} from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { createModelBrowserSource } from "@oh-my-pi/pi-coding-agent/modes/model-browser-source";
 import {
   buildBrowserItems,
@@ -50,6 +53,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import type {
+  ApplyModelPresetParams,
   AssignModelRoleParams,
   ClearModelRoleParams,
   CompactionPointParams,
@@ -259,14 +263,18 @@ export function readModelHub(session: AgentSession): ModelHub {
     if (recent.length >= RECENT_LIMIT) break;
   }
   const live = session.model;
+  // A chat on a preset keeps role edits to itself until the preset is saved (`model-browser-source.ts:61-64`).
+  const onPreset = sessionModelPresetInEffect(settings);
   return {
-    storage: cfgModelRoleStorage.get(settings),
+    storage: onPreset ? "session" : cfgModelRoleStorage.get(settings),
     current: live ? { provider: live.provider, modelId: live.id } : null,
     roles,
     models,
     presets: {
       names: getModelPresetNames(settings),
       active: findActiveModelPreset(settings) ?? null,
+      current: onPreset?.preset ?? null,
+      edited: onPreset !== undefined && hasSessionModelPresetEdits(onPreset),
     },
     recent,
     providers: hubProviders(
@@ -280,8 +288,9 @@ export function readModelHub(session: AgentSession): ModelHub {
 }
 
 /**
- * The hub's `onAssign` (`selector-controller.ts:947-1032`). `default` switches the live chat; any other role writes its
- * setting only. The model is looked up as `set_model` does, and its selector is `provider/id`, as the hub's rows have it.
+ * The hub's `onAssign` (`selector-controller.ts:1132-1229`, omp 19.6.1). `default` switches the live chat; any other role
+ * writes its setting only. A chat on a model preset keeps the edit to itself until the preset is saved. The model is
+ * looked up as `set_model` does, and its selector is `provider/id`, as the hub's rows have it.
  */
 export async function assignModelRole(
   session: AgentSession,
@@ -307,12 +316,40 @@ export async function assignModelRole(
   const scopeLabel =
     configuredStorage === "project" ? `${targetScope === "project" ? "Project" : "Global"} ` : "";
   const defaultStatusLabel = configuredStorage === "project" ? `${scopeLabel}default` : "Default";
+  const isAuto = thinkingLevel === AUTO_THINKING;
+  const concreteThinking = isAuto || thinkingLevel === undefined ? undefined : thinkingLevel;
   try {
+    if (sessionModelPresetInEffect(settings)) {
+      // A chat on a model preset keeps the edit to itself until `/modelpreset save` writes it back. An `auto` pick
+      // stays on the role's selector, so it never reaches the shared `defaultThinkingLevel`.
+      if (role === "default") {
+        const { switched } = await session.setModel(model, role, {
+          selector,
+          thinkingLevel: isAuto ? ThinkingLevel.Inherit : concreteThinking,
+          persist: false,
+        });
+        if (!switched) return { applied: false, status: "" };
+        if (isAuto) {
+          session.setThinkingLevel(AUTO_THINKING, false);
+        } else if (concreteThinking && concreteThinking !== ThinkingLevel.Inherit) {
+          session.setThinkingLevel(concreteThinking);
+        }
+      }
+      editSessionModelRole(
+        settings,
+        session,
+        role,
+        formatModelSelectorValue(selectorValue, thinkingLevel),
+      );
+      const roleInfo = getRoleInfo(role, settings);
+      return {
+        applied: true,
+        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector} (this session)`,
+      };
+    }
     if (role === "default") {
       // `auto` on the default role configures the active session. Other roles persist an explicit `:auto` suffix and
       // must not mutate the current model.
-      const isAuto = thinkingLevel === AUTO_THINKING;
-      const concreteThinking = isAuto || thinkingLevel === undefined ? undefined : thinkingLevel;
       const effectiveProvenance = settings.getModelRoleProvenance("default");
       const shadowedGlobal =
         configuredStorage === "project" &&
@@ -399,8 +436,9 @@ export function setRoleFallbacks(
 }
 
 /**
- * The hub's `onSavePreset` (`selector-controller.ts:1180-1187`, #2838): the current role assignments and default thinking
- * level as `name`, in omp's words. A name omp does not take is refused with its message, as `/modelpreset save` says it.
+ * The hub's `onSavePreset` (`selector-controller.ts:1391-1399`, omp 19.6.1): the chat's roles as `name` (on a preset,
+ * that preset's roles under the chat's own edits), then the chat goes on the saved preset, in omp's words. A name omp
+ * does not take is refused with its message, as `/modelpreset save` says it.
  */
 export function saveModelPreset(
   session: AgentSession,
@@ -411,24 +449,21 @@ export function saveModelPreset(
       `Invalid preset name "${params.name}": use a letter, then letters, digits, - or _`,
     );
   }
-  saveOmpModelPreset(session.settings, params.name);
-  return { status: modelPresetSavedMessage(session.settings, params.name) };
+  return { status: saveSessionModelPreset(session.settings, session, params.name).message };
 }
 
 /**
- * The hub's `onSwitchPreset` (`selector-controller.ts:1188-1203`, #2838): writes the preset's roles and moves this chat to
- * its default model, in omp's words; `clean` is false where omp warns instead (not found, unavailable, roles decided
- * elsewhere).
+ * The hub's `onSwitchPreset` (`selector-controller.ts:1400-1416`, omp 19.6.1), and `/modelpreset clear` for a null
+ * name: puts this chat on the preset (or on none), makes it the one new chats start on and moves the chat to its default
+ * model, in omp's words; `clean` is false where omp warns instead (not found, unavailable, the model not switched).
  */
 export async function applyModelPreset(
   session: AgentSession,
-  params: ModelPresetParams,
+  params: ApplyModelPresetParams,
 ): Promise<{ readonly status: string; readonly clean: boolean }> {
-  const result = await applyOmpModelPreset(session.settings, session, params.name);
-  return {
-    status: formatModelPresetSwitch(params.name, result),
-    clean: isCleanModelPresetSwitch(result),
-  };
+  const name = params.name ?? undefined;
+  const result = await applyOmpModelPreset(session.settings, session, name);
+  return { status: formatModelPresetSwitch(name, result), clean: result.kind === "switched" };
 }
 
 /** `/modelpreset delete` (`builtin-modes.ts:984-995`, #2838): removes the preset from the global settings, in omp's words. */
@@ -495,9 +530,10 @@ export async function setCompactionPoint(
 }
 
 /**
- * The hub's `onUnassign` (`selector-controller.ts:1033-1116`): clears the role's setting in the chosen layer. Clearing
- * `default` can expose another persisted default; when that changes the effective default, or the live chat runs another
- * model, the chat switches to it without writing it back (`switchedTo`, which omp reports as "Default model: …").
+ * The hub's `onUnassign` (`selector-controller.ts:1235-1320`, omp 19.6.1): clears the role's setting in the chosen layer,
+ * or for this chat alone while it is on a model preset. Clearing `default` can expose another persisted default; when
+ * that changes the effective default, or the live chat runs another model, the chat switches to it without writing it
+ * back (`switchedTo`, which omp reports as "Default model: …").
  */
 export async function clearModelRole(
   session: AgentSession,
@@ -511,6 +547,13 @@ export async function clearModelRole(
   const scopeLabel =
     configuredStorage === "project" ? `${targetScope === "project" ? "Project" : "Global"} ` : "";
   try {
+    if (editSessionModelRole(settings, session, role, undefined)) {
+      const roleInfo = getRoleInfo(role, settings);
+      return {
+        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared (this session)`,
+        switchedTo: null,
+      };
+    }
     const previousEffectiveRoleValue =
       role === "default" ? settings.getModelRole("default") : undefined;
     if (targetScope === "project") {

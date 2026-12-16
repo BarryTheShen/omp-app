@@ -1478,12 +1478,12 @@ export class ChatController {
   }
 
   /**
-   * Saves, switches to or deletes one of omp's model presets, as omp's hub and `/modelpreset` do (#2838): the line omp
-   * shows for it, and whether it went through whole (a switch to a preset that did not fully apply, a delete that
-   * found nothing to delete, is not).
+   * Saves, switches to or deletes one of omp's model presets, or leaves the chat's preset (`clear`, omp 19.6.1), as omp's
+   * hub and `/modelpreset` do (#2838): the line omp shows for it, and whether it went through whole (a switch that did
+   * not happen, a delete that found nothing to delete, is not).
    */
   async modelPreset(
-    action: "save" | "apply" | "delete",
+    action: "save" | "apply" | "delete" | "clear",
     name: string,
   ): Promise<{ readonly status: string; readonly clean: boolean }> {
     try {
@@ -1492,6 +1492,7 @@ export class ChatController {
         return { status, clean: true };
       }
       if (action === "apply") return await this.#request("apply_model_preset", { name });
+      if (action === "clear") return await this.#request("apply_model_preset", { name: null });
       const { status, deleted } = await this.#request("delete_model_preset", { name });
       return { status, clean: deleted };
     } catch (failure) {

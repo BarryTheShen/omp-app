@@ -284,39 +284,65 @@ describe("the chat host's model hub methods", () => {
     );
 
     programTest(
-      `${program.name}: a preset saves the roles, is the active one while they match, switches back, and is deleted (#2838)`,
+      `${program.name}: a saved preset holds the chat, keeps role changes to the chat until switched back, is left and deleted (#2838, omp 19.6.1)`,
       async () => {
         const chat = await chats.start(command, {
           config: ["modelRoles:", "  smol: fake/claude-3-haiku-20240307", ""].join("\n"),
         });
         await chat.client.hello;
-        const presets = async () => (await chat.client.request("get_model_hub", {})).presets;
-        const smolValue = async () =>
-          (await chat.client.request("get_model_hub", {})).roles.find(
-            (each) => each.role === "smol",
-          )?.value;
-        expect(await presets()).toEqual({ names: [], active: null });
+        const file = settingsFiles(chat).global;
+        const hub = async () => await chat.client.request("get_model_hub", {});
+        const presets = async () => (await hub()).presets;
+        const smolValue = async () => (await hub()).roles.find((each) => each.role === "smol")?.value;
+        expect(await presets()).toEqual({ names: [], active: null, current: null, edited: false });
+        expect((await hub()).storage).toBe("global");
 
+        // Saving puts the chat on the preset: role changes stay the chat's own from then on.
         expect(await chat.client.request("save_model_preset", { name: "work" })).toEqual({
           status: 'Saved model preset "work"',
         });
-        expect(await presets()).toEqual({ names: ["work"], active: "work" });
+        expect(await presets()).toEqual({
+          names: ["work"],
+          active: "work",
+          current: "work",
+          edited: false,
+        });
+        expect((await hub()).storage).toBe("session");
 
-        // The roles change: no preset matches them any more.
-        await chat.client.request("assign_model_role", {
+        // A role changed on the preset is this chat's edit; the settings file keeps the configured role.
+        const assigned = await chat.client.request("assign_model_role", {
           provider: "fake",
           modelId: "claude-fable-5",
           role: "smol",
         });
+        expect(assigned).toEqual({ applied: true, status: "SMOL model: fake/claude-fable-5 (this session)" });
         expect(await smolValue()).toBe("fake/claude-fable-5");
-        expect((await presets()).active).toBeNull();
+        expect(await presets()).toEqual({
+          names: ["work"],
+          active: null,
+          current: "work",
+          edited: true,
+        });
+        await savedRole(file, "smol", "fake/claude-3-haiku-20240307");
 
-        // Switching back writes the preset's roles.
+        // Switching to the preset again drops the chat's edit.
         const applied = await chat.client.request("apply_model_preset", { name: "work" });
         expect(applied.clean).toBe(true);
         expect(applied.status).toMatch(/^Switched to preset "work" \(fake\//);
         expect(await smolValue()).toBe("fake/claude-3-haiku-20240307");
-        expect((await presets()).active).toBe("work");
+        expect(await presets()).toMatchObject({ active: "work", current: "work", edited: false });
+
+        // No preset: the chat goes back to the configured roles (no default there: omp picks one of the available models).
+        const left = await chat.client.request("apply_model_preset", { name: null });
+        expect(left.clean).toBe(true);
+        expect(left.status).toMatch(/^Left model preset; on config roles \(/);
+        expect(await presets()).toEqual({
+          names: ["work"],
+          active: null,
+          current: null,
+          edited: false,
+        });
+        expect((await hub()).storage).toBe("global");
 
         await expect(chat.client.request("save_model_preset", { name: "1st" })).rejects.toThrow(
           'Invalid preset name "1st": use a letter, then letters, digits, - or _',
@@ -325,7 +351,7 @@ describe("the chat host's model hub methods", () => {
           status: 'Deleted model preset "work"',
           deleted: true,
         });
-        expect(await presets()).toEqual({ names: [], active: null });
+        expect(await presets()).toEqual({ names: [], active: null, current: null, edited: false });
         expect(await chat.client.request("delete_model_preset", { name: "work" })).toEqual({
           status: "Preset not found: work",
           deleted: false,

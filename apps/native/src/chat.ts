@@ -526,9 +526,12 @@ export class NativeChat {
     return (await this.#request("set_role_fallbacks", { role, chain: [...chain] })).status;
   }
 
-  /** Saves, switches to or deletes one of omp's model presets; omp's line, and whether it went through whole. */
+  /**
+   * Saves, switches to or deletes one of omp's model presets, or leaves the chat's preset (`clear`); omp's line, and
+   * whether it went through whole.
+   */
   async modelPreset(
-    action: "save" | "apply" | "delete",
+    action: "save" | "apply" | "delete" | "clear",
     name: string,
   ): Promise<{ readonly status: string; readonly clean: boolean }> {
     if (action === "save") {
@@ -536,6 +539,7 @@ export class NativeChat {
       return { status, clean: true };
     }
     if (action === "apply") return await this.#request("apply_model_preset", { name });
+    if (action === "clear") return await this.#request("apply_model_preset", { name: null });
     const { status, deleted } = await this.#request("delete_model_preset", { name });
     return { status, clean: deleted };
   }
