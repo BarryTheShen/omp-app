@@ -64,5 +64,8 @@ ComboBox {
     }
     popup.padding: 4
     popup.width: Math.max(picker.width, 144)
+    // The style's popup is as tall as its list alone, so the 4 px of padding cut the last choice: room for both.
+    popup.height: Math.min(popup.contentItem.implicitHeight + popup.topPadding + popup.bottomPadding,
+        picker.Window.height - popup.topMargin - popup.bottomMargin)
     popup.background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
 }
