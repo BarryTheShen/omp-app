@@ -464,6 +464,7 @@ Rectangle {
         id: picker
         title: "Attach files"
         fileMode: FileDialog.OpenFiles
+        currentFolder: view.session.homeFolder()
         onAccepted: {
             const addresses = []
             for (const address of selectedFiles) addresses.push(String(address))

@@ -117,6 +117,7 @@ Flow {
         id: picker
         title: "Add images"
         fileMode: FileDialog.OpenFiles
+        currentFolder: pics.session.homeFolder()
         nameFilters: ["Pictures (*.png *.jpg *.jpeg *.gif *.webp)"]
         onAccepted: {
             const addresses = []
