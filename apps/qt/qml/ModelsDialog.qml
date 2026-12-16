@@ -106,9 +106,10 @@ Popup {
     function clear() {
         if (pickedRole !== undefined && pickedRole.value !== null) clearRole(pickedRole)
     }
-    /** Saves, switches to or deletes one of omp's model presets (`save`, `apply`, `delete`). */
+    /** Saves, switches to or deletes one of omp's model presets (`save`, `apply`, `delete`), or leaves the chat's (`clear`). */
     function preset(action, name) {
-        run("hub:preset", action + "_model_preset", { name: name })
+        if (action === "clear") run("hub:preset", "apply_model_preset", { name: null })
+        else run("hub:preset", action + "_model_preset", { name: name })
     }
     function closeCompaction() {
         compactText = null
@@ -265,7 +266,8 @@ Popup {
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
-        // omp's model presets: the one the roles match, a switch to another, Save as… and Delete.
+        // omp's model presets: the one the chat is on (omp 19.6.1; older hosts: the one the roles match), a switch to
+        // another or to none, Save as… and Delete.
         Flow {
             objectName: "model-presets"
             visible: hubDialog.hub !== null && hubDialog.hub.presets !== undefined
@@ -278,16 +280,24 @@ Popup {
             Accessible.role: Accessible.Grouping
             Accessible.name: "Presets"
             readonly property var presets: hubDialog.hub === null || hubDialog.hub.presets === undefined ? { names: [], active: null } : hubDialog.hub.presets
+            /** omp 19.6.1 names the preset the chat is on; an older host only the one its roles match. */
+            readonly property bool byName: presets.current !== undefined
+            readonly property var on: byName ? presets.current : presets.active
             Label { height: 28; verticalAlignment: Text.AlignVCenter; text: "Preset"; color: Theme.t3; font.pixelSize: Theme.small }
             SettingRow.Picker {
                 id: presetPick
                 implicitWidth: 192
                 enabled: !hubDialog.pending && parent.presets.names.length > 0
-                model: parent.presets.names
-                currentIndex: parent.presets.active === null ? -1 : parent.presets.names.indexOf(parent.presets.active)
-                displayText: currentIndex < 0 ? (parent.presets.names.length === 0 ? "No presets yet" : "None matches") : currentText
+                model: parent.byName && parent.on !== null ? parent.presets.names.concat(["No preset"]) : parent.presets.names
+                currentIndex: parent.on === null ? -1 : parent.presets.names.indexOf(parent.on)
+                displayText: currentIndex < 0
+                    ? (parent.presets.names.length === 0 ? "No presets yet" : parent.byName ? "No preset" : "None matches")
+                    : (parent.presets.edited === true ? currentText + " (changed)" : currentText)
                 Accessible.name: "Preset"
-                onActivated: (index) => hubDialog.preset("apply", parent.presets.names[index])
+                onActivated: (index) => {
+                    if (index === parent.presets.names.length) hubDialog.preset("clear", "")
+                    else hubDialog.preset("apply", parent.presets.names[index])
+                }
             }
             SettingRow.Plain {
                 visible: hubDialog.presetName === null
@@ -321,17 +331,35 @@ Popup {
                     hubDialog.presetName = null
                 }
             }
+            // Switching to the preset the chat is on drops the chat's own changes, as omp's `/modelpreset switch` does.
             SettingRow.Plain {
-                visible: parent.presets.active !== null
+                visible: parent.byName && parent.on !== null && parent.on !== undefined && parent.presets.edited === true
+                outlined: true
                 enabled: !hubDialog.pending
-                text: "Delete " + parent.presets.active
-                onClicked: hubDialog.preset("delete", parent.presets.active)
+                text: "Undo changes"
+                onClicked: hubDialog.preset("apply", parent.on)
+            }
+            SettingRow.Plain {
+                visible: parent.on !== null && parent.on !== undefined
+                enabled: !hubDialog.pending
+                text: "Delete " + parent.on
+                onClicked: hubDialog.preset("delete", parent.on)
             }
             Label {
                 visible: hubDialog.presetName !== null && hubDialog.presetName !== "" && !H.ompName(hubDialog.presetName)
                 width: parent.width
                 text: "A preset's name is a letter, then letters, digits, - or _."
                 color: Theme.bad
+                font.pixelSize: Theme.small
+            }
+            Label {
+                visible: parent.byName && parent.on !== null && parent.on !== undefined
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: parent.presets.edited === true
+                    ? "This chat changed " + parent.on + "'s roles: they stay in this chat until you save them as " + parent.on + "."
+                    : "Role changes stay in this chat until you save them as " + parent.on + "."
+                color: Theme.t3
                 font.pixelSize: Theme.small
             }
         }

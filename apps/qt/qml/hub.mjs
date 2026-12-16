@@ -104,6 +104,7 @@ const SELECTOR_LEVELS = [
   "high",
   "xhigh",
   "max",
+  "persistent",
   "inherit",
   "auto",
 ];
