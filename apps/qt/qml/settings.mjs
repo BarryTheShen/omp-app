@@ -30,6 +30,12 @@ const CONDITIONS = {
     planModeEnabled: (read) => read("plan.enabled") === true,
     planAutosaveEnabled: (read) => read("plan.enabled") === true && read("plan.autosave") === true,
     composerPredictionsEnabled: (read) => read("composer.predictions") === true,
+    usageLinesShown: (read) => read("display.usage.enabled") === true,
+    requestUsageShown: (read) => {
+        const items = read("display.usage.items");
+        return read("display.usage.enabled") === true && Array.isArray(items)
+            && items.some((item) => typeof item === "string" && item.startsWith("request."));
+    },
     // omp edits these lists in the global file only: a folder's own list is not offered there.
     contextFilesExtraNotProject: notProject("contextFiles.extra"),
     restrictedFoldersNotProject: notProject("tools.restrictedFolders"),

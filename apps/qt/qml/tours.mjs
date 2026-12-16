@@ -6034,10 +6034,36 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "omp-19-6-1",
+    "title": "omp 19.6.1",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "message-box",
+        "title": "omp 19.6.1",
+        "text": "Your chats run on omp 19.6.1 now, up from 19.5.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: a model preset is now the chat's own. Switching to one in Models moves this chat and the chats you start next to it, not your other chats, and No preset goes back to your configured roles. A role you change while a chat is on a preset stays in that chat until you save it as the preset. The thinking menu offers persistent on models that have it, such as GPT-6.3 Astra. omp's own notes on what changed are in its changelog.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "message-box"
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-16-omp-19-6-1",
+    "when": "2026-12-16T07:02:39Z",
+    "summary": "Your chats run on omp 19.6.1 now, up from 19.5.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: a model preset is now the chat's own. Switching to one in Models moves this chat and the chats you start next to it, not your other chats, and No preset goes back to your configured roles. A role you change while a chat is on a preset stays in that chat until you save it as the preset. The thinking menu offers persistent on models that have it, such as GPT-6.3 Astra. omp's own notes on what changed are in its changelog.",
+    "tours": [
+      "omp-19-6-1"
+    ]
+  },
   {
     "id": "2026-12-13-omp-19-5-1",
     "when": "2026-12-13T08:47:22Z",
