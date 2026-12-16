@@ -374,6 +374,7 @@ const THINKING_LEVELS: { readonly [Level in `${ConfiguredThinkingLevel}`]: Level
   high: "high",
   xhigh: "xhigh",
   max: "max",
+  persistent: "persistent",
   auto: "auto",
 };
 
@@ -415,6 +416,10 @@ export type SetRoleFallbacksParams = z.infer<typeof SetRoleFallbacksParams>;
  */
 export const ModelPresetParams = z.object({ name: z.string().min(1).max(64) });
 export type ModelPresetParams = z.infer<typeof ModelPresetParams>;
+
+/** The preset to switch the chat to, or null to leave its preset for the configured roles (`/modelpreset clear`). */
+export const ApplyModelPresetParams = z.object({ name: z.string().min(1).max(64).nullable() });
+export type ApplyModelPresetParams = z.infer<typeof ApplyModelPresetParams>;
 
 /**
  * A model's own compaction limit (#2838), as omp's model hub edits it: `input` is the typed text, a token base the
@@ -512,8 +517,11 @@ export interface HubProvider {
 
 /** What omp's model hub shows. */
 export interface ModelHub {
-  /** omp's `modelRoleStorage` setting: where a role's setting is written when assigned. */
-  readonly storage: "global" | "project";
+  /**
+   * Where a role's setting is written when assigned: omp's `modelRoleStorage` setting, or `session` while the chat is
+   * on a model preset, whose role edits stay the chat's own until the preset is saved (omp 19.6.1).
+   */
+  readonly storage: "global" | "project" | "session";
   /** The live chat's model. */
   readonly current: { readonly provider: string; readonly modelId: string } | null;
   /** In omp's order: its chat roles, then the kinds of runner, then roles of the user's own. */
@@ -521,10 +529,16 @@ export interface ModelHub {
   /** The models a role can be given, in the hub's order: those with a role first, then the most recently used. */
   readonly models: readonly HubModel[];
   /**
-   * omp's model presets (#2838), by name, and the one the current role assignments match (`findActiveModelPreset`);
-   * null when they match none.
+   * omp's model presets (#2838), by name; `active` is the one the chat is on without edits of its own
+   * (`findActiveModelPreset`), null otherwise. Since omp 19.6.1 a chat is on a preset by name: `current` is that preset
+   * (null on none) and `edited` whether the chat holds role edits to it not saved back; both absent from older hosts.
    */
-  readonly presets: { readonly names: readonly string[]; readonly active: string | null };
+  readonly presets: {
+    readonly names: readonly string[];
+    readonly active: string | null;
+    readonly current?: string | null;
+    readonly edited?: boolean;
+  };
   /** The available models omp used most recently, newest first, at most 15, as `provider/id` (#2838); absent from hosts before it. */
   readonly recent?: readonly string[];
   /**
@@ -1055,20 +1069,21 @@ export interface ChatHostMethodMap {
     readonly result: { readonly status: string };
   };
   /**
-   * Saves the current role assignments and default thinking level as a preset, as omp's hub and `/modelpreset save` do
-   * (#2838); `status` is omp's line. Refused with omp's message for a name it does not take.
+   * Saves the chat's roles and default thinking level as a preset and puts the chat on it, as omp's hub and
+   * `/modelpreset save` do (#2838, omp 19.6.1); `status` is omp's line. Refused with omp's message for a name it does not
+   * take.
    */
   readonly save_model_preset: {
     readonly params: ModelPresetParams;
     readonly result: { readonly status: string };
   };
   /**
-   * Switches to a preset, as omp's hub does: its roles are written and this chat moves to its default model (#2838).
-   * `status` is omp's line; `clean` is false where it did not apply whole (not found, not available, roles another
-   * settings layer still decides).
+   * Switches this chat to a preset, as omp's hub does, or with a null name leaves its preset (`/modelpreset clear`):
+   * the chat moves to the resulting default model and new chats start on that preset (#2838, omp 19.6.1). `status` is
+   * omp's line; `clean` is false where the switch did not happen (not found, not available, the model not switched).
    */
   readonly apply_model_preset: {
-    readonly params: ModelPresetParams;
+    readonly params: ApplyModelPresetParams;
     readonly result: { readonly status: string; readonly clean: boolean };
   };
   /** Deletes a preset from the global settings, as `/modelpreset delete` does (#2838); `status` is omp's line. */
@@ -1447,7 +1462,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   clear_model_role: ClearModelRoleParams,
   set_role_fallbacks: SetRoleFallbacksParams,
   save_model_preset: ModelPresetParams,
-  apply_model_preset: ModelPresetParams,
+  apply_model_preset: ApplyModelPresetParams,
   delete_model_preset: ModelPresetParams,
   preview_compaction_point: CompactionPointParams,
   set_compaction_point: CompactionPointParams,

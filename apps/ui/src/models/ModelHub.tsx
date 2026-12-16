@@ -54,6 +54,7 @@ const SELECTOR_LEVELS = new Set([
   "high",
   "xhigh",
   "max",
+  "persistent",
   "inherit",
   "auto",
 ]);
@@ -209,8 +210,10 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): boolean {
 const OMP_NAME = /^[a-zA-Z][\w-]*$/;
 
 /**
- * omp's model presets (#2838): the one the role assignments match, a switch to another (its roles are written and the
- * chat moves to its default model), Save as… for the assignments as they are, and Delete for the one picked.
+ * omp's model presets (#2838): the one the chat is on, a switch to another (the chat moves to its default model) or to
+ * none, Save as… for the roles as they are, and Delete for the one picked. Since omp 19.6.1 a chat is on a preset by name
+ * (`current`), and role changes made on it stay the chat's own until the preset is saved (`edited`); an older host only
+ * says which preset the roles match (`active`).
  */
 function PresetRow({
   presets,
@@ -219,10 +222,12 @@ function PresetRow({
 }: {
   readonly presets: Hub["presets"];
   readonly disabled: boolean;
-  readonly onAction: (action: "save" | "apply" | "delete", name: string) => void;
+  readonly onAction: (action: "save" | "apply" | "delete" | "clear", name: string) => void;
 }): ReactNode {
   const [naming, setNaming] = useState<string | null>(null);
   const valid = naming !== null && OMP_NAME.test(naming);
+  const byName = presets.current !== undefined;
+  const on = byName ? presets.current : presets.active;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group of the preset controls, not a form's fieldset
     <div
@@ -234,17 +239,21 @@ function PresetRow({
       <span className="text-xs text-t3">Preset</span>
       <select
         aria-label="Preset"
-        value={presets.active ?? ""}
+        value={on ?? ""}
         disabled={disabled || presets.names.length === 0}
         onChange={(event) => {
-          if (event.target.value !== "") onAction("apply", event.target.value);
+          const picked = event.target.value;
+          if (picked !== "") onAction("apply", picked);
+          else if (byName && on !== null) onAction("clear", "");
         }}
         className="h-8 min-w-0 max-w-48 rounded-md bg-transparent px-2 text-[0.8125rem] text-t1 outline-none ring-1 ring-l2 ring-inset focus-visible:ring-ring"
       >
-        <option value="">{presets.names.length === 0 ? "No presets yet" : "None matches"}</option>
+        <option value="">
+          {presets.names.length === 0 ? "No presets yet" : byName ? "No preset" : "None matches"}
+        </option>
         {presets.names.map((name) => (
           <option key={name} value={name}>
-            {name}
+            {name === on && presets.edited === true ? `${name} (changed)` : name}
           </option>
         ))}
       </select>
@@ -288,20 +297,39 @@ function PresetRow({
           </Button>
         </form>
       )}
-      {presets.active !== null && (
+      {byName && on !== null && on !== undefined && presets.edited === true && (
+        // Switching to the preset the chat is on drops the chat's own changes, as omp's `/modelpreset switch` does.
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => onAction("apply", on)}
+        >
+          Undo changes
+        </Button>
+      )}
+      {on !== null && on !== undefined && (
         <Button
           type="button"
           size="sm"
           variant="ghost"
           disabled={disabled}
-          onClick={() => onAction("delete", presets.active ?? "")}
+          onClick={() => onAction("delete", on)}
         >
-          Delete {presets.active}
+          Delete {on}
         </Button>
       )}
       {naming !== null && !valid && naming !== "" && (
         <span className="w-full text-xs text-bad-ink">
           A preset's name is a letter, then letters, digits, - or _.
+        </span>
+      )}
+      {byName && on !== null && on !== undefined && (
+        <span className="w-full text-xs text-t3">
+          {presets.edited === true
+            ? `This chat changed ${on}'s roles: they stay in this chat until you save them as ${on}.`
+            : `Role changes stay in this chat until you save them as ${on}.`}
         </span>
       )}
     </div>

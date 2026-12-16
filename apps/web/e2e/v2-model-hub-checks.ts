@@ -157,7 +157,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
     );
 
     realTest(
-      "a preset keeps the roles and switches back to them, and a new role takes a model (#2838)",
+      "a preset holds the chat, keeps role changes to the chat until undone, is left, and a new role takes a model (#2838, omp 19.6.1)",
       async ({ realApp }) => {
         await appendFile(
           join(realApp.agentDir, "config.yml"),
@@ -175,18 +175,27 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(status(page)).toHaveText('Saved model preset "work"');
         await expect(preset).toHaveValue("work");
 
-        // SMOL takes another model: the roles match no preset now.
+        // SMOL takes another model: a change of this chat's own, which the preset keeps until it is undone or saved.
         const smol = roles(page).getByRole("option", { name: /^SMOL Fast: / });
         await smol.click();
         await models(page)
           .getByRole("option", { name: /^Claude Fable 5, fake\/claude-fable-5/ })
           .click();
-        await expect(status(page)).toHaveText("SMOL model: fake/claude-fable-5");
-        await expect(preset).toHaveValue("");
-        // Back to the preset: SMOL has its model again.
-        await preset.selectOption("work");
+        await expect(status(page)).toHaveText("SMOL model: fake/claude-fable-5 (this session)");
+        await expect(preset).toHaveValue("work");
+        await expect(preset.locator("option:checked")).toHaveText("work (changed)");
+        await expect(presets).toContainText("This chat changed work's roles");
+        // Undo: SMOL has the preset's model again.
+        await presets.getByRole("button", { name: "Undo changes" }).click();
         await expect(status(page)).toHaveText(/^Switched to preset "work" \(fake\//);
         await expect(smol).toHaveAccessibleName("SMOL Fast: fake/claude-3-haiku-20240307");
+        await expect(presets.getByRole("button", { name: "Undo changes" })).toHaveCount(0);
+        // No preset: the configured roles; then back on the preset.
+        await preset.selectOption("");
+        await expect(status(page)).toHaveText(/^Left model preset; on config roles \(/);
+        await expect(preset).toHaveValue("");
+        await preset.selectOption("work");
+        await expect(status(page)).toHaveText(/^Switched to preset "work" \(fake\//);
         await presets.getByRole("button", { name: "Delete work" }).click();
         await expect(status(page)).toHaveText('Deleted model preset "work"');
         await expect(preset).toBeDisabled();

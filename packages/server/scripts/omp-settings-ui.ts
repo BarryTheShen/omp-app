@@ -85,7 +85,9 @@ export interface UiSettings {
  * `extensionHandlers.modeControl`, `extensionRenderers.*`, `async.printWake` and `session.worktreeScope`, which only
  * omp's resume pickers read) were decided at omp 18.18.5; `display.toolActivity` (which replaced the terminal-only
  * `display.hideToolActivity`), `startup.modelScopeNotice` (omp's start-up screen) and the `tui.*` keys after
- * `session.worktreeScope` (all read only by `modes/interactive-mode.ts`) were decided at omp 19.3.0.
+ * `session.worktreeScope` (all read only by `modes/interactive-mode.ts`) were decided at omp 19.3.0, and
+ * `display.usage.enabled`/`display.usage.items` (which replaced `display.showTokenUsage` and `display.showTurnTime`;
+ * read only by `modes/interactive-mode.ts`) at omp 19.6.1.
  * `completion.notify` and `error.notify` are not here: omp reads them only in its terminal, and the app
  * reads them too, for the desktop window's notifications (`apps/ui/src/desktop/notify.ts`).
  */
@@ -101,10 +103,10 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "display.toolActivity",
   "display.pinnedAgents",
   "display.shimmer",
-  "display.showTokenUsage",
-  "display.showTurnTime",
   "display.smoothStreaming",
   "display.subagentLivePreview",
+  "display.usage.enabled",
+  "display.usage.items",
   "doubleEscapeAction",
   "emojiAutocomplete",
   "expandThinkingBlocks",

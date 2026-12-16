@@ -22,21 +22,31 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
         </Text>
       </View>
     );
-  const presets = hub?.presets ?? { names: [], active: null };
-  const pickPreset = (action: "apply" | "delete"): void =>
+  const presets: NonNullable<typeof hub>["presets"] = hub?.presets ?? { names: [], active: null };
+  // omp 19.6.1: a chat is on a preset by name (`current`); older hosts only say which preset the roles match.
+  const byName = presets.current !== undefined;
+  const on = byName ? (presets.current ?? null) : presets.active;
+  const pickPreset = (action: "apply" | "delete"): void => {
+    const none = action === "apply" && byName && on !== null;
+    const options = none ? [...presets.names, "No preset"] : presets.names;
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: action === "apply" ? "Switch to a preset" : "Delete a preset",
-        options: [...presets.names, "Cancel"],
-        cancelButtonIndex: presets.names.length,
+        options: [...options, "Cancel"],
+        cancelButtonIndex: options.length,
         ...(action === "delete" ? { destructiveButtonIndex: [...presets.names.keys()] } : {}),
       },
       (index) => {
+        if (none && index === presets.names.length) {
+          change(async (each) => (await each.modelPreset("clear", "")).status);
+          return;
+        }
         const name = presets.names[index];
         if (name !== undefined)
           change(async (each) => (await each.modelPreset(action, name)).status);
       },
     );
+  };
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
@@ -47,9 +57,11 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
         Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level
         {hub === null
           ? ""
-          : hub.storage === "project"
-            ? ", kept for this folder"
-            : ", kept for every folder"}
+          : hub.storage === "session"
+            ? ", kept in this chat until you save its preset"
+            : hub.storage === "project"
+              ? ", kept for this folder"
+              : ", kept for every folder"}
         .
       </Text>
       {hub === null ? (
@@ -58,9 +70,15 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
         <>
           <Section title="Presets">
             <Text style={kit.muted}>
-              {presets.active === null
-                ? "The roles match no saved preset."
-                : `The roles match the preset ${presets.active}.`}
+              {!byName
+                ? presets.active === null
+                  ? "The roles match no saved preset."
+                  : `The roles match the preset ${presets.active}.`
+                : on === null
+                  ? "This chat is on no preset: it uses the configured roles."
+                  : presets.edited === true
+                    ? `This chat is on the preset ${on}, with role changes of its own: Save as ${on} keeps them.`
+                    : `This chat is on the preset ${on}.`}
             </Text>
             <View style={[kit.row, { flexWrap: "wrap" }]}>
               {presets.names.length > 0 ? (

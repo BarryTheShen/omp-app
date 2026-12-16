@@ -36,7 +36,7 @@ export type CommandModelUpdate = z.infer<typeof CommandModelUpdate>;
 export const ConfigInfoUpdate = z.strictObject({
   model: CommandModelUpdate.optional(),
   thinkingLevel: z
-    .enum(["inherit", "off", "minimal", "low", "medium", "high", "xhigh", "max"])
+    .enum(["inherit", "off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"])
     .optional(),
 });
 export type ConfigInfoUpdate = z.infer<typeof ConfigInfoUpdate>;
