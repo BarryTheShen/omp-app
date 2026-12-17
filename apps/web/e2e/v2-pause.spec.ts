@@ -117,6 +117,33 @@ realTest.describe("pausing a chat", () => {
   );
 
   realTest(
+    "a chat paused before the server restarts loses its tab's pause mark once it opens again unpaused",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      // A reply first, so the chat is saved and opens again after the restart.
+      await box.fill("say hello");
+      await box.press("Enter");
+      await expect(transcript.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
+      const pausedTab = page.locator(".dv-default-tab", { hasText: "Paused:" });
+      await palette(page, "Pause this chat");
+      await expect(paused(page)).toBeVisible({ timeout: 30_000 });
+      await expect(pausedTab).toHaveCount(1);
+
+      // The chat's omp ends with the server and starts again unpaused; the window stays open through it.
+      await realApp.restartServer();
+      await expect(paused(page)).toHaveCount(0, { timeout: 120_000 });
+      await expect(pausedTab).toHaveCount(0, { timeout: 30_000 });
+      await box.fill("say hello");
+      await box.press("Enter");
+      await expect(transcript.getByText("pong", { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+    },
+  );
+
+  realTest(
     "Pause all chats in the palette pauses the open chat, and Resume all chats lets it go",
     async ({ realApp }) => {
       const page = await newChat(realApp);

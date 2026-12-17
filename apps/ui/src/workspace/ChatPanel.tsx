@@ -121,12 +121,40 @@ export class PaneFocus {
   }
 }
 
+/**
+ * The open chats' controllers by pane, telling who listens when a pane's controller is set or goes: a pane that opens its
+ * chat afresh (after a server restart, Try again) gets a new controller, and its tab's pause mark followed the old one's
+ * store, so a chat paused before the restart showed paused for as long as the page stayed open.
+ */
+export class PaneControllers extends Map<string, ChatController> {
+  readonly #listeners = new Set<() => void>();
+
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  override set(paneId: string, controller: ChatController): this {
+    super.set(paneId, controller);
+    for (const listener of [...this.#listeners]) listener();
+    return this;
+  }
+
+  override delete(paneId: string): boolean {
+    const deleted = super.delete(paneId);
+    if (deleted) for (const listener of [...this.#listeners]) listener();
+    return deleted;
+  }
+}
+
 /** What every pane needs from the workspace around it. */
 export interface PaneHost {
   readonly client: AppClient;
   readonly focus: PaneFocus;
   /** The open chats' controllers by pane, for the workspace's view of what waits for you. */
-  readonly controllers: Map<string, ChatController>;
+  readonly controllers: PaneControllers;
   /** The panes' message boxes, for the palette's files and commands. */
   readonly composers: Map<string, ComposerHandle>;
   /** Tells the workspace a pane's chat, title or state changed. */
