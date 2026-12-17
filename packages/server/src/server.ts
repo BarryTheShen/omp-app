@@ -117,6 +117,16 @@ export interface UpgradeAccepted {
   readonly deviceId: string | null;
 }
 
+/** What a page's link carried each way (`Date.now()` times); `backpressured` counts frames Bun had to queue. */
+interface SocketTraffic {
+  readonly openedAt: number;
+  framesIn: number;
+  framesOut: number;
+  lastIn: number | null;
+  lastOut: number | null;
+  backpressured: number;
+}
+
 export interface UpgradePolicy {
   readonly token: string;
   readonly origins?: readonly string[];
@@ -412,6 +422,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     /** A carrier of the user's browser (`/browser-relay`), not a page: it never reaches the dispatcher. */
     readonly relayCarrier?: CarryLinkKind;
     carried?: CarriedLink;
+    /**
+     * A page's traffic, for the log line of a link that ended badly: frames each way and when the last one went. A
+     * client that dropped its link for no answer while frames still came in, or while its own frames still arrived here,
+     * shows which way the link had stopped.
+     */
+    traffic?: SocketTraffic;
   }
 
   let bunServer: Bun.Server<SocketData>;
@@ -624,16 +640,29 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           options.logger?.info("browser_relay.carrier", { client: socket.data.client });
           return;
         }
+        const traffic: SocketTraffic = {
+          openedAt: Date.now(),
+          framesIn: 0,
+          framesOut: 0,
+          lastIn: null,
+          lastOut: null,
+          backpressured: 0,
+        };
+        socket.data.traffic = traffic;
         const dispatcherSocket = {
           id: socket.data.id,
           send: (frame: ServerFrame) => {
             // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
             // and the socket with it: a session closed under an open socket left the client waiting on a link that
             // carried nothing more.
-            if (socket.send(JSON.stringify(ServerFrameSchema.parse(frame))) === 0) {
+            const status = socket.send(JSON.stringify(ServerFrameSchema.parse(frame)));
+            if (status === 0) {
               socket.close(1011, "Frames were dropped: reconnect.");
               throw new Error("The connection has closed.");
             }
+            traffic.framesOut += 1;
+            traffic.lastOut = Date.now();
+            if (status === -1) traffic.backpressured += 1;
           },
           close: (code: number, reason: string) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
@@ -666,6 +695,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           }
           return;
         }
+        const traffic = socket.data.traffic;
+        if (traffic !== undefined) {
+          traffic.framesIn += 1;
+          traffic.lastIn = Date.now();
+        }
         // A frame that throws must not reach the process's last-resort handler, which ends the server.
         try {
           socket.data.session?.receive(message);
@@ -687,6 +721,22 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         }
         if (socket.data.session !== undefined)
           dispatcher.close(socket.data.session, { code, reason });
+        const traffic = socket.data.traffic;
+        // A page's link that ended other than by a normal close: what went each way before it did (see `SocketTraffic`).
+        if (traffic !== undefined && code !== 1000) {
+          const now = Date.now();
+          options.logger?.info("connection.traffic", {
+            id: socket.data.id.slice(0, 8),
+            code,
+            open_ms: now - traffic.openedAt,
+            frames_in: traffic.framesIn,
+            frames_out: traffic.framesOut,
+            last_in_ms: traffic.lastIn === null ? "none" : now - traffic.lastIn,
+            last_out_ms: traffic.lastOut === null ? "none" : now - traffic.lastOut,
+            backpressured: traffic.backpressured,
+            buffered: socket.getBufferedAmount(),
+          });
+        }
         devices?.connections.remove(socket.data.id);
       },
     },

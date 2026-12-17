@@ -37,6 +37,8 @@ export interface WebSocketLike {
   onclose: ((event: unknown) => void) | null;
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  /** Bytes sent but not yet handed to the network (a browser's socket has it; the test server's need not). */
+  readonly bufferedAmount?: number;
 }
 
 /** Opens a socket to `url`, offering `protocols` (`Sec-WebSocket-Protocol`) when given. */
@@ -111,6 +113,14 @@ export interface OutageReport {
   /** Streams resumed on the new link, and how long that took after its welcome. */
   readonly streams: number;
   readonly resumeMs: number;
+  /**
+   * What the lost link did last, which tells which way it had stopped: how long before the loss its last frame came
+   * (none at all after its welcome: absent), the bytes this page had sent into it that never left, and for a check that
+   * got no answer, how long the check really waited (far over its limit: the page's own timers were held back).
+   */
+  readonly quietMs?: number;
+  readonly bufferedBytes?: number;
+  readonly waitedMs?: number;
 }
 
 export interface CreateAppClientOptions {
@@ -161,9 +171,9 @@ export interface AppClient {
    * Connects again now: a reconnect waiting for its next try starts at once, and an open link that may be dead (one that
    * stopped answering) is dropped and opened again. Does nothing after the server refused this page: that stays.
    * `cause` names why, for the outage report: "no-answer" when a check got none, "away" when the page was away longer
-   * than the server keeps a silent link, else "asked".
+   * than the server keeps a silent link, else "asked". `waitedMs`: how long a check that got no answer really waited.
    */
-  reconnectNow(cause?: "no-answer" | "away" | "asked"): void;
+  reconnectNow(cause?: "no-answer" | "away" | "asked", detail?: { readonly waitedMs?: number }): void;
   /**
    * A sign the network may work again (back online, the page shown again, the device awake): a reconnect that waits for
    * its next try goes at once, and a try that has taken more than 2 seconds without a welcome is replaced. Does nothing
@@ -343,6 +353,9 @@ interface Outage {
   readonly cause: OutageCause;
   readonly closeCode?: number;
   readonly closeReason?: string;
+  readonly quietMs?: number;
+  readonly bufferedBytes?: number;
+  readonly waitedMs?: number;
   tries: number;
   failedTries: number;
   stalledTries: number;
@@ -387,6 +400,8 @@ class AppClientImpl implements AppClient {
   private tryLimitMs: number;
   /** The outage of a link that worked, from its loss until the next link's streams are resumed. */
   private outage: Outage | undefined;
+  /** When the current socket's last frame came (`clock()`), for the outage report's `quietMs`. */
+  private lastFrameAt: number | undefined;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -494,7 +509,10 @@ class AppClientImpl implements AppClient {
     }
   }
 
-  reconnectNow(cause: "no-answer" | "away" | "asked" = "asked"): void {
+  reconnectNow(
+    cause: "no-answer" | "away" | "asked" = "asked",
+    detail: { readonly waitedMs?: number } = {},
+  ): void {
     if (this.disposed || this.terminal) return;
     if (this.reconnectTimer !== undefined) {
       this.timers.clearTimeout?.(this.reconnectTimer);
@@ -503,7 +521,11 @@ class AppClientImpl implements AppClient {
     this.reconnectAttempt = 0;
     const socket = this.socket;
     if (socket !== undefined) {
-      if (this.welcomeReceived) this.startOutage(cause);
+      if (this.welcomeReceived)
+        this.startOutage(cause, undefined, undefined, {
+          ...this.lostLink(socket),
+          ...(detail.waitedMs === undefined ? {} : { waitedMs: Math.round(detail.waitedMs) }),
+        });
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       // Dropped as if it had closed: once it is not the current socket, its own late close is ignored.
       this.dropSocket(socket, 4000, "reconnect");
@@ -545,6 +567,7 @@ class AppClientImpl implements AppClient {
       args: {},
     });
     const deadline = new AbortController();
+    const checkedAt = this.clock();
     // Without a timer (a scheduler that has none) the check waits for the answer or the link's close.
     const timer = this.timers.setTimeout?.(() => deadline.abort(), withinMs);
     const check = this.request(frame, AppPort.methods.health.result, { signal: deadline.signal })
@@ -553,7 +576,8 @@ class AppClientImpl implements AppClient {
         (failure: unknown) => {
           // No answer in time: the link died without closing, so a new one takes its place.
           if (deadline.signal.aborted) {
-            if (this.socket === socket) this.reconnectNow("no-answer");
+            if (this.socket === socket)
+              this.reconnectNow("no-answer", { waitedMs: this.clock() - checkedAt });
             return false;
           }
           // The link closed meanwhile (its close starts the reconnect), or the client was disposed.
@@ -632,6 +656,7 @@ class AppClientImpl implements AppClient {
     const generation = ++this.socketGeneration;
     this.socket = socket;
     this.welcomeReceived = false;
+    this.lastFrameAt = undefined;
     this.tryStartedAt = this.clock();
     this.tryOpenedAt = undefined;
     if (this.outage !== undefined) this.outage.tries += 1;
@@ -665,6 +690,7 @@ class AppClientImpl implements AppClient {
     };
     socket.onmessage = (event) => {
       if (!this.isCurrent(socket, generation)) return;
+      this.lastFrameAt = this.clock();
       void this.receiveMessage(event.data).catch(() => this.protocolFailure(socket));
     };
     socket.onerror = () => {
@@ -706,7 +732,7 @@ class AppClientImpl implements AppClient {
         this.setConnectionState("closed", error.appError, refusal);
         return;
       }
-      if (welcomed) this.startOutage("closed", code, closeReason(event));
+      if (welcomed) this.startOutage("closed", code, closeReason(event), this.lostLink(socket));
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
       if (!this.disposed) this.scheduleReconnect();
@@ -733,14 +759,30 @@ class AppClientImpl implements AppClient {
     this.tryTimer = undefined;
   }
 
+  /** What the link being lost did last (`OutageReport.quietMs`, `bufferedBytes`). */
+  private lostLink(socket: WebSocketLike): { quietMs?: number; bufferedBytes?: number } {
+    const lastFrameAt = this.lastFrameAt;
+    const buffered = socket.bufferedAmount;
+    return {
+      ...(lastFrameAt === undefined ? {} : { quietMs: Math.max(0, this.clock() - lastFrameAt) }),
+      ...(typeof buffered === "number" ? { bufferedBytes: buffered } : {}),
+    };
+  }
+
   /** A link that worked is lost: its outage starts, unless one already runs (a reconnect asked for meanwhile). */
-  private startOutage(cause: OutageCause, closeCode?: number, closeReason?: string): void {
+  private startOutage(
+    cause: OutageCause,
+    closeCode?: number,
+    closeReason?: string,
+    lost: { quietMs?: number; bufferedBytes?: number; waitedMs?: number } = {},
+  ): void {
     if (this.outage !== undefined) return;
     this.outage = {
       start: this.clock(),
       cause,
       ...(closeCode === undefined ? {} : { closeCode }),
       ...(closeReason === undefined || closeReason === "" ? {} : { closeReason }),
+      ...lost,
       tries: 0,
       failedTries: 0,
       stalledTries: 0,
@@ -767,6 +809,9 @@ class AppClientImpl implements AppClient {
       welcomeMs: Math.max(0, welcomedAt - started),
       streams,
       resumeMs: Math.max(0, now - welcomedAt),
+      ...(outage.quietMs === undefined ? {} : { quietMs: outage.quietMs }),
+      ...(outage.bufferedBytes === undefined ? {} : { bufferedBytes: outage.bufferedBytes }),
+      ...(outage.waitedMs === undefined ? {} : { waitedMs: outage.waitedMs }),
     };
     for (const listener of this.outageListeners) this.notifyListener(listener, report);
   }

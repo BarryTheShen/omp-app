@@ -75,6 +75,7 @@ export function watchLink(client: AppClient): () => void {
       return;
     checking = true;
     checkedAt = performance.now();
+    const sentAt = checkedAt;
     client
       .port(AppPort)
       .health({}, { signal: AbortSignal.timeout(ANSWER_WITHIN_MS) })
@@ -85,7 +86,7 @@ export function watchLink(client: AppClient): () => void {
           failure.appError.code === "cancelled" &&
           client.connectionState === "open"
         )
-          client.reconnectNow("no-answer");
+          client.reconnectNow("no-answer", { waitedMs: performance.now() - sentAt });
       })
       .finally(() => {
         checking = false;
@@ -180,6 +181,9 @@ export function linkTrace(report: OutageReport, recent: Return | null): ClientTr
       streams: report.streams,
       resume_ms: report.resumeMs,
       ...(report.closeCode === undefined ? {} : { close_code: report.closeCode }),
+      ...(report.quietMs === undefined ? {} : { quiet_ms: report.quietMs }),
+      ...(report.bufferedBytes === undefined ? {} : { buffered_bytes: report.bufferedBytes }),
+      ...(report.waitedMs === undefined ? {} : { waited_ms: report.waitedMs }),
       ...(recent === null ? {} : { away_ms: recent.awayMs }),
     },
     gaps: [],

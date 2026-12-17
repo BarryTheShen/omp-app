@@ -1208,11 +1208,35 @@ describe("createAppClient", () => {
       welcomeMs: 0,
       streams: 2,
       resumeMs: 0,
+      quietMs: 0,
     });
     // A link a check found dead says so.
     client.reconnectNow("no-answer");
     await eventually(() => reports.length === 2);
     expect(reports[1]).toMatchObject({ cause: "no-answer", tries: 1 });
+    client.dispose();
+  });
+
+  test("a check with no answer tells whether frames still came meanwhile, and how long it really waited", async () => {
+    const server = new FakeServer();
+    const { client, fire, clock } = await openStallable(server);
+    await client.subscribe(EventPort, "updated", { scope: ThreadId.parse("thread-1") });
+    const reports: OutageReport[] = [];
+    client.onOutage((report) => reports.push(report));
+    const stream = [...server.current().subscriptions][0];
+    if (stream === undefined) throw new Error("no subscription");
+    server.holdNextHealth = true;
+    const checked = client.checkLink(4_000);
+    await eventually(() => calls(server.current(), "health").length === 1);
+    // The server goes on sending while the check's answer never comes: the link carries frames both ways.
+    clock.now += 3_000;
+    server.emit(stream, 1, { value: "still here" });
+    await turns(10);
+    clock.now += 2_500;
+    fire();
+    expect(await checked).toBe(false);
+    await eventually(() => reports.length === 1);
+    expect(reports[0]).toMatchObject({ cause: "no-answer", quietMs: 2_500, waitedMs: 5_500 });
     client.dispose();
   });
 
