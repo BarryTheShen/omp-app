@@ -45,7 +45,7 @@ import { FigureView } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
-import { openMessageMenu } from "./messageMenu";
+import { formulaLatex, openFormulaMenu, openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
@@ -268,7 +268,12 @@ export function Md({
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming && last}
       selectable={selectable}
-      onLinkPress={({ url }) => follow(url)}
+      onLinkPress={({ url }) => {
+        // A tapped formula (the library patch) shows its LaTeX with Copy, as a click does on the web.
+        const latex = formulaLatex(url);
+        if (latex === null) follow(url);
+        else openFormulaMenu(latex);
+      }}
     />
   );
   const only = parts.length === 1 ? parts[0] : undefined;

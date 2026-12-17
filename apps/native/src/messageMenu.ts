@@ -32,3 +32,26 @@ export function openMessageMenu(
     (index) => options[index]?.act(),
   );
 }
+
+/** The LaTeX a tapped formula reports through onLinkPress (the library patch): `latex:<its LaTeX, percent-encoded>`. */
+export function formulaLatex(url: string): string | null {
+  if (!url.startsWith("latex:")) return null;
+  try {
+    return decodeURIComponent(url.slice("latex:".length));
+  } catch {
+    return null;
+  }
+}
+
+/** A tapped formula, as the web's click on one: its LaTeX shown, and Copy. */
+export function openFormulaMenu(latex: string): void {
+  void Haptics.selectionAsync();
+  ActionSheetIOS.showActionSheetWithOptions(
+    { title: "LaTeX", message: latex, options: ["Copy", "Cancel"], cancelButtonIndex: 1 },
+    (index) => {
+      if (index !== 0) return;
+      void Clipboard.setStringAsync(latex);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    },
+  );
+}

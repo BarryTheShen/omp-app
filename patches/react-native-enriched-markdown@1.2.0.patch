@@ -1,3 +1,23 @@
+diff --git a/ios/EnrichedMarkdownText.mm b/ios/EnrichedMarkdownText.mm
+index fcddeb03cdb9e26b2bb8e44f740d5f8e4be86dd9..3c913e11210b0f5d90aa3d178cd0a8a7b3c584a9 100644
+--- a/ios/EnrichedMarkdownText.mm
++++ b/ios/EnrichedMarkdownText.mm
+@@ -1097,6 +1097,15 @@ Class<RCTComponentViewProtocol> EnrichedMarkdownTextCls(void)
+     return;
+   }
+ 
++  // A tapped formula goes to onLinkPress as `latex:<its LaTeX, percent-encoded>`, so the app can show and copy it.
++  NSString *latex = mathLatexAtPoint(textView, [recognizer locationInView:textView]);
++  if (latex != nil) {
++    NSString *encoded =
++        [latex stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet alphanumericCharacterSet]];
++    [self emitLinkPress:[@"latex:" stringByAppendingString:encoded ?: @""]];
++    return;
++  }
++
+   if (_enableImagePress) {
+     NSDictionary<NSString *, NSString *> *image = imageAtTapLocation(textView, recognizer);
+     if (image) {
 diff --git a/ios/utils/ENRMHorizontalScrollView.m b/ios/utils/ENRMHorizontalScrollView.m
 index b98d10ce82f13d35ae81bfab4dd773a08d31e1e4..3e36579cf210fb991e516304b702d909164960be 100644
 --- a/ios/utils/ENRMHorizontalScrollView.m
@@ -37,4 +57,55 @@ index b98d10ce82f13d35ae81bfab4dd773a08d31e1e4..3e36579cf210fb991e516304b702d909
 +  }
  }
  #endif
+ 
+diff --git a/ios/utils/LinkTapUtils.h b/ios/utils/LinkTapUtils.h
+index af45e3f9697ab484ce09260d4cc3e0ce62fcef2a..e0f25d0a54853456531d878504599c526d3336ab 100644
+--- a/ios/utils/LinkTapUtils.h
++++ b/ios/utils/LinkTapUtils.h
+@@ -37,6 +37,10 @@ NSDictionary<NSString *, NSString *> *_Nullable codeBlockAtTapLocation(ENRMPlatf
+ /// character, as on Android.
+ NSUInteger textPressIndexAtPoint(ENRMPlatformTextView *textView, CGPoint point);
+ 
++/// The LaTeX of the formula drawn under a point (in textView coordinates), or nil when the point is not on one: the
++/// formula's own box, not the nearest character, so a tap beside it on its line is not a tap on it.
++NSString *_Nullable mathLatexAtPoint(ENRMPlatformTextView *textView, CGPoint point);
++
+ /// textPressIndexAtPoint for the tap location.
+ NSUInteger textPressIndexAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer);
+ 
+diff --git a/ios/utils/LinkTapUtils.m b/ios/utils/LinkTapUtils.m
+index 933d8981690b799c1a2db397fd05d3e818370ee6..f861ac446f387aa63e31446a6ba2f2e35f69d6a3 100644
+--- a/ios/utils/LinkTapUtils.m
++++ b/ios/utils/LinkTapUtils.m
+@@ -104,6 +104,21 @@ NSUInteger textPressIndexAtPoint(ENRMPlatformTextView *textView, CGPoint point)
+   return [text attribute:@"imageURL" atIndex:index effectiveRange:NULL] ? NSNotFound : index;
+ }
+ 
++NSString *_Nullable mathLatexAtPoint(ENRMPlatformTextView *textView, CGPoint point)
++{
++  NSUInteger index = ENRMCharacterIndexAtPoint(textView, point);
++  if (index == NSNotFound)
++    return nil;
++  NSString *latex = [ENRMGetAttributedText(textView) attribute:@"mathLatex" atIndex:index effectiveRange:NULL];
++  if (latex == nil)
++    return nil;
++  NSLayoutManager *layoutManager = textView.layoutManager;
++  NSRange glyphs = [layoutManager glyphRangeForCharacterRange:NSMakeRange(index, 1) actualCharacterRange:NULL];
++  CGRect box = [layoutManager boundingRectForGlyphRange:glyphs inTextContainer:textView.textContainer];
++  CGPoint adjusted = CGPointMake(point.x - textView.textContainerInset.left, point.y - textView.textContainerInset.top);
++  return CGRectContainsPoint(box, adjusted) ? latex : nil;
++}
++
+ NSUInteger textPressIndexAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
+ {
+   return textPressIndexAtPoint(textView, [recognizer locationInView:textView]);
+@@ -120,6 +135,9 @@ BOOL isPointOnInteractiveElement(ENRMPlatformTextView *textView, CGPoint point,
+   if (attrs[@"linkURL"] != nil || [attrs[@"TaskItem"] boolValue] || attrs[SpoilerAttributeName] != nil)
+     return YES;
+ 
++  if (attrs[@"mathLatex"] != nil && mathLatexAtPoint(textView, point) != nil)
++    return YES;
++
+   if (includeImages && attrs[@"imageURL"] != nil)
+     return YES;
  
