@@ -1468,7 +1468,7 @@ use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
-use omp_core::client::{CallError, Connection, Ended, LONGEST_WELCOME_WITHIN, WELCOME_WITHIN};
+use omp_core::client::{CallError, Connection, Ended, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, WELCOME_WITHIN};
 use omp_core::config::{self, ConfigView, ConfigWrite};
 use omp_core::download;
 use omp_core::files;
@@ -2264,7 +2264,10 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         if let Some((thread_id, session_file)) = reopen {
             follow_chat(qt.clone(), Arc::clone(&shared), Arc::clone(&chats), Some((thread_id, session_file)), None);
         }
-        // Until the link ends, or a newer start takes over (checked each second: it closes this one).
+        // Until the link ends, or a newer start takes over (checked each second: it closes this one). A link quiet for
+        // `QUIET_BEFORE_CHECK` is asked whether it still answers; one that brings nothing at all is ended as lost, so the
+        // window says offline and the loop connects again (a plane's Wi-Fi drops links without closing them).
+        let checking = Arc::new(AtomicBool::new(false));
         let ended = loop {
             tokio::select! {
                 why = connection.wait_ended() => break Some(why),
@@ -2272,6 +2275,16 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
                     if !current() {
                         connection.close();
                         break None;
+                    }
+                    if connection.quiet() >= QUIET_BEFORE_CHECK && !checking.swap(true, Ordering::SeqCst) {
+                        let (link, checking) = (Arc::clone(&connection), Arc::clone(&checking));
+                        runtime().spawn(async move {
+                            let alive = link.check(link.check_within()).await;
+                            if !alive {
+                                omp_core::probe::emit("no-answer", &json!({ "quiet_ms": link.quiet().as_millis() as u64 }));
+                            }
+                            checking.store(false, Ordering::SeqCst);
+                        });
                     }
                 }
             }

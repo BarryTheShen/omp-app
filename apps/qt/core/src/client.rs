@@ -26,6 +26,11 @@ pub const WELCOME_WITHIN: Duration = Duration::from_secs(12);
 /// The most a try is given once earlier ones timed out: on a plane's Wi-Fi (1.5 s round trips, lost packets) the TLS
 /// handshake and the welcome alone can take longer than `WELCOME_WITHIN`, and a limit that never grows never connects.
 pub const LONGEST_WELCOME_WITHIN: Duration = Duration::from_secs(48);
+/// A link that brought nothing for this long is asked whether it still answers (`Connection::check`): on a plane's
+/// Wi-Fi a link dies without closing, and the app went on saying Connected, a reply Working, for minutes.
+pub const QUIET_BEFORE_CHECK: Duration = Duration::from_secs(20);
+/// The least a check waits for its answer; a slow link's measured round trips stretch it (`Connection::check_within`).
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 
 /// Why a connection ended, or never began.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -62,6 +67,10 @@ struct Shared {
     waiting: Mutex<Waiting>,
     streams: Mutex<Streams>,
     ended: watch::Sender<Option<Ended>>,
+    /// When the link last brought a frame (any: results, events, the server's pings).
+    heard: Mutex<std::time::Instant>,
+    /// The checks' answers, averaged: how slow the link usually is.
+    round_trip: Mutex<Option<Duration>>,
 }
 
 impl Shared {
@@ -149,7 +158,13 @@ impl Connection {
         }
 
         let (ended, _) = watch::channel(None);
-        let shared = Arc::new(Shared { waiting: Mutex::default(), streams: Mutex::default(), ended });
+        let shared = Arc::new(Shared {
+            waiting: Mutex::default(),
+            streams: Mutex::default(),
+            ended,
+            heard: Mutex::new(std::time::Instant::now()),
+            round_trip: Mutex::default(),
+        });
         let (out, mut outgoing) = mpsc::unbounded_channel::<Message>();
 
         let writer = Arc::clone(&shared);
@@ -174,6 +189,9 @@ impl Connection {
                 let Some(message) = source.next().await else {
                     break Ended::Lost("The connection ended.".into());
                 };
+                if message.is_ok() {
+                    *reader.heard.lock().unwrap() = std::time::Instant::now();
+                }
                 match message {
                     Err(error) => break Ended::Lost(error.to_string()),
                     Ok(Message::Close(Some(frame))) => break ended_by_close(frame.code.into(), &frame.reason, &origin),
@@ -293,6 +311,44 @@ impl Connection {
     pub fn unsubscribe(&self, stream: &str) {
         if self.shared.streams.lock().unwrap().remove(stream).is_some() {
             let _ = self.send(&ClientFrame::Unsubscribe { id: self.id(), stream: stream.into() });
+        }
+    }
+
+    /// How long the link has brought nothing.
+    pub fn quiet(&self) -> Duration {
+        self.shared.heard.lock().unwrap().elapsed()
+    }
+
+    /// How long a check waits for its answer: `ANSWER_WITHIN`, or six of the link's usual round trips when that is
+    /// longer (a satellite link answers in seconds), at most a minute.
+    pub fn check_within(&self) -> Duration {
+        let usual = self.shared.round_trip.lock().unwrap().unwrap_or_default();
+        (usual * 6).clamp(ANSWER_WITHIN, Duration::from_secs(60))
+    }
+
+    /// Asks the server whether the link still answers, waiting `within`. An answer, or any other frame meanwhile (a slow
+    /// link brings what came first), keeps it: true. Nothing at all ends it as lost (`wait_ended` then says so), so the
+    /// app shows it is offline and connects again: false.
+    pub async fn check(&self, within: Duration) -> bool {
+        let asked = std::time::Instant::now();
+        match tokio::time::timeout(within, self.call_once("A0.app", "health", serde_json::json!({}))).await {
+            Ok(Ok(_)) => {
+                let took = asked.elapsed();
+                let mut usual = self.shared.round_trip.lock().unwrap();
+                *usual = Some(usual.map_or(took, |before| (before * 7 + took * 3) / 10));
+                true
+            }
+            // Any answer came over the link.
+            Ok(Err(CallError::App(_))) => true,
+            Ok(Err(CallError::Ended(_))) => false,
+            Err(_) => {
+                if *self.shared.heard.lock().unwrap() > asked {
+                    return true;
+                }
+                self.shared.end(Ended::Lost("The server stopped answering.".into()));
+                self.close();
+                false
+            }
         }
     }
 
