@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { connect } from "node:net";
 import type { ServerFrame } from "@omp-app/contracts";
 
 import {
@@ -704,6 +705,43 @@ describe("A0.6 upgrade and static serving", () => {
       expect(welcome).toMatchObject({ type: "welcome", protocol: "omp-app/1" });
     } finally {
       if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  });
+  test("compresses the link for a client that asks for it, as browsers do (slow links: a plane's Wi-Fi)", async () => {
+    const app = createAppServer({ port: 0, token: "right", origins: ["http://allowed.test"] });
+    try {
+      const { hostname, port } = new URL(app.url);
+      const head = await new Promise<string>((resolve, reject) => {
+        let got = "";
+        const socket = connect({ host: hostname, port: Number(port) }, () => {
+          socket.write(
+            [
+              "GET /ws?token=right HTTP/1.1",
+              `Host: ${hostname}:${port}`,
+              "Origin: http://allowed.test",
+              "Upgrade: websocket",
+              "Connection: Upgrade",
+              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+              "Sec-WebSocket-Version: 13",
+              "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits",
+              "",
+              "",
+            ].join("\r\n"),
+          );
+        });
+        socket.on("data", (chunk) => {
+          got += chunk.toString("latin1");
+          if (got.includes("\r\n\r\n")) {
+            socket.destroy();
+            resolve(got.slice(0, got.indexOf("\r\n\r\n")));
+          }
+        });
+        socket.on("error", reject);
+      });
+      expect(head).toStartWith("HTTP/1.1 101");
+      expect(head.toLowerCase()).toContain("sec-websocket-extensions: permessage-deflate");
+    } finally {
       await app.stop();
     }
   });

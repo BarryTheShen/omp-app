@@ -581,6 +581,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // is closed, and a page that was away longer knows its link is gone without asking (`linkCheck.ts`).
       idleTimeout: LINK_SILENCE_LIMIT_SECONDS,
       sendPings: true,
+      // Frames are JSON and shrink about 14 times (a page load on a test server, 2026-12-17: 1.56 MB in 173 frames,
+      // 108 KB deflated), which on a plane's Wi-Fi at 512 kbit/s is 24 s of download against 2. Browsers and the desktop
+      // window ask for it; a client that does not (the phone's, the Qt app's) gets its frames as before.
+      perMessageDeflate: true,
       // A client that stops reading (an app frozen, a phone suspended) while its chats stream fills Bun's buffer for it;
       // past the limit Bun drops frames. The link is then closed, so the client sees it end and comes back with a fresh
       // read: kept open, it went on with a reply cut off mid-line that no event finished (live test, 2026-12-11).
