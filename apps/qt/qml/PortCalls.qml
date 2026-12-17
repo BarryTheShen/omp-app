@@ -16,6 +16,12 @@ QtObject {
         send(true, port, method, args, then, fail)
     }
     function send(chat, port, method, args, then, fail) {
+        // A pane whose session is not made yet (two panes, the palette opened at once): the call fails, as one the server
+        // could not answer, instead of a TypeError on the null session.
+        if (!session) {
+            if (fail) fail("Not connected yet.")
+            return
+        }
         asked += 1
         const tag = prefix + asked
         const next = Object.assign({}, waiting)
