@@ -4,7 +4,7 @@
 //!
 //!   OMP_LIVE_ORIGIN=https://<server> OMP_LIVE_CODE=<code from `omp-app pair`> cargo test --test live -- --nocapture
 
-use omp_core::client::{Connection, Ended};
+use omp_core::client::{Connection, Ended, WELCOME_WITHIN};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{CodeEntered, Pairing};
 use omp_core::protocol::ClientInfo;
@@ -25,7 +25,7 @@ async fn pair_connect_and_list_chats() {
     let entered = Pairing::new(&origin).enter_code(&code, "omp desktop live test").await.expect("pairing answered");
     let CodeEntered::Paired { key: Some(key), .. } = entered else { panic!("not paired: {entered:?}") };
 
-    let connection = Connection::open(&origin, &key, me()).await.expect("connected with the new key");
+    let connection = Connection::open(&origin, &key, me(), WELCOME_WITHIN).await.expect("connected with the new key");
     eprintln!("welcome: server {} omp {:?}", connection.welcome.server_version, connection.welcome.omp);
     let info = connection.call("A0.app", "serverInfo", json!({})).await.expect("serverInfo");
     let folder = info["launchFolder"].as_str().expect("a launch folder").to_owned();
@@ -44,6 +44,6 @@ async fn pair_connect_and_list_chats() {
     assert_eq!(connection.wait_ended().await, Ended::Closed);
 
     // A key the server never gave is refused as not paired, so the app pairs again instead of retrying for ever.
-    let refused = Connection::open(&origin, &"x".repeat(43), me()).await;
+    let refused = Connection::open(&origin, &"x".repeat(43), me(), WELCOME_WITHIN).await;
     assert!(matches!(refused, Err(Ended::Unpaired)), "{:?}", refused.err());
 }

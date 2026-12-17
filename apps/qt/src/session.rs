@@ -1468,7 +1468,7 @@ use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
-use omp_core::client::{CallError, Connection, Ended};
+use omp_core::client::{CallError, Connection, Ended, LONGEST_WELCOME_WITHIN, WELCOME_WITHIN};
 use omp_core::config::{self, ConfigView, ConfigWrite};
 use omp_core::download;
 use omp_core::files;
@@ -2180,6 +2180,9 @@ async fn start_folder(connection: &Connection, current: Option<String>) -> Resul
 async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, generation: Arc<AtomicU64>, mine: u64, saved: SavedServer) {
     let mut backoff = Backoff::default();
     let mut started = false;
+    // How long a try may take: doubled after a try that ran out of time, and after a welcome three times what it took
+    // (a slow link stays slow), within `WELCOME_WITHIN`..`LONGEST_WELCOME_WITHIN`.
+    let mut within = WELCOME_WITHIN;
     let current = || generation.load(Ordering::SeqCst) == mine;
     while current() {
         let wait = backoff.next_wait();
@@ -2194,10 +2197,17 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             return;
         }
         apply(&qt, &generation, mine, vec![Change::State("connecting")]);
-        let connection = match Connection::open(&saved.origin, &saved.key, me()).await {
-            Ok(connection) => Arc::new(connection),
+        let tried = std::time::Instant::now();
+        let connection = match Connection::open(&saved.origin, &saved.key, me(), within).await {
+            Ok(connection) => {
+                within = (tried.elapsed() * 3).clamp(WELCOME_WITHIN, LONGEST_WELCOME_WITHIN);
+                Arc::new(connection)
+            }
             Err(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Err(why) => {
+                if tried.elapsed() >= within {
+                    within = (within * 2).min(LONGEST_WELCOME_WITHIN);
+                }
                 apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())]);
                 continue;
             }

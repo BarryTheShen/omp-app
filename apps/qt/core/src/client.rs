@@ -21,8 +21,11 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::Message;
 
-/// A try that is not welcomed within this time is dropped.
-const WELCOME_WITHIN: Duration = Duration::from_secs(12);
+/// A first try that is not welcomed within this time is dropped (`Connection::open`'s `within`).
+pub const WELCOME_WITHIN: Duration = Duration::from_secs(12);
+/// The most a try is given once earlier ones timed out: on a plane's Wi-Fi (1.5 s round trips, lost packets) the TLS
+/// handshake and the welcome alone can take longer than `WELCOME_WITHIN`, and a limit that never grows never connects.
+pub const LONGEST_WELCOME_WITHIN: Duration = Duration::from_secs(48);
 
 /// Why a connection ended, or never began.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -95,8 +98,8 @@ fn ended_by_close(code: u16, reason: &str, origin: &str) -> Ended {
 }
 
 impl Connection {
-    /// Connects to `origin` with the device's `key` and waits for the server's welcome.
-    pub async fn open(origin: &str, key: &str, client: ClientInfo) -> Result<Connection, Ended> {
+    /// Connects to `origin` with the device's `key` and waits for the server's welcome, each step for at most `within`.
+    pub async fn open(origin: &str, key: &str, client: ClientInfo, within: Duration) -> Result<Connection, Ended> {
         if !is_device_key(key) {
             return Err(Ended::Unpaired);
         }
@@ -110,7 +113,7 @@ impl Connection {
             "sec-websocket-protocol",
             header(format!("{SOCKET_PROTOCOL}, {SOCKET_DEVICE_PROTOCOL_PREFIX}{key}"))?,
         );
-        let (socket, _) = tokio::time::timeout(WELCOME_WITHIN, tokio_tungstenite::connect_async(request))
+        let (socket, _) = tokio::time::timeout(within, tokio_tungstenite::connect_async(request))
             .await
             .map_err(|_| Ended::Lost("The server did not answer in time.".into()))?
             .map_err(|error| Ended::Lost(format!("The server could not be reached: {error}")))?;
@@ -120,7 +123,7 @@ impl Connection {
         sink.send(Message::text(hello.to_text()))
             .await
             .map_err(|error| Ended::Lost(error.to_string()))?;
-        let welcome = tokio::time::timeout(WELCOME_WITHIN, async {
+        let welcome = tokio::time::timeout(within, async {
             while let Some(message) = source.next().await {
                 match message.map_err(|error| Ended::Lost(error.to_string()))? {
                     Message::Text(text) => {
