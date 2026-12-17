@@ -6,7 +6,7 @@
  * checks before anything else goes on the link (calls made meanwhile wait for the answer); while the link is down, coming
  * back sends the waiting reconnect at once. Returns what stops it.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, answerWithin } from "@omp-app/client";
 import { AppFailure, AppPort, LINK_SILENCE_LIMIT_SECONDS } from "@omp-app/contracts";
 import { AppState, type AppStateStatus } from "react-native";
 
@@ -23,17 +23,26 @@ export function watchLink(client: AppClient): () => void {
   const check = (): void => {
     if (checking || client.connectionState !== "open" || AppState.currentState !== "active") return;
     checking = true;
+    const sentAt = Date.now();
     client
       .port(AppPort)
-      .health({}, { signal: AbortSignal.timeout(ANSWER_WITHIN_MS) })
+      .health(
+        {},
+        { signal: AbortSignal.timeout(answerWithin(ANSWER_WITHIN_MS, client.roundTripMs, 6)) },
+      )
+      .then(() => client.noteRoundTrip(Date.now() - sentAt))
       .catch((failure: unknown) => {
-        // Nothing came back on this link in time: it is dead though open.
+        // Nothing came back on this link in time, not even another frame: it is dead though open. A frame that came
+        // meanwhile says it delivers, slowly (a plane's Wi-Fi).
+        const waitedMs = Date.now() - sentAt;
+        const quiet = client.quietMs();
         if (
           failure instanceof AppFailure &&
           failure.appError.code === "cancelled" &&
-          client.connectionState === "open"
+          client.connectionState === "open" &&
+          (quiet === undefined || quiet >= waitedMs)
         )
-          client.reconnectNow("no-answer");
+          client.reconnectNow("no-answer", { waitedMs });
       })
       .finally(() => {
         checking = false;
@@ -52,7 +61,8 @@ export function watchLink(client: AppClient): () => void {
       return;
     }
     if (away >= SURELY_CLOSED_AFTER_MS) client.reconnectNow("away");
-    else if (away >= WAKE_AFTER_MS) void client.checkLink(WAKE_ANSWER_WITHIN_MS);
+    else if (away >= WAKE_AFTER_MS)
+      void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
     else check();
   };
 

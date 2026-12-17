@@ -198,7 +198,8 @@ export class ChatDraft {
    * never read nor typed in has no copy there to delete.
    */
   leaveNewChatKey(): void {
-    if (this.#loadScope !== null || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
+    if (this.#loadScope !== null || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey)
+      return;
     this.#keys.shift();
     if (this.#text === null) return;
     void local()
@@ -303,6 +304,10 @@ export class ChatDraft {
 
   async #flush(): Promise<void> {
     this.#timer = undefined;
+    // One write at a time: a second one sent before the first's answer carried the revision before it and always lost
+    // the race ("the draft changed in another window"), costing a read and a write more on every slow link. What is typed
+    // meanwhile waits in `#pending` and goes when the write under way has answered.
+    if (this.#writing) return;
     const text = this.#pending;
     const scope = this.#scope;
     // A new chat without an id has no app copy to write; `keepFor` queues its text again once it has one.
@@ -326,6 +331,8 @@ export class ChatDraft {
     } finally {
       this.#writing = false;
     }
+    // Typed (or sent) while the write was under way and its wait is over: written now.
+    if (this.#pending !== null && this.#timer === undefined) void this.#flush();
     // The app's copy has what was typed here now: from here a newer one written elsewhere wins over this device's.
     if (written && this.#unsentHere && this.#pending === null && this.#text === text) {
       this.#unsentHere = false;

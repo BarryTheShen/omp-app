@@ -173,7 +173,10 @@ export interface AppClient {
    * `cause` names why, for the outage report: "no-answer" when a check got none, "away" when the page was away longer
    * than the server keeps a silent link, else "asked". `waitedMs`: how long a check that got no answer really waited.
    */
-  reconnectNow(cause?: "no-answer" | "away" | "asked", detail?: { readonly waitedMs?: number }): void;
+  reconnectNow(
+    cause?: "no-answer" | "away" | "asked",
+    detail?: { readonly waitedMs?: number },
+  ): void;
   /**
    * A sign the network may work again (back online, the page shown again, the device awake): a reconnect that waits for
    * its next try goes at once, and a try that has taken more than 2 seconds without a welcome is replaced. Does nothing
@@ -189,7 +192,29 @@ export interface AppClient {
    * true when the link answered, false when it did not or was not open. One check runs at a time.
    */
   checkLink(withinMs: number): Promise<boolean>;
+  /**
+   * How long ago the open link last brought a frame, in ms; undefined while no link is open or none came on it yet. A
+   * check that got no answer in time but saw a frame arrive meanwhile is on a slow link (a plane's Wi-Fi, a reply
+   * downloading ahead of the answer), not a dead one.
+   */
+  quietMs(): number | undefined;
+  /** The link's usual round trip: a running average of the checks' answers, in ms; undefined before the first. */
+  readonly roundTripMs: number | undefined;
+  /** Records how long a check's answer took, for `roundTripMs`. */
+  noteRoundTrip(ms: number): void;
   dispose(): void;
+}
+
+/**
+ * How long a check may wait for its answer: `baseMs`, or `times` the link's usual round trip when that is longer (a
+ * satellite link answers in seconds), at most a minute.
+ */
+export function answerWithin(
+  baseMs: number,
+  roundTripMs: number | undefined,
+  times: number,
+): number {
+  return Math.min(60_000, Math.max(baseMs, Math.round((roundTripMs ?? 0) * times)));
 }
 
 export interface SubscribeOptions<Payload = unknown> {
@@ -346,6 +371,12 @@ function closeCode(event: unknown): number | undefined {
 const NUDGE_REPLACES_AFTER_MS = 2_000;
 /** The longest a try may take once earlier ones were dropped for taking long (`ReconnectOptions.tryTimeoutMs`). */
 const LONGEST_TRY_MS = 32_000;
+/** A running average's weight for its newest sample. */
+const AVERAGE_WEIGHT = 0.3;
+
+function averaged(current: number | undefined, sample: number): number {
+  return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
+}
 
 /** An outage of a link that worked, while the next one is being made. */
 interface Outage {
@@ -402,6 +433,12 @@ class AppClientImpl implements AppClient {
   private outage: Outage | undefined;
   /** When the current socket's last frame came (`clock()`), for the outage report's `quietMs`. */
   private lastFrameAt: number | undefined;
+  /**
+   * How long a try usually takes from its start to the server's welcome (a running average): on a satellite link several
+   * seconds, so a try is neither replaced by a nudge nor timed out while it is merely slow.
+   */
+  private connectMs: number | undefined;
+  private averageRoundTripMs: number | undefined;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -411,7 +448,7 @@ class AppClientImpl implements AppClient {
       maxAttempts: options.reconnect?.maxAttempts,
       tryTimeoutMs: Math.max(1, options.reconnect?.tryTimeoutMs ?? 8000),
     };
-    this.tryLimitMs = this.reconnect.tryTimeoutMs;
+    this.tryLimitMs = this.baseTryLimitMs();
     this.timers = options.timers ?? defaultTimers;
     this.factory = options.webSocketFactory ?? defaultWebSocketFactory;
     this.clock = options.clock ?? Date.now;
@@ -547,7 +584,10 @@ class AppClientImpl implements AppClient {
     const socket = this.socket;
     const started = this.tryStartedAt;
     if (socket === undefined || this.welcomeReceived || started === undefined) return;
-    if (this.clock() - started < NUDGE_REPLACES_AFTER_MS) return;
+    // A try is given twice the time tries usually take: on a slow link a nudge (the page shown again) must not keep
+    // replacing a try that would have opened.
+    const replaceAfter = Math.max(NUDGE_REPLACES_AFTER_MS, 2 * (this.connectMs ?? 0));
+    if (this.clock() - started < replaceAfter) return;
     if (this.outage !== undefined) this.outage.stalledTries += 1;
     this.dropSocket(socket, 4001, "replaced");
     this.reconnectAttempt = 0;
@@ -572,10 +612,16 @@ class AppClientImpl implements AppClient {
     const timer = this.timers.setTimeout?.(() => deadline.abort(), withinMs);
     const check = this.request(frame, AppPort.methods.health.result, { signal: deadline.signal })
       .then(
-        () => true,
+        () => {
+          this.noteRoundTrip(this.clock() - checkedAt);
+          return true;
+        },
         (failure: unknown) => {
-          // No answer in time: the link died without closing, so a new one takes its place.
           if (deadline.signal.aborted) {
+            // A frame came meanwhile: the link delivers, slowly (its answer is behind what came first).
+            const heard = this.lastFrameAt !== undefined && this.lastFrameAt > checkedAt;
+            if (heard && this.socket === socket) return true;
+            // No answer and nothing else in time: the link died without closing, so a new one takes its place.
             if (this.socket === socket)
               this.reconnectNow("no-answer", { waitedMs: this.clock() - checkedAt });
             return false;
@@ -597,6 +643,28 @@ class AppClientImpl implements AppClient {
       });
     this.linkCheck = check;
     return check;
+  }
+
+  quietMs(): number | undefined {
+    if (this._connectionState !== "open" || this.lastFrameAt === undefined) return undefined;
+    return Math.max(0, this.clock() - this.lastFrameAt);
+  }
+
+  get roundTripMs(): number | undefined {
+    return this.averageRoundTripMs;
+  }
+
+  noteRoundTrip(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0)
+      this.averageRoundTripMs = averaged(this.averageRoundTripMs, ms);
+  }
+
+  /** A try's time limit after a welcome: the configured one, or three times what tries usually take when that is more. */
+  private baseTryLimitMs(): number {
+    return Math.min(
+      LONGEST_TRY_MS,
+      Math.max(this.reconnect.tryTimeoutMs, 3 * (this.connectMs ?? 0)),
+    );
   }
 
   dispose(): void {
@@ -854,7 +922,9 @@ class AppClientImpl implements AppClient {
     this.everOpen = true;
     this.reconnectAttempt = 0;
     this.clearTryTimer();
-    this.tryLimitMs = this.reconnect.tryTimeoutMs;
+    if (this.tryStartedAt !== undefined)
+      this.connectMs = averaged(this.connectMs, welcomedAt - this.tryStartedAt);
+    this.tryLimitMs = this.baseTryLimitMs();
     this.setConnectionState("open");
     this.resolveOpenWaiters();
     if (instanceChanged) {

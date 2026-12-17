@@ -189,6 +189,48 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("fresh words");
   });
 
+  test("on a slow link, text typed while a write waits for its answer is written after it, without a conflict", async () => {
+    // The app's copy as the server keeps it: a write must name the revision it replaces, and each answer is held.
+    let revision = "r1";
+    let text = "";
+    const held: (() => void)[] = [];
+    const saves: string[] = [];
+    let reads = 0;
+    const store = {
+      get: async () => {
+        reads += 1;
+        return { draft: { scope, text, revision, attachments: [], failedSends: [] } };
+      },
+      save: (args: { draft: { text: string }; expectedRevision: string | null }) => {
+        saves.push(args.draft.text);
+        if (args.expectedRevision !== revision)
+          return Promise.reject(new Error("the draft changed in another window"));
+        revision = `r${saves.length + 1}`;
+        text = args.draft.text;
+        const saved = { scope, text, revision, attachments: [], failedSends: [] };
+        return new Promise((resolve) => held.push(() => resolve(saved)));
+      },
+    };
+    const client = { port: () => store } as unknown as AppClient;
+    const here = new ChatDraft(client, threadId);
+    await here.load();
+    reads = 0;
+    here.change("plane");
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane"]);
+    // Typed on while the first write's answer is still on its way.
+    here.change("plane wifi");
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane"]);
+    held.shift()?.();
+    await vi.runAllTimersAsync();
+    held.shift()?.();
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane", "plane wifi"]);
+    expect(text).toBe("plane wifi");
+    expect(reads).toBe(0);
+  });
+
   test("a new chat that has sent leaves its pane's key: the next new chat under that key starts empty", async () => {
     const copy = appCopy("");
     const first = ChatDraft.forNewChat(copy.client, "phone");

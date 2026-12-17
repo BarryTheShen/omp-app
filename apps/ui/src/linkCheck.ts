@@ -1,4 +1,4 @@
-import type { AppClient, OutageReport } from "@omp-app/client";
+import { type AppClient, answerWithin, type OutageReport } from "@omp-app/client";
 import {
   AppFailure,
   AppPort,
@@ -78,15 +78,23 @@ export function watchLink(client: AppClient): () => void {
     const sentAt = checkedAt;
     client
       .port(AppPort)
-      .health({}, { signal: AbortSignal.timeout(ANSWER_WITHIN_MS) })
+      .health(
+        {},
+        { signal: AbortSignal.timeout(answerWithin(ANSWER_WITHIN_MS, client.roundTripMs, 6)) },
+      )
+      .then(() => client.noteRoundTrip(performance.now() - sentAt))
       .catch((failure: unknown) => {
-        // The time ran out (the call is cancelled then): nothing came back on this link.
+        // The time ran out (the call is cancelled then). A frame that came meanwhile says the link delivers, slowly (a
+        // plane's Wi-Fi, a reply downloading ahead of the answer): only a link that brought nothing is dead.
+        const waitedMs = performance.now() - sentAt;
+        const quiet = client.quietMs();
         if (
           failure instanceof AppFailure &&
           failure.appError.code === "cancelled" &&
-          client.connectionState === "open"
+          client.connectionState === "open" &&
+          (quiet === undefined || quiet >= waitedMs)
         )
-          client.reconnectNow("no-answer", { waitedMs: performance.now() - sentAt });
+          client.reconnectNow("no-answer", { waitedMs });
       })
       .finally(() => {
         checking = false;
@@ -115,7 +123,7 @@ export function watchLink(client: AppClient): () => void {
     }
     if (awayMs >= WAKE_AFTER_MS) {
       checkedAt = performance.now();
-      void client.checkLink(WAKE_ANSWER_WITHIN_MS);
+      void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
       return;
     }
     again();

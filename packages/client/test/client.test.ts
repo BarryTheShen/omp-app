@@ -1217,7 +1217,7 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
-  test("a check with no answer tells whether frames still came meanwhile, and how long it really waited", async () => {
+  test("a check whose answer is late while frames still come keeps the link; one that brings nothing replaces it", async () => {
     const server = new FakeServer();
     const { client, fire, clock } = await openStallable(server);
     await client.subscribe(EventPort, "updated", { scope: ThreadId.parse("thread-1") });
@@ -1225,18 +1225,27 @@ describe("createAppClient", () => {
     client.onOutage((report) => reports.push(report));
     const stream = [...server.current().subscriptions][0];
     if (stream === undefined) throw new Error("no subscription");
+    const first = server.current();
+    // A slow link (a plane's Wi-Fi, a reply downloading ahead of the answer): frames come, the answer is late.
     server.holdNextHealth = true;
-    const checked = client.checkLink(4_000);
-    await eventually(() => calls(server.current(), "health").length === 1);
-    // The server goes on sending while the check's answer never comes: the link carries frames both ways.
+    const slow = client.checkLink(4_000);
+    await eventually(() => calls(first, "health").length === 1);
     clock.now += 3_000;
     server.emit(stream, 1, { value: "still here" });
     await turns(10);
     clock.now += 2_500;
     fire();
-    expect(await checked).toBe(false);
+    expect(await slow).toBe(true);
+    expect(server.current()).toBe(first);
+    // A dead link: nothing at all comes in time. It is replaced, and the report says how long the check waited.
+    server.holdNextHealth = true;
+    const dead = client.checkLink(4_000);
+    await eventually(() => calls(first, "health").length === 2);
+    clock.now += 4_500;
+    fire();
+    expect(await dead).toBe(false);
     await eventually(() => reports.length === 1);
-    expect(reports[0]).toMatchObject({ cause: "no-answer", quietMs: 2_500, waitedMs: 5_500 });
+    expect(reports[0]).toMatchObject({ cause: "no-answer", quietMs: 7_000, waitedMs: 4_500 });
     client.dispose();
   });
 
