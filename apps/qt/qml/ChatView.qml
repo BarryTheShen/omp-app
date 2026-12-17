@@ -713,6 +713,12 @@ Rectangle {
         function onDraftFollowed(before, next) {
             if (box.text === before) view.setBox(next)
         }
+        // A message that could not be sent (the link went down): its text is back in the box, after what was typed since.
+        function onNotSent(text) {
+            const merged = view.session.restoredText(JSON.stringify([text]), box.text)
+            box.text = merged
+            box.cursorPosition = merged.length
+        }
         // Stop gave back the messages still queued, an Edit its message, or ✎ (Alt+Up) a queued one: their text is in
         // the box again, and their pictures and files are its attachments again (each message's markers follow where its
         // pictures land).

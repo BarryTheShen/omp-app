@@ -331,6 +331,12 @@ pub mod qobject {
         #[qsignal]
         fn restored(self: Pin<&mut Session>, messages: QString, current: QString);
 
+        /// A message that could not be sent (no link, or the link went down under it): its text comes back into the box,
+        /// after what the box holds now, so nothing typed is lost on a plane's Wi-Fi. Its pictures were never let go.
+        #[qsignal]
+        #[cxx_name = "notSent"]
+        fn not_sent(self: Pin<&mut Session>, text: QString);
+
         /// A side question asked with `askBtw` was taken (`problem` empty) or not: `fromBox` when the message box asked it.
         #[qsignal]
         #[cxx_name = "btwAsked"]
@@ -3455,15 +3461,24 @@ impl qobject::Session {
                 let qt = self.qt_thread();
                 let mine = chats.load(Ordering::SeqCst);
                 runtime().spawn(async move {
-                    let Some(connection) = shared.connection() else {
-                        return apply_chat(&qt, &chats, mine, vec![ChatChange::Problem("Not sent: not connected.".into())]);
+                    let failure = match shared.connection() {
+                        None => "not connected".to_owned(),
+                        Some(connection) => match follow::send(&connection, &thread_id, &text, &images, delivery).await {
+                            Ok(_) => {
+                                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
+                                return;
+                            }
+                            Err(error) => error.to_string(),
+                        },
                     };
-                    match follow::send(&connection, &thread_id, &text, &images, delivery).await {
-                        Ok(_) => {
-                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
+                    let problem = format!("Not sent: {}. Your message is back in the box.", failure.trim_end_matches('.'));
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(problem)]);
+                    let still = Arc::clone(&chats);
+                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                        if still.load(Ordering::SeqCst) == mine {
+                            session.not_sent(QString::from(text.as_str()));
                         }
-                        Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]),
-                    }
+                    });
                 });
             }
             // A new chat still opening: the message goes once it is open.
