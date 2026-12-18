@@ -86,6 +86,13 @@ function appCopy(text: string) {
     offline(value: boolean) {
       offline = value;
     },
+    /** The app says what its copy holds now, as it does when a dropped link comes back. */
+    announce() {
+      emit();
+    },
+    get text() {
+      return current?.text ?? null;
+    },
   };
 }
 
@@ -167,6 +174,40 @@ describe("this device's copy of a draft", () => {
     await copy.theirs("in threads on both mobile and on desktop, and more");
     await copy.theyCleared();
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
+  test("a text sent while the link is down is cleared from the app's copy once it is back, and does not come back in the box", async () => {
+    const copy = appCopy("");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    const heard: [string, string][] = [];
+    here.follow((before, next) => heard.push([before, next]));
+    here.change("sent on a bad link");
+    await vi.runAllTimersAsync();
+    // Sent: the box empties while neither the clear nor a read of the app's copy gets through.
+    copy.offline(true);
+    here.change("");
+    await vi.advanceTimersByTimeAsync(1_000);
+    copy.offline(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    copy.announce();
+    expect(copy.text).toBeNull();
+    expect(heard).toEqual([]);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
+  test("a chat opened with text typed here that the app's copy lacks writes it there", async () => {
+    const copy = appCopy("older words");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    copy.offline(true);
+    here.change("typed while offline");
+    await vi.advanceTimersByTimeAsync(1_000);
+    here.dispose();
+    copy.offline(false);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed while offline");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(copy.text).toBe("typed while offline");
   });
 
   test("a text typed here that the app's copy does not have yet wins over it", async () => {

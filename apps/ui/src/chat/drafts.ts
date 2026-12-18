@@ -74,6 +74,10 @@ function decodeKept(raw: string | undefined): KeptHere | undefined {
 }
 /** How long typing pauses before the app's copy is written. */
 const SERVER_DELAY_MS = 800;
+/** A write that did not get through is tried again after this, doubling up to `RETRY_MAX_MS`, `RETRIES` times. */
+const RETRY_MS = 2_000;
+const RETRY_MAX_MS = 30_000;
+const RETRIES = 20;
 
 /**
  * A chat's unsent text, kept so typed text is never lost (H2): every change goes to this device's own copy at once (a
@@ -98,8 +102,11 @@ export class ChatDraft {
   readonly #loadScope: DraftScope | null;
   /** The app's copy changes are written to; null for a new chat that has no id yet. */
   #scope: DraftScope | null;
-  #revision: Revision | null = null;
+  /** The app's copy's revision; null when it has none, undefined while that is not known (it could not be read). */
+  #revision: Revision | null | undefined = null;
   #pending: string | null = null;
+  /** Writes that did not get through since the last that did. */
+  #failures = 0;
   /** The text this draft holds: the last typed, or what `load` found. Null until one of them. */
   #text: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -157,17 +164,25 @@ export class ChatDraft {
             .catch(() => null),
     ]);
     const mine = decodeKept(raw);
-    if (loadScope !== null) this.#revision = theirs?.draft?.revision ?? null;
+    if (loadScope !== null)
+      this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
     const fromHere = mine !== undefined && (mine.unsent || theirs === null);
     const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
     if (!fromHere && mine !== undefined && mine.text !== kept) this.#keepHere(kept, false);
     this.#text ??= kept;
+    // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, so another
+    // device, and this one's next open, do not find the older text.
+    if (fromHere && theirs !== null && kept !== (theirs.draft?.text ?? "") && this.#pending === null) {
+      this.#unsentHere = true;
+      this.#queue(kept);
+    }
     return kept;
   }
 
   change(text: string): void {
     this.#text = text;
     this.#unsentHere = true;
+    this.#failures = 0;
     this.#keepHere(text, true);
     this.#queue(text);
   }
@@ -319,17 +334,31 @@ export class ChatDraft {
       await this.#write(scope, text);
       written = true;
     } catch {
-      // Another writer moved the app's copy on: take its revision and write once more.
+      // Another writer moved the app's copy on: take its revision and write once more. Out of reach (a slow or
+      // dropped link), the revision stays as it was: taken as "no copy", a clear counted as done left a sent message in
+      // the app's copy, and it came back in the box (2026-12-18, on a cross-border link).
       const current = await this.#port()
         .get({ scope })
-        .catch(() => null);
-      this.#revision = current?.draft?.revision ?? null;
-      written = await this.#write(scope, text).then(
-        () => true,
-        () => false,
-      );
+        .catch(() => undefined);
+      if (current !== undefined) {
+        this.#revision = current.draft?.revision ?? null;
+        written = await this.#write(scope, text).then(
+          () => true,
+          () => false,
+        );
+      }
     } finally {
       this.#writing = false;
+    }
+    if (written) this.#failures = 0;
+    else if (this.#pending === null && this.#failures < RETRIES) {
+      // Not written, and nothing typed since: the same text goes again a while later.
+      this.#pending = text;
+      this.#timer = setTimeout(
+        () => void this.#flush(),
+        Math.min(RETRY_MS * 2 ** this.#failures, RETRY_MAX_MS),
+      );
+      this.#failures += 1;
     }
     // Typed (or sent) while the write was under way and its wait is over: written now.
     if (this.#pending !== null && this.#timer === undefined) void this.#flush();
@@ -342,6 +371,8 @@ export class ChatDraft {
 
   async #write(scope: DraftScope, text: string): Promise<void> {
     if (text === "") {
+      if (this.#revision === undefined)
+        this.#revision = (await this.#port().get({ scope })).draft?.revision ?? null;
       if (this.#revision === null) return;
       const cleared = await this.#port().clear({
         scope,
@@ -353,7 +384,7 @@ export class ChatDraft {
     const saved = await this.#port().save({
       scope,
       draft: { text, attachments: [], failedSends: [] },
-      expectedRevision: this.#revision,
+      expectedRevision: this.#revision ?? null,
     });
     this.#revision = saved.revision;
   }
