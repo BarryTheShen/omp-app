@@ -117,11 +117,16 @@ export interface UpgradeAccepted {
   readonly deviceId: string | null;
 }
 
-/** What a page's link carried each way (`Date.now()` times); `backpressured` counts frames Bun had to queue. */
+/**
+ * What a page's link carried each way (`Date.now()` times); `backpressured` counts frames Bun had to queue, `bytesOut`
+ * and `largestOut` the frames' size before compression.
+ */
 interface SocketTraffic {
   readonly openedAt: number;
   framesIn: number;
   framesOut: number;
+  bytesOut: number;
+  largestOut: number;
   lastIn: number | null;
   lastOut: number | null;
   backpressured: number;
@@ -648,6 +653,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           openedAt: Date.now(),
           framesIn: 0,
           framesOut: 0,
+          bytesOut: 0,
+          largestOut: 0,
           lastIn: null,
           lastOut: null,
           backpressured: 0,
@@ -656,15 +663,20 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const dispatcherSocket = {
           id: socket.data.id,
           send: (frame: ServerFrame) => {
+            // Bun compresses a frame only when asked (the second argument), and only for a client that negotiated it:
+            // without it a link offered compression still carried every frame whole (2026-12-18).
             // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
             // and the socket with it: a session closed under an open socket left the client waiting on a link that
             // carried nothing more.
-            const status = socket.send(JSON.stringify(ServerFrameSchema.parse(frame)));
+            const text = JSON.stringify(ServerFrameSchema.parse(frame));
+            const status = socket.send(text, true);
             if (status === 0) {
               socket.close(1011, "Frames were dropped: reconnect.");
               throw new Error("The connection has closed.");
             }
             traffic.framesOut += 1;
+            traffic.bytesOut += text.length;
+            if (text.length > traffic.largestOut) traffic.largestOut = text.length;
             traffic.lastOut = Date.now();
             if (status === -1) traffic.backpressured += 1;
           },
@@ -735,6 +747,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             open_ms: now - traffic.openedAt,
             frames_in: traffic.framesIn,
             frames_out: traffic.framesOut,
+            kb_out: Math.round(traffic.bytesOut / 1024),
+            largest_kb_out: Math.round(traffic.largestOut / 1024),
             last_in_ms: traffic.lastIn === null ? "none" : now - traffic.lastIn,
             last_out_ms: traffic.lastOut === null ? "none" : now - traffic.lastOut,
             backpressured: traffic.backpressured,

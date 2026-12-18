@@ -712,8 +712,13 @@ describe("A0.6 upgrade and static serving", () => {
     const app = createAppServer({ port: 0, token: "right", origins: ["http://allowed.test"] });
     try {
       const { hostname, port } = new URL(app.url);
-      const head = await new Promise<string>((resolve, reject) => {
-        let got = "";
+      // The upgrade's answer, then the first byte of the frame that answers the client's hello (the welcome).
+      const { head, welcomeFirstByte } = await new Promise<{
+        head: string;
+        welcomeFirstByte: number;
+      }>((resolve, reject) => {
+        let got = Buffer.alloc(0);
+        let head: string | undefined;
         const socket = connect({ host: hostname, port: Number(port) }, () => {
           socket.write(
             [
@@ -730,17 +735,40 @@ describe("A0.6 upgrade and static serving", () => {
             ].join("\r\n"),
           );
         });
-        socket.on("data", (chunk) => {
-          got += chunk.toString("latin1");
-          if (got.includes("\r\n\r\n")) {
-            socket.destroy();
-            resolve(got.slice(0, got.indexOf("\r\n\r\n")));
+        socket.on("data", (chunk: Buffer) => {
+          got = Buffer.concat([got, chunk]);
+          if (head === undefined) {
+            const end = got.indexOf("\r\n\r\n");
+            if (end === -1) return;
+            head = got.subarray(0, end).toString("latin1");
+            got = got.subarray(end + 4);
+            // A client's frames are masked; this one is the hello, uncompressed (RSV1 clear).
+            const hello = Buffer.from(
+              JSON.stringify({
+                type: "hello",
+                protocols: ["omp-app/1"],
+                client: { name: "test-client", version: "1.0.0" },
+              }),
+            );
+            const mask = Buffer.from([7, 1, 9, 3]);
+            socket.write(
+              Buffer.concat([
+                Buffer.from([0x81, 0x80 | hello.length]),
+                mask,
+                Buffer.from(hello.map((byte, index) => byte ^ (mask[index % 4] ?? 0))),
+              ]),
+            );
           }
+          if (got.length === 0) return;
+          socket.destroy();
+          resolve({ head, welcomeFirstByte: got[0] ?? 0 });
         });
         socket.on("error", reject);
       });
       expect(head).toStartWith("HTTP/1.1 101");
       expect(head.toLowerCase()).toContain("sec-websocket-extensions: permessage-deflate");
+      // RSV1 set: the welcome went out deflated, not only offered.
+      expect(welcomeFirstByte & 0x40).toBe(0x40);
     } finally {
       await app.stop();
     }
