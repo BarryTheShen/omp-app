@@ -9,7 +9,9 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::client::{CallError, Connection};
-use omp_core::drafts::{changed_stream, thread_scope, DraftState, LocalDrafts, Write, PORT, SERVER_DELAY};
+use omp_core::drafts::{
+    changed_stream, retry_after, thread_scope, DraftState, LocalDrafts, Write, PORT, RETRIES, SERVER_DELAY,
+};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -77,34 +79,42 @@ async fn call(connection: &Connection, write: &Write) -> Result<Option<String>, 
 }
 
 /// Writes the server's copy if a write is due; a write another writer turned down is made once more at the revision the
-/// server has now.
-async fn write_now(shared: &Shared, state: &mut DraftState) {
-    let Some(write) = state.take_write() else { return };
+/// server has now. Answers whether a write did not get through and waits to go again.
+async fn write_now(shared: &Shared, state: &mut DraftState) -> bool {
+    let Some(write) = state.take_write() else { return false };
     if !write.is_needed() {
         state.written(None);
-        return;
+        return false;
     }
     let Some(connection) = shared.connection() else {
-        state.write_failed();
-        return;
+        state.write_failed(write);
+        return true;
     };
     match call(&connection, &write).await {
         Ok(revision) => state.written(revision),
         Err(_) => {
-            let current = connection.call(PORT, "get", json!({ "scope": thread_scope(&write.thread_id) })).await.ok();
-            let revision = current.and_then(|answer| answer["draft"]["revision"].as_str().map(str::to_owned));
+            // Out of reach as well (a slow or dropped link): the revision stays as it was, and the write goes again.
+            let Ok(current) = connection.call(PORT, "get", json!({ "scope": thread_scope(&write.thread_id) })).await else {
+                state.write_failed(write);
+                return true;
+            };
+            let revision = current["draft"]["revision"].as_str().map(str::to_owned);
             state.retry_with(revision.clone());
-            let again = Write { expected: revision, ..write };
+            let again = Write { expected: revision, known: true, ..write };
             if !again.is_needed() {
                 state.written(None);
-                return;
+                return false;
             }
             match call(&connection, &again).await {
                 Ok(revision) => state.written(revision),
-                Err(_) => state.write_failed(),
+                Err(_) => {
+                    state.write_failed(again);
+                    return true;
+                }
             }
         }
     }
+    false
 }
 
 async fn run(
@@ -127,6 +137,8 @@ async fn run(
     tell(&qt, &shared, mine, move |session| session.draft_loaded(QString::from(kept.as_str())));
     let mut followed = follow(&shared, &state);
     let mut due: Option<Instant> = None;
+    // Writes that did not get through since the last that did, or since typing.
+    let mut failures: u32 = 0;
     loop {
         tokio::select! {
             command = commands.recv() => match command {
@@ -137,6 +149,7 @@ async fn run(
                         }
                     }
                     state.change(&text);
+                    failures = 0;
                     due = Some(Instant::now() + SERVER_DELAY);
                 }
                 Some(DraftCommand::KeepFor(thread_id)) => {
@@ -161,7 +174,12 @@ async fn run(
             },
             () = async { tokio::time::sleep_until(due.unwrap_or_else(Instant::now)).await }, if due.is_some() => {
                 due = None;
-                write_now(&shared, &mut state).await;
+                if !write_now(&shared, &mut state).await {
+                    failures = 0;
+                } else if failures < RETRIES {
+                    due = Some(Instant::now() + retry_after(failures));
+                    failures += 1;
+                }
             }
             changed = next_change(&mut followed) => match changed {
                 Some(changed) => {

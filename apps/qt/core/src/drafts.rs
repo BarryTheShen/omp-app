@@ -19,6 +19,16 @@ pub const PORT: &str = "A1.draftStore";
 /// How long typing pauses before the server's copy is written (`SERVER_DELAY_MS`).
 pub const SERVER_DELAY: Duration = Duration::from_millis(800);
 
+/// A write that did not get through goes again after this, doubling up to `RETRY_MAX`, `RETRIES` times (`RETRY_MS`).
+pub const RETRY: Duration = Duration::from_secs(2);
+pub const RETRY_MAX: Duration = Duration::from_secs(30);
+pub const RETRIES: u32 = 20;
+
+/// The wait before the `failures`-th try again of a write.
+pub fn retry_after(failures: u32) -> Duration {
+    RETRY.saturating_mul(1 << failures.min(5)).min(RETRY_MAX)
+}
+
 /// Where a new chat's text is kept on this computer until the chat has an id.
 pub const NEW_CHAT_KEY: &str = "new-chat";
 
@@ -78,12 +88,15 @@ pub struct Write {
     pub thread_id: String,
     pub text: String,
     pub expected: Option<String>,
+    /// Whether `expected` is what the server's copy has (read or written); not when it could not be read.
+    pub known: bool,
 }
 
 impl Write {
-    /// An empty text with no copy on the server: nothing to write.
+    /// An empty text with no copy on the server: nothing to write. A copy that could not be read is cleared all the
+    /// same: a turned-down clear reads its revision and goes again.
     pub fn is_needed(&self) -> bool {
-        !self.text.is_empty() || self.expected.is_some()
+        !self.text.is_empty() || self.expected.is_some() || !self.known
     }
 
     pub fn method(&self) -> &'static str {
@@ -114,6 +127,8 @@ pub struct DraftState {
     /// Whether `load` reads the server's copy (a saved chat's own).
     load_from_server: bool,
     revision: Option<String>,
+    /// Whether `revision` is the server's (read or written); not while its copy could not be read.
+    known: bool,
     /// Typed text not written to the server yet.
     pending: Option<String>,
     /// The text the draft holds: the last typed, or what `loaded` found; none until one of them.
@@ -132,6 +147,7 @@ impl DraftState {
             thread_id: Some(thread_id.to_owned()),
             load_from_server: true,
             revision: None,
+            known: false,
             pending: None,
             text: None,
             writing: false,
@@ -170,6 +186,7 @@ impl DraftState {
         let draft = theirs.map(|answer| &answer["draft"]);
         if self.load_from_server {
             self.revision = draft.and_then(|draft| draft["revision"].as_str()).map(str::to_owned);
+            self.known = theirs.is_some();
         }
         let kept = mine.or_else(|| draft.and_then(|draft| draft["text"].as_str()).map(str::to_owned)).unwrap_or_default();
         self.text.get_or_insert_with(|| kept.clone());
@@ -192,6 +209,7 @@ impl DraftState {
         self.keys.push(thread_id.to_owned());
         self.thread_id = Some(thread_id.to_owned());
         self.revision = None;
+        self.known = true;
         let text = self.text.clone()?;
         self.pending = Some(text.clone());
         self.waiting = true;
@@ -209,23 +227,31 @@ impl DraftState {
         let thread_id = self.thread_id.clone()?;
         let text = self.pending.take()?;
         self.writing = true;
-        Some(Write { thread_id, text, expected: self.revision.clone() })
+        Some(Write { thread_id, text, expected: self.revision.clone(), known: self.known })
     }
 
     /// The server took the write; its answer names the revision now.
     pub fn written(&mut self, revision: Option<String>) {
         self.revision = revision;
+        self.known = true;
         self.writing = false;
     }
 
     /// The write was turned down (another writer moved the copy on): the revision the server has now, for one more try.
     pub fn retry_with(&mut self, revision: Option<String>) {
         self.revision = revision;
+        self.known = true;
     }
 
-    /// The write ended without the server taking it.
-    pub fn write_failed(&mut self) {
+    /// The write ended without the server taking it (the link dropped, or the server's copy could not be read): the
+    /// revision stays as it was and the text waits to go again, unless something typed since waits already. Taken as
+    /// done, a clear left a sent message in the server's copy, and it came back in the box (2026-12-18).
+    pub fn write_failed(&mut self, write: Write) {
         self.writing = false;
+        if self.pending.is_none() {
+            self.pending = Some(write.text);
+            self.waiting = true;
+        }
     }
 
     /// The server's copy as another writer left it (a `changed` event's payload): the text held before and the new one
@@ -313,6 +339,36 @@ mod tests {
         fresh.loaded(None, Some(&json!({ "draft": null })));
         fresh.change("");
         assert!(!fresh.take_write().expect("due").is_needed());
+    }
+
+    #[test]
+    fn a_clear_the_link_dropped_goes_again_and_a_copy_that_could_not_be_read_is_not_taken_as_none() {
+        let mut draft = DraftState::for_thread(THREAD);
+        draft.loaded(None, Some(&copy("sent on a bad link", "r1")));
+        draft.change("");
+        let clear = draft.take_write().expect("a clear");
+        // Neither the clear nor a read of the server's copy got through.
+        draft.write_failed(clear);
+        assert!(draft.is_waiting(), "the clear waits to go again");
+        let again = draft.take_write().expect("the same clear");
+        assert_eq!((again.method(), again.expected.as_deref()), ("clear", Some("r1")));
+        // The server's copy, told again once the link is back, is not news: the box stays empty.
+        assert_eq!(draft.theirs(&changed(Some("sent on a bad link"), "r1")), None);
+        // Opened while the server's copy could not be read: emptied, the box still clears it.
+        let mut unread = DraftState::for_thread(THREAD);
+        unread.loaded(Some("typed".into()), None);
+        unread.change("");
+        assert!(unread.take_write().expect("due").is_needed());
+        // Typed since a write failed: the newer text goes, not the failed one.
+        let mut typed = DraftState::for_thread(THREAD);
+        typed.loaded(None, Some(&copy("a", "r1")));
+        typed.change("ab");
+        let first = typed.take_write().expect("a write");
+        typed.change("abc");
+        typed.write_failed(first);
+        assert_eq!(typed.take_write().expect("the newer").text, "abc");
+        assert_eq!(retry_after(0), RETRY);
+        assert_eq!(retry_after(30), RETRY_MAX);
     }
 
     #[test]
