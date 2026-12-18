@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   APP_PROTOCOL,
   AppFailure,
@@ -355,6 +356,37 @@ describe("createAppClient", () => {
     ]);
     const panel = [SOCKET_PROTOCOL, `${SOCKET_DEVICE_PROTOCOL_PREFIX}${key}`];
     expect(offered).toEqual([panel, panel]);
+    client.dispose();
+  });
+
+  test("a client whose WebSocket has no compression asks for deflated frames and reads them as binary messages", async () => {
+    const server = new FakeServer();
+    const factory = server.connectFactory();
+    const sockets: WebSocketLike[] = [];
+    const client = createAppClient({
+      url: "ws://127.0.0.1:4317/ws",
+      token: "test-token",
+      webSocketFactory: (url, protocols) => {
+        const socket = factory(url, protocols) as FakeSocket;
+        // The server's frames arrive deflated, each a binary message.
+        socket.deliver = (frame) => {
+          const packed = deflateRawSync(serializeFrame(frame));
+          if (!socket.closed)
+            socket.onmessage?.({
+              data: packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength),
+            });
+        };
+        sockets.push(socket);
+        return socket;
+      },
+      timers: immediateTimers,
+      reconnect: { baseDelayMs: 0, maxDelayMs: 0, maxAttempts: 2 },
+      inflateFrames: (deflated) => inflateRawSync(deflated).toString("utf8"),
+    });
+    await eventually(() => client.connectionState === "open");
+    expect(server.current().url).toBe("ws://127.0.0.1:4317/ws?token=test-token&frames=deflate");
+    expect(sockets[0]?.binaryType).toBe("arraybuffer");
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
     client.dispose();
   });
 

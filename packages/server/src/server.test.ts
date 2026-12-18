@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { connect } from "node:net";
+import { inflateRawSync } from "node:zlib";
 import type { ServerFrame } from "@omp-app/contracts";
 
 import {
@@ -705,6 +706,50 @@ describe("A0.6 upgrade and static serving", () => {
       expect(welcome).toMatchObject({ type: "welcome", protocol: "omp-app/1" });
     } finally {
       if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  });
+  test("deflates larger frames itself, as binary messages, for a client whose WebSocket has no compression and asks", async () => {
+    // A welcome past the size the app deflates from.
+    const serverVersion = `0.0.0-${"long".repeat(200)}`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    const welcome = (query: string) =>
+      new Promise<unknown>((resolve, reject) => {
+        const socket = new WebSocket(`${app.url}/ws?token=right${query}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        socket.binaryType = "arraybuffer";
+        socket.onopen = () =>
+          socket.send(
+            JSON.stringify({
+              type: "hello",
+              protocols: ["omp-app/1"],
+              client: { name: "test-client", version: "1.0.0" },
+            }),
+          );
+        socket.onmessage = (event) => {
+          socket.close();
+          resolve(event.data);
+        };
+        socket.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+    try {
+      const asked = await welcome("&frames=deflate");
+      if (!(asked instanceof ArrayBuffer)) throw new Error("the welcome was not binary");
+      expect(JSON.parse(inflateRawSync(new Uint8Array(asked)).toString("utf8"))).toMatchObject({
+        type: "welcome",
+        serverVersion,
+      });
+      expect(asked.byteLength).toBeLessThan(serverVersion.length / 4);
+      const plain = await welcome("");
+      expect(typeof plain).toBe("string");
+      expect(JSON.parse(String(plain))).toMatchObject({ type: "welcome", serverVersion });
+    } finally {
       await app.stop();
     }
   });

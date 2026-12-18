@@ -3,6 +3,7 @@
  * socket's protocols) and the server's own address as the socket's Origin, which the server allows for its own pages.
  */
 import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
+import { inflateSync, strFromU8 } from "fflate";
 import type { SavedServer } from "./saved";
 
 /** React Native's WebSocket takes headers as a third argument, which the DOM's type does not declare. */
@@ -28,5 +29,7 @@ export function connect(server: SavedServer): AppClient {
     webSocketFactory: (url, protocols) =>
       new Socket(url, protocols, { headers: { origin: server.origin } }),
     clientName: "@omp-app/native",
+    // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
+    inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
   });
 }

@@ -1,9 +1,13 @@
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import type { CapabilityMap as CapabilityMapType, ServerFrame } from "@omp-app/contracts";
 import {
   APP_PROTOCOL,
   CapabilityMap,
+  DEFLATED_FRAME_MIN_BYTES,
   DOWNLOAD_PATH_PREFIX,
+  FRAMES_DEFLATE,
+  FRAMES_PARAM,
   LINK_SILENCE_LIMIT_SECONDS,
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
@@ -119,13 +123,14 @@ export interface UpgradeAccepted {
 
 /**
  * What a page's link carried each way (`Date.now()` times); `backpressured` counts frames Bun had to queue, `bytesOut`
- * and `largestOut` the frames' size before compression.
+ * and `largestOut` the frames' size before compression, `bytesSent` after the app's own (`FRAMES_DEFLATE`).
  */
 interface SocketTraffic {
   readonly openedAt: number;
   framesIn: number;
   framesOut: number;
   bytesOut: number;
+  bytesSent: number;
   largestOut: number;
   lastIn: number | null;
   lastOut: number | null;
@@ -420,6 +425,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly origin: string;
     readonly hadKey: boolean;
     readonly hadToken: boolean;
+    /** The client asked for its frames deflated by the app (`FRAMES_DEFLATE`), its WebSocket having no compression. */
+    readonly deflateFrames: boolean;
     session?: DispatcherSession;
     /** A machine's access link (#20), not a page: it never reaches the dispatcher. */
     readonly accessLink?: true;
@@ -509,6 +516,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
                 origin: "machine",
                 hadKey: false,
                 hadToken: false,
+                deflateFrames: false,
                 accessLink: true,
               },
             }),
@@ -546,6 +554,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             deviceKeyOfProtocols(request) !== undefined ||
             url.searchParams.has("device"),
           hadToken: url.searchParams.has("token"),
+          deflateFrames: url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE,
           ...("closeCode" in authorization
             ? { authFailure: authorization, deviceId: null }
             : { deviceId: authorization.deviceId }),
@@ -654,6 +663,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           framesIn: 0,
           framesOut: 0,
           bytesOut: 0,
+          bytesSent: 0,
           largestOut: 0,
           lastIn: null,
           lastOut: null,
@@ -669,13 +679,20 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             // and the socket with it: a session closed under an open socket left the client waiting on a link that
             // carried nothing more.
             const text = JSON.stringify(ServerFrameSchema.parse(frame));
-            const status = socket.send(text, true);
+            // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
+            // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
+            const packed =
+              socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
+                ? deflateRawSync(text)
+                : undefined;
+            const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
             if (status === 0) {
               socket.close(1011, "Frames were dropped: reconnect.");
               throw new Error("The connection has closed.");
             }
             traffic.framesOut += 1;
             traffic.bytesOut += text.length;
+            traffic.bytesSent += packed?.length ?? text.length;
             if (text.length > traffic.largestOut) traffic.largestOut = text.length;
             traffic.lastOut = Date.now();
             if (status === -1) traffic.backpressured += 1;
@@ -748,6 +765,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             frames_in: traffic.framesIn,
             frames_out: traffic.framesOut,
             kb_out: Math.round(traffic.bytesOut / 1024),
+            ...(socket.data.deflateFrames
+              ? { kb_sent: Math.round(traffic.bytesSent / 1024) }
+              : {}),
             largest_kb_out: Math.round(traffic.largestOut / 1024),
             last_in_ms: traffic.lastIn === null ? "none" : now - traffic.lastIn,
             last_out_ms: traffic.lastOut === null ? "none" : now - traffic.lastOut,

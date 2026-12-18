@@ -11,6 +11,8 @@ import {
   type Port,
   type PortCallOptions,
   type PortClient,
+  FRAMES_DEFLATE,
+  FRAMES_PARAM,
   parseServerFrame,
   RequestId,
   type ResultFrame,
@@ -39,6 +41,8 @@ export interface WebSocketLike {
   close(code?: number, reason?: string): void;
   /** Bytes sent but not yet handed to the network (a browser's socket has it; the test server's need not). */
   readonly bufferedAmount?: number;
+  /** How binary messages arrive; set to `arraybuffer` when the client inflates frames (`inflateFrames`). */
+  binaryType?: string;
 }
 
 /** Opens a socket to `url`, offering `protocols` (`Sec-WebSocket-Protocol`) when given. */
@@ -141,6 +145,12 @@ export interface CreateAppClientOptions {
   readonly clock?: () => number;
   readonly clientName?: string;
   readonly clientVersion?: string;
+  /**
+   * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
+   * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
+   * raw-deflated bytes.
+   */
+  readonly inflateFrames?: (deflated: Uint8Array) => string;
 }
 
 export interface AppClientSubscription<Payload> {
@@ -705,6 +715,7 @@ class AppClientImpl implements AppClient {
     if (this.disposed || this.terminal) return;
     let url = this.options.url;
     if (this.options.token !== undefined) url = withParam(url, "token", this.options.token);
+    if (this.options.inflateFrames !== undefined) url = withParam(url, FRAMES_PARAM, FRAMES_DEFLATE);
     // Only a key of a key's shape: the browser throws on a protocol with any other character, which would retry for ever;
     // without it the server answers that the panel is not paired, and the panel pairs again.
     const device = this.options.device;
@@ -721,6 +732,7 @@ class AppClientImpl implements AppClient {
       );
       return;
     }
+    if (this.options.inflateFrames !== undefined) socket.binaryType = "arraybuffer";
     const generation = ++this.socketGeneration;
     this.socket = socket;
     this.welcomeReceived = false;
@@ -890,8 +902,13 @@ class AppClientImpl implements AppClient {
 
   private async receiveMessage(data: unknown): Promise<void> {
     let text: string | undefined;
+    const inflate = this.options.inflateFrames;
     if (typeof data === "string") {
       text = data;
+    } else if (inflate !== undefined && data instanceof ArrayBuffer) {
+      text = inflate(new Uint8Array(data));
+    } else if (inflate !== undefined && ArrayBuffer.isView(data)) {
+      text = inflate(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
     } else if (isTextReader(data)) {
       const result = await data.text();
       if (typeof result === "string") text = result;
