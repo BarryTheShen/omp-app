@@ -978,13 +978,23 @@ export class ChatController {
       return "joined";
     }
     const prompt = async (): Promise<SendOutcome> => {
+      // A message shows at once, with the chat working: omp may take seconds to start its turn (its first turn recalls
+      // memories, #2828), and on a slow link the server's answer alone can take that long, so waiting for it left the
+      // message in the box as if nothing was sent. It goes again if it started no reply or was not sent. A paused chat
+      // holds it instead (the box's paused row), and a `/` command shows only once omp says a reply follows.
+      const early =
+        this.store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
+      if (early) this.store.sendStarted(sent, images);
       // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in
       // the chat (omp starts later turns at once).
       const asked = this.store.activityMark.turn;
-      const answer = await this.#request("prompt", message);
-      // A message that starts a turn shows at once, with the chat working, though omp may take seconds to start it (its
-      // first turn recalls memories, #2828); a paused chat holds it instead (the box's paused row).
-      if (
+      const answer = await this.#request("prompt", message).catch((failure: unknown) => {
+        if (early) this.store.takeBackSent();
+        throw failure;
+      });
+      if (early) {
+        if (!answer.resultFollows) this.store.takeBackSent();
+      } else if (
         answer.resultFollows &&
         this.store.activityMark.turn === asked &&
         this.store.getSnapshot().pausedAt === null

@@ -1,0 +1,115 @@
+import type { WebSocketRoute } from "@playwright/test";
+import { expect, realTest, startNewChat } from "./real-omp";
+
+/**
+ * Sending over a slow link (the owner's link from abroad: round trips near a second, stalls of tens of seconds): what
+ * was sent leaves the box and shows in the chat at once, not when the server's answer comes; one the link loses comes
+ * back to the box.
+ */
+
+/** Whether a frame from the page sends a message (the chat host's `prompt`). */
+function isPrompt(frame: string | Buffer): boolean {
+  if (typeof frame !== "string") return false;
+  try {
+    const parsed = JSON.parse(frame) as {
+      readonly method?: string;
+      readonly args?: { readonly method?: string };
+    };
+    return parsed.method === "request" && parsed.args?.method === "prompt";
+  } catch {
+    return false;
+  }
+}
+
+realTest.describe("new UI: sending over a slow link", () => {
+  realTest.setTimeout(180_000);
+
+  realTest(
+    "the message leaves the box and shows at once while the server's answer is still on its way",
+    async ({ realApp }) => {
+      /** How long each frame from the server takes to reach the page; the same for every frame, so none overtakes. */
+      let delayMs = 0;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: (opened) =>
+          opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+            const server = socket.connectToServer();
+            socket.onMessage((frame) => server.send(frame));
+            server.onMessage((frame) => {
+              if (delayMs === 0) socket.send(frame);
+              else setTimeout(() => socket.send(frame), delayMs);
+            });
+          }),
+      });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" }).first();
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      // A chat open and idle, as when the owner writes into a chat he has open: its first message and reply over a
+      // fast link (a new chat's first message waits for the chat to open, and says so in the box). The fake model
+      // answers "pong".
+      const pongs = transcript.getByText("pong", { exact: true });
+      await box.fill("first over a fast link");
+      await box.press("Enter");
+      await expect(pongs).toHaveCount(1, { timeout: 90_000 });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await box.fill("sent over a slow link");
+      delayMs = 4_000;
+      await box.press("Enter");
+      const sent = page
+        .getByRole("region", { name: "Transcript" })
+        .getByText("sent over a slow link", { exact: true });
+      // Within a second, long before the answer (4 s away): the box is empty, the message is in the chat, and the
+      // button says it is going.
+      await expect(box).toHaveValue("", { timeout: 1_000 });
+      await expect(sent).toBeVisible({ timeout: 1_000 });
+      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+      // omp's copy takes the early one's place: the message is there once, when the reply is done (every frame 4 s late).
+      await expect(pongs).toHaveCount(2, { timeout: 90_000 });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await expect(sent).toHaveCount(1);
+      await expect(box).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest("a message the link loses on its way comes back to the box", async ({ realApp }) => {
+    realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
+    let losePrompt = false;
+    const page = await realApp.open({
+      path: "/",
+      beforeLoad: (opened) =>
+        opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+          const server = socket.connectToServer();
+          socket.onMessage((frame) => {
+            // The link dies with the message on it: the server never gets it.
+            if (losePrompt && isPrompt(frame)) {
+              losePrompt = false;
+              void socket.close({ code: 1001, reason: "going away" });
+              return;
+            }
+            server.send(frame);
+          });
+          server.onMessage((frame) => socket.send(frame));
+        }),
+    });
+    await startNewChat(page);
+    const box = page.getByRole("textbox", { name: "Message" }).first();
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await box.fill("first over a good link");
+    await box.press("Enter");
+    await expect(
+      page.getByRole("region", { name: "Transcript" }).getByText("pong", { exact: true }),
+    ).toHaveCount(1, { timeout: 90_000 });
+    await expect(stop).toHaveCount(0, { timeout: 60_000 });
+    await box.fill("lost on its way");
+    losePrompt = true;
+    await box.press("Enter");
+    // Back in the box, out of the chat, with why.
+    await expect(box).toHaveValue("lost on its way", { timeout: 30_000 });
+    await expect(
+      page.getByRole("region", { name: "Transcript" }).getByText("lost on its way", { exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/^Not sent:/)).toBeVisible();
+  });
+});
