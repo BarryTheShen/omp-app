@@ -71,7 +71,7 @@ import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
 import { lastSeen } from "../lastSeen";
 import { embed } from "../lite/embed";
-import { pageHost } from "../lite/lite";
+import { isLiteView, pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
 import { type ModelPreferencesStore, modelPreferencesFor } from "../models/preferences";
 import { keepBothName } from "../panels/files/names";
@@ -97,13 +97,17 @@ import { cachedWindow, keepWindow } from "./windowCache";
 const FIRST_WINDOW_BYTES = 512 * 1024;
 /**
  * A phone's first window: a phone shows a dozen messages, older ones load as the reader scrolls up, and its connection is
- * often slow and relayed, where the window is most of what an open waits for (#2785).
+ * often slow and relayed, where the window is most of what an open waits for (#2785). Another app's side panel (the
+ * lite view) is as narrow: its windows were half of what it downloaded at start on a slow link.
  */
 const PHONE_FIRST_WINDOW_BYTES = 128 * 1024;
 
+/** A phone or another app's side panel: a dozen messages on screen, windows read small. */
+const smallWindows = (): boolean => isPhone() || isLiteView();
+
 /** How much of a chat's file its first window reads on this device. */
 export function firstWindowBytes(): number {
-  return isPhone() ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
+  return smallWindows() ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
 }
 
 /** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
@@ -1806,7 +1810,7 @@ export class ChatController {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
         before: before as EntryId,
-        byteBudget: isPhone() ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+        byteBudget: smallWindows() ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
       });
       this.#loadingOlder = false;
       if (!this.#disposed)

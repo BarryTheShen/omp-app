@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppPort,
+  type ThreadId,
   type WorkThreadEntry,
   type WorkThreadId,
   type WorkThreadList,
@@ -234,9 +235,12 @@ class SharedList {
   #stop: (() => void) | null = null;
 
   readonly client: AppClient;
+  /** Only this chat's threads (the lite view's questions); null: every thread. */
+  readonly owner: ThreadId | null;
 
-  constructor(client: AppClient) {
+  constructor(client: AppClient, owner: ThreadId | null = null) {
     this.client = client;
+    this.owner = owner;
   }
 
   readonly getSnapshot = (): ListState => this.#state;
@@ -263,6 +267,16 @@ class SharedList {
 
   readonly #heard = (change: ThreadChange): void => {
     const list = this.#state.list;
+    const summary = change.summary;
+    // One chat's list: another chat's thread is not in it, and one that moved to another chat leaves it, unread.
+    if (this.owner !== null && summary !== undefined && summary.owner !== this.owner) {
+      if (list !== null && list.threads.some((thread) => thread.id === summary.id))
+        this.#set({
+          list: { ...list, threads: list.threads.filter((thread) => thread.id !== summary.id) },
+          missing: false,
+        });
+      return;
+    }
     const moved = list === null || this.#reading ? null : withChange(list, change);
     if (moved === null) this.#read();
     else this.#set({ list: moved, missing: false });
@@ -276,7 +290,7 @@ class SharedList {
     this.#reading = true;
     this.client
       .port(WorkThreadsPort)
-      .list({})
+      .list(this.owner === null ? {} : { owner: this.owner })
       .then(
         (list) => this.#set({ list, missing: false }),
         () => this.#set({ list: this.#state.list, missing: true }),
@@ -295,16 +309,34 @@ class SharedList {
   }
 }
 
-const SHARED = new WeakMap<AppClient, SharedList>();
-/** The page's one copy of the list for this connection (exported for its test). */
-export const sharedListOf = (client: AppClient): SharedList => {
-  let shared = SHARED.get(client);
+const SHARED = new WeakMap<AppClient, Map<ThreadId | null, SharedList>>();
+/** The page's one copy of the list for this connection, or of one chat's (exported for its test). */
+export const sharedListOf = (client: AppClient, owner: ThreadId | null = null): SharedList => {
+  let lists = SHARED.get(client);
+  if (lists === undefined) {
+    lists = new Map();
+    SHARED.set(client, lists);
+  }
+  let shared = lists.get(owner);
   if (shared === undefined) {
-    shared = new SharedList(client);
-    SHARED.set(client, shared);
+    shared = new SharedList(client, owner);
+    lists.set(owner, shared);
   }
   return shared;
 };
+
+const NO_LIST: ListState = { list: null, missing: false };
+const noList = (): ListState => NO_LIST;
+const followNothing = (): (() => void) => () => undefined;
+
+/**
+ * One chat's threads, kept current as `useWorkThreadList` keeps them all: the lite view's questions read only these
+ * (every thread was a quarter of a lite panel's start on a slow link). No chat yet (a new one): none, nothing read.
+ */
+export function useChatThreadList(client: AppClient, owner: ThreadId | null): ListState {
+  const shared = owner === null ? null : sharedListOf(client, owner);
+  return useSyncExternalStore(shared?.subscribe ?? followNothing, shared?.getSnapshot ?? noList);
+}
 
 /**
  * Workbench's list, kept current from the server's `changed`, and read again after an outage; null until first read.

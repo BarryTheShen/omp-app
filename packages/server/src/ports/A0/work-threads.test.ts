@@ -131,6 +131,24 @@ async function failure(work: Promise<unknown>): Promise<AppFailure> {
 }
 
 describe("Workbench's list", () => {
+  test("a list asked for one chat holds that chat's threads alone, and no briefing", async () => {
+    const { call, store } = await setup({ titleOf: async () => "a chat" });
+    const other = ThreadId.parse("chat-other");
+    await store.open({ title: "Mine", kind: "task", text: "x", owner: CHAT }, { kind: "person" });
+    await store.open({ title: "Theirs", kind: "task", text: "x", owner: other }, { kind: "person" });
+    const all = await call<{ threads: { title: string }[]; briefing?: unknown }>("list", {});
+    expect(all.threads.map((thread) => thread.title).sort()).toEqual(["Mine", "Theirs"]);
+    expect("briefing" in all).toBe(true);
+    const mine = await call<{
+      threads: { title: string }[];
+      chats: { threadId: string }[];
+      briefing?: unknown;
+    }>("list", { owner: CHAT });
+    expect(mine.threads.map((thread) => thread.title)).toEqual(["Mine"]);
+    expect(mine.chats.map((chat) => chat.threadId)).toEqual([CHAT]);
+    expect("briefing" in mine).toBe(false);
+  });
+
   test("lists asked for together share one reading; after a minute a list serves the name it has and reads it again behind", async () => {
     let reads = 0;
     const clock = { now: 1_000 };

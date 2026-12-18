@@ -303,8 +303,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     return known;
   };
   let listing: Promise<WorkThreadList> | null = null;
-  const makeList = async (): Promise<WorkThreadList> => {
-    const threads = store.list();
+  /** The list, or with `owner` that chat's threads alone (and no briefing). */
+  const makeList = async (owner?: ThreadId): Promise<WorkThreadList> => {
+    const all = store.list();
+    const threads = owner === undefined ? all : all.filter((thread) => thread.owner === owner);
     const owners = [
       ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
     ];
@@ -317,11 +319,18 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
               return { threadId, title, folder };
             }),
           );
-    return { threads, mainChat: store.mainChat(), chats, briefing: store.briefing() };
+    return {
+      threads,
+      mainChat: store.mainChat(),
+      chats,
+      ...(owner === undefined ? { briefing: store.briefing() } : {}),
+    };
   };
 
   const handlers = {
-    list: (): Promise<WorkThreadList> => {
+    list: (args: unknown): Promise<WorkThreadList> => {
+      const owner = (args as { owner?: ThreadId } | undefined)?.owner;
+      if (owner !== undefined) return makeList(owner);
       listing ??= makeList().finally(() => {
         listing = null;
       });

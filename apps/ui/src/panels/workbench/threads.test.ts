@@ -133,6 +133,50 @@ describe("a page's Workbench list", () => {
   });
 });
 
+describe("one chat's Workbench list (the lite view's questions)", () => {
+  test("asks for that chat's threads, and a change to another chat's thread reads nothing; one moved away leaves it", async () => {
+    const asked: unknown[] = [];
+    const answers: ((list: unknown) => void)[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({
+        list: (args: unknown) => {
+          asked.push(args);
+          return new Promise((resolve) => answers.push(resolve));
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shared = sharedListOf(client, "chat-a" as never);
+    expect(sharedListOf(client)).not.toBe(shared);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    expect(asked).toEqual([{ owner: "chat-a" }]);
+    answers[0]?.({
+      threads: [summary({ id: "mine", updatedAt: 5 })],
+      mainChat: null,
+      chats: [{ threadId: "chat-a", title: "A" }],
+    });
+    await settle();
+    changed({ id: "theirs", at: 9, summary: summary({ id: "theirs", owner: "chat-b" as never }) });
+    expect(answers).toHaveLength(1);
+    expect(shared.getSnapshot().list?.threads.map((thread) => thread.id)).toEqual(["mine"]);
+    changed({ id: "mine", at: 10, summary: summary({ id: "mine", owner: "chat-b" as never }) });
+    expect(answers).toHaveLength(1);
+    expect(shared.getSnapshot().list?.threads).toEqual([]);
+    stop();
+  });
+});
+
 describe("a change heard by Workbench", () => {
   const list = {
     threads: [summary({ id: "b", updatedAt: 7 }), summary({ id: "a", updatedAt: 3 })],

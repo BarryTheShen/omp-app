@@ -431,7 +431,11 @@ export type WorkThreadList = z.infer<typeof WorkThreadList>;
 export const WorkThreadsPort = definePort({
   name: "A0.threads",
   methods: {
-    list: { args: z.strictObject({}), result: WorkThreadList },
+    /**
+     * The list; with `owner`, only that chat's threads, its name, and no briefing (the lite view's questions: every
+     * chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
+     */
+    list: { args: z.strictObject({ owner: ThreadId.optional() }), result: WorkThreadList },
     read: {
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
