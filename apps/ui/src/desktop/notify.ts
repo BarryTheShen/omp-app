@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type { ConfigEntry, FolderPath, ThreadId } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef } from "react";
 import type { InboxEntry } from "../inbox/inbox";
-import { useConfig } from "../settings/useConfig";
+import { useConfigKeys } from "../settings/useConfig";
 import { notifyDesktop } from "./bridge";
 
 /**
@@ -87,9 +87,11 @@ export function useSettledNotifications(
 const settingValue = (entry: ConfigEntry | undefined): unknown =>
   entry !== undefined && !entry.secret ? entry.value : undefined;
 
+const NOTIFY_KEYS = ["completion.notify", "error.notify"] as const;
+
 /** omp's two notification settings in force for the folder, as its settings file and omp's defaults give them. */
 export function useNotifySettings(client: AppClient, folder: FolderPath): NotifySettings {
-  const { entries } = useConfig(client, { layer: "global", folder });
+  const entries = useConfigKeys(client, folder, NOTIFY_KEYS);
   const completion = settingValue(entries.get("completion.notify")) !== "off";
   const error = settingValue(entries.get("error.notify")) === "on";
   return useMemo(() => ({ completion, error }), [completion, error]);

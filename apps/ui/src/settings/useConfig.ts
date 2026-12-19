@@ -40,8 +40,11 @@ export interface Config {
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** The settings in force for a scope, kept current by the config store's changes (another page's, a hand edit). */
-export function useConfig(client: AppClient, scope: ConfigScope): Config {
+/**
+ * The settings in force for a scope, kept current by the config store's changes (another page's, a hand edit). Not
+ * `active` (a dialog that is shut): nothing is read or followed; the whole list is ~130 KB.
+ */
+export function useConfig(client: AppClient, scope: ConfigScope, active = true): Config {
   const { layer, folder } = scope;
   const [state, setState] = useState<{
     readonly entries: Entries;
@@ -66,10 +69,11 @@ export function useConfig(client: AppClient, scope: ConfigScope): Config {
   }, [client, folder]);
 
   useEffect(() => {
-    let active = true;
+    if (!active) return;
+    let current = true;
     setState({ entries: new Map(), loaded: false, problem: null });
     read().catch((failure: unknown) => {
-      if (active) setState({ entries: new Map(), loaded: true, problem: words(failure) });
+      if (current) setState({ entries: new Map(), loaded: true, problem: words(failure) });
     });
     const stop = follow(
       client.subscribe(ConfigStore, "changed", { scope: folder ?? "global" }),
@@ -78,19 +82,19 @@ export function useConfig(client: AppClient, scope: ConfigScope): Config {
         readonly revision: string;
         readonly entry: ConfigEntry;
       }) => {
-        if (!active) return;
+        if (!current) return;
         revision.current = change.revision;
-        setState((current) => ({
-          ...current,
-          entries: new Map(current.entries).set(change.key, change.entry),
+        setState((shown) => ({
+          ...shown,
+          entries: new Map(shown.entries).set(change.key, change.entry),
         }));
       },
     );
     return () => {
-      active = false;
+      current = false;
       stop();
     };
-  }, [client, folder, read]);
+  }, [client, folder, read, active]);
 
   /**
    * A value shows at once, as this scope's file will hold it, so a switch or a choice moves when it is clicked; the
@@ -152,4 +156,41 @@ export function useConfig(client: AppClient, scope: ConfigScope): Config {
   );
 
   return { ...state, write };
+}
+
+/**
+ * A few settings in force for a folder, each read alone (`read`) and kept current by the config store's changes to
+ * them: for what needs two keys of ~690, not the whole list.
+ */
+export function useConfigKeys(
+  client: AppClient,
+  folder: FolderPath | null,
+  keys: readonly string[],
+): ReadonlyMap<string, ConfigEntry> {
+  const [entries, setEntries] = useState<ReadonlyMap<string, ConfigEntry>>(new Map());
+  const wanted = keys.join("\n");
+  useEffect(() => {
+    let current = true;
+    const names = wanted.split("\n");
+    const port = client.port(ConfigStore);
+    const keep = (key: string, entry: ConfigEntry): void => {
+      if (current) setEntries((shown) => new Map(shown).set(key, entry));
+    };
+    for (const key of names)
+      port.read({ key, folder }).then(
+        (entry) => keep(key, entry),
+        () => undefined,
+      );
+    const stop = follow(
+      client.subscribe(ConfigStore, "changed", { scope: folder ?? "global" }),
+      (change: { readonly key: string; readonly entry: ConfigEntry }) => {
+        if (names.includes(change.key)) keep(change.key, change.entry);
+      },
+    );
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [client, folder, wanted]);
+  return entries;
 }
