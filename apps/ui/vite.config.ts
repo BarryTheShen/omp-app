@@ -3,11 +3,67 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+/**
+ * The packages the page loads at its start, kept in a chunk of their own (`vendor`): its name changes only when one of
+ * them is updated, so a browser keeps it across the app's releases, and an update downloads the app's own code alone
+ * (~360 KB compressed instead of ~800 KB, ~35 s on a link from China). Only these: a plain `node_modules` group also
+ * pulls in what loads later (mermaid, pdf.js, three.js), 1.7 MB at the start. A package added to the start and not
+ * listed here stays in the app's own chunk: correct, only not kept across releases.
+ */
+const START_PACKAGES = [
+  "@base-ui/react",
+  "@base-ui/utils",
+  "@floating-ui/core",
+  "@floating-ui/dom",
+  "@floating-ui/react-dom",
+  "@floating-ui/utils",
+  "@oh-my-pi/pi-utils",
+  "@oh-my-pi/pi-wire",
+  "@radix-ui/[^/]+",
+  "@tanstack/react-virtual",
+  "@tanstack/virtual-core",
+  "aria-hidden",
+  "class-variance-authority",
+  "clsx",
+  "cmdk",
+  "cn",
+  "dockview-core",
+  "dockview-react",
+  "driver.js",
+  "get-nonce",
+  "highlight.js",
+  "idb-keyval",
+  "katex",
+  "lucide-react",
+  "react",
+  "react-dom",
+  "react-hotkeys-hook",
+  "react-remove-scroll",
+  "react-remove-scroll-bar",
+  "react-style-singleton",
+  "scheduler",
+  "tslib",
+  "use-callback-ref",
+  "use-sidecar",
+  "use-sync-external-store",
+  "zod",
+];
+const START_VENDOR = new RegExp(
+  `[\\\\/]node_modules[\\\\/](?:${START_PACKAGES.map((name) => name.replace(/\./g, "\\.")).join("|")})[\\\\/]`,
+);
+
 // Served at the root of the app's server.
 export default defineConfig({
   base: "/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: [{ name: "vendor", test: START_VENDOR }] },
+      },
+    },
   },
 });
