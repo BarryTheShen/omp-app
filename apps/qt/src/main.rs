@@ -15,6 +15,14 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use omp_core::{chat_link, instance};
 
 fn main() {
+    // Qt's JavaScript garbage collector runs whole, not in steps: the incremental one (Qt 6.8 and later) crashed the app
+    // in its marking (`QV4::MarkStack::drain`, SIGSEGV) as a big chat's list and Workbench arrived over a slow link, two
+    // runs out of two; with it off, none (Dec 19, from delta). Qt documents 0 as "not incremental"
+    // (https://doc.qt.io/qt-6/qtqml-javascript-finetuning.html); MuseScore and KDE ship the same workaround. A value the
+    // person set stays. Set first, before any thread starts, so nothing reads the environment meanwhile.
+    if std::env::var_os("QV4_GC_TIMELIMIT").is_none() {
+        std::env::set_var("QV4_GC_TIMELIMIT", "0");
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let link = args.iter().find(|arg| chat_link::parse(arg).is_some()).cloned();
     let line = match (&link, args.iter().any(|arg| arg == instance::NEW_WINDOW)) {

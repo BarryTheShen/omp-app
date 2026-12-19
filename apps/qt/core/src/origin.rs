@@ -28,10 +28,14 @@ pub async fn answers(origin: &str) -> bool {
 }
 
 /// The socket's address for a server: `wss://` for `https://`, at `/ws`.
+///
+/// It asks for the app's own frame compression (`?frames=deflate`, the server's `FRAMES_DEFLATE`): this app's WebSocket
+/// negotiates no compression, and the frames are JSON that shrinks many times (a start's Workbench list, 254 KB, took
+/// 24 s over a link from China, holding every other answer behind it). A server without it sends text as before.
 pub fn socket_url(origin: &str) -> String {
     let rest = origin.strip_prefix("https://").map(|host| format!("wss://{host}"));
     let rest = rest.or_else(|| origin.strip_prefix("http://").map(|host| format!("ws://{host}")));
-    format!("{}/ws", rest.unwrap_or_else(|| origin.to_owned()))
+    format!("{}/ws?frames=deflate", rest.unwrap_or_else(|| origin.to_owned()))
 }
 
 #[cfg(test)]
@@ -61,7 +65,7 @@ mod tests {
 
     #[test]
     fn the_socket_goes_to_ws() {
-        assert_eq!(socket_url("https://host:4451"), "wss://host:4451/ws");
-        assert_eq!(socket_url("http://127.0.0.1:7777"), "ws://127.0.0.1:7777/ws");
+        assert_eq!(socket_url("https://host:4451"), "wss://host:4451/ws?frames=deflate");
+        assert_eq!(socket_url("http://127.0.0.1:7777"), "ws://127.0.0.1:7777/ws?frames=deflate");
     }
 }

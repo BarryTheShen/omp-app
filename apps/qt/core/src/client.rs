@@ -12,6 +12,10 @@ use crate::protocol::{
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -67,8 +71,8 @@ struct Shared {
     waiting: Mutex<Waiting>,
     streams: Mutex<Streams>,
     ended: watch::Sender<Option<Ended>>,
-    /// When the link last brought a frame (any: results, events, the server's pings).
-    heard: Mutex<std::time::Instant>,
+    /// When the link last brought anything: bytes of a frame still arriving count (`Heard`).
+    heard: Arc<Mutex<std::time::Instant>>,
     /// The checks' answers, averaged: how slow the link usually is.
     round_trip: Mutex<Option<Duration>>,
 }
@@ -94,6 +98,60 @@ pub struct Connection {
     out: mpsc::UnboundedSender<Message>,
     shared: Arc<Shared>,
     next_id: AtomicU64,
+}
+
+/// The socket under the WebSocket, noting when bytes arrive. The WebSocket hands over a frame only once it is whole, and
+/// over a slow link one big frame (a chat's first window, 510 KB, from China) takes longer than a link check waits:
+/// counting whole frames, the check found nothing, called the server gone and connected again, and the chat never
+/// loaded (Dec 19, from delta). Any bytes are the link answering.
+struct Heard<S> {
+    inner: S,
+    heard: Arc<Mutex<std::time::Instant>>,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Heard<S> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if matches!(polled, Poll::Ready(Ok(()))) && buf.filled().len() > before {
+            *self.heard.lock().unwrap() = std::time::Instant::now();
+        }
+        polled
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Heard<S> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+/// The server's host and port from the socket's address (`wss` 443, `ws` 80 when none is written).
+fn host_port(uri: &tokio_tungstenite::tungstenite::http::Uri) -> Option<(String, u16)> {
+    let host = uri.host()?.trim_start_matches('[').trim_end_matches(']').to_owned();
+    let port = uri.port_u16().unwrap_or(if uri.scheme_str() == Some("wss") { 443 } else { 80 });
+    Some((host, port))
+}
+
+/// A frame's JSON: a text message as it is; a binary one is a frame the server compressed (`?frames=deflate`: raw
+/// deflate, RFC 1951), inflated here.
+fn frame_text(message: Message) -> Result<String, String> {
+    match message {
+        Message::Text(text) => Ok(text.as_str().to_owned()),
+        Message::Binary(bytes) => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&bytes[..]), &mut text)
+                .map_err(|error| format!("a compressed frame that does not inflate: {error}"))?;
+            Ok(text)
+        }
+        _ => Err("not a frame".into()),
+    }
 }
 
 /// The reason a close frame gives: the server's codes for a refused device (`server.ts`), else a lost link.
@@ -122,10 +180,20 @@ impl Connection {
             "sec-websocket-protocol",
             header(format!("{SOCKET_PROTOCOL}, {SOCKET_DEVICE_PROTOCOL_PREFIX}{key}"))?,
         );
-        let (socket, _) = tokio::time::timeout(within, tokio_tungstenite::connect_async(request))
-            .await
-            .map_err(|_| Ended::Lost("The server did not answer in time.".into()))?
-            .map_err(|error| Ended::Lost(format!("The server could not be reached: {error}")))?;
+        let heard = Arc::new(Mutex::new(std::time::Instant::now()));
+        let (host, port) =
+            host_port(request.uri()).ok_or_else(|| Ended::Lost("Not a server address: no host.".into()))?;
+        let reached = Arc::clone(&heard);
+        let (socket, _) = tokio::time::timeout(within, async move {
+            let tcp = TcpStream::connect((host.as_str(), port))
+                .await
+                .map_err(|error| Ended::Lost(format!("The server could not be reached: {error}")))?;
+            tokio_tungstenite::client_async_tls(request, Heard { inner: tcp, heard: reached })
+                .await
+                .map_err(|error| Ended::Lost(format!("The server could not be reached: {error}")))
+        })
+        .await
+        .map_err(|_| Ended::Lost("The server did not answer in time.".into()))??;
         let (mut sink, mut source) = socket.split();
 
         let hello = ClientFrame::Hello { protocols: vec![APP_PROTOCOL.into()], client };
@@ -135,7 +203,8 @@ impl Connection {
         let welcome = tokio::time::timeout(within, async {
             while let Some(message) = source.next().await {
                 match message.map_err(|error| Ended::Lost(error.to_string()))? {
-                    Message::Text(text) => {
+                    message @ (Message::Text(_) | Message::Binary(_)) => {
+                        let text = frame_text(message).map_err(Ended::Protocol)?;
                         return match ServerFrame::parse(&text) {
                             Ok(ServerFrame::Welcome(welcome)) => Ok(welcome),
                             Ok(_) => Err(Ended::Protocol("a frame before the welcome".into())),
@@ -162,7 +231,7 @@ impl Connection {
             waiting: Mutex::default(),
             streams: Mutex::default(),
             ended,
-            heard: Mutex::new(std::time::Instant::now()),
+            heard,
             round_trip: Mutex::default(),
         });
         let (out, mut outgoing) = mpsc::unbounded_channel::<Message>();
@@ -189,17 +258,18 @@ impl Connection {
                 let Some(message) = source.next().await else {
                     break Ended::Lost("The connection ended.".into());
                 };
-                if message.is_ok() {
-                    *reader.heard.lock().unwrap() = std::time::Instant::now();
-                }
                 match message {
                     Err(error) => break Ended::Lost(error.to_string()),
                     Ok(Message::Close(Some(frame))) => break ended_by_close(frame.code.into(), &frame.reason, &origin),
                     Ok(Message::Close(None)) => break Ended::Lost("The server closed the connection.".into()),
-                    Ok(Message::Text(text)) => match ServerFrame::parse(&text) {
-                        Ok(frame) => reader.take(frame),
-                        Err(error) => break Ended::Protocol(error.to_string()),
-                    },
+                    Ok(message @ (Message::Text(_) | Message::Binary(_))) => {
+                        match frame_text(message).map_err(Ended::Protocol).and_then(|text| {
+                            ServerFrame::parse(&text).map_err(|error| Ended::Protocol(error.to_string()))
+                        }) {
+                            Ok(frame) => reader.take(frame),
+                            Err(why) => break why,
+                        }
+                    }
                     Ok(_) => {}
                 }
             };
@@ -386,6 +456,37 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bytes_of_a_frame_still_arriving_count_as_the_link_answering() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut server, client) = tokio::io::duplex(64);
+        let long_ago = std::time::Instant::now() - Duration::from_secs(60);
+        let heard = Arc::new(Mutex::new(long_ago));
+        let mut socket = Heard { inner: client, heard: Arc::clone(&heard) };
+        // A big frame's first bytes, its end not sent yet: no whole message, but the link is answering.
+        server.write_all(&[0x81, 0x7e, 0x02, 0x00, b'{']).await.unwrap();
+        let mut buf = [0u8; 8];
+        assert_eq!(socket.read(&mut buf).await.unwrap(), 5);
+        assert!(*heard.lock().unwrap() > long_ago);
+        assert_eq!(
+            host_port(&"wss://vm.example.ts.net/ws?frames=deflate".parse().unwrap()),
+            Some(("vm.example.ts.net".into(), 443))
+        );
+        assert_eq!(host_port(&"ws://[::1]:4317/ws".parse().unwrap()), Some(("::1".into(), 4317)));
+    }
+
+    #[test]
+    fn a_compressed_frame_is_read_as_the_json_it_holds() {
+        use std::io::Write;
+        let json = r#"{"type":"event","stream":"A0.threads/changed","payload":{"id":"t1"}}"#;
+        let mut deflater = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        deflater.write_all(json.as_bytes()).unwrap();
+        let bytes = deflater.finish().unwrap();
+        assert_eq!(frame_text(Message::binary(bytes)).as_deref(), Ok(json));
+        assert_eq!(frame_text(Message::text(json)).as_deref(), Ok(json));
+        assert!(frame_text(Message::binary(vec![0xff, 0x00, 0x13])).is_err());
+    }
 
     #[test]
     fn the_servers_refusals_are_told_apart_from_a_lost_link() {

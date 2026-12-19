@@ -7,6 +7,8 @@ description = "The desktop app's logic without Qt: the app protocol, the connect
 
 [dependencies]
 base64 = "0.22"
+# The server's compressed frames (`?frames=deflate`, raw deflate), as the iPhone app takes them.
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 imagesize = "0.13"
 keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
