@@ -751,10 +751,11 @@ describe("the chat session runtime: opening a chat", () => {
       { text: "the person's answer", streamingBehavior: "steer" },
     ]);
 
-    // No turn runs: the notice starts one, as any message does.
+    // No turn runs by the state read: the notice still goes as a steer, which omp starts a turn with when none runs
+    // and queues when one started since the read (two notices told at once).
     host.extraState = { ...host.extraState, isStreaming: false };
     await runtime.tasks.deliver(target, "later", { steer: true });
-    expect(paramsOf(host, "prompt").at(-1)).toEqual({ text: "later" });
+    expect(paramsOf(host, "prompt").at(-1)).toEqual({ text: "later", streamingBehavior: "steer" });
     // Compacting: nothing joins, steer or not.
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
