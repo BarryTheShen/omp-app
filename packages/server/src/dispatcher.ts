@@ -31,6 +31,11 @@ export interface DispatcherOptions {
   readonly welcome: DispatcherWelcome;
   /** Where connections and failed calls are recorded; nothing is logged without one. */
   readonly logger?: Logger;
+  /**
+   * Each call's handling time on the server, by kind (`<port>.<method>`, `:<omp method>` for a chat request), for the
+   * slow-load alarm.
+   */
+  readonly timed?: (kind: string, ms: number) => void;
 }
 
 interface PendingCall {
@@ -128,6 +133,7 @@ export class DispatcherSession {
   readonly #welcome: DispatcherOptions["welcome"];
   readonly #onClose: (() => void) | undefined;
   readonly #logger: Logger | undefined;
+  readonly #timed: DispatcherOptions["timed"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   #greeted = false;
@@ -140,6 +146,7 @@ export class DispatcherSession {
     this.#welcome = options.welcome;
     this.#onClose = onClose;
     this.#logger = options.logger;
+    this.#timed = options.timed;
   }
 
   receive(text: string | ArrayBuffer | Uint8Array): void {
@@ -363,15 +370,16 @@ export class DispatcherSession {
     } finally {
       clearTimeout(lagTimer);
       const ms = performance.now() - startedAt;
+      // A chat request's method (a fixed name its port checked, never words of the user): which of them it was.
+      const method =
+        typeof args === "object" &&
+        args !== null &&
+        "method" in args &&
+        typeof args.method === "string"
+          ? args.method
+          : undefined;
+      this.#timed?.(method === undefined ? label : `${label}:${method}`, ms);
       if (ms > 250) {
-        // A chat request's method (a fixed name its port checked, never words of the user): which of them was slow.
-        const method =
-          typeof args === "object" &&
-          args !== null &&
-          "method" in args &&
-          typeof args.method === "string"
-            ? args.method
-            : undefined;
         this.#logger?.warn("port.slow", {
           call: label,
           ...(method === undefined ? {} : { method }),

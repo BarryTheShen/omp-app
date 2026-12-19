@@ -29,6 +29,8 @@ export function connect(server: SavedServer): AppClient {
     webSocketFactory: (url, protocols) =>
       new Socket(url, protocols, { headers: { origin: server.origin } }),
     clientName: "@omp-app/native",
+    // Every call timed for the server's slow-load alarm.
+    timesDevice: "iphone",
     // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
     inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
   });

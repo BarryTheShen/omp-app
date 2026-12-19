@@ -70,6 +70,8 @@ export interface AppServerOptions {
   readonly registry?: PortRegistry;
   /** Where connections and failed calls are recorded; nothing is logged without one. */
   readonly logger?: Logger;
+  /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
+  readonly timed?: (kind: string, ms: number) => void;
   /** Digests (`launchTokenDigest`) of the launch tokens earlier starts printed: a link with one of them reads as expired, not as never printed. */
   readonly earlierLaunchTokens?: ReadonlySet<string>;
   /** Device pairing: a paired device signs in with its key's cookie, and `/pair/*` pairs new ones. */
@@ -384,6 +386,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     replay,
     welcome,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
+    ...(options.timed === undefined ? {} : { timed: options.timed }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);
@@ -765,9 +768,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             frames_in: traffic.framesIn,
             frames_out: traffic.framesOut,
             kb_out: Math.round(traffic.bytesOut / 1024),
-            ...(socket.data.deflateFrames
-              ? { kb_sent: Math.round(traffic.bytesSent / 1024) }
-              : {}),
+            ...(socket.data.deflateFrames ? { kb_sent: Math.round(traffic.bytesSent / 1024) } : {}),
             largest_kb_out: Math.round(traffic.largestOut / 1024),
             last_in_ms: traffic.lastIn === null ? "none" : now - traffic.lastIn,
             last_out_ms: traffic.lastOut === null ? "none" : now - traffic.lastOut,

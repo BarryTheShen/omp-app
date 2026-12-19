@@ -1,4 +1,5 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
+import { clientTags } from "./perf/frames";
 
 /** Where the tab keeps the launch token. */
 const TOKEN_KEY = "omp-app.websocket-token";
@@ -44,5 +45,7 @@ export function connect(token: string | null, device: string | null = null): App
     ...(token === null ? {} : { token }),
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
+    // Every call timed for the server's slow-load alarm, named by kind of page: `browser-gecko`, `desktop-webkit`.
+    timesDevice: clientTags().join("-"),
   });
 }

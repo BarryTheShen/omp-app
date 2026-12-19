@@ -10,6 +10,7 @@ import type {
   UsageLimitsResult,
   UsagePaceResult,
 } from "@omp-app/contracts";
+import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
 import type { UsageShares } from "../../modules/A1/usage-limits/shares";
@@ -83,6 +84,8 @@ export interface A0PortContext {
   readonly sessionFileExists?: (sessionFile: SessionFilePath) => Promise<boolean>;
   /** The debug log; browser-reported errors are written to it. */
   readonly logger?: Logger;
+  /** The slow-load and lost-send alarm, which a device's `reportTimes` feeds. */
+  readonly alerts?: AlertWatch;
   /** Builds the debug report the browser can save; absent when the app runs without a debug log. */
   readonly debugReport?: () => Promise<{ readonly fileName: string; readonly text: string }>;
   /** Lists the models omp can use now (`omp models --json`), for the picker that opens a chat omp cannot restore. */

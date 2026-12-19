@@ -17,6 +17,7 @@ import {
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
+  type TimesReport,
   type UpdateAppArgs,
   UsableModels,
 } from "@omp-app/contracts";
@@ -154,6 +155,12 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           fields[`mark_${name}`] = value;
         }
         context.logger?.info("trace", fields);
+        return null;
+      },
+      reportTimes: (args: unknown, _call: PortHandlerContext): null => {
+        const report = args as TimesReport;
+        context.alerts?.calls(report.device, report.calls);
+        context.alerts?.sends(report.device, report.sends);
         return null;
       },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.

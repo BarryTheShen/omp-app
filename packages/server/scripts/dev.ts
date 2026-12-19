@@ -13,6 +13,7 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
+import { AlertWatch, alertText } from "../src/alerts";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -535,6 +536,19 @@ export async function createCompositionServer(
       findById: (id) => sessionFileStore.findSession(id),
       display: sessionDisplayTitle,
     }).catch(() => null);
+  // The slow-load and lost-send alarm: what devices and the server time; every alert is logged, the main chat is told
+  // (once per kind an hour; every lost send).
+  const alerts = new AlertWatch({
+    logged: (alert) => logger?.warn("alert", { ...alert }),
+    told: (alert, alsoSince) => {
+      const main = workThreadStore.mainChat();
+      if (main === null) return;
+      const text = withAppNotice("slow", alertText(alert, alsoSince));
+      void threadRelay
+        .tell(main, text)
+        .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
+    },
+  });
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
     tell: async (threadId, text) => {
@@ -552,6 +566,7 @@ export async function createCompositionServer(
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
+    alerts,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -1198,6 +1213,7 @@ export async function createCompositionServer(
     uiRoot,
     registry,
     logger,
+    timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),
     ...(frameAncestors.length === 0 ? {} : { frameAncestors }),

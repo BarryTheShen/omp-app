@@ -77,6 +77,7 @@ import { type ModelPreferencesStore, modelPreferencesFor } from "../models/prefe
 import { keepBothName } from "../panels/files/names";
 import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
+import { timedSend } from "../perf/sends";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { keepShareLink } from "../shares/link";
@@ -951,7 +952,12 @@ export class ChatController {
     };
     let outcome: SendOutcome = "none";
     try {
-      outcome = await this.#sendNow(text, mode, images, letGo);
+      // From the press until omp took it (or it failed, or never came back): the lost-send alarm.
+      outcome = await timedSend(
+        this.client,
+        "chat message",
+        this.#sendNow(text, mode, images, letGo),
+      );
     } finally {
       if (outcome !== "began") letGo();
     }
@@ -1560,7 +1566,11 @@ export class ChatController {
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
-    await this.client.port(ChatSessionPort).answer({ threadId, id, answer });
+    await timedSend(
+      this.client,
+      "chat answer",
+      this.client.port(ChatSessionPort).answer({ threadId, id, answer }),
+    );
     this.store.removeRequest(id);
   }
 

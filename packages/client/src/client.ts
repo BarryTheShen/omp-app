@@ -27,6 +27,7 @@ import {
   type WelcomeFrame,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { CallTimes } from "./times";
 
 const CLIENT_NAME = "@omp-app/client";
 const CLIENT_VERSION = "0.0.0";
@@ -146,6 +147,11 @@ export interface CreateAppClientOptions {
   readonly clientName?: string;
   readonly clientVersion?: string;
   /**
+   * Which kind of device this is (`browser-gecko`, `iphone`): with it, every call is timed and the times go to the
+   * server's slow-load alarm (`A0.app.reportTimes`), as do the sends `noteSend` is told of.
+   */
+  readonly timesDevice?: string;
+  /**
    * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
    * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
    * raw-deflated bytes.
@@ -195,6 +201,11 @@ export interface AppClient {
   nudge(): void;
   /** Called after each outage of a link that worked, once the new link's streams are resumed. */
   onOutage(listener: (report: OutageReport) => void): () => void;
+  /**
+   * A send the page watched: how long from the press until it showed (null: it never did within the page's wait), for
+   * the server's slow-load and lost-send alarm. Nothing without `timesDevice`.
+   */
+  noteSend(kind: string, ms: number | null): void;
   /**
    * Checks that the open link still answers before anything else goes on it, as when a phone wakes: a link can die
    * without closing, and what is sent into it is lost. Calls made while the check runs wait. An answer lets them go on
@@ -431,6 +442,7 @@ class AppClientImpl implements AppClient {
   private closedFailure: AppFailure | undefined;
   private requestCounter = 0;
   private readonly timers: TimerScheduler;
+  private readonly times: CallTimes | undefined;
   private reconnectAttempt = 0;
   /** Whether the link was ever open: every try after that is a reconnect, also one whose own socket never opened. */
   private everOpen = false;
@@ -467,7 +479,23 @@ class AppClientImpl implements AppClient {
     this.timers = options.timers ?? defaultTimers;
     this.factory = options.webSocketFactory ?? defaultWebSocketFactory;
     this.clock = options.clock ?? Date.now;
+    this.times =
+      options.timesDevice === undefined
+        ? undefined
+        : new CallTimes(
+            options.timesDevice,
+            (report) => this.callPort(AppPort, "reportTimes", report),
+            {
+              setTimeout: (run, ms) => this.timers.setTimeout?.(run, ms),
+              clearTimeout: (handle) => this.timers.clearTimeout?.(handle as TimerHandle),
+            },
+            this.clock,
+          );
     this.connectNow();
+  }
+
+  noteSend(kind: string, ms: number | null): void {
+    this.times?.send(kind, ms);
   }
 
   get connectionState(): ConnectionState {
@@ -1244,7 +1272,20 @@ class AppClientImpl implements AppClient {
         method: methodName,
         args: parsedArgs.data,
       });
-      return this.request(frame, method.result, options);
+      const answer = this.request(frame, method.result, options);
+      const times = this.times;
+      if (times === undefined || (port.name === AppPort.name && methodName === "reportTimes"))
+        return answer;
+      // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
+      const started = this.clock();
+      const inner = parsedArgs.data as { method?: unknown } | null;
+      const kind =
+        typeof inner === "object" && inner !== null && typeof inner.method === "string"
+          ? `${port.name}.${methodName}:${inner.method}`
+          : `${port.name}.${methodName}`;
+      const done = () => times.call(kind, this.clock() - started);
+      answer.then(done, done);
+      return answer;
     });
   }
 

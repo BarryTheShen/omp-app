@@ -69,6 +69,7 @@ import { OmpQuestionCard } from "../../chat/HostRequests";
 import { withRestored } from "../../chat/restored";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
+import { timedSend } from "../../perf/sends";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
@@ -465,9 +466,10 @@ function WorkbenchMessage({
     const held = images;
     setImages([]);
     const trace = traceWorkbench(client, "workbench-open");
-    client
-      .port(WorkThreadsPort)
-      .open({
+    timedSend(
+      client,
+      "workbench thread",
+      client.port(WorkThreadsPort).open({
         ...message,
         // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
         kind: "new",
@@ -475,7 +477,8 @@ function WorkbenchMessage({
         fromMessage: true,
         to: { kind: "chat", threadId: here },
         ...uploadsOf(going),
-      })
+      }),
+    )
       .then((thread) => {
         trace.done({ images: going.length });
         onOpened(thread.id);
@@ -1059,7 +1062,11 @@ export function ThreadView({
     atEnd.current = true;
     run(async () => {
       try {
-        await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) });
+        await timedSend(
+          client,
+          "workbench reply",
+          client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) }),
+        );
       } catch (failure) {
         setReply(withRestored([typed], latestReply.current));
         setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
@@ -1775,23 +1782,27 @@ export function AskCard({
       const port = client.port(WorkThreadsPort);
       for (const record of ready) {
         const draft = drafts.get(record.questionId) as Draft;
-        await port.answer({
-          id: thread,
-          ask: entry.id,
-          questionId: record.questionId,
-          answer: draft.skipped
-            ? { picked: [], skipped: true }
-            : {
-                picked: [...draft.picked],
-                ...(draft.typed === undefined || draft.typed.trim() === ""
-                  ? {}
-                  : { typed: draft.typed.trim() }),
-                ...(draft.note === undefined || draft.note.trim() === ""
-                  ? {}
-                  : { note: draft.note.trim() }),
-                skipped: false,
-              },
-        });
+        await timedSend(
+          client,
+          "workbench answer",
+          port.answer({
+            id: thread,
+            ask: entry.id,
+            questionId: record.questionId,
+            answer: draft.skipped
+              ? { picked: [], skipped: true }
+              : {
+                  picked: [...draft.picked],
+                  ...(draft.typed === undefined || draft.typed.trim() === ""
+                    ? {}
+                    : { typed: draft.typed.trim() }),
+                  ...(draft.note === undefined || draft.note.trim() === ""
+                    ? {}
+                    : { note: draft.note.trim() }),
+                  skipped: false,
+                },
+          }),
+        );
       }
       // Every question answered: the server sent them together. Some left: the ready ones go now.
       if (!all) await port.sendAnswers({ id: thread, ask: entry.id });
@@ -1903,14 +1914,16 @@ function NewThread({
     setBusy(true);
     setProblem(null);
     const trace = traceWorkbench(client, "workbench-open");
-    client
-      .port(WorkThreadsPort)
-      .open({
+    timedSend(
+      client,
+      "workbench thread",
+      client.port(WorkThreadsPort).open({
         title: title.trim(),
         kind,
         text: text.trim(),
         to: { kind: "chat", threadId: here },
-      })
+      }),
+    )
       .then((thread) => {
         trace.done({ images: 0 });
         forgetForm();

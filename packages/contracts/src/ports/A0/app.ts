@@ -58,6 +58,41 @@ export const ClientTraceReport = z
   .strict();
 export type ClientTraceReport = z.infer<typeof ClientTraceReport>;
 
+/**
+ * What a device timed since its last report (the slow-load and lost-send alarm): its calls by kind
+ * (`<port>.<method>`, `:<omp method>` for a chat request), and the sends it watched until they showed (`ms` null: they
+ * never did within its wait). `device` says which kind of device: `browser-gecko`, `desktop-webkit`, `iphone`,
+ * `omp-desktop`.
+ */
+export const TimesReport = z
+  .object({
+    device: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+    calls: z
+      .array(
+        z
+          .object({
+            kind: z.string().regex(/^[A-Za-z0-9_.:/-]{1,120}$/),
+            n: z.int().positive(),
+            totalMs: z.number().finite().nonnegative(),
+            maxMs: z.number().finite().nonnegative(),
+          })
+          .strict(),
+      )
+      .max(400),
+    sends: z
+      .array(
+        z
+          .object({
+            kind: z.string().regex(/^[a-z][a-z ]{0,39}$/),
+            ms: z.number().finite().nonnegative().nullable(),
+          })
+          .strict(),
+      )
+      .max(100),
+  })
+  .strict();
+export type TimesReport = z.infer<typeof TimesReport>;
+
 /** The most of an app's own log one report carries (an app frame is 1 MiB). */
 export const MAX_CLIENT_LOG_CHARS = 256 * 1024;
 
@@ -266,6 +301,11 @@ export const AppPort = definePort({
     },
     reportClientTrace: {
       args: ClientTraceReport,
+      result: z.null(),
+    },
+    /** A device's call and send times for the slow-load and lost-send alarm; an older server refuses it. */
+    reportTimes: {
+      args: TimesReport,
       result: z.null(),
     },
     reportClientLog: {
