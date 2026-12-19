@@ -11,6 +11,7 @@ import * as Haptics from "expo-haptics";
 import { createContext, memo, useContext, useEffect, useMemo } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Linking,
   Pressable,
@@ -45,6 +46,7 @@ import { FigureView } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
+import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
 import { styleLook } from "./styleLook";
@@ -152,6 +154,8 @@ const markdownStyle: MarkdownStyle = {
     syntaxColors: syntaxColors(),
   },
   link: { color: colors.accent, underline: false },
+  // A formula made a link (`mathLinks.ts`) looks as math does: the text's colour, no underline.
+  linkVariants: { [`^${TEX_LINK}`]: { color: colors.text, underline: false } },
   // A quote as the web's (`.tr-md blockquote`): muted text on the chat itself behind the accent's bar. The library's own
   // fill is near-white, made for a light page: lists and math in a quote, in the theme's light text, vanished on it
   // (owner's phone, 2026-12-09).
@@ -228,11 +232,23 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
     paragraph: { ...base.paragraph, ...face },
     list: { ...base.list, ...face },
     ...(typeof words.color === "string"
-      ? { math: { ...base.math, color: words.color }, inlineMath: { color: words.color } }
+      ? {
+          math: { ...base.math, color: words.color },
+          inlineMath: { color: words.color },
+          linkVariants: { [`^${TEX_LINK}`]: { color: words.color, underline: false } },
+        }
       : {}),
   } as MarkdownStyle;
   styled.set(key, next);
   return next;
+}
+
+/** A tapped formula's LaTeX, with Copy, as the web app's formula box (`mathLinks.ts`). */
+function showTex(tex: string): void {
+  Alert.alert("LaTeX", tex, [
+    { text: "Close", style: "cancel" },
+    { text: "Copy", onPress: () => void Clipboard.setStringAsync(tex) },
+  ]);
 }
 
 /**
@@ -263,12 +279,16 @@ export function Md({
   const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
       key={key}
-      markdown={linkThreadIds(bracketMath(markdown), known)}
+      markdown={linkThreadIds(linkMath(bracketMath(markdown)), known)}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming && last}
       selectable={selectable}
-      onLinkPress={({ url }) => follow(url)}
+      onLinkPress={({ url }) => {
+        const tex = texOfLink(url);
+        if (tex === null) follow(url);
+        else showTex(tex);
+      }}
     />
   );
   const only = parts.length === 1 ? parts[0] : undefined;
