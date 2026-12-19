@@ -290,6 +290,78 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
+    "a reply leaves the thread's box as it is sent, while the server's answer is on its way, and comes back if the send fails",
+    async ({ realApp }) => {
+      realApp.allowProblem(/link dropped/i);
+      // The page's link holds the server's answer to a reply in a thread until `release`, or answers the next reply
+      // itself with a failure (a slow link from China kept the sent reply in the box for as long as the answer took).
+      let release: (() => void) | null = null;
+      let failNext = false;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: (opened) =>
+          opened.routeWebSocket(/\/ws/, (ws) => {
+            const server = ws.connectToServer();
+            const replies = new Set<string>();
+            ws.onMessage((message) => {
+              const frame = JSON.parse(String(message));
+              if (
+                frame.type === "call" &&
+                frame.port === "A0.threads" &&
+                frame.method === "message"
+              ) {
+                if (failNext) {
+                  failNext = false;
+                  const error = {
+                    code: "unavailable",
+                    message: "The link dropped.",
+                    retryable: true,
+                  };
+                  ws.send(JSON.stringify({ type: "result", id: frame.id, ok: false, error }));
+                  return;
+                }
+                replies.add(frame.id);
+              }
+              server.send(message);
+            });
+            server.onMessage((message) => {
+              const frame = JSON.parse(String(message));
+              if (frame.type === "result" && replies.delete(frame.id)) {
+                release = () => ws.send(message);
+                return;
+              }
+              ws.send(message);
+            });
+          }),
+      });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await send(page, 'call_tool thread_open {"title":"Box check","kind":"task","text":"x"}');
+      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: /^Box check, Open/ }).click({ timeout: 90_000 });
+      const thread = panel.getByRole("region", { name: "Thread: Box check" });
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+
+      await reply.fill("first reply");
+      await reply.press("Enter");
+      await expect.poll(() => release !== null, { timeout: 60_000 }).toBe(true);
+      // Sent, the answer not back yet: the box is empty already.
+      await expect(reply).toHaveValue("");
+      (release as (() => void) | null)?.();
+      await expect(thread).toContainText("first reply");
+      await expect(reply).toHaveValue("");
+
+      // A send that fails comes back to the box.
+      failNext = true;
+      await reply.fill("second reply");
+      await reply.press("Enter");
+      await expect(reply).toHaveValue("second reply");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a question answered in the chat is resolved in its thread: it shows answered there and waits on nobody",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });

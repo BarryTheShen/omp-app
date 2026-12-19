@@ -66,6 +66,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
+import { withRestored } from "../../chat/restored";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { usePhone } from "../../phone";
@@ -456,6 +457,13 @@ function WorkbenchMessage({
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
+    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
+    // seconds, and a box still holding the message looked unsent (Dec 19, from China). One that fails comes back.
+    setText(afterSend(latest.current, typed));
+    // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's message
+    // box drops them.
+    const held = images;
+    setImages([]);
     const trace = traceWorkbench(client, "workbench-open");
     client
       .port(WorkThreadsPort)
@@ -470,14 +478,12 @@ function WorkbenchMessage({
       })
       .then((thread) => {
         trace.done({ images: going.length });
-        setText(afterSend(latest.current, typed));
-        // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's
-        // message box drops them.
-        setImages([]);
         onOpened(thread.id);
       })
       .catch((failure: unknown) => {
         trace.cancel();
+        setText(withRestored([typed], latest.current));
+        setImages((now) => [...held, ...now]);
         setProblem(failureText(failure));
       })
       .finally(() => setBusy(false));
@@ -1043,12 +1049,21 @@ export function ThreadView({
     if (text === "" && going.length === 0) return;
     // What the box held when sent: those whose markers were deleted are dropped with it, as the chat's message box does.
     const held = replyImages;
+    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
+    // seconds, and a box still holding the reply looked unsent (Dec 19, from China). One that fails comes back, in
+    // front of anything typed since.
+    setReply(afterSend(latestReply.current, typed));
+    setReplyImages((now) => now.filter((each) => !held.includes(each)));
+    // What you wrote shows: the end comes into view, wherever you were reading.
+    atEnd.current = true;
     run(async () => {
-      await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) });
-      setReply(afterSend(latestReply.current, typed));
-      setReplyImages((now) => now.filter((each) => !held.includes(each)));
-      // What you wrote shows: the end comes into view, wherever you were reading.
-      atEnd.current = true;
+      try {
+        await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) });
+      } catch (failure) {
+        setReply(withRestored([typed], latestReply.current));
+        setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
+        throw failure;
+      }
     });
   };
   return (
