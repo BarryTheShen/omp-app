@@ -46,6 +46,8 @@ const STOP_WAIT_MS = 1_000;
 const SWEEP_MS = 60_000;
 /** How much of a client's user agent the log keeps, to tell the desktop app, a browser and a phone apart. */
 const CLIENT_CHARACTERS = 160;
+/** A frame over this many bytes (before compression) is logged as `frame.large`, with its first characters. */
+const LARGE_FRAME_BYTES = 2 * 1024 * 1024;
 
 export interface AppServerOptions {
   readonly port?: number;
@@ -697,6 +699,14 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             traffic.bytesOut += text.length;
             traffic.bytesSent += packed?.length ?? text.length;
             if (text.length > traffic.largestOut) traffic.largestOut = text.length;
+            // One frame this big holds a slow link for a minute (a 14.6 MB chat window, Dec 19): named in the log.
+            if (text.length > LARGE_FRAME_BYTES)
+              options.logger?.warn("frame.large", {
+                id: socket.data.id,
+                kb: Math.round(text.length / 1024),
+                kb_sent: Math.round((packed?.length ?? text.length) / 1024),
+                head: text.slice(0, 160),
+              });
             traffic.lastOut = Date.now();
             if (status === -1) traffic.backpressured += 1;
           },

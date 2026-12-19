@@ -462,7 +462,12 @@ describe("session entry windows", () => {
             toolCallId: "c1",
             toolName: "bash",
             content: [{ type: "text", text: "a.txt" }],
-            details: { trace: { units: heavy }, cwd: "/work", wallTimeMs: 3 },
+            details: {
+              trace: { units: heavy },
+              changes: [{ tool: "write", args: { content: heavy } }],
+              cwd: "/work",
+              wallTimeMs: 3,
+            },
           },
         }),
         JSON.stringify({
@@ -494,6 +499,22 @@ describe("session entry windows", () => {
           details: { readFiles: heavy },
           preserveData: { kept: heavy },
         }),
+        // A background job's result carries its tool's details as a tool result does.
+        JSON.stringify({
+          type: "custom",
+          customType: "job_result",
+          id: "j6",
+          parentId: "k5",
+          timestamp: at,
+          data: {
+            toolCallId: "c3",
+            toolName: "bash",
+            result: {
+              content: [{ type: "text", text: "done" }],
+              details: { changes: [{ tool: "write", args: { content: heavy } }], cwd: "/work" },
+            },
+          },
+        }),
       ];
       await writeFile(file, `${lines.join("\n")}\n`, "utf8");
 
@@ -523,12 +544,18 @@ describe("session entry windows", () => {
       ]);
       expect(Object.keys(compaction)).not.toContain("details");
       expect(Object.keys(compaction)).not.toContain("preserveData");
+      expect(byId("j6").data).toEqual({
+        toolCallId: "c3",
+        toolName: "bash",
+        result: { content: [{ type: "text", text: "done" }], details: { cwd: "/work" } },
+      });
       // Every heavy field gone: the whole window is a few hundred bytes, not the 180 KB the file holds.
       expect(Buffer.byteLength(JSON.stringify(page.entries), "utf8")).toBeLessThan(4096);
 
       const full = await readEntryOutput(file, EntryId.parse("t3"));
       expect(messageField(full, "details")).toEqual({
         trace: { units: heavy },
+        changes: [{ tool: "write", args: { content: heavy } }],
         cwd: "/work",
         wallTimeMs: 3,
       });

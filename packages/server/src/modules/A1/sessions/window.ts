@@ -519,8 +519,11 @@ export function cutOutputs(
 
 /** Per tool: the `details` fields of its result that no card draws and that weigh most. */
 const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
-  // The run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000 entries.
-  bash: ["trace"],
+  // `trace`: the run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000
+  // entries. `changes`: a card per file the command changed, with its whole text; omp 19.4 wrote them uncapped (one
+  // test run: 1,000 files, 7 MB in one entry, a 14.6 MB window that held a China link for a minute, Dec 19).
+  bash: ["trace", "changes"],
+  eval: ["changes"],
   // The card draws `diff` and `perFileResults`; the texts are the call's own arguments again.
   edit: ["newText", "oldText"],
   read: ["displayContent"],
@@ -546,6 +549,8 @@ function withUserPlaceholders(entry: Record<string, unknown>): Record<string, un
 }
 
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
+  if (entry.type === "custom" && entry.customType === "job_result")
+    return leaveOutUnreadJobResult(entry);
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
     const { details: _details, preserveData: _preserveData, ...rest } = entry;
@@ -567,20 +572,34 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
     return { ...entry, message: next };
   }
   if (message.role === "toolResult" && typeof message.toolName === "string") {
-    const unread = UNREAD_TOOL_DETAILS[message.toolName];
-    const details = message.details;
-    if (
-      unread === undefined ||
-      !isJsonObject(details) ||
-      !unread.some((field) => field in details)
-    ) {
-      return entry;
-    }
-    const nextDetails: Record<string, unknown> = { ...details };
-    for (const field of unread) delete nextDetails[field];
-    return { ...entry, message: { ...message, details: nextDetails } };
+    const details = withoutUnreadDetails(message.toolName, message.details);
+    return details === undefined ? entry : { ...entry, message: { ...message, details } };
   }
   return entry;
+}
+
+/** A background job's result (`job_result`), its tool's unread `details` left out as in a tool result. */
+function leaveOutUnreadJobResult(entry: Record<string, unknown>): Record<string, unknown> {
+  const data = entry.data;
+  if (!isJsonObject(data) || typeof data.toolName !== "string" || !isJsonObject(data.result))
+    return entry;
+  const details = withoutUnreadDetails(data.toolName, data.result.details);
+  return details === undefined
+    ? entry
+    : { ...entry, data: { ...data, result: { ...data.result, details } } };
+}
+
+/** A tool's `details` without its unread fields; undefined when it has none of them. */
+function withoutUnreadDetails(
+  toolName: string,
+  details: unknown,
+): Record<string, unknown> | undefined {
+  const unread = UNREAD_TOOL_DETAILS[toolName];
+  if (unread === undefined || !isJsonObject(details) || !unread.some((field) => field in details))
+    return undefined;
+  const nextDetails: Record<string, unknown> = { ...details };
+  for (const field of unread) delete nextDetails[field];
+  return nextDetails;
 }
 
 /**
