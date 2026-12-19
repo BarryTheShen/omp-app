@@ -1734,18 +1734,31 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
         }
         workbench.owned(&owner).map(|(id, read)| (id.clone(), json!(read["entries"].as_array().map_or(0, Vec::len)))).collect()
     };
-    let Ok(read) = threads::read_open(&connection, &owner, &have).await else {
-        shared.workbench.lock().unwrap().preloaded.remove(&owner);
-        return;
-    };
+    // In pieces (`more`), each asked for once the last came, so the chat's own requests go between them.
+    let mut have = have;
+    loop {
+        let Ok(read) = threads::read_open(&connection, &owner, &have).await else {
+            shared.workbench.lock().unwrap().preloaded.remove(&owner);
+            return;
+        };
+        let mut workbench = shared.workbench.lock().unwrap();
+        if workbench.connection != std::ptr::from_ref(connection.as_ref()) as usize {
+            return;
+        }
+        let piece = read["threads"].as_array().cloned().unwrap_or_default();
+        for thread in &piece {
+            if let Some(id) = thread["summary"]["id"].as_str() {
+                have.insert(id.to_owned(), json!(thread["entries"].as_array().map_or(0, Vec::len)));
+                workbench.kept.insert(id.to_owned(), thread.clone());
+            }
+        }
+        if read["more"] != true || piece.is_empty() {
+            break;
+        }
+    }
     let mut workbench = shared.workbench.lock().unwrap();
     if workbench.connection != std::ptr::from_ref(connection.as_ref()) as usize {
         return;
-    }
-    for thread in read["threads"].as_array().into_iter().flatten() {
-        if let Some(id) = thread["summary"]["id"].as_str() {
-            workbench.kept.insert(id.to_owned(), thread.clone());
-        }
     }
     // Those not sent are current as kept.
     let ids: Vec<String> = workbench.owned(&owner).map(|(id, _)| id.clone()).collect();

@@ -100,6 +100,8 @@ pub struct Connection {
     out: mpsc::UnboundedSender<Message>,
     shared: Arc<Shared>,
     next_id: AtomicU64,
+    /// Each call's time, for the server's slow-load alarm (`times.rs`).
+    times: Mutex<crate::times::CallTimes>,
 }
 
 /// The socket under the WebSocket, noting when bytes arrive. The WebSocket hands over a frame only once it is whole, and
@@ -280,7 +282,14 @@ impl Connection {
             reader.end(why);
         });
 
-        Ok(Connection { welcome, welcome_took, out, shared, next_id: AtomicU64::new(1) })
+        Ok(Connection {
+            welcome,
+            welcome_took,
+            out,
+            shared,
+            next_id: AtomicU64::new(1),
+            times: Mutex::new(crate::times::CallTimes::default()),
+        })
     }
 
     /// A link where a large read takes seconds (a relay across a border, a plane's Wi-Fi): its welcome took over 1.5 s or
@@ -329,6 +338,14 @@ impl Connection {
             .flatten();
         let outcome = self.call_once(port, method, args).await;
         let ms = started.elapsed().as_millis();
+        // The slow-load alarm: the report goes without waiting for its answer (an older server refuses it, unseen).
+        if let Some(kind) = crate::times::kind_of(port, method, asked.as_deref()) {
+            let report = self.times.lock().unwrap().record(&kind, ms as u64, std::time::Instant::now());
+            if let Some(args) = report {
+                let frame = ClientFrame::Call { id: self.id(), port: "A0.app".into(), method: "reportTimes".into(), args };
+                let _ = self.send(&frame);
+            }
+        }
         if outcome.is_err() || ms >= crate::probe::SLOW_MS || crate::probe::always(port, method, asked.as_deref()) {
             let mut fields = serde_json::json!({ "port": port, "method": method, "ms": ms as u64 });
             if let Some(asked) = asked {
