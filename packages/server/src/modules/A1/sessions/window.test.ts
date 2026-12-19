@@ -499,12 +499,51 @@ describe("session entry windows", () => {
           details: { readFiles: heavy },
           preserveData: { kept: heavy },
         }),
+        // An eval cell's browser steps (each with its whole script) and a command card's long argument.
+        JSON.stringify({
+          type: "message",
+          id: "t7",
+          parentId: "k5",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c4",
+            toolName: "eval",
+            content: [{ type: "text", text: "ok" }],
+            details: {
+              cells: [{ index: 0, output: "ok", statusEvents: [{ op: "browser", detail: heavy }] }],
+            },
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "t8",
+          parentId: "t7",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c5",
+            toolName: "bash",
+            content: [{ type: "text", text: "wrote" }],
+            details: {
+              toolCommands: [
+                {
+                  tool: "write",
+                  mode: "execute",
+                  exitCode: 0,
+                  args: { path: "a.txt", content: "y".repeat(100_000) },
+                  inner: { content: [{ type: "text", text: "x".repeat(100_000) }] },
+                },
+              ],
+            },
+          },
+        }),
         // A background job's result carries its tool's details as a tool result does.
         JSON.stringify({
           type: "custom",
           customType: "job_result",
           id: "j6",
-          parentId: "k5",
+          parentId: "t8",
           timestamp: at,
           data: {
             toolCallId: "c3",
@@ -544,13 +583,29 @@ describe("session entry windows", () => {
       ]);
       expect(Object.keys(compaction)).not.toContain("details");
       expect(Object.keys(compaction)).not.toContain("preserveData");
+      expect(messageField(byId("t7"), "details")).toEqual({ cells: [{ index: 0, output: "ok" }] });
+      const card = (
+        messageField(byId("t8"), "details") as {
+          toolCommands: {
+            args: { path: string; content: string };
+            inner: { content: { text: string }[] };
+          }[];
+        }
+      ).toolCommands[0];
+      expect(card?.args.path).toBe("a.txt");
+      expect(card?.inner.content[0]?.text).toContain("bytes left out");
+      expect(card?.args.content).toContain("bytes left out");
+      expect(Buffer.byteLength(card?.args.content ?? "", "utf8")).toBeLessThan(
+        OUTPUT_CUT_BYTES + 200,
+      );
       expect(byId("j6").data).toEqual({
         toolCallId: "c3",
         toolName: "bash",
         result: { content: [{ type: "text", text: "done" }], details: { cwd: "/work" } },
       });
-      // Every heavy field gone: the whole window is a few hundred bytes, not the 180 KB the file holds.
-      expect(Buffer.byteLength(JSON.stringify(page.entries), "utf8")).toBeLessThan(4096);
+      // Every heavy field gone: the rest of the window is a few hundred bytes, not the 180 KB the file holds.
+      const others = page.entries.filter((entry) => entry.id !== "t8");
+      expect(Buffer.byteLength(JSON.stringify(others), "utf8")).toBeLessThan(4096);
 
       const full = await readEntryOutput(file, EntryId.parse("t3"));
       expect(messageField(full, "details")).toEqual({

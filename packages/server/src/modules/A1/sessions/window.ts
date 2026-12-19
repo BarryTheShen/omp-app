@@ -589,17 +589,57 @@ function leaveOutUnreadJobResult(entry: Record<string, unknown>): Record<string,
     : { ...entry, data: { ...data, result: { ...data.result, details } } };
 }
 
-/** A tool's `details` without its unread fields; undefined when it has none of them. */
+/**
+ * A tool's `details` as a window carries them; undefined when nothing changes. Its unread fields are left out; an eval
+ * cell's `statusEvents` too (each browser step with its whole script: 488 KB a step, 3 MB in one result, Nov 28); and a
+ * bash run's command cards (`toolCommands`) are kept with any text in them over the output cut shortened as output is
+ * (a card's nested result held 531 KB, Dec 17).
+ */
 function withoutUnreadDetails(
   toolName: string,
   details: unknown,
 ): Record<string, unknown> | undefined {
-  const unread = UNREAD_TOOL_DETAILS[toolName];
-  if (unread === undefined || !isJsonObject(details) || !unread.some((field) => field in details))
-    return undefined;
-  const nextDetails: Record<string, unknown> = { ...details };
-  for (const field of unread) delete nextDetails[field];
-  return nextDetails;
+  if (!isJsonObject(details)) return undefined;
+  const unread = UNREAD_TOOL_DETAILS[toolName] ?? [];
+  let next: Record<string, unknown> | undefined;
+  const edit = (): Record<string, unknown> => {
+    next ??= { ...details };
+    return next;
+  };
+  for (const field of unread) if (field in details) delete edit()[field];
+  if (
+    Array.isArray(details.cells) &&
+    details.cells.some((cell) => isJsonObject(cell) && "statusEvents" in cell)
+  ) {
+    edit().cells = details.cells.map((cell) => {
+      if (!isJsonObject(cell) || !("statusEvents" in cell)) return cell;
+      const { statusEvents: _events, ...rest } = cell;
+      return rest;
+    });
+  }
+  if (Array.isArray(details.toolCommands)) {
+    const commands = withLongTextsCut(details.toolCommands);
+    if (commands !== details.toolCommands) edit().toolCommands = commands;
+  }
+  return next;
+}
+
+/** `value` with every text over the output cut shortened as output is; the same value when none is that long. */
+function withLongTextsCut(value: unknown): unknown {
+  if (typeof value === "string") return cutText(value, OUTPUT_CUT_BYTES)?.text ?? value;
+  if (Array.isArray(value)) {
+    const items = value.map(withLongTextsCut);
+    return items.some((item, index) => item !== value[index]) ? items : value;
+  }
+  if (!isJsonObject(value)) return value;
+  let next: Record<string, unknown> | undefined;
+  for (const [key, item] of Object.entries(value)) {
+    const shown = withLongTextsCut(item);
+    if (shown === item) continue;
+    next ??= { ...value };
+    next[key] = shown;
+  }
+  return next ?? value;
 }
 
 /**
