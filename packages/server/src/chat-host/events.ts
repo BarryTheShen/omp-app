@@ -22,6 +22,64 @@ import { withSecretPlaceholders } from "../omp-host/user-text";
 
 type MessageStart = Extract<AgentSessionEvent, { type: "message_start" }>;
 type ToolStart = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
+type ToolUpdate = Extract<AgentSessionEvent, { type: "tool_execution_update" }>;
+
+/** A running tool's updates go out at most this often, the latest of them: omp sends one per chunk of output. */
+export const TOOL_UPDATE_EVERY_MS = 250;
+/** How much of a running tool's output an update carries: its end. The whole output comes with the tool's end. */
+export const TOOL_UPDATE_TEXT_CHARS = 16_000;
+
+/** The timer the stream paces tool updates with; tests give their own. */
+export interface StreamTimer {
+  now(): number;
+  setTimeout(handler: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const REAL_TIMER: StreamTimer = {
+  now: () => Date.now(),
+  setTimeout: (handler, ms) => setTimeout(handler, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/**
+ * A running tool's update as viewers get it: omp's update carries the whole output so far and, for bash, the script as it
+ * ran (`details.trace`, 17 KB for one command), again with every chunk of output, so a long run sent megabytes for a few
+ * kilobytes of output (894 KB in 10 s for 24 KB). The update keeps the output's last `TOOL_UPDATE_TEXT_CHARS` and leaves
+ * the trace to the tool's end, which carries both whole.
+ */
+function lightToolUpdate(event: ToolUpdate): ToolUpdate {
+  const partial = event.partialResult as
+    | { readonly content?: unknown; readonly details?: unknown }
+    | null
+    | undefined;
+  if (partial === null || typeof partial !== "object") return event;
+  let content = partial.content;
+  if (Array.isArray(content)) {
+    const texts = content.filter(
+      (part): part is { type: "text"; text: string } =>
+        typeof part === "object" &&
+        part !== null &&
+        part.type === "text" &&
+        typeof part.text === "string",
+    );
+    const length = texts.reduce((sum, part) => sum + part.text.length, 0);
+    if (length > TOOL_UPDATE_TEXT_CHARS) {
+      const all = texts.map((part) => part.text).join("");
+      content = [
+        ...content.filter((part) => !texts.includes(part)),
+        { type: "text", text: `…\n${all.slice(-TOOL_UPDATE_TEXT_CHARS)}` },
+      ];
+    }
+  }
+  let details = partial.details;
+  if (details !== null && typeof details === "object" && "trace" in details) {
+    const { trace: _trace, ...rest } = details as Record<string, unknown>;
+    details = rest;
+  }
+  if (content === partial.content && details === partial.details) return event;
+  return { ...event, partialResult: { ...partial, content, details } } as ToolUpdate;
+}
 
 export class SessionEventStream {
   readonly #emit: (event: ChatEvent) => void;
@@ -33,9 +91,54 @@ export class SessionEventStream {
   readonly #messages = new Map<string, MessageStart["message"]>();
   /** Each tool that runs, by its call's id. */
   readonly #tools = new Map<string, ToolStart>();
+  readonly #timer: StreamTimer;
+  /** By call id: when its last update went out, and the newest one waiting for its turn. */
+  readonly #paced = new Map<string, { sentAt: number; waiting?: ToolUpdate; handle?: unknown }>();
 
-  constructor(emit: (event: ChatEvent) => void) {
+  constructor(emit: (event: ChatEvent) => void, timer: StreamTimer = REAL_TIMER) {
     this.#emit = emit;
+    this.#timer = timer;
+  }
+
+  /**
+   * A tool's update: out at once when the last went out `TOOL_UPDATE_EVERY_MS` ago, otherwise it waits for its turn,
+   * replacing an older one that waits (each carries the output so far, so the newest says all).
+   */
+  #toolUpdate(event: ToolUpdate): void {
+    const id = event.toolCallId;
+    const paced = this.#paced.get(id) ?? { sentAt: Number.NEGATIVE_INFINITY };
+    this.#paced.set(id, paced);
+    const due = paced.sentAt + TOOL_UPDATE_EVERY_MS - this.#timer.now();
+    if (due <= 0 && paced.handle === undefined) {
+      paced.sentAt = this.#timer.now();
+      this.#emit(lightToolUpdate(event));
+      return;
+    }
+    paced.waiting = event;
+    paced.handle ??= this.#timer.setTimeout(
+      () => {
+        paced.handle = undefined;
+        const waiting = paced.waiting;
+        paced.waiting = undefined;
+        if (waiting === undefined || this.#paced.get(id) !== paced) return;
+        paced.sentAt = this.#timer.now();
+        this.#emit(lightToolUpdate(waiting));
+      },
+      Math.max(0, due),
+    );
+  }
+
+  /**
+   * A tool that ended: an update of it still waiting is dropped, the end carries the result. A run that ended (`flush`):
+   * the updates still waiting go out now, being a background job's, which goes on reporting on a call that returned.
+   */
+  #stopPacing(id: string | undefined, flush = false): void {
+    for (const [key, paced] of this.#paced) {
+      if (id !== undefined && key !== id) continue;
+      if (paced.handle !== undefined) this.#timer.clearTimeout(paced.handle);
+      this.#paced.delete(key);
+      if (flush && paced.waiting !== undefined) this.#emit(lightToolUpdate(paced.waiting));
+    }
   }
 
   setOptions(options: EventOptions): EventOptions {
@@ -82,8 +185,12 @@ export class SessionEventStream {
         this.#tools.set(event.toolCallId, event);
         this.#emit(event);
         return;
+      case "tool_execution_update":
+        this.#toolUpdate(event);
+        return;
       case "tool_execution_end":
         this.#tools.delete(event.toolCallId);
+        this.#stopPacing(event.toolCallId);
         this.#emit(event);
         return;
       case "agent_pause":
@@ -92,6 +199,7 @@ export class SessionEventStream {
         this.#open.length = 0;
         this.#messages.clear();
         this.#tools.clear();
+        this.#stopPacing(undefined, true);
         this.#emit(toWireEvent(event) as WireAgentEnd);
         return;
       default:

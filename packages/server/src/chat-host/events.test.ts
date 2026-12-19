@@ -136,3 +136,91 @@ describe("the chat's event stream", () => {
     expect(stream.live()).toEqual([]);
   });
 });
+
+describe("a running tool's updates", () => {
+  /** A stream on a test clock: `advance(ms)` moves it and runs the timers due by then. */
+  function pacedStream() {
+    const sent: ChatEvent[] = [];
+    let now = 0;
+    const timers: { at: number; run: () => void }[] = [];
+    const stream = new SessionEventStream((sentEvent) => sent.push(sentEvent), {
+      now: () => now,
+      setTimeout: (run, ms) => {
+        const timer = { at: now + ms, run };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimeout: (handle) => {
+        const at = timers.indexOf(handle as (typeof timers)[number]);
+        if (at >= 0) timers.splice(at, 1);
+      },
+    });
+    const advance = (ms: number) => {
+      now += ms;
+      for (const timer of timers.filter((each) => each.at <= now)) {
+        timers.splice(timers.indexOf(timer), 1);
+        timer.run();
+      }
+    };
+    return { stream, sent, advance };
+  }
+  /** omp's bash update: the output so far, and the script as it ran. */
+  const output = (text: string) =>
+    event({
+      type: "tool_execution_update",
+      toolCallId: "call-1",
+      toolName: "bash",
+      args: { command: "make" },
+      partialResult: {
+        content: [{ type: "text", text }],
+        details: { trace: "x".repeat(17_000), cwd: "/work" },
+      },
+    });
+  const texts = (sent: readonly ChatEvent[]) =>
+    sent.map(
+      (each) =>
+        (each as unknown as { partialResult: { content: { text: string }[] } }).partialResult
+          .content[0]?.text,
+    );
+
+  test("an update leaves the script's trace to the tool's end and carries the end of a long output", () => {
+    const { stream, sent } = pacedStream();
+    stream.forward(output(`${"a".repeat(20_000)}tail`));
+    const partial = (sent[0] as unknown as { partialResult: Record<string, unknown> })
+      .partialResult;
+    expect(partial.details).toEqual({ cwd: "/work" });
+    const text = texts(sent)[0] ?? "";
+    expect(text.endsWith("tail")).toBe(true);
+    expect(text.length).toBeLessThan(16_100);
+  });
+
+  test("updates go out four times a second at most, the newest of them", () => {
+    const { stream, sent, advance } = pacedStream();
+    stream.forward(output("1"));
+    for (const text of ["12", "123", "1234"]) {
+      advance(50);
+      stream.forward(output(text));
+    }
+    expect(texts(sent)).toEqual(["1"]);
+    advance(100);
+    expect(texts(sent)).toEqual(["1", "1234"]);
+  });
+
+  test("a waiting update is dropped when its tool ends, and sent when the run ends", () => {
+    const { stream, sent, advance } = pacedStream();
+    stream.forward(output("1"));
+    stream.forward(output("12"));
+    stream.forward(
+      event({ type: "tool_execution_end", toolCallId: "call-1", toolName: "bash", result: {} }),
+    );
+    advance(1_000);
+    expect(sent.map((each) => each.type)).toEqual(["tool_execution_update", "tool_execution_end"]);
+
+    // A background job reports on its call after the call returned; its last report waits when the run ends.
+    stream.forward(output("job 1"));
+    stream.forward(output("job 2"));
+    stream.forward(event({ type: "agent_end", messages: [] }));
+    expect(texts(sent.slice(2, 4))).toEqual(["job 1", "job 2"]);
+    expect(sent.at(-1)?.type).toBe("agent_end");
+  });
+});
