@@ -2,32 +2,9 @@
  * The models kept on the phone (`modelCache`): what a relaunch shows before the server answers, and when an open chat
  * reads them again by itself. Over a slow link the model menu stood empty with a spinner until the server answered.
  */
-import { beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
+import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { RoleModel } from "@omp-app/contracts/chat-host";
-
-const files = new Map<string, string>();
-class FakeFile {
-  readonly key: string;
-  constructor(parent: string, name: string) {
-    this.key = `${parent}/${name}`;
-  }
-  get exists(): boolean {
-    return files.has(this.key);
-  }
-  textSync(): string {
-    return files.get(this.key) ?? "";
-  }
-  write(text: string): void {
-    files.set(this.key, text);
-  }
-}
-/** Not used here; Bun's module mocks reach every test file of the run, and the voice tests' code imports it. */
-class FakeDirectory {}
-mock.module("expo-file-system", () => ({
-  Directory: FakeDirectory,
-  File: FakeFile,
-  Paths: { document: "documents" },
-}));
+import { files } from "./fakeFiles";
 
 const { forgetLoadedModelCache, keepModelsOf, modelCache } = await import("../src/modelCache");
 const { ChatStore } = await import("../../ui/src/chat/store");

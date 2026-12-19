@@ -12,9 +12,12 @@ import * as TaskManager from "expo-task-manager";
 import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { LocalNotify } from "../modules/local-notify";
 import { fetchBundleInBackground } from "./bundleUpdates";
+import { chatCache } from "./chatCache";
 import { chatLink } from "./chatLink";
+import { refreshChats } from "./chatRefresh";
 import { connect } from "./connection";
 import { feedInbox, type Known, type News } from "./inboxFeed";
+import { keptFolder } from "./keptFolder";
 import { loadServer } from "./saved";
 
 export const CHECK_TASK = "omp-app.chats-check";
@@ -115,9 +118,36 @@ export async function checkOnce(): Promise<void> {
     );
 }
 
+/**
+ * The chats kept on the phone made current (`chatRefresh.ts`): the folder's list and its 4 newest or pinned chats that
+ * changed, within the wake-up's time (iOS ends it after about 30 s).
+ */
+async function refreshKeptChats(ms: number): Promise<void> {
+  const server = await loadServer();
+  if (server === null) return;
+  const cache = chatCache(server.origin);
+  const folder = keptFolder() ?? cache.launch()?.folder ?? null;
+  if (folder === null) return;
+  const client = connect(server);
+  try {
+    const late = new Promise<void>((done) => setTimeout(done, ms));
+    await Promise.race([
+      refreshChats(client, cache, folder, { limit: 4, deadline: Date.now() + ms }),
+      late,
+    ]);
+  } finally {
+    client.dispose();
+  }
+}
+
 TaskManager.defineTask(CHECK_TASK, async () => {
-  // A waiting update downloads in the same wake-up (`bundleUpdates.ts`); the chats' check decides the result.
-  const [check] = await Promise.allSettled([checkOnce(), fetchBundleInBackground()]);
+  // A waiting update downloads in the same wake-up (`bundleUpdates.ts`), and the chats kept on the phone are made
+  // current; the chats' check decides the result.
+  const [check] = await Promise.allSettled([
+    checkOnce(),
+    fetchBundleInBackground(),
+    refreshKeptChats(20_000),
+  ]);
   return check.status === "fulfilled"
     ? BackgroundTask.BackgroundTaskResult.Success
     : BackgroundTask.BackgroundTaskResult.Failed;

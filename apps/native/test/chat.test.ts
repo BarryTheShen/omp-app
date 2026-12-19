@@ -418,3 +418,70 @@ describe("NativeChat", () => {
     expect(link.count("readEntryOutput")).toBe(1);
   });
 });
+
+describe("a chat kept on the phone", () => {
+  const said = (id: string, text: string, at: string) => ({
+    type: "message",
+    id,
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text }], timestamp: Date.parse(at) },
+  });
+  const texts = (chat: NativeChat) =>
+    chat.store
+      .getSnapshot()
+      .entries.map((entry) => JSON.stringify(entry))
+      .filter((entry) => entry.includes('"text"'));
+
+  /** An in-memory keeper with one chat's window kept. */
+  function keeper(kept: Record<string, unknown>[] | null) {
+    const saved: { threadId: string; entries: unknown[] }[] = [];
+    return {
+      saved,
+      window: (threadId: string) =>
+        kept === null || threadId !== "t-1"
+          ? null
+          : { window: { entries: kept, hasOlder: false, oldestId: "e1" }, at: null },
+      keepWindow: (threadId: string, window: { entries: readonly unknown[] }) => {
+        saved.push({ threadId, entries: [...window.entries] });
+      },
+    };
+  }
+
+  test("its kept messages show before the open answers, and the server's window replaces them", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({
+      opens: [() => new Promise((done) => (answer = done))],
+      windowEntries: [
+        said("e1", "first", "2026-12-19T00:00:00.000Z"),
+        said("e2", "newer", "2026-12-19T00:01:00.000Z"),
+      ],
+    });
+    const keep = keeper([said("e1", "first", "2026-12-19T00:00:00.000Z")]);
+    const chat = new NativeChat(
+      link.client,
+      { kind: "existing", threadId: "t-1" as never, folder: null },
+      keep as never,
+    );
+    const opening = chat.open();
+    expect(texts(chat).join()).toContain("first");
+    expect(link.count("readEntryWindow")).toBe(0);
+
+    answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+    await opening;
+    const shown = texts(chat);
+    expect(shown.filter((entry) => entry.includes("first"))).toHaveLength(1);
+    expect(shown.join()).toContain("newer");
+    expect(keep.saved.map((each) => [each.threadId, each.entries.length])).toEqual([["t-1", 2]]);
+  });
+
+  test("a new chat shows nothing kept", () => {
+    const link = fakeLink({ opens: [opened("t-new")] });
+    const chat = new NativeChat(
+      link.client,
+      { kind: "new", folder: "/work" as never },
+      keeper([said("e1", "first", "2026-12-19T00:00:00.000Z")]) as never,
+    );
+    expect(chat.store.getSnapshot().entries).toHaveLength(0);
+  });
+});

@@ -1,0 +1,153 @@
+/**
+ * The chats as the server last sent them, kept on the phone for each server: the chat list and each recent chat's last
+ * window show at once at launch and when a chat opens, and the server's answers replace them as they come. Over a slow
+ * link those answers take seconds to minutes, and the app showed a spinner until then. `chatRefresh.ts` keeps them
+ * current in the background. Files under `Documents/chat-cache/`; older builds ignore them.
+ */
+import type {
+  FolderPath,
+  RunningSession,
+  SessionEntryWindow,
+  SessionFile,
+  ThreadId,
+} from "@omp-app/contracts";
+import { Directory, File, Paths } from "expo-file-system";
+
+/** At most this many chats' windows are kept; the one kept longest ago goes first. */
+export const KEPT_WINDOWS = 24;
+
+export interface KeptList {
+  readonly sessions: readonly SessionFile[];
+  readonly running: readonly RunningSession[];
+  readonly pins: readonly ThreadId[];
+}
+
+/** A chat's last window as the server sent it, with the list row's version it was read at (null: not known). */
+export interface KeptWindow {
+  readonly window: Pick<SessionEntryWindow, "entries" | "hasOlder" | "oldestId" | "olderEntries">;
+  readonly at: string | null;
+}
+
+interface KeptServer {
+  launch?: { readonly folder: FolderPath; readonly home: FolderPath | null };
+  lists?: Record<string, KeptList>;
+  /** Each kept window's time (ms since the epoch) and list row version, by chat. */
+  windows?: Record<string, { readonly keptAt: number; readonly at: string | null }>;
+}
+
+const cacheDir = new Directory(Paths.document, "chat-cache");
+const indexFile = () => new File(cacheDir, "index.json");
+let index: Record<string, KeptServer> | null = null;
+
+function readJson<T>(file: File): T | null {
+  try {
+    return file.exists ? (JSON.parse(file.textSync()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(file: File, value: unknown): void {
+  try {
+    if (!cacheDir.exists) cacheDir.create({ intermediates: true });
+    file.write(JSON.stringify(value));
+  } catch {
+    // Kept for this launch only: the next one waits for the server, as before.
+  }
+}
+
+function all(): Record<string, KeptServer> {
+  if (index === null) index = readJson<Record<string, KeptServer>>(indexFile()) ?? {};
+  return index;
+}
+
+function server(origin: string): KeptServer {
+  const every = all();
+  every[origin] ??= {};
+  return every[origin];
+}
+
+const saveIndex = (): void => writeJson(indexFile(), all());
+
+/** A short stable name for a server's address, for file names. */
+function nameOf(origin: string): string {
+  let hash = 5381;
+  for (let at = 0; at < origin.length; at++) hash = ((hash * 33) ^ origin.charCodeAt(at)) >>> 0;
+  return hash.toString(36);
+}
+
+/** A list row's version: changes whenever the chat's file does. */
+export const versionOf = (session: Pick<SessionFile, "updatedAt" | "sizeBytes">): string =>
+  `${session.updatedAt}|${session.sizeBytes}`;
+
+/** What the phone keeps of one server's chats (`origin`: its address). */
+export function chatCache(origin: string) {
+  const windowFile = (threadId: ThreadId) =>
+    new File(cacheDir, `${nameOf(origin)}-${encodeURIComponent(threadId)}.json`);
+  const row = (threadId: ThreadId): SessionFile | undefined => {
+    for (const list of Object.values(server(origin).lists ?? {}))
+      for (const session of list.sessions) if (session.id === threadId) return session;
+    return undefined;
+  };
+  return {
+    launch: () => server(origin).launch ?? null,
+    keepLaunch: (launch: {
+      readonly folder: FolderPath;
+      readonly home: FolderPath | null;
+    }): void => {
+      server(origin).launch = launch;
+      saveIndex();
+    },
+    list: (folder: FolderPath): KeptList | null => server(origin).lists?.[folder] ?? null,
+    keepList: (folder: FolderPath, list: KeptList): void => {
+      const kept = server(origin);
+      kept.lists = { ...kept.lists, [folder]: list };
+      saveIndex();
+    },
+    window: (threadId: ThreadId): KeptWindow | null =>
+      server(origin).windows?.[threadId] === undefined
+        ? null
+        : readJson<KeptWindow>(windowFile(threadId)),
+    /**
+     * Keeps a chat's window at its tip; `at` is the list row's version it was read at, else the kept list's row for the
+     * chat (the file may have changed after that row: the background refresh then reads it again).
+     */
+    keepWindow: (threadId: ThreadId, window: KeptWindow["window"], at?: string): void => {
+      const kept = server(origin);
+      const known = row(threadId);
+      const version = at ?? (known === undefined ? null : versionOf(known));
+      writeJson(windowFile(threadId), {
+        window: {
+          entries: window.entries,
+          hasOlder: window.hasOlder,
+          oldestId: window.oldestId,
+          ...(window.olderEntries === undefined ? {} : { olderEntries: window.olderEntries }),
+        },
+        at: version,
+      } satisfies KeptWindow);
+      const windows = { ...kept.windows, [threadId]: { keptAt: Date.now(), at: version } };
+      const order = Object.entries(windows).sort((a, b) => b[1].keptAt - a[1].keptAt);
+      for (const [dropped] of order.slice(KEPT_WINDOWS)) {
+        delete windows[dropped];
+        try {
+          const file = windowFile(dropped as ThreadId);
+          if (file.exists) file.delete();
+        } catch {
+          // Left on the phone; the index no longer names it.
+        }
+      }
+      kept.windows = windows;
+      saveIndex();
+    },
+    /** Whether a chat's kept window is older than its row in the list (or none is kept). */
+    stale: (session: SessionFile): boolean =>
+      server(origin).windows?.[session.id]?.at !== versionOf(session),
+  };
+}
+
+export type ChatCache = ReturnType<typeof chatCache>;
+
+/** Forgets what was read this launch, for tests. */
+export function forgetLoadedChatCache(): void {
+  index = null;
+}

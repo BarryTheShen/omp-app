@@ -48,6 +48,7 @@ import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
 import { chatActions } from "./chatActions";
+import { chatCache } from "./chatCache";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -166,7 +167,10 @@ export function ChatScreen({
    */
   onDetails: (open: boolean) => void;
 }) {
-  const chat = useMemo(() => new NativeChat(client, target), [client, target]);
+  const chat = useMemo(
+    () => new NativeChat(client, target, chatCache(serverOrigin())),
+    [client, target],
+  );
   // Settings signs in and runs MCP commands through the chat on screen.
   useEffect(() => {
     setFocusedChat(chat);

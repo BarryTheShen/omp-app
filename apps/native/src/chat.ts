@@ -71,12 +71,13 @@ import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
+import type { ChatCache } from "./chatCache";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
 
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
-const WINDOW_BYTES = 128 * 1024;
+export const WINDOW_BYTES = 128 * 1024;
 /**
  * A window read while the rows do not yet fill the screen, or the reader nears the oldest loaded row: a chat of long
  * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to `OUTPUT_BYTES`, 256 KB holds
@@ -89,7 +90,7 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
  * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
  * what no card draws (2026-12-03).
  */
-const OUTPUT_BYTES = 2 * 1024;
+export const OUTPUT_BYTES = 2 * 1024;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
@@ -146,11 +147,24 @@ export class NativeChat {
   #openedAt = 0;
   readonly #marks: Record<string, number> = {};
 
+  /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
+  readonly #windows: Pick<ChatCache, "window" | "keepWindow"> | null;
+
   constructor(
     readonly client: AppClient,
     private readonly target: ChatTarget,
+    windows: Pick<ChatCache, "window" | "keepWindow"> | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
+    this.#windows = windows;
+    // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
+    // minutes); the server's window replaces it, keeping only kept entries older than its own first one.
+    const kept = target.kind === "existing" ? windows?.window(target.threadId) : null;
+    if (kept !== null && kept !== undefined && kept.window.entries.length > 0) {
+      this.store.setWindow(kept.window.entries as unknown as SessionEntry[], kept.window.hasOlder);
+      if (kept.window.oldestId !== null && kept.window.olderEntries !== undefined)
+        this.olderCount = { above: kept.window.oldestId, entries: kept.window.olderEntries };
+    }
     // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
     // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
     this.draft =
@@ -1226,6 +1240,8 @@ export class NativeChat {
       });
       // The file's end: what came by events after it stays until the file holds it too.
       if (this.#disposed) return;
+      if (this.#leaf === undefined && this.#threadId !== null)
+        this.#windows?.keepWindow(this.#threadId, window);
       // A window read again keeps the older entries shown in front of it, and the count they came with.
       const fresh = this.store.oldestId === null || this.store.oldestId === window.oldestId;
       this.store.setWindow(

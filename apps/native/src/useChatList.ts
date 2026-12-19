@@ -21,16 +21,21 @@ import {
   type ThreadId,
   TodosPort,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { chatCache } from "./chatCache";
+import { LIST_LIMIT, REFRESH_MS, refreshChats } from "./chatRefresh";
 import { type ChatRow, chatRows } from "./chatRows";
+import { serverOrigin } from "./connection";
 import { keepFolder, keptFolder } from "./keptFolder";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;
-export const LIST_LIMIT = 50;
+/** The first background refresh waits this long after launch, so it does not compete with the list's own first read. */
+const FIRST_REFRESH_MS = 15_000;
 
 export interface ChatList {
   readonly rows: readonly ChatRow[];
@@ -61,26 +66,39 @@ export interface ChatList {
 }
 
 export function useChatList(client: AppClient): ChatList {
-  const [launchFolder, setLaunchFolder] = useState<FolderPath | null>(null);
+  // The list as the server sent it last shows at once (over a slow link its answers take seconds to minutes), and its
+  // answers replace it as they come.
+  const cache = useMemo(() => {
+    // A new client is a new connection, maybe to another server.
+    void client;
+    return chatCache(serverOrigin());
+  }, [client]);
+  const [launchFolder, setLaunchFolder] = useState<FolderPath | null>(
+    () => cache.launch()?.folder ?? null,
+  );
   const [chosen, setChosen] = useState<FolderPath | null>(() => keptFolder());
-  const [home, setHome] = useState<FolderPath | null>(null);
+  const [home, setHome] = useState<FolderPath | null>(() => cache.launch()?.home ?? null);
   const [notice, setNotice] = useState<string | null>(null);
   const folder = chosen ?? launchFolder;
-  const [sessions, setSessions] = useState<readonly SessionFile[]>([]);
-  const [starting, setStarting] = useState<readonly RunningSession[]>([]);
+  const [sessions, setSessions] = useState<readonly SessionFile[]>(
+    () => (folder === null ? null : cache.list(folder))?.sessions ?? [],
+  );
+  const [starting, setStarting] = useState<readonly RunningSession[]>(
+    () => (folder === null ? null : cache.list(folder))?.running ?? [],
+  );
   const [running, setRunning] = useState<ReadonlySet<ThreadId>>(new Set());
   // The chats the app continues after their usage limit; a server older than that list has none to give.
   const [continuing, setContinuing] = useState<ReadonlySet<ThreadId>>(new Set());
-  // The pins' revision is "" until they are first read; a pin read first then.
-  const [pins, setPins] = useState<{ ids: ReadonlySet<ThreadId>; revision: string }>({
-    ids: new Set(),
+  // The pins' revision is "" until they are first read (the kept ones show meanwhile); a pin read first then.
+  const [pins, setPins] = useState<{ ids: ReadonlySet<ThreadId>; revision: string }>(() => ({
+    ids: new Set((folder === null ? null : cache.list(folder))?.pins ?? []),
     revision: "",
-  });
+  }));
   const pinsNow = useRef(pins);
   pinsNow.current = pins;
   // The chats running on the server, from every folder, with what each does (the web app's own list).
   const runningChats = useRunningChats(client);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => folder !== null && cache.list(folder) !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const reread = useRef<() => Promise<void>>(async () => undefined);
 
@@ -99,10 +117,19 @@ export function useChatList(client: AppClient): ChatList {
             known = true;
             setProblem(null);
             setLaunchFolder(info.launchFolder);
+            const was = cache.launch();
+            cache.keepLaunch({
+              folder: info.launchFolder,
+              home: was?.folder === info.launchFolder ? was.home : null,
+            });
             client
               .port(HostMetadataPort)
               .read({ folder: info.launchFolder })
-              .then((shown) => active && setHome(homeOf(info.launchFolder, shown.displayPath)))
+              .then((shown) => {
+                const at = homeOf(info.launchFolder, shown.displayPath);
+                cache.keepLaunch({ folder: info.launchFolder, home: at });
+                if (active) setHome(at);
+              })
               .catch(() => undefined);
           },
           (error: unknown) =>
@@ -122,7 +149,7 @@ export function useChatList(client: AppClient): ChatList {
       active = false;
       for (const stop of stops) stop();
     };
-  }, [client]);
+  }, [client, cache]);
 
   // A folder chosen before that the server can no longer open (moved, deleted) gives way to the launch folder. Only the
   // server's answer counts: a link down at launch keeps the choice.
@@ -158,10 +185,15 @@ export function useChatList(client: AppClient): ChatList {
 
   useEffect(() => {
     if (folder === null) return;
-    // Another folder's list starts empty, never with the last folder's chats.
-    setSessions([]);
-    setStarting([]);
-    setLoaded(false);
+    // Another folder's list starts with its own chats as kept (else empty), never with the last folder's chats.
+    const kept = cache.list(folder);
+    setSessions(kept?.sessions ?? []);
+    setStarting(kept?.running ?? []);
+    setLoaded(kept !== null);
+    if (kept !== null)
+      setPins((current) =>
+        current.revision === "" ? { ids: new Set(kept.pins), revision: "" } : current,
+      );
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (): Promise<void> => {
@@ -176,6 +208,11 @@ export function useChatList(client: AppClient): ChatList {
         client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT }),
         readPins(),
       ]);
+      cache.keepList(folder, {
+        sessions: listed.sessions,
+        running: listed.running ?? [],
+        pins: [...pinsNow.current.ids],
+      });
       if (!active) return;
       setSessions(listed.sessions);
       setStarting(listed.running ?? []);
@@ -221,7 +258,35 @@ export function useChatList(client: AppClient): ChatList {
       clearTimeout(timer);
       for (const stop of stops) stop();
     };
-  }, [client, folder, readPins]);
+  }, [client, cache, folder, readPins]);
+
+  // The kept chats refreshed in the background: 15 s after launch, every 5 minutes while the app is in front, and when
+  // it comes back to the front (at most once a minute), one refresh at a time.
+  useEffect(() => {
+    if (folder === null) return;
+    let running = false;
+    let last = 0;
+    const run = (): void => {
+      if (running || AppState.currentState !== "active") return;
+      running = true;
+      last = Date.now();
+      refreshChats(client, cache, folder)
+        .catch(() => undefined)
+        .finally(() => {
+          running = false;
+        });
+    };
+    const first = setTimeout(run, FIRST_REFRESH_MS);
+    const every = setInterval(run, REFRESH_MS);
+    const back = AppState.addEventListener("change", (state) => {
+      if (state === "active" && Date.now() - last > 60_000) run();
+    });
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+      back.remove();
+    };
+  }, [client, cache, folder]);
 
   const setPinned = useCallback(
     async (id: ThreadId, pinned: boolean): Promise<void> => {
