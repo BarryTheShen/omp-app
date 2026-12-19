@@ -312,6 +312,8 @@ export function ChatScreen({
   const placeId = target.kind === "existing" ? target.threadId : null;
   const wantedPlace = useRef(placeId === null ? null : (places.get(placeId) ?? null));
   const placeWindows = useRef(0);
+  /** When the list was last put back at a kept place (`put`), for the `prepend` trace: 0 before any. */
+  const placedAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
   const [laidOut, setLaidOut] = useState(false);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
@@ -386,6 +388,15 @@ export function ChatScreen({
             below_ms: Math.round(watch.belowMs),
             pins: watch.pins,
             samples: watch.samples,
+            // Whether a kept place was being looked for or put back as the rows landed (`wantedPlace`), and how many
+            // windows were read to find it: the jumps with no finger came right after opening a chat, windows landing
+            // one after another (the owner's phone, Dec 17–19).
+            placing:
+              wantedPlace.current !== null ||
+              (placedAt.current > 0 && performance.now() - placedAt.current < 2_000)
+                ? 1
+                : 0,
+            place_windows: placeWindows.current,
           },
           gaps: [],
           supported: ["prepend", "native", "react-native"],
@@ -530,6 +541,7 @@ export function ChatScreen({
       const at = rowsNow.current.findIndex((row) => row.key === wanted.key);
       const layout = at < 0 ? undefined : shown?.getLayout(at);
       if (shown === null || shown === undefined || layout === undefined) return;
+      placedAt.current = performance.now();
       (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
         y: shown.getFirstItemOffset() + layout.y + wanted.into,
         animated: false,
