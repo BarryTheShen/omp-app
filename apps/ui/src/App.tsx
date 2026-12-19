@@ -66,7 +66,14 @@ import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { SidePaneContext } from "./panels/SidePane";
 import { useShowThread } from "./panels/workbench/showThread";
-import { newIn, useWorkbenchWaiting, useWorkThreadList } from "./panels/workbench/threads";
+import { browserThreadKeep } from "./panels/workbench/threadKeep";
+import {
+  newIn,
+  setThreadKeep,
+  usePreloadThreads,
+  useWorkbenchWaiting,
+  useWorkThreadList,
+} from "./panels/workbench/threads";
 import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
@@ -164,6 +171,7 @@ export function App(): ReactNode {
 
   useEffect(() => {
     keepLinkFolder();
+    setThreadKeep(browserThreadKeep);
     scannedCode.current ??= takePairingCode();
     const token = readToken();
     let active = true;
@@ -615,6 +623,8 @@ function Shell({
   /** What of the focused chat waits on you: on a phone its Details button carries it (the rail is a computer's). */
   const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads);
   const focusedNew = newIn(focusedChat?.threadId ?? null, workThreads);
+  // Once the focused chat is live, its open threads are read and kept current: any of them opens at once.
+  usePreloadThreads(client, focusedChat);
   // On a desktop the side panel is a pane of the shown tab. What the rail, the palette, the message box and the key ask
   // of the panel state goes to the workspace; a pane closed with its ×, or a tab with or without one, comes back to it.
   // Each acts only when the two differ, so neither undoes the other; neither acts before the workspace has said what its

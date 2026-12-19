@@ -122,6 +122,45 @@ describe("a page's start list (closed: recent)", () => {
   });
 });
 
+describe("a chat's open threads read ahead (readOpen)", () => {
+  test("sends that chat's open threads in full, leaving out those the page holds with the same count of entries", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const kept = await store.open({ title: "Kept", kind: "task", text: "x", owner: CHAT }, person);
+    const grown = await store.open(
+      { title: "Grown", kind: "task", text: "y", owner: CHAT },
+      person,
+    );
+    await store.post(grown.id, { type: "message", text: "more" }, person);
+    const closed = await store.open(
+      { title: "Done", kind: "task", text: "z", owner: CHAT },
+      person,
+    );
+    await store.post(closed.id, { type: "state", state: "closed" }, person);
+    await store.open({ title: "Elsewhere", kind: "task", text: "w", owner: MAIN }, person);
+
+    const read = await call<{ threads: { summary: { title: string }; entries: unknown[] }[] }>(
+      "readOpen",
+      { owner: CHAT, have: { [kept.id]: 1, [grown.id]: 1 } },
+    );
+    expect(read.threads.map((thread) => [thread.summary.title, thread.entries.length])).toEqual([
+      ["Grown", 2],
+    ]);
+  });
+
+  test("a change that adds an entry carries it", async () => {
+    const { store, events } = await setup();
+    const person = { kind: "person" } as const;
+    const thread = await store.open({ title: "T", kind: "task", text: "x", owner: CHAT }, person);
+    await store.post(thread.id, { type: "message", text: "hello" }, person);
+    await store.setPinned(thread.id, true);
+    const carried = (events as { entry?: { id: string; type: string } }[]).map((event) =>
+      event.entry === undefined ? null : [event.entry.id, event.entry.type],
+    );
+    expect(carried).toEqual([["e1", "created"], ["e2", "message"], null]);
+  });
+});
+
 describe("a job's word to a thread (omp-app thread)", () => {
   test("ticks the step it names or numbers, posts its words, closes the thread, all as the app; refuses a step it lacks", async () => {
     const { store, hook } = await setup();
@@ -255,8 +294,16 @@ describe("Workbench's port", () => {
     expect(sent[0]?.source).toBe("thread");
     expect(sent[0]?.text).toContain(`Thread ${thread.id} "Slow new chat" (bug)`);
     expect(sent[0]?.text).toContain("It takes 30 s to show");
-    // Every page hears it with the thread as it is now: its list moves without reading the list again.
-    expect(events).toEqual([{ id: thread.id, at: expect.any(Number), summary: thread }]);
+    // Every page hears it with the thread as it is now, and its first entry: its list moves without reading the list
+    // again, and a page holding the chat's threads holds this one at once.
+    expect(events).toEqual([
+      {
+        id: thread.id,
+        at: expect.any(Number),
+        summary: thread,
+        entry: expect.objectContaining({ id: "e1", type: "created" }),
+      },
+    ]);
   });
 
   test("opens a thread with its title only: the notice says the title is the message, and the row shows no text", async () => {

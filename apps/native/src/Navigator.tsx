@@ -35,6 +35,7 @@ import {
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { follow } from "../../ui/src/follow";
 import { baseName } from "../../ui/src/panels/files/names";
+import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
@@ -68,11 +69,15 @@ import {
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
+import { phoneThreadKeep } from "./threadKeep";
 import { TourProvider } from "./tours/TourOverlay";
 import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
 import { WorkbenchScreen } from "./WorkbenchScreen";
+
+// The threads a chat read ahead are kept on the phone between launches (`preloadOpenThreads`).
+setThreadKeep(phoneThreadKeep);
 
 type Screens = {
   Chat: undefined;
@@ -683,7 +688,10 @@ export function Navigator({
                               navigation.push("SettingsTab", { tabId, title })
                             }
                             onApp={(section) =>
-                              navigation.push("SettingsApp", section === undefined ? undefined : { section })
+                              navigation.push(
+                                "SettingsApp",
+                                section === undefined ? undefined : { section },
+                              )
                             }
                           />,
                         )

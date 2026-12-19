@@ -463,6 +463,22 @@ export const WorkThreadsPort = definePort({
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
     },
+    /**
+     * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
+     * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
+     * left out (its entries did not change; the list carries its summary).
+     */
+    readOpen: {
+      args: z.strictObject({
+        owner: ThreadId,
+        have: z.record(WorkThreadId, z.int().min(0)).optional(),
+      }),
+      result: z.strictObject({
+        threads: z.array(
+          z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+        ),
+      }),
+    },
     /** Opens a thread and hands its first text, and the images sent with it, to the chat it goes to. */
     open: {
       args: z.strictObject({
@@ -552,13 +568,15 @@ export const WorkThreadsPort = definePort({
     /**
      * A thread changed (null: the main chat did), from any device or chat. `summary` is the thread as it is now, so a
      * page updates its list without reading it again, and reads the thread only when entries were added (its count
-     * moved: a `seen` adds none); absent for the main chat and from an older server.
+     * moved: a `seen` adds none); absent for the main chat and from an older server. `entry`: the entry the change added,
+     * so a page that holds the thread appends it instead of reading the thread again.
      */
     changed: {
       payload: z.strictObject({
         id: WorkThreadId.nullable(),
         at: z.number(),
         summary: WorkThreadSummary.optional(),
+        entry: WorkThreadEntry.optional(),
       }),
     },
   },

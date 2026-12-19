@@ -224,8 +224,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
   const { store } = context;
-  const stop = store.subscribe((summary) =>
-    context.publish(changed, { id: summary.id, at: now(), summary }),
+  const stop = store.subscribe((summary, entry) =>
+    context.publish(changed, {
+      id: summary.id,
+      at: now(),
+      summary,
+      ...(entry === undefined ? {} : { entry }),
+    }),
   );
 
   const found = (id: unknown): WorkThreadSummary => {
@@ -382,6 +387,22 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     read: (args: unknown) => {
       const summary = found((args as { id: string }).id);
       return { summary, entries: [...(store.read(summary.id)?.entries ?? [])] };
+    },
+    readOpen: (args: unknown) => {
+      const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
+      const threads = store
+        .list()
+        .filter(
+          (summary) =>
+            summary.owner === owner &&
+            summary.state !== "closed" &&
+            have[summary.id] !== summary.entries,
+        )
+        .flatMap((summary) => {
+          const read = store.read(summary.id);
+          return read === null ? [] : [{ summary: read.summary, entries: [...read.entries] }];
+        });
+      return { threads };
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {

@@ -5,8 +5,12 @@ import {
   afterChange,
   afterSend,
   filtered,
+  freshThreadRead,
+  keptThreadRead,
   leftOf,
   nested,
+  preloadOpenThreads,
+  setThreadKeep,
   sharedListOf,
   sinceText,
   subsOf,
@@ -164,6 +168,88 @@ describe("a page's Workbench list", () => {
     expect(asked).toEqual([{ closed: "recent" }, {}]);
     expect(shared.getSnapshot().list?.left).toBeUndefined();
     stop();
+  });
+});
+
+describe("a chat's open threads read ahead", () => {
+  const entry = (id: string) => ({ id, type: "message", text: id, at: 1, by: { kind: "person" } });
+  const read = (id: string, entries: string[]) => ({
+    summary: summary({ id, owner: "chat-a" as never, entries: entries.length }),
+    entries: entries.map(entry),
+  });
+
+  test("a change's entry is appended to the thread shown; a gap is read again", () => {
+    const shown = read("t", ["e1"]) as never;
+    const next = afterChange(shown, {
+      id: "t" as never,
+      summary: summary({ id: "t", entries: 2 }),
+      entry: entry("e2") as never,
+    });
+    expect(next?.entries.map((each) => each.id)).toEqual(["e1", "e2"]);
+    expect(
+      afterChange(shown, {
+        id: "t" as never,
+        summary: summary({ id: "t", entries: 3 }),
+        entry: entry("e3") as never,
+      }),
+    ).toBeNull();
+    expect(
+      afterChange(shown, { id: "t" as never, summary: summary({ id: "t", entries: 2 }) }),
+    ).toBeNull();
+  });
+
+  test("sends what the device kept as `have`, keeps what comes, marks them current, and applies their changes", async () => {
+    const asked: unknown[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({
+        readOpen: (args: unknown) => {
+          asked.push(args);
+          return Promise.resolve({ threads: [read("grown", ["e1", "e2"])] });
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const saved: unknown[][] = [];
+    setThreadKeep({
+      load: async () => [read("kept", ["e1"]), read("grown", ["e1"])] as never,
+      save: (_owner, reads) => saved.push([...reads]),
+    });
+    await preloadOpenThreads(client, "chat-a" as never);
+    expect(asked).toEqual([{ owner: "chat-a", have: { kept: 1, grown: 1 } }]);
+    expect(keptThreadRead(client, "grown" as never)?.entries).toHaveLength(2);
+    expect(freshThreadRead(client, "kept" as never)).toBe(true);
+    expect(freshThreadRead(client, "grown" as never)).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed({
+      id: "kept",
+      at: 2,
+      summary: summary({ id: "kept", owner: "chat-a" as never, entries: 2 }),
+      entry: entry("e2"),
+    });
+    expect(keptThreadRead(client, "kept" as never)?.entries.map((each) => each.id)).toEqual([
+      "e1",
+      "e2",
+    ]);
+    expect(freshThreadRead(client, "kept" as never)).toBe(true);
+    // A change it cannot place (an entry missed): no longer current, so its next opening reads it.
+    changed({
+      id: "kept",
+      at: 3,
+      summary: summary({ id: "kept", owner: "chat-a" as never, entries: 4 }),
+    });
+    expect(freshThreadRead(client, "kept" as never)).toBe(false);
+    expect(saved.length).toBeGreaterThan(0);
+    setThreadKeep(null);
   });
 });
 

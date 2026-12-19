@@ -41,7 +41,13 @@ import {
   toolResults,
   workingInGroup,
 } from "../../ui/src/chat/rows";
-import { litOf, newIn, useWorkThreadList, waitsOnYou } from "../../ui/src/panels/workbench/threads";
+import {
+  litOf,
+  newIn,
+  preloadOpenThreads,
+  useWorkThreadList,
+  waitsOnYou,
+} from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
 import { ChatPills } from "./ChatPills";
@@ -230,6 +236,13 @@ export function ChatScreen({
   const retry = () => setAttempt((count) => count + 1);
 
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  // Once the chat is live, its open threads are read and kept current, so any of them opens at once.
+  const liveOwner = snapshot.phase === "live" ? chat.threadId : null;
+  useEffect(() => {
+    if (liveOwner === null) return;
+    void preloadOpenThreads(client, liveOwner);
+    return client.onOutage(() => void preloadOpenThreads(client, liveOwner));
+  }, [client, liveOwner]);
   // Edit: the chat goes back to just before the message, and its text and pictures go into the box (`refill`).
   const [refill, setRefill] = useState<Refill | null>(null);
   const canEdit = !snapshot.working && snapshot.phase === "live";

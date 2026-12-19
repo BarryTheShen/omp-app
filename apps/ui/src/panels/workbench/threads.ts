@@ -215,6 +215,8 @@ interface ListState {
 export interface ThreadChange {
   readonly id: WorkThreadId | null;
   readonly summary?: WorkThreadSummary;
+  /** The entry the change added, from a server that sends it. */
+  readonly entry?: WorkThreadEntry;
 }
 
 /**
@@ -398,17 +400,28 @@ export interface ThreadRead {
 
 /**
  * What a thread's page shows after a change, without reading it again: the new summary over the entries it shows, when
- * no entry was added (reading it, a `seen`, adds none; everything else adds one). Null: read it.
+ * no entry was added (reading it, a `seen`, adds none), or with the one entry the change carries appended. Null: read
+ * it (an older server sends no entry; a change missed meanwhile leaves a gap).
  */
 export function afterChange(shown: ThreadRead | null, change: ThreadChange): ThreadRead | null {
   const summary = change.summary;
-  if (shown === null || summary === undefined || summary.entries !== shown.entries.length)
-    return null;
-  return { summary, entries: shown.entries };
+  if (shown === null || summary === undefined) return null;
+  if (summary.entries === shown.entries.length) return { summary, entries: shown.entries };
+  const entry = change.entry;
+  if (
+    entry !== undefined &&
+    summary.entries === shown.entries.length + 1 &&
+    !shown.entries.some((each) => each.id === entry.id)
+  )
+    return { summary, entries: [...shown.entries, entry] };
+  return null;
 }
 
-/** How many threads a page keeps once read, the latest read kept longest. */
-const KEPT_THREADS = 30;
+/**
+ * How many threads a page keeps once read, the latest read kept longest: a chat's open threads are read ahead (the
+ * busiest chat had 20), with room for those opened from elsewhere.
+ */
+const KEPT_THREADS = 100;
 const KEPT = new WeakMap<AppClient, Map<WorkThreadId, ThreadRead>>();
 
 /** The threads this page read on a connection: one opened again shows at once, then is read afresh. */
@@ -430,10 +443,138 @@ export function keptThreadRead(client: AppClient, id: WorkThreadId): ThreadRead 
 export function keepThreadRead(client: AppClient, id: WorkThreadId, read: ThreadRead | null): void {
   const kept = keptReads(client);
   kept.delete(id);
-  if (read === null) return;
+  if (read === null) {
+    freshReads(client).delete(id);
+    return;
+  }
   kept.set(id, read);
   const oldest = kept.keys().next();
-  if (kept.size > KEPT_THREADS && oldest.done !== true) kept.delete(oldest.value);
+  if (kept.size > KEPT_THREADS && oldest.done !== true) {
+    kept.delete(oldest.value);
+    freshReads(client).delete(oldest.value);
+  }
+}
+
+const FRESH = new WeakMap<AppClient, Set<WorkThreadId>>();
+/**
+ * The kept threads known to be current on this connection: read ahead or read since, and kept current from every change
+ * since. One of these opens without asking the server. A lost link forgets them all: changes may have been missed.
+ */
+function freshReads(client: AppClient): Set<WorkThreadId> {
+  let fresh = FRESH.get(client);
+  if (fresh === undefined) {
+    fresh = new Set();
+    FRESH.set(client, fresh);
+    client.onOutage(() => fresh?.clear());
+  }
+  return fresh;
+}
+
+/** Whether this page's kept read of the thread is current (`freshReads`). */
+export function freshThreadRead(client: AppClient, id: WorkThreadId): boolean {
+  return freshReads(client).has(id);
+}
+
+/**
+ * Where a device keeps the threads it read ahead between launches (IndexedDB in a browser, files on the iPhone), so a
+ * reload asks only for threads whose entries changed. Absent: kept for the page's life only.
+ */
+export interface ThreadKeep {
+  readonly load: (owner: ThreadId) => Promise<readonly ThreadRead[]>;
+  readonly save: (owner: ThreadId, reads: readonly ThreadRead[]) => void;
+}
+let threadKeep: ThreadKeep | null = null;
+/** The device's way of keeping threads between launches (the app sets it at its start). */
+export function setThreadKeep(keep: ThreadKeep | null): void {
+  threadKeep = keep;
+}
+
+/** Each connection's preloaded chats, with what follows their changes. */
+const PRELOADED = new WeakMap<AppClient, Map<ThreadId, Promise<void>>>();
+
+/** The kept reads of one chat's open threads, as the device keeps them. */
+function ownedReads(client: AppClient, owner: ThreadId): ThreadRead[] {
+  return [...keptReads(client).values()].filter(
+    (read) => read.summary.owner === owner && read.summary.state !== "closed",
+  );
+}
+
+/**
+ * Reads one chat's open threads in full, once the chat is live (the owner, Dec 19: "the chat loads first … then immediately
+ * u load all the threads and constantly keep them updated … so opening any resources in this chat will be instant"):
+ * what the device kept from earlier is shown at once and sent as `have`, so the server sends only threads that changed
+ * (the busiest chat's 20 open threads: 134 KB compressed, ~6 s on a link from China). Then every change to them is
+ * applied in place, the new entry with it. Once per chat and connection; a lost link reads again when it comes back.
+ * An older server without `readOpen`: nothing is read ahead.
+ */
+export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<void> {
+  let chats = PRELOADED.get(client);
+  if (chats === undefined) {
+    // Its outage reset is registered first, so a read again after a lost link starts from nothing fresh.
+    freshReads(client);
+    const started = new Map<ThreadId, Promise<void>>();
+    chats = started;
+    PRELOADED.set(client, started);
+    follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
+      const owned = change.summary?.owner ?? null;
+      if (change.id === null || owned === null || !started.has(owned)) return;
+      const id = change.id;
+      const kept = keptThreadRead(client, id);
+      // A thread new to this chat: its first entry is the whole thread.
+      const next =
+        kept === null
+          ? change.entry !== undefined && change.summary?.entries === 1
+            ? { summary: change.summary, entries: [change.entry] }
+            : null
+          : afterChange(kept, change);
+      if (next === null) {
+        if (kept !== null) freshReads(client).delete(id);
+        return;
+      }
+      keepThreadRead(client, id, next);
+      if (kept === null || freshReads(client).has(id)) freshReads(client).add(id);
+      threadKeep?.save(owned, ownedReads(client, owned));
+    });
+    client.onOutage(() => started.clear());
+  }
+  const running = chats.get(owner);
+  if (running !== undefined) return running;
+  const reading = (async () => {
+    const kept = await threadKeep?.load(owner).catch(() => []);
+    for (const read of kept ?? [])
+      if (keptThreadRead(client, read.summary.id) === null)
+        keepThreadRead(client, read.summary.id, read);
+    const have = Object.fromEntries(
+      ownedReads(client, owner).map((read) => [read.summary.id, read.entries.length]),
+    );
+    const { threads } = await client.port(WorkThreadsPort).readOpen({ owner, have });
+    for (const read of threads) keepThreadRead(client, read.summary.id, read);
+    // Those not sent are current as kept; their summaries come with the list.
+    for (const read of ownedReads(client, owner)) freshReads(client).add(read.summary.id);
+    threadKeep?.save(owner, ownedReads(client, owner));
+  })().catch(() => {
+    chats?.delete(owner);
+  });
+  chats.set(owner, reading);
+  return reading;
+}
+
+/**
+ * Reads the chat's open threads ahead (`preloadOpenThreads`) once the chat is live: its own window and setup go first on
+ * the link, the threads right after.
+ */
+export function usePreloadThreads(client: AppClient, chat: ChatController | null): void {
+  const live = useSyncExternalStore(
+    chat?.store.subscribe ?? followNothing,
+    () => chat?.store.getSnapshot().phase === "live",
+  );
+  const owner = live ? (chat?.threadId ?? null) : null;
+  useEffect(() => {
+    if (owner === null) return;
+    void preloadOpenThreads(client, owner);
+    // A link that came back reads again (its changes may have been missed).
+    return client.onOutage(() => void preloadOpenThreads(client, owner));
+  }, [client, owner]);
 }
 
 /** A Workbench step this page timed: `done` reports it with its numbers, `cancel` drops it (the step never ended). */
@@ -520,9 +661,22 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
           () => show(null),
         );
     };
-    load();
+    // A thread read ahead and kept current opens as it is: no read over the link.
+    if (shown !== null && freshThreadRead(client, id)) {
+      timed = true;
+      requestAnimationFrame(() =>
+        trace.done({ read_ms: 0, cached: 2, entries: shown?.entries.length ?? 0 }),
+      );
+    } else load();
     const stopChanged = follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
       if (change.id !== id) return;
+      // Read ahead, the preload's own follower has applied the change already.
+      const kept = keptThreadRead(client, id);
+      if (kept !== null && kept !== shown && freshThreadRead(client, id)) {
+        shown = kept;
+        setRead(kept);
+        return;
+      }
       const moved = afterChange(shown, change);
       if (moved === null) load();
       else show(moved);
