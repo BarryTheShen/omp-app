@@ -15,12 +15,15 @@ export interface ReplayResult {
 export type StreamActivityListener = (stream: StreamKey, active: boolean) => void;
 
 /**
- * How a frame stands in a replay (`publish`): a piece (`whole: false`) of what a frame with the same `key` carries whole
- * (`whole: true`), as a streamed message's updates and its end. A replay that carries the whole leaves its pieces out.
+ * How a frame stands in a replay (`publish`): a piece (`whole: false`) of what a later frame with the same `key` carries
+ * whole (`whole: true`), as a streamed message's updates and its end; a replay that carries the whole leaves the pieces
+ * before it out. With `latest`, each frame of `key` is a whole state (the chat's commands) and only the newest is
+ * replayed.
  */
 export interface ReplayPart {
   readonly key: string;
   readonly whole: boolean;
+  readonly latest?: true;
 }
 
 interface Kept {
@@ -174,21 +177,33 @@ export class EventReplayHub {
 }
 
 /**
- * A replay's frames without the pieces whose whole it carries: the frame after each run left out says where the run
- * began (`from`), so a client still sees an unbroken sequence.
+ * A replay's frames without the pieces whose whole comes later in it, and without the states a newer one of the same key
+ * replaces (`ReplayPart.latest`): the frame after each run left out says where the run began (`from`), so a client still
+ * sees an unbroken sequence.
  */
 function compact(kept: readonly Kept[]): ReplayEventFrame[] {
+  // Walking back from the newest: a whole seen makes the pieces before it redundant; a state seen, the older states.
+  const left = new Set<number>();
   const wholes = new Set<string>();
-  for (const { part } of kept) if (part?.whole === true) wholes.add(part.key);
+  const states = new Set<string>();
+  for (let at = kept.length - 1; at >= 0; at--) {
+    const part = kept[at]?.part;
+    if (part === undefined) continue;
+    if (part.latest === true) {
+      if (states.has(part.key)) left.add(at);
+      states.add(part.key);
+    } else if (part.whole) wholes.add(part.key);
+    else if (wholes.has(part.key)) left.add(at);
+  }
   const frames: ReplayEventFrame[] = [];
   let from: number | undefined;
-  for (const { frame, part } of kept) {
-    if (part !== undefined && !part.whole && wholes.has(part.key)) {
+  kept.forEach(({ frame }, at) => {
+    if (left.has(at)) {
       from ??= frame.seq;
-      continue;
+      return;
     }
     frames.push(from === undefined ? frame : { ...frame, from });
     from = undefined;
-  }
+  });
   return frames;
 }

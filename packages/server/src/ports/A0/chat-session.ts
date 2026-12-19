@@ -498,7 +498,9 @@ function requestFailure(method: string, error: unknown): AppFailure {
 /**
  * How a chat event stands in a replay: a streamed message's updates are pieces of the message its end carries whole, so
  * a page that opens the chat after the message ended gets the end without them (its store keeps nothing of them past
- * the end).
+ * the end); a tool's updates likewise of the tool's end (a background job's reports after the end stay); the chat's
+ * commands only as the newest list (91 KB each, and a chat that ran a while held three: 270 KB of a page's open from
+ * China, Dec 19).
  */
 function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
   if (payload.kind !== "event") return undefined;
@@ -507,6 +509,11 @@ function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
     return { key: event.messageId, whole: false };
   if (event.type === "message_end" && "messageId" in event)
     return { key: event.messageId, whole: true };
+  if (event.type === "tool_execution_update")
+    return { key: `tool:${event.toolCallId}`, whole: false };
+  if (event.type === "tool_execution_end") return { key: `tool:${event.toolCallId}`, whole: true };
+  if (event.type === "available_commands")
+    return { key: "available_commands", whole: true, latest: true };
   return undefined;
 }
 

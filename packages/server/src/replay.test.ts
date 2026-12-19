@@ -69,4 +69,17 @@ describe("a replay leaves out the pieces of what it carries whole", () => {
     expect(live).toEqual([frame(1), frame(2), frame(3)]);
     expect(hub.replay(stream, 2)).toEqual({ frames: [frame(3)] });
   });
+
+  test("a state comes only as its newest, and a piece after its whole (a job's report after its call ended) stays", () => {
+    const hub = new EventReplayHub();
+    const commands = { key: "available_commands", whole: true, latest: true } as const;
+    hub.publish(stream, { n: 1 }, commands);
+    hub.publish(stream, { n: 2 }, { key: "tool:a", whole: false });
+    hub.publish(stream, { n: 3 }, { key: "tool:a", whole: true });
+    hub.publish(stream, { n: 4 }, { key: "tool:a", whole: false });
+    hub.publish(stream, { n: 5 }, commands);
+    hub.publish(stream, { n: 6 });
+
+    expect(hub.replay(stream, 0)).toEqual({ frames: [frame(3, 1), frame(4), frame(5), frame(6)] });
+  });
 });
