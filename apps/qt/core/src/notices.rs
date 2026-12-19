@@ -268,6 +268,7 @@ fn app_notice_heading(source: &str) -> Option<&'static str> {
         "wake" => "Scheduled wake-up",
         "agent-access" => "Agent access",
         "thread" => "From Workbench",
+        "chat-thread" => "From another chat's agent",
         _ => return None,
     })
 }
