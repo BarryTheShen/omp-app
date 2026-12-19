@@ -2,7 +2,7 @@
  * The chats kept on the phone (`chatCache`): what a relaunch shows before the server answers, which chats count as
  * changed since kept, and the cap on kept windows.
  */
-import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { FolderPath, SessionFile, ThreadId } from "@omp-app/contracts";
 import { files } from "./fakeFiles";
 
@@ -44,6 +44,9 @@ const window = (text: string) => ({
 
 /** A relaunch: the app's memory is gone, the phone's files stay. */
 const relaunch = () => forgetLoadedChatCache();
+
+// The clock goes back to real time for the files after this one (bundleUpdates' throttle reads it).
+afterAll(() => setSystemTime());
 
 beforeEach(() => {
   files.clear();

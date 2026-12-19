@@ -2,7 +2,7 @@
  * The background refresh of the chats kept on the phone (`chatRefresh`): it reads only the chats that changed since
  * they were kept, pinned ones first, within its limit and deadline. Over a slow link each read costs seconds.
  */
-import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -60,6 +60,9 @@ function fakeServer(state: { sessions: SessionFile[]; pins: string[] }) {
   };
   return { client: client as unknown as AppClient, reads };
 }
+
+// The clock goes back to real time for the files after this one (bundleUpdates' throttle reads it).
+afterAll(() => setSystemTime());
 
 beforeEach(() => {
   files.clear();

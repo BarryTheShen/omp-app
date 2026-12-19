@@ -33,7 +33,7 @@ import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
-import { KnownThreadsContext } from "./threadIds";
+import { KnownThreadsContext, useThreadLinks } from "./threadIds";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -78,14 +78,11 @@ export function ThreadScreen({
       });
   }, [navigation, title]);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const knownThreads = useMemo(
-    () => new Set((list?.threads ?? []).map((thread) => thread.id)),
-    [list],
+  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
+    client,
+    list,
+    onOpenThread,
   );
-  const openLinkedThread = (linked: string): void => {
-    const thread = list?.threads.find((one) => one.id === linked);
-    if (thread !== undefined) onOpenThread(thread);
-  };
   const insets = useSafeAreaInsets();
   // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
   const room = useKeyboardRoom(insets.bottom, 4);
@@ -164,10 +161,7 @@ export function ThreadScreen({
                   answers={answers}
                   sent={asks.get(item.id)?.sent ?? null}
                   onOpenChat={onOpenChat}
-                  onOpenThread={(linked) => {
-                    const thread = list?.threads.find((one) => one.id === linked);
-                    if (thread !== undefined) onOpenThread(thread);
-                  }}
+                  onOpenThread={openLinkedThread}
                 />
               )}
             />

@@ -40,12 +40,14 @@ import {
   type Filter,
   filtered,
   isNew,
+  leftOf,
   litOf,
   nested,
   sinceText,
   subsOf,
   tabName,
   threadFromMessage,
+  useEveryThread,
   useMinute,
   useWorkThreadList,
   waitsOnYou,
@@ -113,6 +115,9 @@ export function WorkbenchScreen({
   const every = chatId === null;
   const query = useMemo(() => parseQuery(text), [text]);
   const found = useThreadSearch(client, query.words);
+  // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
+  // dashboard's) reads every thread.
+  useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
   const own = useMemo(
     () =>
       (list?.threads ?? []).filter((thread) =>
@@ -366,7 +371,11 @@ export function WorkbenchScreen({
             style={[styles.tab, name === tab && styles.tabOn]}
           >
             <Text style={[styles.tabText, name === tab && styles.tabTextOn]}>
-              {tabName(name, matched)}
+              {tabName(
+                name,
+                matched,
+                list === null || !emptyQuery(query) ? 0 : leftOf(list, every ? only : chatId),
+              )}
             </Text>
           </Pressable>
         ))}

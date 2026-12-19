@@ -79,7 +79,7 @@ import {
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
-import { KnownThreadsContext } from "./threadIds";
+import { KnownThreadsContext, useThreadLinks } from "./threadIds";
 import { rowEntryIndices, thumbPlace } from "./thumbPlace";
 import { TourTarget, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
@@ -739,16 +739,10 @@ export function ChatScreen({
   ).length;
   const workLit = litOf(workWaiting > 0, newIn(here, workList?.threads ?? null) > 0);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const knownThreads = useMemo(
-    () => new Set((workList?.threads ?? []).map((thread) => thread.id)),
-    [workList],
-  );
-  const openLinkedThread = useCallback(
-    (id: string) => {
-      const thread = workList?.threads.find((one) => one.id === id);
-      if (thread !== undefined) onOpenThread(thread);
-    },
-    [workList, onOpenThread],
+  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
+    client,
+    workList,
+    onOpenThread,
   );
   const detailsBadge =
     workLit === "waits"

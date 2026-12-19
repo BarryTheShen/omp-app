@@ -2,7 +2,7 @@
  * The models kept on the phone (`modelCache`): what a relaunch shows before the server answers, and when an open chat
  * reads them again by itself. Over a slow link the model menu stood empty with a spinner until the server answered.
  */
-import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import { files } from "./fakeFiles";
 
@@ -40,6 +40,9 @@ function fakeChat(roles: readonly RoleModel[]) {
 
 /** A relaunch: the app's memory is gone, the phone's file stays. */
 const relaunch = () => forgetLoadedModelCache();
+
+// The clock goes back to real time for the files after this one (bundleUpdates' throttle reads it).
+afterAll(() => setSystemTime());
 
 beforeEach(() => {
   files.clear();
