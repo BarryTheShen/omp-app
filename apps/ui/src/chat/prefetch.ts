@@ -22,7 +22,7 @@ export function prefetchWindow(
   readAt.set(threadId, now);
   client
     .port(SessionFileStore)
-    .readEntryWindow({ sessionFile, byteBudget: firstWindowBytes() })
+    .readEntryWindow({ sessionFile, byteBudget: firstWindowBytes(client) })
     .then((window) =>
       keepWindow(threadId, {
         entries: window.entries as unknown as SessionEntry[],

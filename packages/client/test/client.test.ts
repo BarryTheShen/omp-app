@@ -1111,18 +1111,20 @@ describe("createAppClient", () => {
 
   /**
    * A client on `server` whose timers run when the test says (`fire`), on the test's clock; `stallNext()` makes the next
-   * connection one that takes frames and never answers, as a handshake that stalls.
+   * connection one that opens, takes frames and never answers (a link that stalls after its handshake), and
+   * `stallNext({ opens: false })` one whose socket never opens (a handshake that never gets through).
    */
   async function openStallable(server: FakeServer): Promise<{
     client: AppClient;
     fire: () => void;
-    stallNext: () => void;
+    stallNext: (options?: { readonly opens?: boolean }) => void;
     clock: { now: number };
   }> {
     const due: Array<() => void> = [];
     const clock = { now: 1_000 };
     const factory = server.connectFactory();
     let stall = false;
+    let stallOpens = true;
     const client = createAppClient({
       url: "ws://127.0.0.1:4317/ws",
       token: "test-token",
@@ -1131,6 +1133,8 @@ describe("createAppClient", () => {
         if (stall) {
           stall = false;
           server.silent.add(server.current());
+          // A handshake that never gets through: the socket never opens.
+          if (!stallOpens) (socket as unknown as { open: () => void }).open = () => undefined;
         }
         return socket;
       },
@@ -1153,23 +1157,44 @@ describe("createAppClient", () => {
       fire: () => {
         for (const handler of due.splice(0)) handler();
       },
-      stallNext: () => {
+      stallNext: (options = {}) => {
         stall = true;
+        stallOpens = options.opens ?? true;
       },
       clock,
     };
   }
 
-  test("a try that is not welcomed in time is dropped, and the next one goes at once", async () => {
+  test("a try whose socket never opens is dropped at its time limit, and the next one goes at once", async () => {
     const server = new FakeServer();
     const { client, fire, stallNext } = await openStallable(server);
+    stallNext({ opens: false });
+    server.closeCurrent();
+    fire(); // the reconnect's wait: the second connection never opens
+    await eventually(() => server.connections.length === 2);
+    await turns(20);
+    expect(client.connectionState).toBe("reconnecting");
+    fire(); // the try's time limit: dropped, and the next try is due at once
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    fire();
+    await eventually(() => server.connections.length === 3 && client.connectionState === "open");
+    client.dispose();
+  });
+
+  test("a try whose socket opened waits for its welcome up to 32 s before it is dropped", async () => {
+    const server = new FakeServer();
+    const { client, fire, stallNext, clock } = await openStallable(server);
     stallNext();
     server.closeCurrent();
     fire(); // the reconnect's wait: the second connection opens and never answers
     await eventually(() => server.connections.length === 2);
     await turns(20);
+    clock.now += 8_000;
+    fire(); // the try's first limit: its handshake got through, so it is kept
+    expect(server.connections[1]?.socket.closed).toBe(false);
     expect(client.connectionState).toBe("reconnecting");
-    fire(); // the try's time limit: dropped, and the next try is due at once
+    clock.now += 24_000;
+    fire(); // 32 s: dropped, and the next try is due at once
     expect(server.connections[1]?.socket.closed).toBe(true);
     fire();
     await eventually(() => server.connections.length === 3 && client.connectionState === "open");

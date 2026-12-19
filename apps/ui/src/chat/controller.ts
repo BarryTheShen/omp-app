@@ -105,9 +105,17 @@ const PHONE_FIRST_WINDOW_BYTES = 128 * 1024;
 /** A phone or another app's side panel: a dozen messages on screen, windows read small. */
 const smallWindows = (): boolean => isPhone() || isLiteView();
 
-/** How much of a chat's file its first window reads on this device. */
-export function firstWindowBytes(): number {
-  return smallWindows() ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
+/**
+ * A link where a large window takes seconds (a relay across a border, a plane's Wi-Fi): checks answered in over 400 ms,
+ * or tries that took over 1.5 s to be welcomed. Its windows are read small too: 512 KB took 13 to 31 s from China.
+ */
+export function slowLink(client: Pick<AppClient, "roundTripMs" | "welcomeMs">): boolean {
+  return (client.roundTripMs ?? 0) > 400 || (client.welcomeMs ?? 0) > 1_500;
+}
+
+/** How much of a chat's file its first window reads on this device and link. */
+export function firstWindowBytes(client: Pick<AppClient, "roundTripMs" | "welcomeMs">): number {
+  return smallWindows() || slowLink(client) ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
 }
 
 /** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
@@ -986,8 +994,7 @@ export class ChatController {
       // memories, #2828), and on a slow link the server's answer alone can take that long, so waiting for it left the
       // message in the box as if nothing was sent. It goes again if it started no reply or was not sent. A paused chat
       // holds it instead (the box's paused row), and a `/` command shows only once omp says a reply follows.
-      const early =
-        this.store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
+      const early = this.store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
       if (early) this.store.sendStarted(sent, images);
       // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in
       // the chat (omp starts later turns at once).
@@ -1810,7 +1817,8 @@ export class ChatController {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
         before: before as EntryId,
-        byteBudget: smallWindows() ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+        byteBudget:
+          smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
       });
       this.#loadingOlder = false;
       if (!this.#disposed)
@@ -2003,7 +2011,7 @@ export class ChatController {
       window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
-        byteBudget: firstWindowBytes(),
+        byteBudget: firstWindowBytes(this.client),
         // The reader may scroll up from here: the server gets the earlier windows ready meanwhile.
         prepareOlder: true,
       });

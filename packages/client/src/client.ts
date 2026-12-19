@@ -7,12 +7,12 @@ import {
   CancelFrame,
   DEVICE_KEY_SHAPE,
   type EventFrame,
+  FRAMES_DEFLATE,
+  FRAMES_PARAM,
   HelloFrame,
   type Port,
   type PortCallOptions,
   type PortClient,
-  FRAMES_DEFLATE,
-  FRAMES_PARAM,
   parseServerFrame,
   RequestId,
   type ResultFrame,
@@ -210,6 +210,11 @@ export interface AppClient {
   quietMs(): number | undefined;
   /** The link's usual round trip: a running average of the checks' answers, in ms; undefined before the first. */
   readonly roundTripMs: number | undefined;
+  /**
+   * How long the link's tries usually take to be welcomed (connection, handshake, welcome): a running average, in ms;
+   * undefined before the first welcome. Known from the start, unlike `roundTripMs`.
+   */
+  readonly welcomeMs: number | undefined;
   /** Records how long a check's answer took, for `roundTripMs`. */
   noteRoundTrip(ms: number): void;
   dispose(): void;
@@ -660,6 +665,10 @@ class AppClientImpl implements AppClient {
     return Math.max(0, this.clock() - this.lastFrameAt);
   }
 
+  get welcomeMs(): number | undefined {
+    return this.connectMs;
+  }
+
   get roundTripMs(): number | undefined {
     return this.averageRoundTripMs;
   }
@@ -667,6 +676,30 @@ class AppClientImpl implements AppClient {
   noteRoundTrip(ms: number): void {
     if (Number.isFinite(ms) && ms >= 0)
       this.averageRoundTripMs = averaged(this.averageRoundTripMs, ms);
+  }
+
+  /**
+   * A try's time is up without a welcome. One whose socket opened (its handshake got through, so the path carries it)
+   * waits for the welcome until the longest try's limit: on a relayed link from China a welcome came 9 to 19 s after the
+   * start, and dropping such a try threw away a handshake of seconds only to start another. One that has not opened is
+   * dropped, and the next try goes at once: the time was already waited.
+   */
+  private tryTimedOut(socket: WebSocketLike, generation: number): void {
+    this.tryTimer = undefined;
+    if (!this.isCurrent(socket, generation) || this.welcomeReceived) return;
+    const waited = this.clock() - (this.tryStartedAt ?? this.clock());
+    if (this.tryOpenedAt !== undefined && waited < LONGEST_TRY_MS) {
+      this.tryTimer = this.timers.setTimeout?.(
+        () => this.tryTimedOut(socket, generation),
+        LONGEST_TRY_MS - waited,
+      );
+      return;
+    }
+    this.tryLimitMs = Math.min(LONGEST_TRY_MS, this.tryLimitMs * 2);
+    if (this.outage !== undefined) this.outage.stalledTries += 1;
+    this.dropSocket(socket, 4001, "slow to open");
+    this.rejectPending(appFailure("unavailable", "Connection to the app server timed out", true));
+    this.scheduleReconnect(true);
   }
 
   /** A try's time limit after a welcome: the configured one, or three times what tries usually take when that is more. */
@@ -715,7 +748,8 @@ class AppClientImpl implements AppClient {
     if (this.disposed || this.terminal) return;
     let url = this.options.url;
     if (this.options.token !== undefined) url = withParam(url, "token", this.options.token);
-    if (this.options.inflateFrames !== undefined) url = withParam(url, FRAMES_PARAM, FRAMES_DEFLATE);
+    if (this.options.inflateFrames !== undefined)
+      url = withParam(url, FRAMES_PARAM, FRAMES_DEFLATE);
     // Only a key of a key's shape: the browser throws on a protocol with any other character, which would retry for ever;
     // without it the server answers that the panel is not paired, and the panel pairs again.
     const device = this.options.device;
@@ -741,16 +775,10 @@ class AppClientImpl implements AppClient {
     this.tryOpenedAt = undefined;
     if (this.outage !== undefined) this.outage.tries += 1;
     this.clearTryTimer();
-    // A try that is not welcomed in time is dropped, and the next goes at once: the time was already waited.
-    this.tryTimer = this.timers.setTimeout?.(() => {
-      this.tryTimer = undefined;
-      if (!this.isCurrent(socket, generation) || this.welcomeReceived) return;
-      this.tryLimitMs = Math.min(LONGEST_TRY_MS, this.tryLimitMs * 2);
-      if (this.outage !== undefined) this.outage.stalledTries += 1;
-      this.dropSocket(socket, 4001, "slow to open");
-      this.rejectPending(appFailure("unavailable", "Connection to the app server timed out", true));
-      this.scheduleReconnect(true);
-    }, this.tryLimitMs);
+    this.tryTimer = this.timers.setTimeout?.(
+      () => this.tryTimedOut(socket, generation),
+      this.tryLimitMs,
+    );
     socket.onopen = () => {
       if (!this.isCurrent(socket, generation)) return;
       this.tryOpenedAt = this.clock();
