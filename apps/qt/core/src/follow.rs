@@ -12,6 +12,9 @@ use tokio::sync::mpsc;
 
 /// The newest window's budget: about the screens a desktop shows before the reader scrolls up.
 const WINDOW_BYTES: u64 = 1024 * 1024;
+/// On a slow link (`Connection::slow`), as the web app reads it there: 1 MB took 19 to 40 s from China even compressed;
+/// older windows come as the reader scrolls up.
+const SLOW_WINDOW_BYTES: u64 = 128 * 1024;
 /// A closed tool card shows none of its output; an opened one reads its whole entry.
 const OUTPUT_BYTES: u64 = 16 * 1024;
 const SESSION_FILES: &str = "A1.sessionFileStore";
@@ -43,7 +46,8 @@ async fn window(
     before: Option<&str>,
     leaf: Option<&str>,
 ) -> Result<(Vec<Value>, bool), CallError> {
-    let mut args = json!({ "sessionFile": session_file, "byteBudget": WINDOW_BYTES, "outputBytes": OUTPUT_BYTES });
+    let budget = if connection.slow() { SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
+    let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
     if let Some(before) = before {
         args["before"] = json!(before);
     }

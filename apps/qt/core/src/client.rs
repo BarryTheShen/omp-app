@@ -95,6 +95,8 @@ impl Shared {
 
 pub struct Connection {
     pub welcome: Welcome,
+    /// From starting to connect to the server's welcome: the address's lookup, TCP, TLS and the handshake.
+    welcome_took: Duration,
     out: mpsc::UnboundedSender<Message>,
     shared: Arc<Shared>,
     next_id: AtomicU64,
@@ -180,6 +182,7 @@ impl Connection {
             "sec-websocket-protocol",
             header(format!("{SOCKET_PROTOCOL}, {SOCKET_DEVICE_PROTOCOL_PREFIX}{key}"))?,
         );
+        let started = std::time::Instant::now();
         let heard = Arc::new(Mutex::new(std::time::Instant::now()));
         let (host, port) =
             host_port(request.uri()).ok_or_else(|| Ended::Lost("Not a server address: no host.".into()))?;
@@ -225,6 +228,7 @@ impl Connection {
         if welcome.protocol != APP_PROTOCOL {
             return Err(Ended::Protocol(format!("protocol {}", welcome.protocol)));
         }
+        let welcome_took = started.elapsed();
 
         let (ended, _) = watch::channel(None);
         let shared = Arc::new(Shared {
@@ -276,7 +280,14 @@ impl Connection {
             reader.end(why);
         });
 
-        Ok(Connection { welcome, out, shared, next_id: AtomicU64::new(1) })
+        Ok(Connection { welcome, welcome_took, out, shared, next_id: AtomicU64::new(1) })
+    }
+
+    /// A link where a large read takes seconds (a relay across a border, a plane's Wi-Fi): its welcome took over 1.5 s or
+    /// its checks answer in over 400 ms, as the web app judges it (`slowLink`). Its chat windows are read small.
+    pub fn slow(&self) -> bool {
+        let checks = self.shared.round_trip.lock().unwrap().unwrap_or_default();
+        self.welcome_took > Duration::from_millis(1_500) || checks > Duration::from_millis(400)
     }
 
     fn id(&self) -> String {
