@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Alert, AlertWatch, alertText } from "./alerts";
+import { type Alert, AlertWatch, alertText, batchedTold } from "./alerts";
 
 function watch() {
   let now = 0;
@@ -14,6 +14,37 @@ function watch() {
 }
 
 const call = (kind: string, ms: number, n = 1) => ({ kind, n, totalMs: ms * n, maxMs: ms });
+
+describe("alerts told together", () => {
+  test("alerts within 20 s are one notice; three slow calls from one device read as its link", () => {
+    const sent: string[] = [];
+    const due: (() => void)[] = [];
+    const told = batchedTold((text) => sent.push(text), {
+      setTimeout: (run) => due.push(run),
+    });
+    for (const [kind, ms] of [
+      ["A0.chatSession.uiState", 14_000],
+      ["A0.threads.readOpen", 14_100],
+      ["A0.chatSession.request:get_state", 16_000],
+    ] as const)
+      told({ type: "slow_one", kind, device: "desktop-webkit", ms }, 0);
+    told({ type: "send_lost", kind: "chat message", device: "iphone" }, 0);
+    expect(sent).toEqual([]);
+    for (const run of due.splice(0)) run();
+    expect(sent).toEqual([
+      [
+        "4 slow-load alerts within 20 s:",
+        "- Send never showed: a chat message sent on iphone did not appear within its wait.",
+        "- 3 requests slow at once on desktop-webkit (14 s–16 s): most likely its link stalled. They were A0.chatSession.uiState, A0.threads.readOpen, A0.chatSession.request:get_state.",
+      ].join("\n"),
+    ]);
+    told({ type: "slow_one", kind: "A0.todos.list", device: "server", ms: 6_000 }, 2);
+    for (const run of due.splice(0)) run();
+    expect(sent[1]).toBe(
+      "Slow: A0.todos.list took 6.0 s on the server itself. 2 more of this kind were only logged in the last hour (the log's `alert` lines).",
+    );
+  });
+});
 
 describe("the slow-load and lost-send alarm", () => {
   test("one call over 5 s is told once an hour; the rest of that hour is only logged, then counted", () => {
@@ -70,6 +101,12 @@ describe("the slow-load and lost-send alarm", () => {
       false,
     );
     alarm.opened("browser-gecko", { kept_window_ms: 300, open_ms: 2_000, live_ms: 4_000 }, false);
+    // A pane made hours before its open (the laptop asleep): timed from its first step, 7.4 s, no alert.
+    alarm.opened(
+      "desktop-webkit",
+      { kept_window_ms: 8_942_408, file_window_ms: 8_947_845, live_ms: 8_949_829 },
+      false,
+    );
     alarm.opened("iphone", { open_ms: 9_000, file_window_ms: 11_000, waited_ms: 120_000 }, true);
     expect(told).toEqual([
       "Slow chat open: 75 s until live on desktop-webkit; the slowest step was event_options (63 s).",

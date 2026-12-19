@@ -13,7 +13,7 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
-import { AlertWatch, alertText } from "../src/alerts";
+import { AlertWatch, batchedTold } from "../src/alerts";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -540,14 +540,13 @@ export async function createCompositionServer(
   // (once per kind an hour; every lost send).
   const alerts = new AlertWatch({
     logged: (alert) => logger?.warn("alert", { ...alert }),
-    told: (alert, alsoSince) => {
+    told: batchedTold((words) => {
       const main = workThreadStore.mainChat();
       if (main === null) return;
-      const text = withAppNotice("slow", alertText(alert, alsoSince));
       void threadRelay
-        .tell(main, text)
+        .tell(main, withAppNotice("slow", words))
         .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
-    },
+    }),
   });
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {

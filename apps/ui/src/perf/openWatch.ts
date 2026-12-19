@@ -14,7 +14,11 @@ export function watchOpen(
   tags: readonly string[],
   marks: () => Readonly<Record<string, number>>,
 ): { readonly live: () => void; readonly stop: () => void } {
+  const started = Date.now();
   const timer = setTimeout(() => {
+    // A timer that ran late (the device slept) or a page out of sight (a background pane) is no stuck open.
+    if (Date.now() - started > OPEN_STUCK_MS + 30_000) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     void client
       .port(AppPort)
       .reportClientTrace({

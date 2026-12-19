@@ -102,6 +102,9 @@ const WAITS_BY_DESIGN = new Set([
   "A0.chatSession.request:live_start",
   "A0.chatSession.request:prompt",
   "A0.app.reportTimes",
+  // The link checks a device makes while its link is in doubt, and its own reports: they wait on the link they test.
+  "A0.app.health",
+  "A0.app.reportClientTrace",
 ]);
 
 export interface AlertWatchOptions {
@@ -180,8 +183,17 @@ export class AlertWatch {
    * not live within its wait (`stuck`, the steps it reached and `waited_ms`).
    */
   opened(device: string, marks: Readonly<Record<string, number>>, stuck: boolean): void {
+    // A pane made long before its open began (a window asleep or hidden for hours: its copy shown after 8,942 s) is
+    // timed from its first step; a page shows its copy within a second of a real open.
+    const first = Math.min(
+      ...Object.entries(marks)
+        .filter(([name]) => OPEN_STEPS.has(name))
+        .map(([, at]) => at),
+    );
+    const waited = Number.isFinite(first) && first > OPEN_WAITED_BEFORE_MS ? first : 0;
     const steps = Object.entries(marks)
       .filter(([name]) => OPEN_STEPS.has(name))
+      .map(([name, at]): [string, number] => [name, at - waited])
       .sort((a, b) => a[1] - b[1]);
     if (stuck) {
       const reached = steps.at(-1)?.[0].replace(/_ms$/, "") ?? "nothing";
@@ -194,7 +206,7 @@ export class AlertWatch {
       });
       return;
     }
-    const live = marks.live_ms;
+    const live = marks.live_ms === undefined ? undefined : marks.live_ms - waited;
     if (live === undefined || live <= this.#limits.openMs) return;
     let step = "live";
     let stepMs = 0;
@@ -235,6 +247,9 @@ export class AlertWatch {
   }
 }
 
+/** A first step later than this means the page waited before it began to open (asleep, hidden). */
+const OPEN_WAITED_BEFORE_MS = 60_000;
+
 /** The steps of a chat open as a page marks them (`chat-open` traces), in the order they usually end. */
 const OPEN_STEPS = new Set([
   "kept_window_ms",
@@ -248,6 +263,59 @@ const OPEN_STEPS = new Set([
 ]);
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+
+/** Alerts told within this long of the first are one notice: a link that stalls makes every request behind it slow. */
+export const BATCH_MS = 20_000;
+
+/**
+ * Gathers the alerts told within {@link BATCH_MS} into one notice (the owner's chat got twelve at once when one link
+ * stalled for 14 s). Three or more slow calls from one device together read as that device's link, not the server.
+ */
+export function batchedTold(
+  send: (text: string) => void,
+  timers: {
+    readonly setTimeout: (run: () => void, ms: number) => unknown;
+  } = globalThis,
+): (alert: Alert, alsoSince: number) => void {
+  let held: { alert: Alert; alsoSince: number }[] = [];
+  const flush = (): void => {
+    const batch = held;
+    held = [];
+    if (batch.length === 1) {
+      const [only] = batch;
+      if (only !== undefined) send(alertText(only.alert, only.alsoSince));
+      return;
+    }
+    const lines: string[] = [];
+    const byDevice = new Map<string, { alert: Alert; alsoSince: number }[]>();
+    for (const one of batch) {
+      const slowCall = one.alert.type === "slow_one";
+      if (!slowCall) {
+        lines.push(`- ${alertText(one.alert, one.alsoSince)}`);
+        continue;
+      }
+      byDevice.set(one.alert.device, [...(byDevice.get(one.alert.device) ?? []), one]);
+    }
+    for (const [device, calls] of byDevice) {
+      if (calls.length < 3) {
+        for (const one of calls) lines.push(`- ${alertText(one.alert, one.alsoSince)}`);
+        continue;
+      }
+      const times = calls.map((one) => (one.alert.type === "slow_one" ? one.alert.ms : 0));
+      const where = device === "server" ? "on the server itself" : `on ${device}`;
+      const cause = device === "server" ? "the server was busy" : "most likely its link stalled";
+      const kinds = calls.map((one) => one.alert.kind).join(", ");
+      lines.push(
+        `- ${calls.length} requests slow at once ${where} (${seconds(Math.min(...times))}–${seconds(Math.max(...times))}): ${cause}. They were ${kinds}.`,
+      );
+    }
+    send([`${batch.length} slow-load alerts within ${seconds(BATCH_MS)}:`, ...lines].join("\n"));
+  };
+  return (alert, alsoSince) => {
+    if (held.length === 0) timers.setTimeout(flush, BATCH_MS);
+    held.push({ alert, alsoSince });
+  };
+}
 
 /** An alert in words, for the chat's notice. */
 export function alertText(alert: Alert, alsoSince: number): string {
