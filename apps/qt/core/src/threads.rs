@@ -41,6 +41,14 @@ pub fn with_change(list: &Value, change: &Value) -> Option<Value> {
     });
     let mut next = list.clone();
     next["threads"] = Value::Array(threads);
+    // A thread named only by id (closed long ago) that moved is listed whole from now on.
+    if let Some(groups) = next["left"].as_array_mut() {
+        for group in groups {
+            if let Some(ids) = group["ids"].as_array_mut() {
+                ids.retain(|id| *id != summary["id"]);
+            }
+        }
+    }
     Some(next)
 }
 
@@ -56,9 +64,12 @@ pub fn after_change(shown: Option<&Value>, change: &Value) -> Option<Value> {
     Some(serde_json::json!({ "summary": summary, "entries": shown["entries"] }))
 }
 
-/// The list: the threads, the main chat, the owning chats' names and the briefing.
-pub async fn list(connection: &Connection) -> Result<Value, CallError> {
-    connection.call(PORT, "list", serde_json::json!({})).await
+/// The list: the threads, the main chat, the owning chats' names and the briefing. Unless `all`, the start list: open
+/// threads and closed ones active lately, the other closed ones only by id (`left`), as the web app reads it at start
+/// (a whole list was 256 KB, 304 of its 353 threads closed).
+pub async fn list(connection: &Connection, all: bool) -> Result<Value, CallError> {
+    let args = if all { serde_json::json!({}) } else { serde_json::json!({ "closed": "recent" }) };
+    connection.call(PORT, "list", args).await
 }
 
 /// One thread: its summary and every entry.
@@ -79,5 +90,17 @@ mod tests {
         let mine = json!({ "id": "t1", "owner": "a", "updatedAt": 5 });
         let next = with_change(&list, &json!({ "id": "t1", "at": 5, "summary": mine })).unwrap();
         assert_eq!(next["threads"][0]["id"], "t1");
+    }
+
+    #[test]
+    fn a_thread_named_only_by_id_that_moves_is_listed_whole() {
+        let list = json!({
+            "threads": [], "mainChat": null, "chats": [{ "threadId": "a", "title": null }],
+            "left": [{ "owner": "a", "ids": ["old-1", "old-2"] }],
+        });
+        let reopened = json!({ "id": "old-1", "owner": "a", "updatedAt": 9, "state": "open" });
+        let next = with_change(&list, &json!({ "id": "old-1", "at": 9, "summary": reopened })).unwrap();
+        assert_eq!(next["threads"][0]["id"], "old-1");
+        assert_eq!(next["left"], json!([{ "owner": "a", "ids": ["old-2"] }]));
     }
 }

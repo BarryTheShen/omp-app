@@ -284,4 +284,24 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2", title: "Gap check" })).toBe("Gap check");
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2" })).toBe("Open the thread");
   });
+
+  test("threads closed long ago, named by id alone in the start list, are known and counted on their chat's Closed tab", () => {
+    const list = {
+      threads: [{ id: "mx7y5amsdbdvu2", owner: "a", state: "open" }],
+      left: [
+        { owner: "a", ids: ["mxoldone0001", "mxoldtwo0002"] },
+        { owner: "b", ids: ["mxoldthree003"] },
+      ],
+    };
+    expect(qt.knownIds(JSON.stringify(list))).toEqual({
+      mx7y5amsdbdvu2: true,
+      mxoldone0001: true,
+      mxoldtwo0002: true,
+      mxoldthree003: true,
+    });
+    expect(qt.tabName("Closed", list.threads, qt.leftOf(list, "a"))).toBe("Closed 2");
+    expect(qt.tabName("Open", list.threads, qt.leftOf(list, "a"))).toBe("Open 1");
+    expect(qt.leftOf(list)).toBe(3);
+    expect(qt.leftOf(null, "a")).toBe(0);
+  });
 });

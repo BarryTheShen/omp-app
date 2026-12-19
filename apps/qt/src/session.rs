@@ -1160,6 +1160,12 @@ pub mod qobject {
         #[cxx_name = "threadsCall"]
         fn threads_call(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
 
+        /// A view shows closed threads (the Closed tab, a search): the list is read whole, once, and kept whole; until
+        /// then it is the start list, with closed threads of long ago only by id.
+        #[qinvokable]
+        #[cxx_name = "needAllThreads"]
+        fn need_all_threads(self: Pin<&mut Session>);
+
         /// A Workbench call's result (JSON), with the tag it was asked with.
         #[qsignal]
         #[cxx_name = "threadsAnswered"]
@@ -1663,6 +1669,8 @@ struct WorkbenchData {
     list: Option<Value>,
     shown_id: String,
     shown: Option<Value>,
+    /// Every thread is read, not the start list (`needAllThreads`).
+    all: bool,
 }
 
 /// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
@@ -5880,6 +5888,21 @@ impl qobject::Session {
         });
     }
 
+    pub fn need_all_threads(self: Pin<&mut Self>) {
+        let shared = Arc::clone(&self.rust().shared);
+        {
+            let mut workbench = shared.workbench.lock().unwrap();
+            if workbench.all {
+                return;
+            }
+            workbench.all = true;
+        }
+        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
+        let mine = generation.load(Ordering::SeqCst);
+        let Some(connection) = shared.connection() else { return };
+        runtime().spawn(async move { read_list(&qt, &shared, &generation, mine, &connection).await });
+    }
+
     pub fn threads_call(self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
         let (tag, method) = (tag.to_string(), method.to_string());
         let shared = Arc::clone(&self.rust().shared);
@@ -6870,7 +6893,8 @@ async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
 }
 
 async fn read_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection) {
-    match threads::list(connection).await {
+    let all = shared.workbench.lock().unwrap().all;
+    match threads::list(connection, all).await {
         Ok(list) => {
             shared.workbench.lock().unwrap().list = Some(list.clone());
             apply(qt, generation, mine, vec![Change::Threads(list.to_string()), Change::ThreadsProblem(String::new())]);

@@ -80,9 +80,20 @@ export function subsOf(threads, id) {
   return { total: subs.length, closed: subs.filter((thread) => !isOpen(thread)).length };
 }
 
-/** A tab's name with its count: "Open 5", "Closed 3". */
-export function tabName(filter, threads) {
-  return `${filter} ${filtered(threads, filter).length}`;
+/**
+ * A tab's name with its count: "Open 5", "Closed 3". `leftOut`: the closed threads the start list names only by id
+ * (`leftOf`), counted on the Closed tab.
+ */
+export function tabName(filter, threads, leftOut = 0) {
+  return `${filter} ${filtered(threads, filter).length + (filter === "Closed" ? leftOut : 0)}`;
+}
+
+/** How many closed threads the list names only by id: one chat's (`owner`), or every chat's (undefined). */
+export function leftOf(list, owner) {
+  if (list === null || list.left === undefined) return 0;
+  return list.left
+    .filter((group) => owner === undefined || group.owner === owner)
+    .reduce((sum, group) => sum + group.ids.length, 0);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -317,6 +328,8 @@ export function knownIds(listJson) {
   try {
     const list = JSON.parse(listJson);
     for (const thread of list.threads ?? []) known[thread.id] = true;
+    // Threads closed long ago, named by id alone in the start list: their ids in a text still open them.
+    for (const group of list.left ?? []) for (const id of group.ids) known[id] = true;
   } catch (error) {
     return null;
   }

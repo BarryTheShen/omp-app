@@ -66,6 +66,9 @@ FocusScope {
         return T.nested(T.filtered(matches, filter))
     }
     readonly property var tabThreads: own.filter((thread) => T.matchesQuery(thread, query, foundFor === query.words ? found : null))
+    // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread, once.
+    onFilterChanged: if (filter === "Closed") session.needAllThreads()
+    onSearchingChanged: if (searching) session.needAllThreads()
 
     // What a send is doing, and what the server refused, in each place.
     property string rowProblem: ""
@@ -351,7 +354,7 @@ FocusScope {
                         model: T.FILTERS
                         PanelButton {
                             required property string modelData
-                            text: T.tabName(modelData, wb.tabThreads)
+                            text: T.tabName(modelData, wb.tabThreads, wb.searching ? 0 : T.leftOf(wb.list, wb.here))
                             pressedLook: wb.filter === modelData
                             Accessible.role: Accessible.PageTab
                             onClicked: wb.filter = modelData
