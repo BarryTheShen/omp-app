@@ -75,8 +75,6 @@ export interface AlertLimits {
   readonly sendMs: number;
   /** A chat open live later than this is an alert. */
   readonly openMs: number;
-  /** After telling the chat of a kind, further alerts of it are only logged for this long. */
-  readonly quietMs: number;
 }
 
 export const ALERT_LIMITS: AlertLimits = {
@@ -86,7 +84,6 @@ export const ALERT_LIMITS: AlertLimits = {
   windowMs: 10 * 60_000,
   sendMs: 10_000,
   openMs: 10_000,
-  quietMs: 60 * 60_000,
 };
 
 /**
@@ -110,27 +107,21 @@ const WAITS_BY_DESIGN = new Set([
 export interface AlertWatchOptions {
   readonly limits?: AlertLimits;
   readonly now?: () => number;
-  /** Every alert, for the log. */
+  /** Every alert, for the log and the 2-hour report. */
   readonly logged: (alert: Alert) => void;
-  /** An alert the chat is told of, with how many more of its kind were only logged since the last one told. */
-  readonly told: (alert: Alert, alsoSince: number) => void;
 }
 
 export class AlertWatch {
   readonly #limits: AlertLimits;
   readonly #now: () => number;
   readonly #logged: (alert: Alert) => void;
-  readonly #told: (alert: Alert, alsoSince: number) => void;
   /** Recent calls per device and kind, for averages. */
   readonly #recent = new Map<string, { at: number; n: number; totalMs: number; maxMs: number }[]>();
-  /** When the chat was last told of each alert key, and how many were only logged since. */
-  readonly #quiet = new Map<string, { at: number; since: number }>();
 
   constructor(options: AlertWatchOptions) {
     this.#limits = options.limits ?? ALERT_LIMITS;
     this.#now = options.now ?? Date.now;
     this.#logged = options.logged;
-    this.#told = options.told;
   }
 
   /** Calls timed by `device` (`server` for the server's own handling). */
@@ -230,20 +221,6 @@ export class AlertWatch {
 
   #alert(alert: Alert): void {
     this.#logged(alert);
-    // Every lost send and stuck open is told; the rest once per kind and type per quiet stretch.
-    if (alert.type === "send_lost" || alert.type === "open_stuck") {
-      this.#told(alert, 0);
-      return;
-    }
-    const key = `${alert.type}\n${alert.kind}`;
-    const now = this.#now();
-    const quiet = this.#quiet.get(key);
-    if (quiet !== undefined && now - quiet.at < this.#limits.quietMs) {
-      quiet.since += 1;
-      return;
-    }
-    this.#quiet.set(key, { at: now, since: 0 });
-    this.#told(alert, quiet?.since ?? 0);
   }
 }
 
@@ -264,61 +241,69 @@ const OPEN_STEPS = new Set([
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
-/** Alerts told within this long of the first are one notice: a link that stalls makes every request behind it slow. */
-export const BATCH_MS = 20_000;
+/** How often the main chat gets the report of what is new (the owner: "a report every 2hrs or smth for new information"). */
+export const REPORT_EVERY_MS = 2 * 60 * 60_000;
 
 /**
- * Gathers the alerts told within {@link BATCH_MS} into one notice (the owner's chat got twelve at once when one link
- * stalled for 14 s). Three or more slow calls from one device together read as that device's link, not the server.
+ * The alarm's report: every alert is kept (each is in the log already), and once every {@link REPORT_EVERY_MS} the alerts
+ * since the last report go out as one text; none, no report. Alerts one at a time flooded the chat (Dec 19).
  */
-export function batchedTold(
-  send: (text: string) => void,
-  timers: {
-    readonly setTimeout: (run: () => void, ms: number) => unknown;
-  } = globalThis,
-): (alert: Alert, alsoSince: number) => void {
-  let held: { alert: Alert; alsoSince: number }[] = [];
-  const flush = (): void => {
-    const batch = held;
-    held = [];
-    if (batch.length === 1) {
-      const [only] = batch;
-      if (only !== undefined) send(alertText(only.alert, only.alsoSince));
-      return;
-    }
-    const lines: string[] = [];
-    const byDevice = new Map<string, { alert: Alert; alsoSince: number }[]>();
-    for (const one of batch) {
-      const slowCall = one.alert.type === "slow_one";
-      if (!slowCall) {
-        lines.push(`- ${alertText(one.alert, one.alsoSince)}`);
-        continue;
-      }
-      byDevice.set(one.alert.device, [...(byDevice.get(one.alert.device) ?? []), one]);
-    }
-    for (const [device, calls] of byDevice) {
-      if (calls.length < 3) {
-        for (const one of calls) lines.push(`- ${alertText(one.alert, one.alsoSince)}`);
-        continue;
-      }
-      const times = calls.map((one) => (one.alert.type === "slow_one" ? one.alert.ms : 0));
-      const where = device === "server" ? "on the server itself" : `on ${device}`;
-      const cause = device === "server" ? "the server was busy" : "most likely its link stalled";
-      const kinds = calls.map((one) => one.alert.kind).join(", ");
-      lines.push(
-        `- ${calls.length} requests slow at once ${where} (${seconds(Math.min(...times))}–${seconds(Math.max(...times))}): ${cause}. They were ${kinds}.`,
-      );
-    }
-    send([`${batch.length} slow-load alerts within ${seconds(BATCH_MS)}:`, ...lines].join("\n"));
-  };
-  return (alert, alsoSince) => {
-    if (held.length === 0) timers.setTimeout(flush, BATCH_MS);
-    held.push({ alert, alsoSince });
-  };
+export class AlertReport {
+  #held: Alert[] = [];
+
+  add(alert: Alert): void {
+    this.#held.push(alert);
+  }
+
+  /** The report of the alerts held, which are then let go; null when there are none. */
+  take(sinceMs: number): string | null {
+    const held = this.#held;
+    this.#held = [];
+    return held.length === 0 ? null : reportText(held, sinceMs);
+  }
 }
 
-/** An alert in words, for the chat's notice. */
-export function alertText(alert: Alert, alsoSince: number): string {
+/** The alerts of a stretch in a few lines: lost sends and stuck opens first, then slow ones by device, worst first. */
+export function reportText(alerts: readonly Alert[], sinceMs: number): string {
+  const lines: string[] = [];
+  const lost = alerts.filter((one) => one.type === "send_lost" || one.type === "open_stuck");
+  for (const [text, n] of countBy(lost.map(alertText)))
+    lines.push(`- ${text}${n > 1 ? ` (×${n})` : ""}`);
+  const byDevice = new Map<string, Alert[]>();
+  for (const one of alerts)
+    if (one.type !== "send_lost" && one.type !== "open_stuck")
+      byDevice.set(one.device, [...(byDevice.get(one.device) ?? []), one]);
+  for (const [device, some] of byDevice) {
+    const where = device === "server" ? "the server itself" : device;
+    const worst = (one: Alert): number =>
+      one.type === "slow_average" ? one.worstMs : "ms" in one ? one.ms : 0;
+    const kinds = new Map<string, number>();
+    for (const one of some) kinds.set(one.kind, Math.max(kinds.get(one.kind) ?? 0, worst(one)));
+    const top = [...kinds]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([kind, ms]) => `${kind} ${seconds(ms)}`)
+      .join(", ");
+    const opens = some.filter((one) => one.type === "open_slow");
+    lines.push(
+      `- ${where}: ${some.length} slow (${kinds.size} kinds; worst ${top}${kinds.size > 5 ? ", …" : ""})${opens.length > 0 ? `; ${opens.length} slow chat opens` : ""}.`,
+    );
+  }
+  const hours = Math.max(1, Math.round(sinceMs / 3_600_000));
+  return [
+    `Slow-load report, last ${hours} h (${alerts.length} alerts; each is an \`alert\` line in the server log):`,
+    ...lines,
+  ].join("\n");
+}
+
+function countBy(texts: readonly string[]): Map<string, number> {
+  const counted = new Map<string, number>();
+  for (const text of texts) counted.set(text, (counted.get(text) ?? 0) + 1);
+  return counted;
+}
+
+/** An alert in words. */
+export function alertText(alert: Alert): string {
   const where = alert.device === "server" ? "on the server itself" : `on ${alert.device}`;
   const line = (() => {
     switch (alert.type) {
@@ -336,9 +321,5 @@ export function alertText(alert: Alert, alsoSince: number): string {
         return `Chat open stuck: not live after ${seconds(alert.ms)} ${where}; the last step it reached was ${alert.reached}.`;
     }
   })();
-  const more =
-    alsoSince > 0
-      ? ` ${alsoSince} more of this kind were only logged in the last hour (the log's \`alert\` lines).`
-      : "";
-  return `${line}${more}`;
+  return line;
 }

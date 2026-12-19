@@ -13,7 +13,7 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
-import { AlertWatch, batchedTold } from "../src/alerts";
+import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -536,18 +536,24 @@ export async function createCompositionServer(
       findById: (id) => sessionFileStore.findSession(id),
       display: sessionDisplayTitle,
     }).catch(() => null);
-  // The slow-load and lost-send alarm: what devices and the server time; every alert is logged, the main chat is told
-  // (once per kind an hour; every lost send).
+  // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
+  // gets one report of what is new every 2 hours, none when nothing is.
+  const alertReport = new AlertReport();
   const alerts = new AlertWatch({
-    logged: (alert) => logger?.warn("alert", { ...alert }),
-    told: batchedTold((words) => {
-      const main = workThreadStore.mainChat();
-      if (main === null) return;
-      void threadRelay
-        .tell(main, withAppNotice("slow", words))
-        .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
-    }),
+    logged: (alert) => {
+      logger?.warn("alert", { ...alert });
+      alertReport.add(alert);
+    },
   });
+  const alertReportTimer = setInterval(() => {
+    const words = alertReport.take(REPORT_EVERY_MS);
+    const main = workThreadStore.mainChat();
+    if (words === null || main === null) return;
+    void threadRelay
+      .tell(main, withAppNotice("slow", words))
+      .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
+  }, REPORT_EVERY_MS);
+  alertReportTimer.unref?.();
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
     tell: async (threadId, text) => {
