@@ -78,6 +78,11 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await expect(button).toHaveAccessibleName("Dashboard");
 
       await page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab").first().click();
+      // A notice longer than a line starts folded to its heading and one line: opened, it reads whole.
+      await transcript(page)
+        .getByRole("button", { name: /^From Workbench/ })
+        .last()
+        .click();
       await expect(transcript(page)).toContainText(
         `Thread ${id} "Service setup": the person's answers to your questions:`,
         { timeout: 60_000 },
