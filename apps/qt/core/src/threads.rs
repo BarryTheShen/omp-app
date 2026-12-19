@@ -53,15 +53,23 @@ pub fn with_change(list: &Value, change: &Value) -> Option<Value> {
 }
 
 /// A shown thread (`{summary, entries}`) after a change, without reading it again: the new summary over the entries it
-/// shows, when no entry was added; `None`: read it (the web's `afterChange`).
+/// shows, when no entry was added, or with the one entry the change carries appended; `None`: read it (an older server
+/// sends no entry; a change missed meanwhile leaves a gap) (the web's `afterChange`).
 pub fn after_change(shown: Option<&Value>, change: &Value) -> Option<Value> {
     let shown = shown?;
     let summary = change.get("summary")?;
-    let count = shown["entries"].as_array().map_or(0, Vec::len);
-    if summary["entries"].as_u64() != Some(count as u64) {
+    let entries = shown["entries"].as_array()?;
+    let count = summary["entries"].as_u64()?;
+    if count == entries.len() as u64 {
+        return Some(serde_json::json!({ "summary": summary, "entries": entries }));
+    }
+    let entry = change.get("entry")?;
+    if count != entries.len() as u64 + 1 || entries.iter().any(|each| each["id"] == entry["id"]) {
         return None;
     }
-    Some(serde_json::json!({ "summary": summary, "entries": shown["entries"] }))
+    let mut grown = entries.clone();
+    grown.push(entry.clone());
+    Some(serde_json::json!({ "summary": summary, "entries": grown }))
 }
 
 /// The list: the threads, the main chat, the owning chats' names and the briefing. Unless `all`, the start list: open
@@ -77,6 +85,13 @@ pub async fn read(connection: &Connection, id: &str) -> Result<Value, CallError>
     connection.call(PORT, "read", serde_json::json!({ "id": id })).await
 }
 
+/// One chat's open threads in full (`{threads: [{summary, entries}]}`), read once the chat opened so any of them shows at
+/// once; `have` (thread id → entry count) names those this computer holds already, which the server leaves out when
+/// their count is the same (the web's `preloadOpenThreads`).
+pub async fn read_open(connection: &Connection, owner: &str, have: &serde_json::Map<String, Value>) -> Result<Value, CallError> {
+    connection.call(PORT, "readOpen", serde_json::json!({ "owner": owner, "have": have })).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,6 +105,23 @@ mod tests {
         let mine = json!({ "id": "t1", "owner": "a", "updatedAt": 5 });
         let next = with_change(&list, &json!({ "id": "t1", "at": 5, "summary": mine })).unwrap();
         assert_eq!(next["threads"][0]["id"], "t1");
+    }
+
+    #[test]
+    fn a_change_carrying_its_entry_is_appended_and_a_gap_is_read_again() {
+        let shown = json!({ "summary": { "id": "t", "entries": 1 }, "entries": [{ "id": "e1" }] });
+        let next = after_change(
+            Some(&shown),
+            &json!({ "id": "t", "summary": { "id": "t", "entries": 2 }, "entry": { "id": "e2" } }),
+        )
+        .unwrap();
+        assert_eq!(next["entries"], json!([{ "id": "e1" }, { "id": "e2" }]));
+        let gap = json!({ "id": "t", "summary": { "id": "t", "entries": 3 }, "entry": { "id": "e3" } });
+        assert_eq!(after_change(Some(&shown), &gap), None);
+        let older = json!({ "id": "t", "summary": { "id": "t", "entries": 2 } });
+        assert_eq!(after_change(Some(&shown), &older), None);
+        let seen = json!({ "id": "t", "summary": { "id": "t", "entries": 1, "seenAt": 4 } });
+        assert_eq!(after_change(Some(&shown), &seen).unwrap()["summary"]["seenAt"], 4);
     }
 
     #[test]

@@ -1501,7 +1501,7 @@ use omp_core::view::{call_results, view_row};
 use omp_core::threads;
 use omp_core::update;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1671,6 +1671,117 @@ struct WorkbenchData {
     shown: Option<Value>,
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
+    /// Threads read ahead with their chat (`preload_threads`), by id, as kept current since.
+    kept: HashMap<String, Value>,
+    /// The kept threads current on this connection (`connection`): one of these opens with no read.
+    fresh: HashSet<String>,
+    /// The chats whose open threads were read ahead on this connection.
+    preloaded: HashSet<String>,
+    /// The connection `fresh` and `preloaded` hold for (its address); another one starts them over.
+    connection: usize,
+}
+
+impl WorkbenchData {
+    /// A new connection forgets which threads are current: changes may have been missed meanwhile.
+    fn on_connection(&mut self, connection: &Connection) {
+        let key = std::ptr::from_ref(connection) as usize;
+        if self.connection != key {
+            self.connection = key;
+            self.fresh.clear();
+            self.preloaded.clear();
+        }
+    }
+
+    /// One chat's open threads among those kept.
+    fn owned<'a>(&'a self, owner: &'a str) -> impl Iterator<Item = (&'a String, &'a Value)> + 'a {
+        self.kept.iter().filter(move |(_, read)| read["summary"]["owner"] == owner && read["summary"]["state"] != "closed")
+    }
+
+    /// Keeps one chat's open threads on this computer, for the next launch (`threads/<chat>.json`, the latest 12 chats).
+    fn save(&self, owner: &str) {
+        let reads: Vec<&Value> = self.owned(owner).map(|(_, read)| read).collect();
+        let Some(path) = omp_core::kept::state_file(&format!("threads/{owner}.json")) else { return };
+        omp_core::kept::write(&path, &json!(reads));
+        let Some(folder) = path.parent() else { return };
+        let Ok(files) = std::fs::read_dir(folder) else { return };
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = files
+            .filter_map(Result::ok)
+            .filter(|file| file.path().extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|file| Some((file.metadata().ok()?.modified().ok()?, file.path())))
+            .collect();
+        files.sort();
+        for (_, old) in files.iter().take(files.len().saturating_sub(12)) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+}
+
+/// Reads the chat's open threads ahead once it opened (the owner, Dec 19: "the chat loads first … then immediately u load
+/// all the threads and constantly keep them updated … so opening any resources in this chat will be instant"): those
+/// kept from an earlier launch are sent as `have`, so only threads that changed come; once per chat and connection.
+async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner: String) {
+    let have: serde_json::Map<String, Value> = {
+        let mut workbench = shared.workbench.lock().unwrap();
+        workbench.on_connection(&connection);
+        if !workbench.preloaded.insert(owner.clone()) {
+            return;
+        }
+        let path = omp_core::kept::state_file(&format!("threads/{owner}.json"));
+        for read in path.map(|path| omp_core::kept::read(&path)).and_then(|kept| kept.as_array().cloned()).unwrap_or_default() {
+            if let Some(id) = read["summary"]["id"].as_str() {
+                workbench.kept.entry(id.to_owned()).or_insert(read);
+            }
+        }
+        workbench.owned(&owner).map(|(id, read)| (id.clone(), json!(read["entries"].as_array().map_or(0, Vec::len)))).collect()
+    };
+    let Ok(read) = threads::read_open(&connection, &owner, &have).await else {
+        shared.workbench.lock().unwrap().preloaded.remove(&owner);
+        return;
+    };
+    let mut workbench = shared.workbench.lock().unwrap();
+    if workbench.connection != std::ptr::from_ref(connection.as_ref()) as usize {
+        return;
+    }
+    for thread in read["threads"].as_array().into_iter().flatten() {
+        if let Some(id) = thread["summary"]["id"].as_str() {
+            workbench.kept.insert(id.to_owned(), thread.clone());
+        }
+    }
+    // Those not sent are current as kept.
+    let ids: Vec<String> = workbench.owned(&owner).map(|(id, _)| id.clone()).collect();
+    workbench.fresh.extend(ids);
+    workbench.save(&owner);
+}
+
+/// A change to a thread read ahead is applied to it in place (its entry appended); one it cannot place is no longer
+/// current, and is read when it opens. A new thread of a preloaded chat is kept whole from its first entry.
+fn keep_change(shared: &Shared, connection: &Connection, change: &Value) {
+    let Some(id) = change["id"].as_str() else { return };
+    let owner = change["summary"]["owner"].as_str().unwrap_or_default().to_owned();
+    let mut workbench = shared.workbench.lock().unwrap();
+    workbench.on_connection(connection);
+    if !workbench.preloaded.contains(&owner) {
+        return;
+    }
+    let was = workbench.kept.get(id);
+    let current = was.is_none() || workbench.fresh.contains(id);
+    let next = match was {
+        Some(kept) => threads::after_change(Some(kept), change),
+        None => (change["summary"]["entries"] == 1 && change.get("entry").is_some())
+            .then(|| json!({ "summary": change["summary"], "entries": [change["entry"]] })),
+    };
+    match next {
+        Some(next) => {
+            workbench.kept.insert(id.to_owned(), next);
+            if current {
+                workbench.fresh.insert(id.to_owned());
+            }
+        }
+        None => {
+            workbench.fresh.remove(id);
+        }
+    }
+    workbench.save(&owner);
 }
 
 /// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
@@ -2535,6 +2646,8 @@ fn follow_chat(
                 ChatChange::Widgets(json!(widgets).to_string()),
             ],
         );
+        // The chat is shown: its open threads are read next, so any of them opens at once.
+        runtime().spawn(preload_threads(Arc::clone(&shared), Arc::clone(&connection), thread_id.clone()));
         if let Some((text, images)) = first {
             if let Err(error) = follow::send(&connection, &thread_id, &text, &images, follow::Delivery::Prompt).await {
                 apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
@@ -5487,16 +5600,25 @@ impl qobject::Session {
     pub fn show_thread(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         let shared = Arc::clone(&self.rust().shared);
-        {
+        let connection = shared.connection();
+        // A thread read ahead shows at once; one also current on this connection is not read again.
+        let (kept, fresh) = {
             let mut workbench = shared.workbench.lock().unwrap();
+            if let Some(connection) = &connection {
+                workbench.on_connection(connection);
+            }
+            let kept = workbench.kept.get(&id).cloned();
+            let fresh = kept.is_some() && workbench.fresh.contains(&id);
             workbench.shown_id = id.clone();
-            workbench.shown = None;
-        }
+            workbench.shown = kept.clone();
+            (kept, fresh)
+        };
         let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
         let mine = generation.load(Ordering::SeqCst);
-        apply(&qt, &generation, mine, vec![Change::Thread(String::new())]);
-        let Some(connection) = shared.connection() else { return };
-        if !id.is_empty() {
+        let shown = kept.map(|kept| kept.to_string()).unwrap_or_default();
+        apply(&qt, &generation, mine, vec![Change::Thread(shown)]);
+        let Some(connection) = connection else { return };
+        if !id.is_empty() && !fresh {
             runtime().spawn(async move { read_shown(&qt, &shared, &generation, mine, &connection).await });
         }
     }
@@ -6863,6 +6985,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
 
 /// One change to Workbench: placed in the list and the thread shown when it can be, else they are read again.
 async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, change: &Value) {
+    keep_change(shared, connection, change);
     let placed = {
         let mut workbench = shared.workbench.lock().unwrap();
         let next = workbench.list.as_ref().and_then(|list| threads::with_change(list, change));
@@ -6880,7 +7003,12 @@ async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
         if workbench.shown_id.is_empty() || change["id"].as_str() != Some(workbench.shown_id.as_str()) {
             return;
         }
-        let next = threads::after_change(workbench.shown.as_ref(), change);
+        // Read ahead and current, the change is in the kept thread already.
+        let next = if workbench.fresh.contains(&workbench.shown_id) {
+            workbench.kept.get(&workbench.shown_id).cloned()
+        } else {
+            threads::after_change(workbench.shown.as_ref(), change)
+        };
         if let Some(next) = &next {
             workbench.shown = Some(next.clone());
         }
