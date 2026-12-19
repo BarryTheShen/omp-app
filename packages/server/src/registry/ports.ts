@@ -1,4 +1,4 @@
-import type { AbortSignalLike, Port, PortName, RequestId } from "@omp-app/contracts";
+import type { AbortSignalLike, Port, PortName, RequestId, StreamKey } from "@omp-app/contracts";
 import { PortName as PortNameSchema } from "@omp-app/contracts";
 
 /** Context supplied to every server-side port handler. */
@@ -26,6 +26,12 @@ export interface PortRegistration {
    * processes it was viewing). Errors are logged and never stop other ports from releasing.
    */
   readonly onConnectionClosed?: (connectionId: string) => void | Promise<void>;
+  /**
+   * Shapes an event of one of the port's streams for the connection it goes to, live and in a replay: what that
+   * connection asked for may be lighter than what the stream carries. Returns the payload to send (the same object when
+   * nothing changes); the frame's sequence stays.
+   */
+  readonly shapeEvent?: (connectionId: string, stream: StreamKey, payload: unknown) => unknown;
 }
 
 export type PortRegistry = ReadonlyMap<PortName, PortRegistration>;

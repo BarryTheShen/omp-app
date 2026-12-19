@@ -100,15 +100,24 @@ function streamParts(stream: StreamKey): { port: string; event: string } | undef
   return { port: stream.slice(0, firstSlash), event };
 }
 
-function eventSchema(registry: PortRegistry, stream: StreamKey): z.ZodType | undefined {
+/** The registration of the port a stream belongs to, with the stream's event name. */
+function streamPort(
+  registry: PortRegistry,
+  stream: StreamKey,
+): { readonly registration: PortRegistration; readonly event: string } | undefined {
   const parts = streamParts(stream);
   if (parts === undefined) return undefined;
   const portName = PortNameSchema.safeParse(parts.port);
   if (!portName.success) return undefined;
   const registration = registry.get(portName.data);
-  if (registration === undefined) return undefined;
-  const events = registration.port.events as Record<string, { payload: z.ZodType }>;
-  return events[parts.event]?.payload;
+  return registration === undefined ? undefined : { registration, event: parts.event };
+}
+
+function eventSchema(registry: PortRegistry, stream: StreamKey): z.ZodType | undefined {
+  const found = streamPort(registry, stream);
+  if (found === undefined) return undefined;
+  const events = found.registration.port.events as Record<string, { payload: z.ZodType }>;
+  return events[found.event]?.payload;
 }
 
 /** A stateful dispatcher session for one WebSocket connection. */
@@ -395,9 +404,19 @@ export class DispatcherSession {
       return;
     }
     this.#subscriptions.get(frame.stream)?.();
-    const dispose = this.#replay.subscribe(frame.stream, (event) => this.#send(event));
+    // The port may send this connection a lighter form of an event than the stream carries (its `shapeEvent`).
+    const shape = streamPort(this.#registry, frame.stream)?.registration.shapeEvent;
+    const connectionId = this.#socket.id;
+    const send =
+      shape === undefined
+        ? (event: ReplayEventFrame) => this.#send(event)
+        : (event: ReplayEventFrame) => {
+            const payload = shape(connectionId, event.stream, event.payload);
+            this.#send(payload === event.payload ? event : { ...event, payload });
+          };
+    const dispose = this.#replay.subscribe(frame.stream, send);
     this.#subscriptions.set(frame.stream, dispose);
-    for (const event of replay.frames) this.#send(event);
+    for (const event of replay.frames) send(event);
     this.#sendResult(frame.id, { stream: frame.stream });
   }
 

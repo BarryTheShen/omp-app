@@ -6,7 +6,9 @@ import {
   AppFailure,
   CapabilityMap,
   definePort,
+  PortName,
   serializeFrame,
+  streamKey,
   WelcomeFrame,
 } from "@omp-app/contracts";
 import { z } from "zod";
@@ -307,5 +309,63 @@ describe("a connection whose socket closed without the server hearing of it", ()
     expect(text).toContain("TestBrowser/1.0 (phone)");
     expect(text).toMatch(/connection\.close id=gone0000 pending_calls=0 reason=reaped/);
     expect(text).toMatch(/WARN {2}connection\.reaped count=1 total=1/);
+  });
+
+  test("a port's shapeEvent decides what each connection gets of a stream, replayed and live", () => {
+    const ShapedPort = definePort({
+      name: "A0.shapetest",
+      methods: {},
+      events: { tick: { payload: z.object({ n: z.int(), body: z.string() }) } },
+    });
+    const replay = new EventReplayHub();
+    const dispatcher = new Dispatcher({
+      registry: createPortRegistry([
+        {
+          port: ShapedPort,
+          handlers: {},
+          // The connection named "slim" asked for less: it gets each tick without its body.
+          shapeEvent: (connectionId, _stream, payload) =>
+            connectionId.startsWith("slim") ? { ...(payload as object), body: "" } : payload,
+        },
+      ]),
+      replay,
+      welcome: WelcomeFrame.parse({
+        type: "welcome",
+        protocol: "omp-app/1",
+        instanceId: "instance-1",
+        serverVersion: "test",
+        omp: null,
+        capabilities: CapabilityMap.parse({}),
+      }),
+    });
+    const stream = streamKey(PortName.parse("A0.shapetest"), "tick");
+    dispatcher.publish(stream, { n: 1, body: "whole message one" });
+    const sockets = [
+      "slim0000-0000-0000-0000-000000000000",
+      "full0000-0000-0000-0000-000000000000",
+    ].map((id) => socketAwaiting(id, 1).socket);
+    for (const socket of sockets) {
+      const session = dispatcher.open(socket);
+      session.receive(
+        serializeFrame({
+          type: "hello",
+          protocols: ["omp-app/1"],
+          client: { name: "test", version: "1" },
+        }),
+      );
+      session.receive(JSON.stringify({ type: "subscribe", id: "sub-1", stream, afterSeq: 0 }));
+    }
+    dispatcher.publish(stream, { n: 2, body: "whole message two" });
+
+    const ticks = (socket: (typeof sockets)[number]) =>
+      socket.frames.flatMap((frame) => (frame.type === "event" ? [frame.payload] : []));
+    expect(ticks(sockets[0] as (typeof sockets)[number])).toEqual([
+      { n: 1, body: "" },
+      { n: 2, body: "" },
+    ]);
+    expect(ticks(sockets[1] as (typeof sockets)[number])).toEqual([
+      { n: 1, body: "whole message one" },
+      { n: 2, body: "whole message two" },
+    ]);
   });
 });

@@ -510,6 +510,38 @@ function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
   return undefined;
 }
 
+/** The delta forms already made, one per whole `message_update`: every connection that asked for deltas shares it. */
+const deltaForms = new WeakMap<object, ChatSessionEvent>();
+
+/**
+ * A `message_update` in the whole form (the message so far, and omp's `partial` beside the increment) cut to the delta
+ * form, as the chat host itself sends it when every viewer asked for deltas (`chat-host/events.ts`); undefined for any
+ * other payload.
+ */
+function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
+  if (payload.kind !== "event") return undefined;
+  const { event } = payload;
+  if (event.type !== "message_update" || !("messageId" in event) || !("content" in event.message))
+    return undefined;
+  const known = deltaForms.get(payload);
+  if (known !== undefined) return known;
+  const { partial: _partial, ...increment } =
+    event.assistantMessageEvent as typeof event.assistantMessageEvent & {
+      readonly partial?: unknown;
+    };
+  const slim = {
+    ...payload,
+    event: {
+      type: "message_update",
+      messageId: event.messageId,
+      message: { role: event.message.role },
+      assistantMessageEvent: increment,
+    },
+  } as ChatSessionEvent;
+  deltaForms.set(payload, slim);
+  return slim;
+}
+
 /** A0's stateful bridge between the chat session port and one chat host process per chat. */
 export class ChatSessionPortRuntime {
   readonly #context: A0PortContext;
@@ -2801,6 +2833,21 @@ export class ChatSessionPortRuntime {
         "Another omp has this chat open, so nothing was sent. Close that omp, then reload this page.",
       retryable: true,
     });
+  }
+
+  /**
+   * What one connection gets of a chat event (the port's `shapeEvent`). While another viewer has the chat's host send
+   * whole messages (the Qt desktop app asks for them), a connection that asked for deltas gets each `message_update`
+   * cut to its increment, as when every viewer asks for deltas: a whole message per streamed token is more than a slow
+   * link carries (a long reply resent itself with every update, 18 MB in four minutes to a test device in China).
+   */
+  shapeEvent(connectionId: string, stream: StreamKey, payload: unknown): unknown {
+    const slim = deltaForm(payload as ChatSessionEvent);
+    if (slim === undefined) return payload;
+    for (const entry of this.#entries.values())
+      if (entry.stream === stream)
+        return this.#preference(entry, connectionId).messageUpdates === "delta" ? slim : payload;
+    return payload;
   }
 
   #preference(entry: ChatEntry, connectionId: string): Preference {

@@ -132,6 +132,8 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
         handlers: chat.runtime.handlers,
         context: chat.runtime,
         onConnectionClosed: (connectionId) => chat.runtime.releaseConnection(connectionId),
+        shapeEvent: (connectionId, stream, payload) =>
+          chat.runtime.shapeEvent(connectionId, stream, payload),
       },
       createAppPortRegistration(context),
     ],

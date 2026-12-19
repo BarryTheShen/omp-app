@@ -2668,6 +2668,55 @@ describe("the chat session runtime: a host that crashed", () => {
     expect(paramsOf(created[1], "set_event_options")).toEqual([{ messageUpdates: "full" }]);
   });
 
+  test("a viewer that asked for deltas gets a whole message update cut to its increment, others get it whole", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const registration = createA0Runtime(runtimeContext).registrations[0];
+    if (registration?.shapeEvent === undefined) throw new Error("missing shapeEvent");
+    const handlers = registration.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("phone"));
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("desktop"));
+    await getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "delta" },
+      call("phone"),
+    );
+    // The Qt desktop app asks for whole messages, so the chat's host sends them whole to everyone.
+    await getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "full" },
+      call("desktop"),
+    );
+    const soFar = { role: "assistant", content: [{ type: "text", text: "Hello world" }] };
+    created[0]?.emitEvent({
+      type: "message_update",
+      messageId: "msg-1",
+      message: soFar,
+      assistantMessageEvent: {
+        type: "text_delta",
+        contentIndex: 0,
+        delta: " world",
+        partial: soFar,
+      },
+    });
+    await until(() => replayed(runtimeContext, authorityThread).length > 0);
+    const whole = replayed(runtimeContext, authorityThread).at(-1);
+    const stream = chatSessionEventStream(authorityThread);
+
+    const phone = registration.shapeEvent("phone", stream, whole);
+    expect(phone).toEqual({
+      kind: "event",
+      event: {
+        type: "message_update",
+        messageId: "msg-1",
+        message: { role: "assistant" },
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: " world" },
+      },
+    });
+    // One cut form for every delta viewer, not one per connection.
+    expect(registration.shapeEvent("phone", stream, whole)).toBe(phone);
+    expect(registration.shapeEvent("desktop", stream, whole)).toBe(whole);
+    expect(registration.shapeEvent("no-preference", stream, whole)).toBe(whole);
+  });
+
   test("a chat whose host stopped before the chat was saved is not started again, and says why", async () => {
     const created: FakeChatHost[] = [];
     const handlers = handlersFor({ ...context(created), sessionFileExists: async () => false });
