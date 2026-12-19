@@ -10,7 +10,7 @@ import {
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { WorkThreadStore } from "../../threads/store";
-import { createWorkThreadsRuntime } from "./work-threads";
+import { createWorkThreadsRuntime, recentOf } from "./work-threads";
 
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
@@ -66,6 +66,61 @@ async function setup(
     Promise.resolve().then(() => handlers[method]?.(args) as T);
   return { store, sent, events, call, hook: runtime.hook };
 }
+
+describe("a page's start list (closed: recent)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY;
+  const thread = (id: string, fields: Partial<WorkThreadSummary>) =>
+    ({
+      id,
+      owner: CHAT,
+      state: "closed",
+      updatedAt: NOW - 10 * DAY,
+      ...fields,
+    }) as WorkThreadSummary;
+
+  test("keeps open threads, recently closed ones and closed ones beside an open one; the rest only by id, by chat", () => {
+    const listed = [
+      thread("open", { state: "open" }),
+      thread("recent", { updatedAt: NOW - DAY }),
+      thread("old", {}),
+      thread("old-elsewhere", { owner: MAIN }),
+      thread("old-unowned", { owner: null }),
+      thread("sub-of-open", { parent: "open" as never }),
+      thread("parent-of-open-sub", {}),
+      thread("open-sub", { state: "open", parent: "parent-of-open-sub" as never }),
+    ];
+    const { threads, left } = recentOf(listed, NOW);
+    expect(threads.map((one) => one.id)).toEqual([
+      "open",
+      "recent",
+      "sub-of-open",
+      "parent-of-open-sub",
+      "open-sub",
+    ] as never);
+    expect(left).toEqual([
+      { owner: CHAT, ids: ["old"] },
+      { owner: MAIN, ids: ["old-elsewhere"] },
+      { owner: null, ids: ["old-unowned"] },
+    ] as never);
+  });
+
+  test("the port answers the recent list when asked, and every thread otherwise", async () => {
+    const { store, call } = await setup({ now: () => Date.now() + 10 * DAY });
+    const person = { kind: "person" } as const;
+    const done = await store.open({ title: "Done", kind: "task", text: "x", owner: CHAT }, person);
+    await store.post(done.id, { type: "state", state: "closed" }, person);
+    await store.open({ title: "Going", kind: "task", text: "y", owner: CHAT }, person);
+    const all = await call<{ threads: unknown[]; left?: unknown }>("list", {});
+    expect(all.threads).toHaveLength(2);
+    expect(all.left).toBeUndefined();
+    const recent = await call<{ threads: { title: string }[]; left?: unknown }>("list", {
+      closed: "recent",
+    });
+    expect(recent.threads.map((one) => one.title)).toEqual(["Going"]);
+    expect(recent.left).toEqual([{ owner: CHAT, ids: [done.id] }]);
+  });
+});
 
 describe("a job's word to a thread (omp-app thread)", () => {
   test("ticks the step it names or numbers, posts its words, closes the thread, all as the app; refuses a step it lacks", async () => {
@@ -135,7 +190,10 @@ describe("Workbench's list", () => {
     const { call, store } = await setup({ titleOf: async () => "a chat" });
     const other = ThreadId.parse("chat-other");
     await store.open({ title: "Mine", kind: "task", text: "x", owner: CHAT }, { kind: "person" });
-    await store.open({ title: "Theirs", kind: "task", text: "x", owner: other }, { kind: "person" });
+    await store.open(
+      { title: "Theirs", kind: "task", text: "x", owner: other },
+      { kind: "person" },
+    );
     const all = await call<{ threads: { title: string }[]; briefing?: unknown }>("list", {});
     expect(all.threads.map((thread) => thread.title).sort()).toEqual(["Mine", "Theirs"]);
     expect("briefing" in all).toBe(true);

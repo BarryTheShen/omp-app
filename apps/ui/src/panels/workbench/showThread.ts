@@ -21,21 +21,33 @@ export function useShowThread(
 } {
   const { list } = useWorkThreadList(client);
   const threads = list?.threads;
+  const left = list?.left;
   const mainChat = list?.mainChat ?? null;
   const show = useCallback(
     (thread: string, chat?: string | null): void => {
       const id = WorkThreadId.safeParse(thread);
       if (!id.success) return;
       const owner = ThreadId.safeParse(
-        chat ?? threads?.find((one) => one.id === id.data)?.owner ?? mainChat,
+        chat ??
+          threads?.find((one) => one.id === id.data)?.owner ??
+          left?.find((group) => group.ids.includes(id.data))?.owner ??
+          mainChat,
       );
       if (!owner.success) return;
       showThreadIn(owner.data, id.data);
       openChat({ kind: "existing", threadId: owner.data, sessionFile: sessionFileOf(owner.data) });
       showPanel("workbench");
     },
-    [threads, mainChat, openChat, sessionFileOf],
+    [threads, left, mainChat, openChat, sessionFileOf],
   );
-  const known = useMemo(() => new Set((threads ?? []).map((one) => one.id)), [threads]);
+  // A thread closed long ago is named only by id in a page's start list; its id in a reply opens it all the same.
+  const known = useMemo(
+    () =>
+      new Set<string>([
+        ...(threads ?? []).map((one) => one.id),
+        ...(left ?? []).flatMap((group) => group.ids),
+      ]),
+    [threads, left],
+  );
   return { show, known };
 }

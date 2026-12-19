@@ -1,6 +1,7 @@
 import type { FolderPath, WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
+  RECENT_CLOSED_MS,
   type StreamKey,
   streamKey,
   type TaskTarget,
@@ -181,6 +182,34 @@ export function answersNotice(
  * Workbench's port (`A0.threads`): the threads, the person's side of them, and `changed` to every device after each
  * change. What the person writes and answers goes to the thread's chat (its owner, else the main chat) as a notice.
  */
+/**
+ * A `closed: "recent"` list: open threads, closed ones active within `RECENT_CLOSED_MS`, and closed ones next to an
+ * open one (its sub-thread, counted under it, or its parent); every other closed thread only by id, by owning chat.
+ */
+export function recentOf(
+  threads: readonly WorkThreadSummary[],
+  at: number,
+): { threads: WorkThreadSummary[]; left: NonNullable<WorkThreadList["left"]> } {
+  const open = threads.filter((thread) => thread.state !== "closed");
+  const openIds = new Set(open.map((thread) => thread.id));
+  const openParents = new Set(open.flatMap((thread) => (thread.parent ? [thread.parent] : [])));
+  const kept: WorkThreadSummary[] = [];
+  const left = new Map<ThreadId | null, WorkThreadId[]>();
+  for (const thread of threads) {
+    if (
+      thread.state !== "closed" ||
+      at - thread.updatedAt < RECENT_CLOSED_MS ||
+      (thread.parent !== undefined && thread.parent !== null && openIds.has(thread.parent)) ||
+      openParents.has(thread.id)
+    ) {
+      kept.push(thread);
+      continue;
+    }
+    left.set(thread.owner, [...(left.get(thread.owner) ?? []), thread.id]);
+  }
+  return { threads: kept, left: [...left].map(([owner, ids]) => ({ owner, ids })) };
+}
+
 export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly registration: PortRegistration;
   readonly stop: () => void;
@@ -303,10 +332,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     return known;
   };
   let listing: Promise<WorkThreadList> | null = null;
-  /** The list, or with `owner` that chat's threads alone (and no briefing). */
-  const makeList = async (owner?: ThreadId): Promise<WorkThreadList> => {
+  /**
+   * The list, or with `owner` that chat's threads alone (and no briefing); with `recent`, the closed threads a page's
+   * start does not show only by id (`closed: "recent"`).
+   */
+  const makeList = async (owner?: ThreadId, recent = false): Promise<WorkThreadList> => {
     const all = store.list();
-    const threads = owner === undefined ? all : all.filter((thread) => thread.owner === owner);
+    const mine = owner === undefined ? all : all.filter((thread) => thread.owner === owner);
+    const { threads, left } = recent ? recentOf(mine, now()) : { threads: mine, left: undefined };
     const owners = [
       ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
     ];
@@ -324,13 +357,23 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       mainChat: store.mainChat(),
       chats,
       ...(owner === undefined ? { briefing: store.briefing() } : {}),
+      ...(left === undefined ? {} : { left }),
     };
   };
+  let listingRecent: Promise<WorkThreadList> | null = null;
 
   const handlers = {
     list: (args: unknown): Promise<WorkThreadList> => {
-      const owner = (args as { owner?: ThreadId } | undefined)?.owner;
-      if (owner !== undefined) return makeList(owner);
+      const { owner, closed } = (args ?? {}) as { owner?: ThreadId; closed?: "recent" };
+      const recent = closed === "recent";
+      if (owner !== undefined) return makeList(owner, recent);
+      // Pages that ask at once share one read of the list, and one of the recent list.
+      if (recent) {
+        listingRecent ??= makeList(undefined, true).finally(() => {
+          listingRecent = null;
+        });
+        return listingRecent;
+      }
       listing ??= makeList().finally(() => {
         listing = null;
       });

@@ -125,9 +125,22 @@ export function subsOf(
   return { total: subs.length, closed: subs.filter((thread) => !isOpen(thread)).length };
 }
 
-/** A tab's name with its count: "Open 5", "Closed 3". */
-export const tabName = (filter: Filter, threads: readonly WorkThreadSummary[]): string =>
-  `${filter} ${filtered(threads, filter).length}`;
+/**
+ * A tab's name with its count: "Open 5", "Closed 3". `leftOut`: the closed threads a page's start list names only by id
+ * (`leftOf`), counted on the Closed tab.
+ */
+export const tabName = (
+  filter: Filter,
+  threads: readonly WorkThreadSummary[],
+  leftOut = 0,
+): string => `${filter} ${filtered(threads, filter).length + (filter === "Closed" ? leftOut : 0)}`;
+
+/** How many closed threads the list names only by id: one chat's (`owner`), or every chat's (undefined). */
+export function leftOf(list: WorkThreadList, owner?: ThreadId | null): number {
+  return (list.left ?? [])
+    .filter((group) => owner === undefined || group.owner === owner)
+    .reduce((sum, group) => sum + group.ids.length, 0);
+}
 
 const DAY_MONTH = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 
@@ -217,7 +230,12 @@ export function withChange(list: WorkThreadList, change: ThreadChange): WorkThre
   const threads = [...list.threads.filter((thread) => thread.id !== summary.id), summary].sort(
     (left, right) => right.updatedAt - left.updatedAt || (right.id < left.id ? -1 : 1),
   );
-  return { ...list, threads };
+  // A thread named only by id (closed long ago) that moved is listed whole from now on.
+  const left = list.left?.map((group) => ({
+    ...group,
+    ids: group.ids.filter((id) => id !== summary.id),
+  }));
+  return { ...list, threads, ...(left === undefined ? {} : { left }) };
 }
 
 /**
@@ -233,6 +251,11 @@ class SharedList {
   #reading = false;
   #again = false;
   #stop: (() => void) | null = null;
+  /**
+   * Every thread: a view that shows closed threads asked (`needAll`). Until then the list is a page's start list (open
+   * threads, recent closed ones, the rest by id), and from then on whole, for as long as the page keeps the list.
+   */
+  #all = false;
 
   readonly client: AppClient;
   /** Only this chat's threads (the lite view's questions); null: every thread. */
@@ -244,6 +267,13 @@ class SharedList {
   }
 
   readonly getSnapshot = (): ListState => this.#state;
+
+  /** A view shows closed threads: the list is read whole, once, and kept whole. */
+  readonly needAll = (): void => {
+    if (this.#all) return;
+    this.#all = true;
+    if (this.#stop !== null) this.#read();
+  };
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -290,7 +320,10 @@ class SharedList {
     this.#reading = true;
     this.client
       .port(WorkThreadsPort)
-      .list(this.owner === null ? {} : { owner: this.owner })
+      .list({
+        ...(this.owner === null ? {} : { owner: this.owner }),
+        ...(this.#all ? {} : { closed: "recent" as const }),
+      })
       .then(
         (list) => this.#set({ list, missing: false }),
         () => this.#set({ list: this.#state.list, missing: true }),
@@ -345,6 +378,16 @@ export function useChatThreadList(client: AppClient, owner: ThreadId | null): Li
 export function useWorkThreadList(client: AppClient): ListState {
   const shared = sharedListOf(client);
   return useSyncExternalStore(shared.subscribe, shared.getSnapshot);
+}
+
+/**
+ * A view that shows closed threads (a Closed tab, a search, an old thread) asks for every thread while `wanted`: the
+ * page's start list holds only open and recent closed ones.
+ */
+export function useEveryThread(client: AppClient, wanted: boolean): void {
+  useEffect(() => {
+    if (wanted) sharedListOf(client).needAll();
+  }, [client, wanted]);
 }
 
 /** A thread as its page shows it: its summary and every entry. */

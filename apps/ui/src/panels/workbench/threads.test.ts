@@ -5,10 +5,12 @@ import {
   afterChange,
   afterSend,
   filtered,
+  leftOf,
   nested,
   sharedListOf,
   sinceText,
   subsOf,
+  tabName,
   threadFromMessage,
   withChange,
 } from "./threads";
@@ -131,6 +133,68 @@ describe("a page's Workbench list", () => {
     expect(answers).toHaveLength(2);
     stop();
   });
+
+  test("the page starts with the recent list; a view that shows closed threads reads every thread, once, and keeps it", async () => {
+    const asked: unknown[] = [];
+    const answers: ((list: unknown) => void)[] = [];
+    const client = {
+      port: () => ({
+        list: (args: unknown) => {
+          asked.push(args);
+          return new Promise((resolve) => answers.push(resolve));
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: () => () => undefined,
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    answers[0]?.({ threads: [], mainChat: null, left: [{ owner: "chat-a", ids: ["old"] }] });
+    await settle();
+    shared.needAll();
+    shared.needAll();
+    answers[1]?.({ threads: [summary({ id: "old", state: "closed" })], mainChat: null });
+    await settle();
+    expect(asked).toEqual([{ closed: "recent" }, {}]);
+    expect(shared.getSnapshot().list?.left).toBeUndefined();
+    stop();
+  });
+});
+
+describe("closed threads named only by id", () => {
+  const list = {
+    threads: [summary({ id: "open" }), summary({ id: "closed", state: "closed" })],
+    mainChat: null,
+    chats: [{ threadId: "chat-a", title: "A" }],
+    left: [
+      { owner: "chat-a", ids: ["old-1", "old-2"] },
+      { owner: "chat-b", ids: ["old-3"] },
+    ],
+  } as WorkThreadList;
+
+  test("count on their chat's Closed tab", () => {
+    expect(tabName("Closed", list.threads, leftOf(list, "chat-a" as never))).toBe("Closed 3");
+    expect(tabName("Open", list.threads, leftOf(list, "chat-a" as never))).toBe("Open 1");
+    expect(leftOf(list)).toBe(3);
+  });
+
+  test("one that moves (reopened) is listed whole and named by id no more", () => {
+    const moved = withChange(list, {
+      id: "old-1" as never,
+      summary: summary({ id: "old-1", updatedAt: 9 }),
+    });
+    expect(moved?.threads.map((thread) => thread.id)).toEqual(["old-1", "open", "closed"]);
+    expect(moved?.left).toEqual([
+      { owner: "chat-a", ids: ["old-2"] },
+      { owner: "chat-b", ids: ["old-3"] },
+    ]);
+  });
 });
 
 describe("one chat's Workbench list (the lite view's questions)", () => {
@@ -160,7 +224,7 @@ describe("one chat's Workbench list (the lite view's questions)", () => {
     expect(sharedListOf(client)).not.toBe(shared);
     const stop = shared.subscribe(() => undefined);
     await settle();
-    expect(asked).toEqual([{ owner: "chat-a" }]);
+    expect(asked).toEqual([{ owner: "chat-a", closed: "recent" }]);
     answers[0]?.({
       threads: [summary({ id: "mine", updatedAt: 5 })],
       mainChat: null,

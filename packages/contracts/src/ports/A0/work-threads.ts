@@ -419,8 +419,21 @@ export const WorkThreadList = z.strictObject({
     .optional(),
   /** The latest briefing (null before the first); absent from an older server. */
   briefing: WorkBriefing.nullable().optional(),
+  /**
+   * Asked with `closed: "recent"`: the closed threads left out of `threads`, by owning chat (null: no chat), so a page
+   * still counts them and knows their ids (a thread's id in a reply opens it). Absent when every thread is listed.
+   */
+  left: z
+    .array(z.strictObject({ owner: ThreadId.nullable(), ids: z.array(WorkThreadId) }))
+    .optional(),
 });
 export type WorkThreadList = z.infer<typeof WorkThreadList>;
+
+/**
+ * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads
+ * and these, and the rest only when a view shows closed threads (303 closed threads were 208 KB of a 255 KB list).
+ */
+export const RECENT_CLOSED_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * Workbench (`A0.threads`): the threads, and the person's side of them from any page: opening one for a chat, writing
@@ -435,7 +448,17 @@ export const WorkThreadsPort = definePort({
      * The list; with `owner`, only that chat's threads, its name, and no briefing (the lite view's questions: every
      * chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
      */
-    list: { args: z.strictObject({ owner: ThreadId.optional() }), result: WorkThreadList },
+    list: {
+      args: z.strictObject({
+        owner: ThreadId.optional(),
+        /**
+         * "recent": open threads, closed ones active in the last `RECENT_CLOSED_MS`, and closed sub-threads or parents
+         * of open ones; the other closed ones only by id in `left`. Absent: every thread.
+         */
+        closed: z.literal("recent").optional(),
+      }),
+      result: WorkThreadList,
+    },
     read: {
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),

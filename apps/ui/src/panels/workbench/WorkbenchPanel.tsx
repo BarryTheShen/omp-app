@@ -89,6 +89,7 @@ import {
   type Filter,
   filtered,
   isNew,
+  leftOf,
   litColor,
   litOf,
   nested,
@@ -97,6 +98,7 @@ import {
   tabName,
   threadFromMessage,
   traceWorkbench,
+  useEveryThread,
   useMinute,
   useWorkThread,
   useWorkThreadList,
@@ -275,6 +277,16 @@ export function WorkbenchPanel({
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
   const found = useThreadSearch(client, query.words);
+  // The page starts with open threads and recent closed ones: the Closed tab, a search, or a thread closed long ago
+  // (named only by id) reads every thread.
+  useEveryThread(
+    client,
+    filter === "Closed" ||
+      !emptyQuery(query) ||
+      (view.kind === "thread" &&
+        list !== null &&
+        !list.threads.some((thread) => thread.id === view.id)),
+  );
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
@@ -357,7 +369,7 @@ export function WorkbenchPanel({
         <div role="tablist" aria-label="Threads" className="row-scroll flex min-w-0 flex-1 gap-1">
           {FILTERS.map((name) => (
             <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
-              {tabName(name, threads)}
+              {tabName(name, threads, searching ? 0 : leftOf(list, here))}
             </TabButton>
           ))}
         </div>

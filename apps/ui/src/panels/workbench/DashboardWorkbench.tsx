@@ -19,6 +19,7 @@ import {
   nested,
   subsOf,
   tabName,
+  useEveryThread,
   useWorkThreadList,
 } from "./threads";
 import { ThreadRow, ThreadView, threadEdits } from "./WorkbenchPanel";
@@ -49,6 +50,8 @@ export function DashboardWorkbench({
   readonly open?: { readonly id: string; readonly at: number } | null;
 }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
+  // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
+  useEveryThread(client, true);
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
