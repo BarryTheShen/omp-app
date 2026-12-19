@@ -1,5 +1,17 @@
-import { richTextToPlainCopy } from "@oh-my-pi/pi-coding-agent/atoms/format";
 import { isRecord } from "@oh-my-pi/pi-utils";
+
+type Format = typeof import("@oh-my-pi/pi-coding-agent/atoms/format");
+/**
+ * omp's rich-text module, loaded the first time a message holds a secret chip: since omp 19.8 it pulls in omp's model
+ * code (`eval/mentionable-preludes`), and the server's chat list reads every chat's first message through this file:
+ * loaded at start it added ~50 MiB to a server that lists chats.
+ */
+let format: Format | undefined;
+const loadFormat = (): Format => {
+  // `require` meets only the package's condition-free `./*.js` export; `./*` is for `import` alone.
+  format ??= require("@oh-my-pi/pi-coding-agent/atoms/format.js") as Format;
+  return format;
+};
 
 /**
  * A person's message as the app shows it. When Hide Secrets is on, omp reads a saved secret's placeholder typed into a
@@ -12,8 +24,9 @@ import { isRecord } from "@oh-my-pi/pi-utils";
 export function withSecretPlaceholders<Message>(message: Message): Message {
   if (!isRecord(message) || message.role !== "user" || !hasSecretRef(message.richText))
     return message;
+  const { richTextToPlainCopy } = loadFormat();
   const text = richTextToPlainCopy(
-    withRefs(message.richText) as Parameters<typeof richTextToPlainCopy>[0],
+    withRefs(message.richText) as Parameters<Format["richTextToPlainCopy"]>[0],
   );
   const content = message.content;
   if (typeof content === "string") return { ...message, content: text };

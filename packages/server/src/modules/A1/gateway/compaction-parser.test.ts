@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { COMPACTION_LABELS } from "@oh-my-pi/pi-coding-agent/session/compaction/labels";
 import { compactionOutcome } from "./compaction-parser";
 
 describe("omp's words for a /compact that finished in the background", () => {
@@ -6,7 +7,8 @@ describe("omp's words for a /compact that finished in the background", () => {
     expect(compactionOutcome("Compacted. Tokens: 120000 -> 28000 (saved 92000).")).toBe("saved");
     expect(compactionOutcome("Compacted.")).toBe("saved");
     expect(compactionOutcome("Shaken. Tokens: 9000 -> 4000 (saved 5000).")).toBe("saved");
-    expect(compactionOutcome("Spotlighted.")).toBe("saved");
+    // omp's own word for each method's saved result ("Spotlit." since omp 19.8, "Spotlighted." before).
+    expect(compactionOutcome(`${COMPACTION_LABELS.spotlight.done}.`)).toBe("saved");
   });
 
   test("a failed or cancelled compaction, and one with nothing to compact", () => {

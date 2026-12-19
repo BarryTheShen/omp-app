@@ -29,7 +29,7 @@ export interface ExtensionCatalogOptions {
   readonly env?: Record<string, string | undefined>;
   readonly homeDir?: string;
   readonly agentDir?: string;
-  /** Optional A1.8-backed `/reload-plugins` operation; discovery remains read-only here. */
+  /** Optional A1.8-backed reload (omp's `/reload keep`, `/reload-plugins` before 19.7.1); discovery stays read-only here. */
   readonly reload?: (folder: string | null) => void | Promise<void>;
   readonly watchDebounceMs?: number;
   /** Records the watched files this store cannot watch right now, so the person can be told. */

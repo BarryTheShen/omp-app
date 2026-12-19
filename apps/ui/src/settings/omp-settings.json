@@ -1,5 +1,5 @@
 {
-  "omp": "19.6.1",
+  "omp": "19.8.1",
   "tabs": [
     {
       "id": "appearance",
@@ -132,7 +132,8 @@
         "Tiny Model",
         "Protocol",
         "Timeouts",
-        "Privacy"
+        "Privacy",
+        "Beta"
       ]
     }
   ],
@@ -225,6 +226,145 @@
       "label": "Provider Icon",
       "description": "In the native composer bar, lead the model name with the provider's icon: the one set in the /model hub (`providerIcons` in models.yml), else Tern's logo for it.",
       "default": false
+    },
+    {
+      "key": "composer.bar",
+      "tab": "appearance",
+      "group": "Composer",
+      "type": "array",
+      "label": "Composer Bar",
+      "description": "What the native composer bar (Tern's) shows beside the model, effort and Send. The folder, branch and pull request keep their place before the rest and the cost its place after them; the rest show left to right in this order, and when the bar is too narrow, the last ones go first",
+      "default": [
+        "mode",
+        "path",
+        "git",
+        "pr",
+        "collab",
+        "stream",
+        "cost"
+      ],
+      "choices": [
+        {
+          "value": "mode",
+          "label": "Mode",
+          "description": "Plan, a goal and its budget, a loop and its limit"
+        },
+        {
+          "value": "path",
+          "label": "Folder",
+          "description": "Where the session works; click to move it"
+        },
+        {
+          "value": "git",
+          "label": "Branch",
+          "description": "The branch and what changed"
+        },
+        {
+          "value": "pr",
+          "label": "Pull request",
+          "description": "The branch's pull request"
+        },
+        {
+          "value": "cost",
+          "label": "Cost",
+          "description": "What the session spent"
+        },
+        {
+          "value": "usage",
+          "label": "Plan usage",
+          "description": "Your subscription's limits"
+        },
+        {
+          "value": "tree",
+          "label": "Session tree",
+          "description": "Where you are when off the latest turn"
+        },
+        {
+          "value": "cache",
+          "label": "Prompt cache",
+          "description": "Whether the next message reads from cache"
+        },
+        {
+          "value": "cache_hit",
+          "label": "Cache hit rate"
+        },
+        {
+          "value": "cache_read",
+          "label": "Cache reads"
+        },
+        {
+          "value": "cache_write",
+          "label": "Cache writes"
+        },
+        {
+          "value": "token_total",
+          "label": "Tokens"
+        },
+        {
+          "value": "token_in",
+          "label": "Input tokens"
+        },
+        {
+          "value": "token_out",
+          "label": "Output tokens"
+        },
+        {
+          "value": "time_spent",
+          "label": "Time spent",
+          "description": "How long the agent worked"
+        },
+        {
+          "value": "time",
+          "label": "Clock"
+        },
+        {
+          "value": "status",
+          "label": "Extension status",
+          "description": "What extensions report, as one item"
+        },
+        {
+          "value": "collab",
+          "label": "Collab",
+          "description": "Who shares the session"
+        },
+        {
+          "value": "stream",
+          "label": "Stream",
+          "description": "Viewers of a streamed session"
+        },
+        {
+          "value": "hostname",
+          "label": "Host"
+        },
+        {
+          "value": "session",
+          "label": "Session ID"
+        }
+      ],
+      "items": [
+        "mode",
+        "path",
+        "git",
+        "pr",
+        "cost",
+        "usage",
+        "tree",
+        "cache",
+        "cache_hit",
+        "cache_read",
+        "cache_write",
+        "token_total",
+        "token_in",
+        "token_out",
+        "time_spent",
+        "time",
+        "status",
+        "collab",
+        "stream",
+        "hostname",
+        "session"
+      ],
+      "ordered": true
     },
     {
       "key": "statusLine.preset",
@@ -425,6 +565,37 @@
       "description": "Render images inline in the terminal",
       "default": true,
       "terminalOnly": true
+    },
+    {
+      "key": "images.evictionStep",
+      "tab": "appearance",
+      "group": "Images",
+      "type": "number",
+      "label": "Image Eviction Step",
+      "description": "When a conversation holds more images (or image bytes) than the provider accepts, drop the oldest ones in steps of this percent of the limit. Larger steps drop more at once but rewrite the cached prompt less often; 0 drops exactly what is over, which breaks the prompt cache on every new image past the limit.",
+      "default": 25,
+      "choices": [
+        {
+          "value": "0",
+          "label": "0%",
+          "description": "Drop exactly what is over; a cache break per new image"
+        },
+        {
+          "value": "10",
+          "label": "10%",
+          "description": "Small steps"
+        },
+        {
+          "value": "25",
+          "label": "25%",
+          "description": "Default"
+        },
+        {
+          "value": "50",
+          "label": "50%",
+          "description": "Large steps; fewest cache breaks"
+        }
+      ]
     },
     {
       "key": "images.noAutoResize",
@@ -4174,6 +4345,15 @@
       "condition": "contextFilesExtraNotProject"
     },
     {
+      "key": "context.applyToolChangesImmediately",
+      "tab": "context",
+      "group": "General",
+      "type": "boolean",
+      "label": "Apply Tool Changes Immediately",
+      "description": "Enabling, disabling or connecting tools and MCP servers reaches the model at once. Each change rewrites the cached prompt prefix, so the next request pays full input price (a prompt cache break). Off holds changes while the cache is warm and tells the model what changed; they apply at the next refresh, compaction, or /reload. Models whose prompt cache does not expire apply changes immediately either way.",
+      "default": false
+    },
+    {
       "key": "contextPromotion.enabled",
       "tab": "context",
       "group": "General",
@@ -6844,6 +7024,15 @@
       "default": 2400
     },
     {
+      "key": "computer.agentCursor",
+      "tab": "tools",
+      "group": "Computer",
+      "type": "boolean",
+      "label": "Computer Agent Cursor",
+      "description": "Show a separate animated cursor where the agent points, clicks and drags (never moves your pointer; hidden from screenshots). Applies to the next desktop session",
+      "default": true
+    },
+    {
       "key": "computer.takeover",
       "tab": "tools",
       "group": "Computer",
@@ -7702,6 +7891,25 @@
       "label": "Spotlight Experiment",
       "description": "Shape tool output and rank find results with Stencil Spotlight, and log each shaped result to the session",
       "default": false
+    },
+    {
+      "key": "spotlight.model",
+      "tab": "tools",
+      "group": "Developer",
+      "type": "string",
+      "label": "Spotlight Model",
+      "description": "Ranker used by Spotlight. For a custom endpoint, set its model ID in spotlight.model.",
+      "default": "whiskers-latest",
+      "choices": [
+        {
+          "value": "whiskers-latest",
+          "label": "whiskers-latest"
+        },
+        {
+          "value": "whiskers-1.0.0",
+          "label": "whiskers-1.0.0"
+        }
+      ]
     },
     {
       "key": "dev.perfSampling",
@@ -8636,7 +8844,13 @@
       "label": "Unpaused Providers",
       "description": "Turn providers we paused back on: login, token refresh and stored credentials work again. Each pause names the account risk you accept. Project settings cannot set this",
       "default": [],
-      "choices": [],
+      "choices": [
+        {
+          "value": "yolo-auto",
+          "label": "Yolo-Auto",
+          "description": "Yolo-Auto shut down on 2026-12-18."
+        }
+      ],
       "condition": "unpausedProvidersNotProject"
     },
     {
@@ -9037,12 +9251,30 @@
       "default": false
     },
     {
+      "key": "providers.stencilDeltaTunnel",
+      "tab": "providers",
+      "group": "Protocol",
+      "type": "boolean",
+      "label": "Stencil Delta Tunnel",
+      "description": "Send omp pass requests over one WebSocket per session, uploading only what changed since the previous request; falls back to HTTP when the server refuses it",
+      "default": true
+    },
+    {
       "key": "providers.openaiLiveSteering",
       "tab": "providers",
       "group": "Protocol",
       "type": "boolean",
       "label": "OpenAI Live Steering",
       "description": "Deliver messages typed while a GPT-6 response streams into that response over the Codex WebSocket, instead of waiting for the next tool boundary",
+      "default": false
+    },
+    {
+      "key": "providers.geminiStreamToolArguments",
+      "tab": "providers",
+      "group": "Protocol",
+      "type": "boolean",
+      "label": "Gemini Streamed Tool Arguments",
+      "description": "Stream Gemini 3+ tool-call arguments as they are generated (Vertex AI, Google AI Ultra). Long calls show progress instead of a silent stream, but fail as malformed far more often",
       "default": false
     },
     {
@@ -9339,114 +9571,157 @@
       "group": "Services",
       "type": "string",
       "label": "Live Voice",
-      "description": "Voice of realtime voice sessions; a custom live endpoint may take other names (set in config)",
-      "default": "sol",
+      "description": "Voice of realtime voice sessions, by id or name; empty uses the voice selected in your ChatGPT account. A custom live endpoint may take other names (set in config)",
+      "default": "",
       "choices": [
         {
-          "value": "arbor",
+          "value": "fathom",
           "label": "Arbor"
-        },
-        {
-          "value": "aube",
-          "label": "Aube"
-        },
-        {
-          "value": "breeze",
-          "label": "Breeze"
-        },
-        {
-          "value": "bubbie",
-          "label": "Bubbie"
-        },
-        {
-          "value": "cove",
-          "label": "Cove"
-        },
-        {
-          "value": "ember",
-          "label": "Ember"
-        },
-        {
-          "value": "haetsal",
-          "label": "Haetsal"
-        },
-        {
-          "value": "hanul",
-          "label": "Hanul"
-        },
-        {
-          "value": "himari",
-          "label": "Himari"
-        },
-        {
-          "value": "juniper",
-          "label": "Juniper"
-        },
-        {
-          "value": "leher",
-          "label": "Leher"
-        },
-        {
-          "value": "maple",
-          "label": "Maple"
-        },
-        {
-          "value": "marin",
-          "label": "Marin"
-        },
-        {
-          "value": "miko",
-          "label": "Miko"
-        },
-        {
-          "value": "neer",
-          "label": "Neer"
-        },
-        {
-          "value": "porto",
-          "label": "Porto"
-        },
-        {
-          "value": "rindo",
-          "label": "Rindo"
-        },
-        {
-          "value": "rio",
-          "label": "Rio"
-        },
-        {
-          "value": "rivage",
-          "label": "Rivage"
-        },
-        {
-          "value": "selva",
-          "label": "Selva"
-        },
-        {
-          "value": "sol",
-          "label": "Sol"
-        },
-        {
-          "value": "sonna",
-          "label": "Sonna"
-        },
-        {
-          "value": "spruce",
-          "label": "Spruce"
-        },
-        {
-          "value": "tinta",
-          "label": "Tinta"
         },
         {
           "value": "vale",
           "label": "Vale"
         },
         {
+          "value": "juniper",
+          "label": "Juniper"
+        },
+        {
+          "value": "bubbie",
+          "label": "Bubbie"
+        },
+        {
+          "value": "breeze",
+          "label": "Breeze"
+        },
+        {
+          "value": "orbit",
+          "label": "Spruce"
+        },
+        {
+          "value": "maple",
+          "label": "Maple"
+        },
+        {
+          "value": "ember",
+          "label": "Ember"
+        },
+        {
+          "value": "cove",
+          "label": "Cove"
+        },
+        {
+          "value": "glimmer",
+          "label": "Sol"
+        },
+        {
+          "value": "aube",
+          "label": "Aube"
+        },
+        {
+          "value": "rivage",
+          "label": "Rivage"
+        },
+        {
+          "value": "miko",
+          "label": "Miko"
+        },
+        {
+          "value": "sonna",
+          "label": "Sonna"
+        },
+        {
+          "value": "leher",
+          "label": "Leher"
+        },
+        {
+          "value": "neer",
+          "label": "Neer"
+        },
+        {
+          "value": "himari",
+          "label": "Himari"
+        },
+        {
+          "value": "rindo",
+          "label": "Rindō"
+        },
+        {
+          "value": "hanul",
+          "label": "Hanul"
+        },
+        {
+          "value": "haetsal",
+          "label": "Haetsal"
+        },
+        {
           "value": "viola",
           "label": "Viola"
+        },
+        {
+          "value": "rio",
+          "label": "Rio"
+        },
+        {
+          "value": "tonada",
+          "label": "Tonada"
+        },
+        {
+          "value": "faro",
+          "label": "Faro"
+        },
+        {
+          "value": "tinta",
+          "label": "Tinta"
+        },
+        {
+          "value": "arrullo",
+          "label": "Arrullo"
         }
       ]
+    },
+    {
+      "key": "live.inputDevice",
+      "tab": "providers",
+      "group": "Services",
+      "type": "string",
+      "label": "Live Microphone",
+      "description": "Microphone of live voice sessions on this machine, by device id; empty uses the system default"
+    },
+    {
+      "key": "live.outputDevice",
+      "tab": "providers",
+      "group": "Services",
+      "type": "string",
+      "label": "Live Speaker",
+      "description": "Speaker of live voice sessions on this machine, by device id; empty uses the system default"
+    },
+    {
+      "key": "live.echoCancellation",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Echo Cancellation",
+      "description": "Remove the call's own voice from this machine's microphone, so speakers work without headphones",
+      "default": true
+    },
+    {
+      "key": "live.noiseSuppression",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Noise Suppression",
+      "description": "Suppress steady background noise in this machine's microphone during live calls",
+      "default": true
+    },
+    {
+      "key": "live.autoGain",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Auto Gain",
+      "description": "Level this machine's microphone volume automatically during live calls",
+      "default": true
     },
     {
       "key": "live.endpoint",
@@ -9619,7 +9894,7 @@
       "group": "Services",
       "type": "boolean",
       "label": "Cloud Speech Vocalization",
-      "description": "Vocalize through the configured cloud speech models (openai-speech/xai-tts) in modelRoles.speech and its fallbacks, sending each spoken segment to that endpoint. Off keeps vocalization on local Phonon",
+      "description": "Vocalize through the configured cloud speech models (openai-speech/xai-tts/xiaomi-tts) in modelRoles.speech and its fallbacks, sending each spoken segment to that endpoint. Off keeps vocalization on local Phonon",
       "default": false
     },
     {
@@ -10046,37 +10321,6 @@
       "label": "Claude Reset Salvage Horizon",
       "description": "With auto-redeem enabled, use a server-selected Cedar reset within this many hours of expiry when its covered windows have meaningful usage. 0 disables early salvage; eligible Cedar or Juniper resets expiring within 5 minutes are still attempted regardless of usage or reserve. Provider limit requirements still apply.",
       "default": 12
-    },
-    {
-      "key": "provider.appendOnlyContext",
-      "tab": "providers",
-      "group": "Protocol",
-      "type": "enum",
-      "label": "Append-Only Context",
-      "description": "Cache system prompt + tool specs and keep an append-only message log so provider prefix caches (DeepSeek, Xiaomi/SGLang, Anthropic) hit at maximum rate. Auto enables for known prefix-cache providers.",
-      "default": "auto",
-      "values": [
-        "auto",
-        "on",
-        "off"
-      ],
-      "choices": [
-        {
-          "value": "auto",
-          "label": "Auto",
-          "description": "Enable for known prefix-cache providers (recommended)"
-        },
-        {
-          "value": "on",
-          "label": "On",
-          "description": "Always enable append-only context"
-        },
-        {
-          "value": "off",
-          "label": "Off",
-          "description": "Disable append-only context"
-        }
-      ]
     },
     {
       "key": "telemetry.otlpExportEnabled",

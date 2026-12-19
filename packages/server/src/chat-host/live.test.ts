@@ -51,7 +51,7 @@ function bridge(
 }
 
 describe("live voice on the chat host", () => {
-  test("the voice is the one asked for, else omp's live.voice setting, else omp's default", async () => {
+  test("the voice is the one asked for, else omp's live.voice setting, else none: the ChatGPT account's", async () => {
     const asked = bridge({ overrides: { "live.voice": "ember" } });
     expect(await asked.live.start({ voice: " cove " })).toEqual({ voice: "cove" });
     expect(asked.controllers[0]?.options.voice).toBe("cove");
@@ -60,7 +60,8 @@ describe("live voice on the chat host", () => {
     expect(await setting.live.start({})).toEqual({ voice: "ember" });
 
     const fallback = bridge();
-    expect(await fallback.live.start({})).toEqual({ voice: "sol" });
+    expect(await fallback.live.start({})).toEqual({});
+    expect(fallback.controllers[0]?.options.voice).toBeUndefined();
   });
 
   test("one session at a time: a second start is refused, and a stopped session frees the slot", async () => {

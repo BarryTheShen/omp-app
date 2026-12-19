@@ -1362,7 +1362,8 @@ export interface ChatHostMethodMap {
    */
   readonly live_start: {
     readonly params: LiveStartParams;
-    readonly result: { readonly voice: string };
+    /** The voice asked for or set (`live.voice`); none: the one picked in the person's ChatGPT account. */
+    readonly result: { readonly voice?: string };
   };
   /** Ends the live session once it has stopped; nothing without one. */
   readonly live_stop: { readonly params: EmptyParams; readonly result: EmptyParams };
