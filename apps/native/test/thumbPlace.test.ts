@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { rowEntryIndices, type ThumbInput, thumbPlace } from "../src/thumbPlace";
+import {
+  entryAt,
+  rowEntryIndices,
+  rowEntryStarts,
+  type ThumbInput,
+  thumbPlace,
+} from "../src/thumbPlace";
 
 const reading: ThumbInput = {
-  firstEntry: 50,
-  nextEntry: 52,
-  firstHidden: 0.5,
-  shownEntries: 6,
+  top: 51,
+  bottom: 57,
   entries: 200,
   olderEntries: 1000,
   atEnd: false,
@@ -18,8 +22,8 @@ describe("thumbPlace", () => {
     // 300 entries more read in above: the same row now starts at entry 350 of 500 read, 700 left above.
     const after = thumbPlace({
       ...reading,
-      firstEntry: 350,
-      nextEntry: 352,
+      top: 351,
+      bottom: 357,
       entries: 500,
       olderEntries: 700,
     });
@@ -36,23 +40,79 @@ describe("thumbPlace", () => {
 
   test("at the end it is at the bottom, at the top of a fully read chat at the top", () => {
     expect(thumbPlace({ ...reading, atEnd: true }).at).toBe(1);
-    expect(thumbPlace({ ...reading, firstEntry: 0, olderEntries: 0, atTop: true }).at).toBe(0);
+    expect(thumbPlace({ ...reading, top: 0, bottom: 6, olderEntries: 0, atTop: true }).at).toBe(0);
   });
 
   test("at the top of what is read, with older entries not read yet, it is not at the top", () => {
-    const place = thumbPlace({
-      ...reading,
-      firstEntry: 0,
-      nextEntry: 1,
-      firstHidden: 0,
-      atTop: true,
-    });
+    const place = thumbPlace({ ...reading, top: 0, bottom: 6, atTop: true });
     expect(place.at).toBeCloseTo(1000 / 1194, 6);
   });
 
   test("before the count is known it places by the entries read", () => {
     const place = thumbPlace({ ...reading, olderEntries: null });
     expect(place.at).toBeCloseTo(51 / 194, 6);
+  });
+
+  // A short chat of 12 entries whose rows are long replies (the phone's reports): each row 1 entry, rows 0–7 short
+  // (100 pt), row 8 a reply of 2,000 pt, rows 9–11 short; a 700 pt screen.
+  const heights = [100, 100, 100, 100, 100, 100, 100, 100, 2000, 100, 100, 100];
+  const starts = rowEntryStarts(
+    heights.map((_, index) => index),
+    heights.length,
+  );
+  const placeAt = (offset: number, view = 700) => {
+    const edge = (y: number) => {
+      let rowTop = 0;
+      for (let row = 0; row < heights.length; row += 1) {
+        const height = heights[row] ?? 0;
+        if (y < rowTop + height || row === heights.length - 1) {
+          return entryAt(starts, row, (y - rowTop) / height);
+        }
+        rowTop += height;
+      }
+      return heights.length;
+    };
+    return thumbPlace({
+      top: edge(offset),
+      bottom: edge(offset + view),
+      entries: heights.length,
+      olderEntries: 0,
+      atEnd: false,
+      atTop: false,
+    });
+  };
+
+  test("a tall reply coming into view at the bottom moves the thumb about as far as the text, not by a step", () => {
+    // The screen's bottom just above the tall reply, then 9 pt into it.
+    const before = placeAt(800 - 700 - 2);
+    const after = placeAt(800 - 700 + 7);
+    expect(Math.abs(after.at - before.at)).toBeLessThan(0.02);
+    expect(Math.abs(after.size - before.size)).toBeLessThan(0.02);
+  });
+
+  test("scrolling through a chat moves the thumb a little at each step, never back", () => {
+    let previous = placeAt(0).at;
+    const end = heights.reduce((sum, height) => sum + height, 0) - 700;
+    for (let offset = 10; offset <= end; offset += 10) {
+      const at = placeAt(offset).at;
+      expect(at).toBeGreaterThanOrEqual(previous - 1e-9);
+      expect(at - previous).toBeLessThan(0.05);
+      previous = at;
+    }
+    expect(previous).toBeCloseTo(1, 6);
+  });
+});
+
+describe("rowEntryStarts", () => {
+  test("rows sharing an entry are spread up to the next entry's, so the starts only grow", () => {
+    expect(rowEntryStarts([0, 0, 0, 2, 2], 3)).toEqual([0, 2 / 3, 4 / 3, 2, 2.5, 3]);
+  });
+
+  test("a row's two ends meet the rows beside it", () => {
+    const starts = rowEntryStarts([0, 0, 1, 3], 4);
+    expect(entryAt(starts, 0, 1)).toBe(entryAt(starts, 1, 0));
+    expect(entryAt(starts, 2, 1)).toBe(entryAt(starts, 3, 0));
+    expect(entryAt(starts, 3, 1)).toBe(4);
   });
 });
 

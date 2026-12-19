@@ -86,7 +86,7 @@ import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
-import { rowEntryIndices, thumbPlace } from "./thumbPlace";
+import { entryAt, rowEntryIndices, rowEntryStarts, thumbPlace } from "./thumbPlace";
 import { TourTarget, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 
@@ -664,6 +664,10 @@ export function ChatScreen({
       ),
     [rows, snapshot.entries],
   );
+  const rowStarts = useMemo(
+    () => rowEntryStarts(rowEntries, snapshot.entries.length),
+    [rowEntries, snapshot.entries.length],
+  );
   const placeThumb = (nativeEvent: {
     contentOffset: { y: number };
     contentSize: { height: number };
@@ -682,15 +686,18 @@ export function ChatScreen({
     const offset = nativeEvent.contentOffset.y;
     const view = nativeEvent.layoutMeasurement.height;
     const { startIndex, endIndex } = shown.computeVisibleIndices();
+    const header = shown.getFirstItemOffset();
     const first = shown.getLayout(startIndex);
-    const top = shown.getFirstItemOffset() + (first?.y ?? 0);
+    const last = shown.getLayout(endIndex);
+    const top = header + (first?.y ?? 0);
     const firstEntry = rowEntries[startIndex] ?? 0;
+    // How far down its row each edge of the screen is (0 to 1), so the thumb moves with the text inside a tall row.
+    const through = (layout: typeof first, from: number, at: number) =>
+      layout === undefined || layout.height <= 0 ? 0 : (at - from) / layout.height;
     thumb.current.place(
       thumbPlace({
-        firstEntry,
-        nextEntry: rowEntries[startIndex + 1] ?? snapshot.entries.length,
-        firstHidden: first === undefined || first.height <= 0 ? 0 : (offset - top) / first.height,
-        shownEntries: (rowEntries[endIndex] ?? firstEntry) - firstEntry + 1,
+        top: entryAt(rowStarts, startIndex, through(first, top, offset)),
+        bottom: entryAt(rowStarts, endIndex, through(last, header + (last?.y ?? 0), offset + view)),
         entries: snapshot.entries.length,
         olderEntries: older,
         atEnd: nativeEvent.contentSize.height - (offset + view) < 2,

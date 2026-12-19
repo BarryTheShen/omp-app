@@ -1,18 +1,18 @@
 /**
- * Where the chat's scroll thumb sits (`chatThumb.tsx`), counted in session entries: the entries above the first row on
- * screen, out of the whole chat's. The entries not read yet come from the server's count with each window
- * (`olderEntries`). A window read in above moves entries from that count to the list one for one, and a row measured
- * at a new height changes no count, so neither moves the thumb.
+ * Where the chat's scroll thumb sits (`chatThumb.tsx`), counted in session entries: the entries above the screen's
+ * top, and those between its top and its bottom, out of the whole chat's. The entries not read yet come from the
+ * server's count with each window (`olderEntries`). A window read in above moves entries from that count to the list
+ * one for one, and a row measured at a new height changes no count, so neither moves the thumb.
+ *
+ * Both edges are counted part-way into the row they cut (`entryAt`), so a scroll of a few points moves the thumb a few
+ * points. Counting whole entries at the bottom made the thumb's size and place swing when one tall reply came into or
+ * left view (the phone's chat-thumb reports, Dec 14–19: 8 % to 42 % of the track on a 9 pt scroll).
  */
 
 export interface ThumbInput {
-  /** The entry the first row on screen starts at (its index in the entries read), and the next row's. */
-  readonly firstEntry: number;
-  readonly nextEntry: number;
-  /** How much of that first row is above the screen's top (0 to 1). */
-  readonly firstHidden: number;
-  /** The entries the rows on screen cover. */
-  readonly shownEntries: number;
+  /** The screen's top and bottom, in entries from the first entry read (`entryAt`). */
+  readonly top: number;
+  readonly bottom: number;
   /** The entries read, and the ones above them not read yet (null: not known yet). */
   readonly entries: number;
   readonly olderEntries: number | null;
@@ -33,13 +33,39 @@ const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 export function thumbPlace(input: ThumbInput): ThumbPlace {
   const older = input.olderEntries ?? 0;
   const total = Math.max(1, older + input.entries);
-  const shown = Math.max(1, Math.min(input.shownEntries, total));
+  const shown = Math.min(total, Math.max(0, input.bottom - input.top));
   const size = clamp(shown / total);
   if (input.atEnd) return { at: 1, size };
   if (input.atTop && older === 0) return { at: 0, size };
-  const step = Math.max(1, input.nextEntry - input.firstEntry);
-  const above = older + input.firstEntry + clamp(input.firstHidden) * step;
-  return { at: clamp(above / Math.max(1, total - shown)), size };
+  const travel = total - shown;
+  return { at: travel <= 0 ? 0 : clamp((older + input.top) / travel), size };
+}
+
+/**
+ * Where each row starts, in entries from the first entry read, plus the end of the last row (one more than the rows):
+ * from `rowEntryIndices`, with the rows that share an entry index (an entry and the tool groups or notices after it)
+ * spread evenly up to the next entry's, so the starts only ever grow.
+ */
+export function rowEntryStarts(indices: readonly number[], entries: number): number[] {
+  const starts: number[] = [];
+  let from = 0;
+  while (from < indices.length) {
+    const at = indices[from] ?? 0;
+    let to = from + 1;
+    while (to < indices.length && indices[to] === at) to += 1;
+    const next = to < indices.length ? (indices[to] ?? at) : Math.max(entries, at);
+    for (let row = from; row < to; row += 1)
+      starts.push(at + ((next - at) * (row - from)) / (to - from));
+    from = to;
+  }
+  starts.push(Math.max(entries, indices[indices.length - 1] ?? 0));
+  return starts;
+}
+
+/** A point `fraction` of the way down row `index`, in entries (`rowEntryStarts`). */
+export function entryAt(starts: readonly number[], index: number, fraction: number): number {
+  const start = starts[index] ?? 0;
+  return start + clamp(fraction) * ((starts[index + 1] ?? start) - start);
 }
 
 /**
