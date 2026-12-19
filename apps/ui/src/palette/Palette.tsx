@@ -40,8 +40,8 @@ import { snippet, useMeaningSearch } from "../sidebar/meaning";
 import { type ChatList, searchableChats } from "../sidebar/useChatList";
 import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
 import { THEMES } from "../theme/themes";
+import { useTours } from "../tour/data";
 import { startTour } from "../tour/runner";
-import { TOURS } from "../tour/tours";
 import type { OpenHow, WorkspaceCommand, WorkspaceHandle } from "../workspace/Workspace";
 
 const SCOPES = ["All", "Commands", "Files", "Chats", "Models"] as const;
@@ -253,6 +253,8 @@ export function Palette({
 }): ReactNode {
   const [scope, setScope] = useState<Scope>("All");
   const [query, setQuery] = useState("");
+  // The tours' own script loads after the page starts; their commands join the list when it is here.
+  const tours = useTours()?.TOURS ?? [];
   /** The highlighted row's key: cmdk reports a highlight (also its own, as a search narrows the rows) only when told it. */
   const [highlighted, setHighlighted] = useState("");
   const sidePanel = usePanelState();
@@ -506,7 +508,7 @@ export function Palette({
         label: `Side panel: ${panel.title}`,
         run: () => close(() => showPanel(panel.id)),
       })),
-      ...TOURS.map((tour) => ({
+      ...tours.map((tour) => ({
         key: `tour:${tour.id}`,
         group: "Commands" as const,
         label: `Tour: ${tour.title}`,

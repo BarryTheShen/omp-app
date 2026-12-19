@@ -3,9 +3,9 @@ import { type ReactNode, type RefObject, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { WorkspaceHandle } from "../workspace/Workspace";
+import { useTours } from "./data";
 import { startTour } from "./runner";
 import { isDone } from "./seen";
-import { UPDATES } from "./tours";
 
 /** An update's time in the reader's own time zone: "Oct 30, 9:47 PM". One formatter for all: `toLocaleString` makes one a call. */
 const TIME = new Intl.DateTimeFormat(undefined, {
@@ -67,9 +67,11 @@ function UpdateRows({
   readonly onOpenChange: (open: boolean) => void;
   readonly workspace: RefObject<WorkspaceHandle | null>;
 }): ReactNode {
+  // Loaded after the page starts; the list shows its rows once they are here.
+  const updates = useTours()?.UPDATES ?? [];
   return (
     <ol className="flex flex-col">
-      {UPDATES.map((update) => (
+      {updates.map((update) => (
         <li
           key={update.id}
           className="border-b border-l2 px-5 py-3 [contain-intrinsic-size:auto_7rem] [content-visibility:auto] last:border-b-0"
