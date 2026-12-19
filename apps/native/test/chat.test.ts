@@ -216,6 +216,48 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot().working).toBe(false);
   });
 
+  test("a listed chat reads its file's window while its open is still under way, and reads it once", async () => {
+    let answer: () => void = () => {};
+    const link = fakeLink({
+      opens: [
+        () =>
+          new Promise((done) => {
+            answer = () => done({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+          }),
+      ],
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1.jsonl" as never,
+    });
+    const opening = chat.open();
+    await settle();
+    // On a slow link the open can take seconds: the window is asked for before it answers.
+    expect(link.count("readEntryWindow")).toBe(1);
+    answer();
+    await opening;
+    expect(link.count("readEntryWindow")).toBe(1);
+    expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("a listed chat whose open names another file reads that file's window", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1-before.jsonl" as never,
+    });
+    await chat.open();
+    expect(
+      link.calls
+        .filter((call) => call.what === "readEntryWindow")
+        .map((call) => call.args.sessionFile),
+    ).toEqual(["/chats/t-1-before.jsonl", "/chats/t-1.jsonl"]);
+  });
+
   test("an open that fails after the server gave the chat's view lets the view go, and opening again works", async () => {
     const link = fakeLink({ opens: [opened("t-1"), opened("t-1")], windowFailures: 1 });
     const chat = new NativeChat(link.client, {

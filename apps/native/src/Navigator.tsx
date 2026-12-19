@@ -167,6 +167,7 @@ function existing(row: ChatRow, listFolder: FolderPath | null): Current {
       kind: "existing",
       threadId: row.id,
       folder: row.file?.folder ?? row.elsewhere ?? listFolder,
+      sessionFile: row.file?.sessionFile ?? null,
     },
     threadId: row.id,
   };

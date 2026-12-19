@@ -95,7 +95,13 @@ export const OUTPUT_BYTES = 2 * 1024;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
-  | { readonly kind: "existing"; readonly threadId: ThreadId; readonly folder: FolderPath | null }
+  | {
+      readonly kind: "existing";
+      readonly threadId: ThreadId;
+      readonly folder: FolderPath | null;
+      /** Its file when the list knows it: its window is read alongside the open, not after it. */
+      readonly sessionFile?: SessionFilePath | null;
+    }
   | { readonly kind: "new"; readonly folder: FolderPath };
 
 /** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
@@ -250,18 +256,32 @@ export class NativeChat {
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
-    const opened = await chat.open(
+    const opening = chat.open(
       this.target.kind === "existing"
         ? { threadId: this.target.threadId }
         : { folderPath: this.target.folder, start: "new" },
     );
+    // A listed chat's window is read beside its open, as the web page does: on a slow link the two round trips went one
+    // after the other (an open of 13 s, then the window). Awaited below; a failure meanwhile is not left unhandled.
+    const early = this.target.kind === "existing" ? (this.target.sessionFile ?? null) : null;
+    let reading: Promise<void> | undefined;
+    if (early !== null) {
+      this.#sessionFile = early;
+      reading = this.#readWindow();
+      reading.catch(() => undefined);
+    }
+    const opened = await opening;
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
     if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
-    this.#sessionFile = opened.sessionFile;
-    await this.#readWindow();
+    if (reading !== undefined && opened.sessionFile === early) await reading;
+    else {
+      // The open named another file (the chat moved meanwhile) or none was known: its window is read now.
+      this.#sessionFile = opened.sessionFile;
+      await this.#readWindow();
+    }
     this.#mark("file_window_ms");
     if (this.#disposed) return this.#release();
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
