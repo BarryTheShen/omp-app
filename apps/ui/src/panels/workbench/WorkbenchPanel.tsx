@@ -1037,7 +1037,8 @@ export function ThreadView({
   );
   if (read === null)
     return (
-      <div className="flex flex-col gap-2 px-2 py-1.5">
+      // The button at its own width, at the left, as the thread's head places it: a column stretched it across.
+      <div className="flex flex-col items-start gap-2 px-2 py-1.5">
         {back}
         <p className="px-1 text-sm text-t3">Reading the thread…</p>
       </div>
