@@ -139,7 +139,7 @@ import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
 import { type AppServer, createAppServer } from "../src/server";
-import { answerThreadCall } from "../src/threads/agent";
+import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
 import { startIdleQuestionCloser } from "../src/threads/idle";
@@ -535,6 +535,20 @@ export async function createCompositionServer(
       findById: (id) => sessionFileStore.findSession(id),
       display: sessionDisplayTitle,
     }).catch(() => null);
+  // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
+  const threadRelay: ThreadRelay = {
+    tell: async (threadId, text) => {
+      const target = { kind: "chat", threadId } as const;
+      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true });
+      if (delivery.outcome === "sent") return;
+      if (delivery.outcome === "gone") throw new Error(delivery.problem);
+      await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
+    },
+    known: async (threadId) =>
+      a0Runtime.sessionFileOf(threadId) !== undefined ||
+      (await sessionFileStore.findSession(threadId)) !== undefined,
+    titleOf: chatTitle,
+  };
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
@@ -561,7 +575,12 @@ export async function createCompositionServer(
     },
     threads: {
       agentCall: async (chat, call) =>
-        answerThreadCall(workThreadStore, { ...chat, title: await chatTitle(chat.threadId) }, call),
+        answerThreadCall(
+          workThreadStore,
+          { ...chat, title: await chatTitle(chat.threadId) },
+          call,
+          threadRelay,
+        ),
     },
     leaseProbe,
     replay,
