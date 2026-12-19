@@ -144,7 +144,7 @@ describe("a page's Workbench list", () => {
     const client = {
       port: () => ({
         list: (args: unknown) => {
-          asked.push(args);
+          asked.push(structuredClone(args));
           return new Promise((resolve) => answers.push(resolve));
         },
       }),
@@ -204,7 +204,7 @@ describe("a chat's open threads read ahead", () => {
     const client = {
       port: () => ({
         readOpen: (args: unknown) => {
-          asked.push(args);
+          asked.push(structuredClone(args));
           return Promise.resolve({ threads: [read("grown", ["e1", "e2"])] });
         },
       }),
@@ -291,7 +291,7 @@ describe("one chat's Workbench list (the lite view's questions)", () => {
     const client = {
       port: () => ({
         list: (args: unknown) => {
-          asked.push(args);
+          asked.push(structuredClone(args));
           return new Promise((resolve) => answers.push(resolve));
         },
       }),

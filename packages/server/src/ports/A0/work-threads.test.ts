@@ -148,6 +148,26 @@ describe("a chat's open threads read ahead (readOpen)", () => {
     ]);
   });
 
+  test("answers in pieces, newest first, until what the page holds covers them all", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const big = "x".repeat(20_000);
+    for (const title of ["One", "Two", "Three", "Four"])
+      await store.open({ title, kind: "task", text: big, owner: CHAT }, person);
+    const have: Record<string, number> = {};
+    const pieces: string[][] = [];
+    for (let more = true; more; ) {
+      const piece = await call<{
+        threads: { summary: { id: string; title: string }; entries: unknown[] }[];
+        more?: boolean;
+      }>("readOpen", { owner: CHAT, have });
+      pieces.push(piece.threads.map((thread) => thread.summary.title));
+      for (const thread of piece.threads) have[thread.summary.id] = thread.entries.length;
+      more = piece.more === true;
+    }
+    expect(pieces).toEqual([["Four", "Three", "Two"], ["One"]]);
+  });
+
   test("a change that adds an entry carries it", async () => {
     const { store, events } = await setup();
     const person = { kind: "person" } as const;

@@ -8,6 +8,7 @@ import {
   type ThreadId,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
+  type WorkThreadEntry,
   WorkThreadHook,
   WorkThreadId,
   type WorkThreadKind,
@@ -52,6 +53,11 @@ export interface WorkThreadsContext {
 const PERSON: WorkThreadAuthor = { kind: "person" };
 /** What the app itself writes (whose chat took a thread). */
 const APP: WorkThreadAuthor = { kind: "app" };
+/**
+ * About how much one `readOpen` answer carries, raw (~15 KB compressed, under a second on a link from China): one big
+ * answer (21 threads, 136 KB compressed) held a chat's own window reads behind it for 16-20 s.
+ */
+const READ_OPEN_PIECE = 48 * 1024;
 
 /** How long a chat's name, read for the list, serves before it is read again (in the background, the old one serving). */
 export const CHAT_TITLE_KEPT_MS = 60_000;
@@ -390,19 +396,25 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
     readOpen: (args: unknown) => {
       const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
-      const threads = store
+      const wanted = store
         .list()
         .filter(
           (summary) =>
             summary.owner === owner &&
             summary.state !== "closed" &&
             have[summary.id] !== summary.entries,
-        )
-        .flatMap((summary) => {
-          const read = store.read(summary.id);
-          return read === null ? [] : [{ summary: read.summary, entries: [...read.entries] }];
-        });
-      return { threads };
+        );
+      const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[] }[] = [];
+      let size = 0;
+      for (const summary of wanted) {
+        if (threads.length > 0 && size >= READ_OPEN_PIECE) break;
+        const read = store.read(summary.id);
+        if (read === null) continue;
+        const thread = { summary: read.summary, entries: [...read.entries] };
+        size += JSON.stringify(thread).length;
+        threads.push(thread);
+      }
+      return threads.length < wanted.length ? { threads, more: true } : { threads };
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {

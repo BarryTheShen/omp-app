@@ -544,11 +544,18 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
     for (const read of kept ?? [])
       if (keptThreadRead(client, read.summary.id) === null)
         keepThreadRead(client, read.summary.id, read);
-    const have = Object.fromEntries(
+    const have: Record<string, number> = Object.fromEntries(
       ownedReads(client, owner).map((read) => [read.summary.id, read.entries.length]),
     );
-    const { threads } = await client.port(WorkThreadsPort).readOpen({ owner, have });
-    for (const read of threads) keepThreadRead(client, read.summary.id, read);
+    // In pieces, each asked for once the last came: the chat's own requests go between them.
+    for (let more = true; more; ) {
+      const piece = await client.port(WorkThreadsPort).readOpen({ owner, have });
+      for (const read of piece.threads) {
+        keepThreadRead(client, read.summary.id, read);
+        have[read.summary.id] = read.entries.length;
+      }
+      more = piece.more === true && piece.threads.length > 0;
+    }
     // Those not sent are current as kept; their summaries come with the list.
     for (const read of ownedReads(client, owner)) freshReads(client).add(read.summary.id);
     threadKeep?.save(owner, ownedReads(client, owner));

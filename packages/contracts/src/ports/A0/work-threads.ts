@@ -466,7 +466,9 @@ export const WorkThreadsPort = definePort({
     /**
      * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
      * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
-     * left out (its entries did not change; the list carries its summary).
+     * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
+     * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
+     * chat's own requests are not held behind one big answer on a slow link.
      */
     readOpen: {
       args: z.strictObject({
@@ -477,6 +479,7 @@ export const WorkThreadsPort = definePort({
         threads: z.array(
           z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
         ),
+        more: z.boolean().optional(),
       }),
     },
     /** Opens a thread and hands its first text, and the images sent with it, to the chat it goes to. */
