@@ -643,6 +643,461 @@
   "now": 1795000000000
  },
  {
+  "name": "a reply streamed in increments: thinking, text and a tool call",
+  "window": [
+   {
+    "type": "message",
+    "id": "u1",
+    "parentId": null,
+    "timestamp": "2026-09-21T14:13:20.000Z",
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Hi"
+      }
+     ],
+     "timestamp": 1790000000001
+    }
+   }
+  ],
+  "hasOlder": false,
+  "steps": [
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "agent_start"
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_start",
+      "message": {
+       "role": "assistant",
+       "content": [],
+       "stopReason": "stop",
+       "timestamp": 1790000000020
+      },
+      "messageId": "d1"
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "start"
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "thinking_start",
+       "contentIndex": 0
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "thinking_delta",
+       "contentIndex": 0,
+       "delta": "Look at "
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "thinking_delta",
+       "contentIndex": 0,
+       "delta": "the file"
+      }
+     }
+    }
+   },
+   {
+    "snap": "thinking in increments"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "thinking_end",
+       "contentIndex": 0,
+       "content": "Look at the file."
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "text_start",
+       "contentIndex": 1
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "text_delta",
+       "contentIndex": 1,
+       "delta": "Reading "
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "text_delta",
+       "contentIndex": 1,
+       "delta": "it now"
+      }
+     }
+    }
+   },
+   {
+    "snap": "text in increments"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "text_end",
+       "contentIndex": 1,
+       "content": "Reading it now."
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "toolcall_start",
+       "contentIndex": 2
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "toolcall_delta",
+       "contentIndex": 2,
+       "delta": "{\"path\":"
+      }
+     }
+    }
+   },
+   {
+    "snap": "a call being written"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_update",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant"
+      },
+      "assistantMessageEvent": {
+       "type": "toolcall_end",
+       "contentIndex": 2,
+       "toolCall": {
+        "type": "toolCall",
+        "id": "c7",
+        "name": "read",
+        "arguments": {
+         "path": "c7.ts"
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "snap": "the call written"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "message_end",
+      "messageId": "d1",
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "thinking",
+         "thinking": "Look at the file."
+        },
+        {
+         "type": "text",
+         "text": "Reading it now."
+        },
+        {
+         "type": "toolCall",
+         "id": "c7",
+         "name": "read",
+         "arguments": {
+          "path": "c7.ts"
+         }
+        }
+       ],
+       "stopReason": "stop",
+       "timestamp": 1790000000020
+      }
+     }
+    }
+   },
+   {
+    "snap": "the reply ended"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "thinking in increments",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000020",
+      "pending": true,
+      "blocks": [
+       "thinking"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Thinking",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "text in increments",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000020",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Writing",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "a call being written",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000020",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text",
+       "toolCall"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "the call written",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "stream",
+      "key": "live:stream:1790000000020",
+      "pending": true,
+      "blocks": [
+       "thinking",
+       "text",
+       "toolCall"
+      ]
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   },
+   {
+    "name": "the reply ended",
+    "rows": [
+     {
+      "kind": "entry",
+      "key": "m:user:1790000000001",
+      "id": "u1",
+      "type": "message"
+     },
+     {
+      "kind": "entry",
+      "key": "m:assistant:1790000000020",
+      "id": "live-d1-1790000000020",
+      "type": "message",
+      "blocks": [
+       "thinking",
+       "text",
+       "toolCall"
+      ]
+     },
+     {
+      "kind": "working",
+      "key": "live:working"
+     }
+    ],
+    "status": {
+     "activity": {
+      "label": "Working",
+      "since": 1795000000000
+     },
+     "pausedAt": null,
+     "continuing": false,
+     "toast": null
+    }
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
   "name": "a replay of messages the window holds adds nothing",
   "window": [
    {

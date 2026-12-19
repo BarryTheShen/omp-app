@@ -36,6 +36,13 @@ const result = (callId: string, timestamp: number) => ({
   timestamp,
 });
 const event = (value: Record<string, unknown>) => ({ kind: "event", event: value });
+/** A `message_update` in the delta form: the increment alone, as the server sends it to a viewer that asked for deltas. */
+const delta = (messageId: string, assistantMessageEvent: Record<string, unknown>) => ({
+  type: "message_update",
+  messageId,
+  message: { role: "assistant" },
+  assistantMessageEvent,
+});
 
 type Step = { readonly payload: Record<string, unknown> } | { readonly snap: string };
 
@@ -77,6 +84,41 @@ const scenarios: { name: string; window: SessionEntry[]; hasOlder: boolean; step
       { payload: event({ type: "message_end", message: reply([{ type: "text", text: "Both read." }], T + 14), messageId: "m5" }) },
       { payload: event({ type: "agent_end" }) },
       { snap: "turn ended" },
+    ],
+  },
+  {
+    // The `delta` form of `message_update` (`messageUpdates: "delta"`): each update carries only its increment, which the
+    // reply so far takes (the web app's `applyDelta`).
+    name: "a reply streamed in increments: thinking, text and a tool call",
+    window: [entry("u1", user("Hi", T + 1))],
+    hasOlder: false,
+    steps: [
+      { payload: event({ type: "agent_start" }) },
+      { payload: event({ type: "message_start", message: reply([], T + 20), messageId: "d1" }) },
+      { payload: event(delta("d1", { type: "start" })) },
+      { payload: event(delta("d1", { type: "thinking_start", contentIndex: 0 })) },
+      { payload: event(delta("d1", { type: "thinking_delta", contentIndex: 0, delta: "Look at " })) },
+      { payload: event(delta("d1", { type: "thinking_delta", contentIndex: 0, delta: "the file" })) },
+      { snap: "thinking in increments" },
+      { payload: event(delta("d1", { type: "thinking_end", contentIndex: 0, content: "Look at the file." })) },
+      { payload: event(delta("d1", { type: "text_start", contentIndex: 1 })) },
+      { payload: event(delta("d1", { type: "text_delta", contentIndex: 1, delta: "Reading " })) },
+      { payload: event(delta("d1", { type: "text_delta", contentIndex: 1, delta: "it now" })) },
+      { snap: "text in increments" },
+      { payload: event(delta("d1", { type: "text_end", contentIndex: 1, content: "Reading it now." })) },
+      { payload: event(delta("d1", { type: "toolcall_start", contentIndex: 2 })) },
+      { payload: event(delta("d1", { type: "toolcall_delta", contentIndex: 2, delta: '{"path":' })) },
+      { snap: "a call being written" },
+      { payload: event(delta("d1", { type: "toolcall_end", contentIndex: 2, toolCall: call("c7") })) },
+      { snap: "the call written" },
+      {
+        payload: event({
+          type: "message_end",
+          messageId: "d1",
+          message: reply([{ type: "thinking", thinking: "Look at the file." }, { type: "text", text: "Reading it now." }, call("c7")], T + 20),
+        }),
+      },
+      { snap: "the reply ended" },
     ],
   },
   {

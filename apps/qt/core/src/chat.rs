@@ -94,6 +94,60 @@ fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
+/// The reply so far with one streaming increment added (the `delta` form of `message_update`), as the web app's
+/// `applyDelta` (`apps/ui/src/chat/store.ts`).
+fn apply_delta(message: &mut Value, delta: &Value) {
+    let kind = str_of(delta, "type").unwrap_or_default();
+    match kind {
+        "done" | "error" => {
+            if let Some(whole) = delta.get(if kind == "done" { "message" } else { "error" }) {
+                *message = whole.clone();
+            }
+            return;
+        }
+        "start" | "toolcall_delta" => return,
+        _ => {}
+    }
+    let Some(index) = delta.get("contentIndex").and_then(Value::as_u64).map(|index| index as usize) else {
+        return;
+    };
+    let block = message.get("content").and_then(|content| content.get(index)).cloned();
+    let of_type = |name: &str| block.as_ref().filter(|block| str_of(block, "type") == Some(name));
+    let field = |name: &str, key: &str| of_type(name).and_then(|block| str_of(block, key)).unwrap_or_default().to_owned();
+    let increment = str_of(delta, "delta").unwrap_or_default();
+    let whole = || delta.get("content").cloned().unwrap_or_else(|| Value::String(String::new()));
+    let next = match kind {
+        "text_start" => json!({ "type": "text", "text": "" }),
+        "text_delta" => json!({ "type": "text", "text": field("text", "text") + increment }),
+        "text_end" => {
+            let mut next = of_type("text").cloned().unwrap_or_else(|| json!({ "type": "text" }));
+            next["text"] = whole();
+            next
+        }
+        "thinking_start" => json!({ "type": "thinking", "thinking": "" }),
+        "thinking_delta" => json!({ "type": "thinking", "thinking": field("thinking", "thinking") + increment }),
+        "thinking_end" => {
+            let mut next = of_type("thinking").cloned().unwrap_or_else(|| json!({ "type": "thinking" }));
+            next["thinking"] = whole();
+            next
+        }
+        "image_end" => whole(),
+        // The call's id and name come with its end; until then it shows as a call being written.
+        "toolcall_start" => json!({ "type": "toolCall", "id": format!("pending-{index}"), "name": "", "arguments": {} }),
+        "toolcall_end" => delta.get("toolCall").cloned().unwrap_or(Value::Null),
+        _ => return,
+    };
+    if !message.get("content").is_some_and(Value::is_array) {
+        message["content"] = json!([]);
+    }
+    if let Some(content) = message["content"].as_array_mut() {
+        if content.len() <= index {
+            content.resize(index + 1, Value::Null);
+        }
+        content[index] = next;
+    }
+}
+
 fn is_message(entry: &Value) -> bool {
     str_of(entry, "type") == Some("message")
 }
@@ -503,9 +557,14 @@ impl ChatState {
                 if role != Some("assistant") {
                     return;
                 }
-                // The app asks for whole messages (`messageUpdates: "full"`); a delta it did not ask for is left.
+                // The app asks for increments (`messageUpdates: "delta"`), which the reply so far takes; a whole message
+                // (a server that sends one, or another viewer having asked for them) replaces it.
                 if event["message"].get("content").is_some() {
                     self.stream = Some(event["message"].clone());
+                } else if event.get("messageId").is_some() {
+                    if let (Some(stream), Some(delta)) = (self.stream.as_mut(), event.get("assistantMessageEvent")) {
+                        apply_delta(stream, delta);
+                    }
                 }
                 self.stream_done = false;
             }

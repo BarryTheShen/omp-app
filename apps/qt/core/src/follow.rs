@@ -172,14 +172,15 @@ pub async fn open_new(connection: &Connection, folder: &str) -> Result<Followed,
     Ok(Followed { thread_id, session_file: opened["sessionFile"].as_str().map(str::to_owned), events })
 }
 
-/// Whole messages in the events, and omp's questions and its form each as one card (`ui.ask`, `ui.form`) rather than
-/// asked one field at a time; a server that predates a card refuses it, and omp asks the old way.
+/// A streaming reply's increments in the events (`delta`, not the whole message again with every token, which a slow
+/// link cannot carry), and omp's questions and its form each as one card (`ui.ask`, `ui.form`) rather than asked one
+/// field at a time; a server that predates a card refuses it, and omp asks the old way.
 async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(), CallError> {
     let request = |method: &str| {
         connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": method, "params": { "enabled": true } }))
     };
     let (options, _, _) = tokio::join!(
-        connection.call(CHAT, "setEventOptions", json!({ "threadId": thread_id, "messageUpdates": "full" })),
+        connection.call(CHAT, "setEventOptions", json!({ "threadId": thread_id, "messageUpdates": "delta" })),
         request("set_ask_dialog"),
         request("set_form_dialog"),
     );
