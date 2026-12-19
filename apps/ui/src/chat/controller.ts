@@ -77,6 +77,7 @@ import { type ModelPreferencesStore, modelPreferencesFor } from "../models/prefe
 import { keepBothName } from "../panels/files/names";
 import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
+import { watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
@@ -108,14 +109,24 @@ const smallWindows = (): boolean => isPhone() || isLiteView();
 
 /**
  * A link where a large window takes seconds (a relay across a border, a plane's Wi-Fi): checks answered in over 400 ms,
- * or tries that took over 1.5 s to be welcomed. Its windows are read small too: 512 KB took 13 to 31 s from China.
+ * tries that took over 1.5 s to be welcomed, or large answers arriving under 2 MB a second (as text). Its windows are
+ * read small too: 512 KB took 13 to 31 s from China, and a 1 MB older window held a desktop page's open for a minute
+ * on a link whose delay looked fast (Dec 19).
  */
-export function slowLink(client: Pick<AppClient, "roundTripMs" | "welcomeMs">): boolean {
-  return (client.roundTripMs ?? 0) > 400 || (client.welcomeMs ?? 0) > 1_500;
+export function slowLink(
+  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
+): boolean {
+  return (
+    (client.roundTripMs ?? 0) > 400 ||
+    (client.welcomeMs ?? 0) > 1_500 ||
+    (client.kbPerSecond ?? Number.POSITIVE_INFINITY) < 2_048
+  );
 }
 
 /** How much of a chat's file its first window reads on this device and link. */
-export function firstWindowBytes(client: Pick<AppClient, "roundTripMs" | "welcomeMs">): number {
+export function firstWindowBytes(
+  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
+): number {
   return smallWindows() || slowLink(client) ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
 }
 
@@ -291,11 +302,15 @@ export class ChatController {
   /** The folder the chat works in: `@` mentions search it, and a new chat's welcome names it. */
   readonly folder: FolderPath;
 
+  /** An open not live within 2 minutes is reported stuck, with the steps it reached (the slow-load alarm). */
+  readonly #openWatch: { readonly live: () => void; readonly stop: () => void };
+
   /** `paneChat` names the pane's chat: a new chat's unsent text is kept under it until the chat has an id. */
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
     this.client = client;
     this.target = target;
     this.folder = folder;
+    this.#openWatch = watchOpen(client, clientTags(), () => this.#marks);
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
     this.#draft =
@@ -802,6 +817,7 @@ export class ChatController {
    * frame is the page busy, so a step that waited on it took long without the server being slow).
    */
   #reportTimes(): void {
+    this.#openWatch.live();
     const frames = this.#openFrames?.stop();
     this.#openFrames = null;
     const marks = {
@@ -2050,6 +2066,7 @@ export class ChatController {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#openWatch.stop();
     clearInterval(this.#quietTimer);
     this.#openFrames?.stop();
     this.#stopReopenWait?.();

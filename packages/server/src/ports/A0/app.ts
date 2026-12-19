@@ -155,6 +155,14 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           fields[`mark_${name}`] = value;
         }
         context.logger?.info("trace", fields);
+        // A chat open's steps, or one not live within its wait, for the slow-load alarm; tagged with the device's kind.
+        const [what, ...device] = report.supported;
+        if (what === "chat-open" || what === "chat-open-stuck")
+          context.alerts?.opened(
+            device.join("-") || "a device",
+            report.marks,
+            what !== "chat-open",
+          );
         return null;
       },
       reportTimes: (args: unknown, _call: PortHandlerContext): null => {

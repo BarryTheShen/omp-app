@@ -54,6 +54,29 @@ describe("the slow-load and lost-send alarm", () => {
     expect(logged).toEqual([]);
   });
 
+  test("a chat open past 10 s names its slowest step; a stuck one names the last step it reached", () => {
+    const { alarm, told } = watch();
+    alarm.opened(
+      "desktop-webkit",
+      {
+        kept_window_ms: 844,
+        file_window_ms: 10_219,
+        open_ms: 10_224,
+        event_options_ms: 72_977,
+        state_ms: 75_149,
+        live_ms: 75_392,
+        frames: 4419,
+      },
+      false,
+    );
+    alarm.opened("browser-gecko", { kept_window_ms: 300, open_ms: 2_000, live_ms: 4_000 }, false);
+    alarm.opened("iphone", { open_ms: 9_000, file_window_ms: 11_000, waited_ms: 120_000 }, true);
+    expect(told).toEqual([
+      "Slow chat open: 75 s until live on desktop-webkit; the slowest step was event_options (63 s).",
+      "Chat open stuck: not live after 120 s on iphone; the last step it reached was file_window.",
+    ]);
+  });
+
   test("a send shown after 10 s is told once an hour; every lost send is told", () => {
     const { alarm, told } = watch();
     alarm.sends("browser-gecko", [

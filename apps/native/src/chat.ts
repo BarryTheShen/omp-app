@@ -69,6 +69,7 @@ import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
+import { watchOpen } from "../../ui/src/perf/openWatch";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
@@ -145,6 +146,8 @@ export class NativeChat {
   readonly #moved = new Set<(threadId: ThreadId) => void>();
   /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
   #openedAt = 0;
+  /** An open not live within 2 minutes is reported stuck (the slow-load alarm). */
+  #openWatch: { readonly live: () => void; readonly stop: () => void } | null = null;
   readonly #marks: Record<string, number> = {};
 
   /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
@@ -244,6 +247,8 @@ export class NativeChat {
 
   async #open(): Promise<void> {
     this.#openedAt = performance.now();
+    this.#openWatch?.stop();
+    this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
     const opened = await chat.open(
       this.target.kind === "existing"
@@ -291,6 +296,7 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    this.#openWatch?.live();
     this.#reportTimes();
     this.#followContinue();
     this.#followUsagePause();
@@ -1105,6 +1111,7 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#openWatch?.stop();
     this.draft.dispose();
     this.#stopLinkWatch();
     this.#stopResync();

@@ -45,6 +45,23 @@ export type Alert =
       readonly type: "send_lost";
       readonly kind: string;
       readonly device: string;
+    }
+  | {
+      /** A chat open past the line until live, with its slowest step and how long that step took. */
+      readonly type: "open_slow";
+      readonly kind: string;
+      readonly device: string;
+      readonly ms: number;
+      readonly step: string;
+      readonly stepMs: number;
+    }
+  | {
+      /** A chat open not live within the page's wait, with the last step it reached. */
+      readonly type: "open_stuck";
+      readonly kind: string;
+      readonly device: string;
+      readonly ms: number;
+      readonly reached: string;
     };
 
 export interface AlertLimits {
@@ -56,6 +73,8 @@ export interface AlertLimits {
   readonly windowMs: number;
   /** A send shown later than this is an alert. */
   readonly sendMs: number;
+  /** A chat open live later than this is an alert. */
+  readonly openMs: number;
   /** After telling the chat of a kind, further alerts of it are only logged for this long. */
   readonly quietMs: number;
 }
@@ -66,6 +85,7 @@ export const ALERT_LIMITS: AlertLimits = {
   leastCount: 5,
   windowMs: 10 * 60_000,
   sendMs: 10_000,
+  openMs: 10_000,
   quietMs: 60 * 60_000,
 };
 
@@ -155,10 +175,51 @@ export class AlertWatch {
     }
   }
 
+  /**
+   * A chat open a device timed (its `chat-open` trace: each step's end, in ms from the open's start), or one that was
+   * not live within its wait (`stuck`, the steps it reached and `waited_ms`).
+   */
+  opened(device: string, marks: Readonly<Record<string, number>>, stuck: boolean): void {
+    const steps = Object.entries(marks)
+      .filter(([name]) => OPEN_STEPS.has(name))
+      .sort((a, b) => a[1] - b[1]);
+    if (stuck) {
+      const reached = steps.at(-1)?.[0].replace(/_ms$/, "") ?? "nothing";
+      this.#alert({
+        type: "open_stuck",
+        kind: "chat open",
+        device,
+        ms: Math.round(marks.waited_ms ?? 0),
+        reached,
+      });
+      return;
+    }
+    const live = marks.live_ms;
+    if (live === undefined || live <= this.#limits.openMs) return;
+    let step = "live";
+    let stepMs = 0;
+    let before = 0;
+    for (const [name, at] of steps) {
+      if (at - before > stepMs) {
+        stepMs = at - before;
+        step = name.replace(/_ms$/, "");
+      }
+      before = Math.max(before, at);
+    }
+    this.#alert({
+      type: "open_slow",
+      kind: "chat open",
+      device,
+      ms: Math.round(live),
+      step,
+      stepMs: Math.round(stepMs),
+    });
+  }
+
   #alert(alert: Alert): void {
     this.#logged(alert);
-    // Every lost send is told; the rest once per kind and type per quiet stretch.
-    if (alert.type === "send_lost") {
+    // Every lost send and stuck open is told; the rest once per kind and type per quiet stretch.
+    if (alert.type === "send_lost" || alert.type === "open_stuck") {
       this.#told(alert, 0);
       return;
     }
@@ -173,6 +234,18 @@ export class AlertWatch {
     this.#told(alert, quiet?.since ?? 0);
   }
 }
+
+/** The steps of a chat open as a page marks them (`chat-open` traces), in the order they usually end. */
+const OPEN_STEPS = new Set([
+  "kept_window_ms",
+  "file_window_ms",
+  "open_ms",
+  "event_options_ms",
+  "ask_dialog_ms",
+  "state_ms",
+  "subscribed_ms",
+  "live_ms",
+]);
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
@@ -189,6 +262,10 @@ export function alertText(alert: Alert, alsoSince: number): string {
         return `Send slow to show: a ${alert.kind} took ${seconds(alert.ms)} to appear ${where}.`;
       case "send_lost":
         return `Send never showed: a ${alert.kind} sent ${where} did not appear within its wait.`;
+      case "open_slow":
+        return `Slow chat open: ${seconds(alert.ms)} until live ${where}; the slowest step was ${alert.step} (${seconds(alert.stepMs)}).`;
+      case "open_stuck":
+        return `Chat open stuck: not live after ${seconds(alert.ms)} ${where}; the last step it reached was ${alert.reached}.`;
     }
   })();
   const more =

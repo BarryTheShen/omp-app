@@ -228,6 +228,12 @@ export interface AppClient {
   readonly welcomeMs: number | undefined;
   /** Records how long a check's answer took, for `roundTripMs`. */
   noteRoundTrip(ms: number): void;
+  /**
+   * How fast the link brings large answers: a running average over answers of 64 KB and more (their text, before the
+   * link's compression), from the call's frame going out to the answer; undefined before the first. A link of modest
+   * delay but little bandwidth (a relay from China) is slow by this measure alone.
+   */
+  readonly kbPerSecond: number | undefined;
   dispose(): void;
 }
 
@@ -280,6 +286,8 @@ interface PendingRequest {
   readonly deferred: Deferred<unknown>;
   readonly result: z.ZodType;
   readonly socket: WebSocketLike;
+  /** When its frame went out, for the link's speed (`kbPerSecond`). */
+  readonly sentAt: number;
   readonly signal?: PortCallOptions["signal"];
   abortListener?: () => void;
   settled: boolean;
@@ -400,6 +408,9 @@ const LONGEST_TRY_MS = 32_000;
 /** A running average's weight for its newest sample. */
 const AVERAGE_WEIGHT = 0.3;
 
+/** Answers at least this long (characters) measure the link's speed; smaller ones are mostly its delay. */
+const SPEED_SAMPLE_CHARS = 64 * 1024;
+
 function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
 }
@@ -466,6 +477,7 @@ class AppClientImpl implements AppClient {
    */
   private connectMs: number | undefined;
   private averageRoundTripMs: number | undefined;
+  private averageKbPerSecond: number | undefined;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -699,6 +711,10 @@ class AppClientImpl implements AppClient {
 
   get roundTripMs(): number | undefined {
     return this.averageRoundTripMs;
+  }
+
+  get kbPerSecond(): number | undefined {
+    return this.averageKbPerSecond;
   }
 
   noteRoundTrip(ms: number): void {
@@ -979,6 +995,7 @@ class AppClientImpl implements AppClient {
     if (frame.type === "welcome") {
       this.handleWelcome(frame);
     } else if (frame.type === "result") {
+      this.noteSpeed(frame.id, text.length);
       this.handleResult(frame);
     } else {
       this.handleEvent(frame);
@@ -1018,6 +1035,15 @@ class AppClientImpl implements AppClient {
         // A close during resume is retried after the next welcome.
       },
     );
+  }
+
+  /** A large answer's size over its time since the call went out: the link's speed (`kbPerSecond`). */
+  private noteSpeed(id: string, chars: number): void {
+    if (chars < SPEED_SAMPLE_CHARS) return;
+    const pending = this.pending.get(id);
+    if (pending === undefined) return;
+    const seconds = Math.max(0.001, (this.clock() - pending.sentAt) / 1000);
+    this.averageKbPerSecond = averaged(this.averageKbPerSecond, chars / 1024 / seconds);
   }
 
   private handleResult(frame: z.output<typeof ResultFrame>): void {
@@ -1306,6 +1332,7 @@ class AppClientImpl implements AppClient {
       deferred: createDeferred(),
       result,
       socket,
+      sentAt: this.clock(),
       signal: options.signal,
       settled: false,
     };
