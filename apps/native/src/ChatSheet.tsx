@@ -26,6 +26,8 @@ import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { serverOrigin } from "./connection";
+import { modelCache } from "./modelCache";
 import { colors } from "./theme";
 
 export function ChatSheet({
@@ -160,10 +162,11 @@ function ModelPicker({
   /** Opens omp's roles and models (Settings → Model). */
   onRoles: () => void;
 }) {
+  // The list the server sent last shows at once; its answer replaces it (over a slow link it takes seconds).
   const [menu, setMenu] = useState<{
     models: readonly ChatModel[];
     recent: readonly string[];
-  } | null>(null);
+  } | null>(() => modelCache(serverOrigin()).menu());
   const [problem, setProblem] = useState<string | null>(null);
   const [words, setWords] = useState("");
   const [showHidden, setShowHidden] = useState(false);
@@ -174,7 +177,10 @@ function ModelPicker({
   useEffect(() => {
     let active = true;
     chat.modelMenu().then(
-      (read) => active && setMenu(read),
+      (read) => {
+        modelCache(serverOrigin()).keepMenu(read);
+        if (active) setMenu(read);
+      },
       (error: unknown) =>
         active && setProblem(error instanceof Error ? error.message : String(error)),
     );

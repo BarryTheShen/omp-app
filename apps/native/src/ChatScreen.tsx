@@ -50,6 +50,7 @@ import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
 import { chatActions } from "./chatActions";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { Glass, Icon, RoundButton, TopFade } from "./chrome";
+import { serverOrigin } from "./connection";
 import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
@@ -58,6 +59,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
+import { keepModelsOf } from "./modelCache";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
 import type { DetailsTab } from "./panelTabs";
@@ -189,6 +191,13 @@ export function ChatScreen({
       void chat.dispose();
     };
   }, [chat]);
+  // omp's roles and models as last read, shown at once; read again in the background once the chat is open.
+  const models = useRef<ReturnType<typeof keepModelsOf> | null>(null);
+  useEffect(() => {
+    const kept = keepModelsOf(chat, serverOrigin());
+    models.current = kept;
+    return kept.stop;
+  }, [chat]);
   useEffect(() => {
     // Each Retry (or the link coming back after a failed open) is a new `attempt`.
     void attempt;
@@ -197,6 +206,7 @@ export function ChatScreen({
     chat.open().then(
       () => {
         if (current && chat.threadId !== null) reportThread.current(chat.threadId);
+        if (current) models.current?.warm();
       },
       (error: unknown) => {
         if (current) setProblem(error instanceof Error ? error.message : String(error));
@@ -483,7 +493,11 @@ export function ChatScreen({
     const index = rows.findIndex((row) => row.key === wanted.key);
     if (index < 0) {
       if (snapshot.olderLoad === "loading") return;
-      if (snapshot.hasOlder && snapshot.olderLoad === "idle" && placeWindows.current < PLACE_WINDOWS) {
+      if (
+        snapshot.hasOlder &&
+        snapshot.olderLoad === "idle" &&
+        placeWindows.current < PLACE_WINDOWS
+      ) {
         placeWindows.current++;
         void chat.loadOlder();
         return;

@@ -7,18 +7,14 @@
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
+import { modelKey } from "../../ui/src/models/menu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { serverOrigin } from "./connection";
+import { modelCache } from "./modelCache";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
 
@@ -66,6 +62,7 @@ export function ModelChip({
       </Pressable>
       <ModelMenu
         chat={chat}
+        model={model}
         open={open}
         roles={roles}
         inUse={inUse}
@@ -86,6 +83,7 @@ export function ModelChip({
 
 function ModelMenu({
   chat,
+  model,
   open,
   roles,
   inUse,
@@ -95,6 +93,7 @@ function ModelMenu({
   onRoles,
 }: {
   chat: NativeChat;
+  model: ChatModel | null;
   open: boolean;
   roles: readonly RoleModel[];
   inUse: readonly RoleModel[];
@@ -110,10 +109,20 @@ function ModelMenu({
   useEffect(() => {
     if (!open) return;
     setProblem(null);
-    // Read again each time: another chat or the terminal may have changed the roles, and a new model its levels.
+    // The levels the server named for this model last show at once (over a slow link its answer takes seconds); read
+    // again each time: another chat or the terminal may have changed the roles, and a new model its levels.
+    const cache = modelCache(serverOrigin());
+    const kept = model === null ? null : modelKey(model);
+    setLevels(cache.levels(kept));
     chat.refreshRoles().catch(() => undefined);
-    chat.thinkingLevels().then(setLevels, () => setLevels([]));
-  }, [open, chat]);
+    chat.thinkingLevels().then(
+      (read) => {
+        setLevels(read);
+        if (kept !== null) cache.keepLevels(kept, read);
+      },
+      () => setLevels((shown) => shown ?? []),
+    );
+  }, [open, chat, model]);
   const act = (run: () => Promise<void>, close: boolean): void => {
     setBusy(true);
     setProblem(null);
@@ -243,7 +252,13 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: 4 },
-  pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 8, paddingVertical: 2 },
+  pills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+    paddingVertical: 2,
+  },
   pill: {
     width: "48.5%",
     minHeight: 48,
