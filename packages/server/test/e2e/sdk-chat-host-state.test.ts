@@ -33,8 +33,11 @@ describe("the chat host's state methods", () => {
           goal: null,
         });
         expect(["all", "one-at-a-time"]).toContain(state.steeringMode);
-        expect(state.systemPrompt.join("\n").length).toBeGreaterThan(0);
-        expect(state.dumpTools.map((tool) => tool.name)).toContain("read");
+        // The prompt and the tools come on their own request, not with every state read (161 KB of prompt per open).
+        expect("systemPrompt" in state).toBe(false);
+        const dump = await chat.client.request("get_session_dump", {});
+        expect(dump.systemPrompt.join("\n").length).toBeGreaterThan(0);
+        expect(dump.tools.map((tool) => tool.name)).toContain("read");
       },
       60_000,
     );

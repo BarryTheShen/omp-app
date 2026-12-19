@@ -83,6 +83,7 @@ import {
   type QueuedInputParams,
   type QueuedMessage,
   type RoleModel,
+  type SessionDump,
   type ShellRunResult,
   SIGN_IN_ADDRESS_PROMPT,
 } from "@omp-app/contracts/chat-host";
@@ -653,6 +654,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return {};
     },
     get_session_stats: async () => session.getSessionStats(),
+    get_session_dump: async () => sessionDump(session),
     export_html: async ({ outputPath }) => ({ path: await session.exportToHtml(outputPath) }),
     handoff: async ({ customInstructions }) => {
       // omp 19's handoff (`rpc-mode.ts`): a compaction of this session, in the background while a reply goes on.
@@ -1451,17 +1453,23 @@ function readState(session: AgentSession): ChatHostState {
     slowModeEnabled: session.isSlowModeEnabled(),
     ...(slowModeScope ? { slowModeScope } : {}),
     ...(usageLimit ? { usageLimit } : {}),
+    ...(contextUsage ? { contextUsage } : {}),
+    goal: session.getGoalModeState() ?? null,
+    ...(agentPauseGate.pausedAt !== undefined ? { pausedAt: agentPauseGate.pausedAt } : {}),
+    ...leafState(session),
+  };
+}
+
+/** What the model is given beside the messages: the system prompt and the tools, as omp's session dump lists them. */
+function sessionDump(session: AgentSession): SessionDump {
+  return {
     systemPrompt: session.systemPrompt,
-    dumpTools: session.agent.state.tools.map((tool) => ({
+    tools: session.agent.state.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: toolWireSchema(tool),
       ...(tool.examples !== undefined ? { examples: tool.examples } : {}),
     })),
-    ...(contextUsage ? { contextUsage } : {}),
-    goal: session.getGoalModeState() ?? null,
-    ...(agentPauseGate.pausedAt !== undefined ? { pausedAt: agentPauseGate.pausedAt } : {}),
-    ...leafState(session),
   };
 }
 
