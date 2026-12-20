@@ -19,6 +19,19 @@ export interface ChartColors {
   font: string;
 }
 
+/**
+ * The colours of a chart drawn in a page with the web app's stylesheet (the web app, the phone's figure views): the
+ * theme's CSS variables, which work in the chart's `style`. A web view that draws it sets every name (the phone's
+ * `themeCss.ts`): an unset one falls back to black.
+ */
+export const WEB_CHART_COLORS: ChartColors = {
+  series: ["var(--accent)", "var(--ok)", "var(--warn)", "var(--live)"],
+  text: "var(--t1)",
+  muted: "var(--t3)",
+  grid: "var(--l3)",
+  font: "var(--sans)",
+};
+
 export interface ChartOptions {
   width?: number;
   height?: number;

@@ -7,6 +7,7 @@ import {
   type UiProp,
   type UiReply,
   type UiTree,
+  WEB_CHART_COLORS,
 } from "@omp-app/visuals";
 import katex from "katex";
 import {
@@ -37,10 +38,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  CodeCopyContext,
-  WEB_CHART_COLORS,
-} from "../vendor/collab-web/components/transcript/Markdown";
+import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { rememberHeight } from "./Figure";
 import { buildElapsed } from "./live";
 import { type CardRun, compileCard, runCard } from "./sandbox";
