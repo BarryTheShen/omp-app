@@ -11,6 +11,8 @@ name: native
 
 on:
   push:
+    # Branches only: a release's tag (the desktop app's desktop-v<version>) is no change of the phone app.
+    branches: ["**"]
     paths:
       - apps/native/**
       - packages/client/**
