@@ -93,7 +93,7 @@ import {
   openFailureText,
 } from "./openFailure";
 import { sendOnce } from "./sendOnce";
-import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "./store";
+import { type ChatModel, ChatStore, keptTail, type PlanProposal, toChatModel } from "./store";
 import type { ShellRun } from "./triggers";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
 
@@ -510,14 +510,15 @@ export class ChatController {
     if (this.target.kind === "existing" && this.client.hasCapability("host.open-early"))
       this.#early = this.#goLive(this.target.threadId, true);
     if (this.#sessionFile !== null) {
-      // A chat opened before shows what this browser kept of it at once; the file's window replaces it when it comes.
-      const fromFile = this.#reloadWindow();
+      // A chat opened before shows what this browser kept of it at once; then only what the file has after it is read
+      // (`host.window-since`), or its whole window on an older server.
       const threadId = this.#threadId;
       const kept = threadId === null ? undefined : await cachedWindow(threadId);
-      if (kept !== undefined && !this.#windowRead && !this.#disposed) {
+      if (kept !== undefined && !this.#disposed) {
         this.store.setWindow(kept.entries, kept.hasOlder);
         this.#mark("kept_window_ms");
       }
+      const fromFile = this.#reloadWindow();
       try {
         await fromFile;
       } catch (failure) {
@@ -2147,6 +2148,12 @@ export class ChatController {
       this.store.setWindow([], false);
       return;
     }
+    // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat
+    // opened again), not its whole window again (128 KB took 5-20 s over the owner's links from China, Dec 20).
+    const since =
+      this.#leaf === undefined && this.client.hasCapability("host.window-since")
+        ? this.store.newestFileId
+        : null;
     let window: SessionEntryWindow;
     try {
       window = await this.client.port(SessionFileStore).readEntryWindow({
@@ -2155,6 +2162,7 @@ export class ChatController {
         byteBudget: firstWindowBytes(this.client),
         // The reader may scroll up from here: the server gets the earlier windows ready meanwhile.
         prepareOlder: true,
+        ...(since === null ? {} : { since: since as EntryId }),
       });
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done. Opened again before then (a reload, or the server
@@ -2170,13 +2178,20 @@ export class ChatController {
     }
     if (this.#disposed) return;
     const entries = window.entries as unknown as SessionEntry[];
+    const extended =
+      since !== null && window.since === "found" && this.store.extendWindow(since, entries);
     // The file's end: what came by events after it stays until the file holds it too.
-    this.store.setWindow(entries, window.hasOlder, this.#leaf === undefined);
+    if (!extended) this.store.setWindow(entries, window.hasOlder, this.#leaf === undefined);
     this.#windowRead = true;
     this.#windowFile = sessionFile;
     // The branch the file ends on is what opening the chat shows next time (not a branch an edit went back to).
-    if (this.#leaf === undefined && this.#threadId !== null)
-      keepWindow(this.#threadId, { entries, hasOlder: window.hasOlder });
+    if (this.#leaf === undefined && this.#threadId !== null) {
+      const shown = keptTail(this.store.fileEntries, firstWindowBytes(this.client));
+      keepWindow(this.#threadId, {
+        entries: shown,
+        hasOlder: shown.length < this.store.fileEntries.length || this.store.getSnapshot().hasOlder,
+      });
+    }
   }
 
   async dispose(): Promise<void> {

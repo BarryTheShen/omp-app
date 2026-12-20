@@ -70,6 +70,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",
+  /** A chat's window read with `since` brings only the entries after that one (`SessionEntryWindowArgs.since`). */
+  "host.window-since",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

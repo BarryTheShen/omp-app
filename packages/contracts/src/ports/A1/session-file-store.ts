@@ -178,6 +178,12 @@ export const SessionEntryWindowArgs = z.strictObject({
    * meanwhile (a long chat's file takes a moment to index). A chat list reading its chats' first windows does not ask.
    */
   prepareOlder: z.boolean().optional(),
+  /**
+   * The newest entry of the window this device kept from before (`host.window-since`): when the branch from the file's
+   * end reaches it within the budget, only the entries after it come (`since: "found"`, often none), else the usual
+   * window (`since: "missing"`). A chat reopened over a slow link then costs what is new, not its whole window again.
+   */
+  since: EntryId.optional(),
 });
 export type SessionEntryWindowArgs = z.infer<typeof SessionEntryWindowArgs>;
 
@@ -193,6 +199,8 @@ export const SessionEntryWindow = z.strictObject({
   hasOlder: z.boolean(),
   /** The branch's entries older than this window: only when asked (`countOlder`). */
   olderEntries: z.int().min(0).optional(),
+  /** Only when asked (`since`): "found", the entries are those after it; "missing", this is the usual window. */
+  since: z.enum(["found", "missing"]).optional(),
 });
 export type SessionEntryWindow = z.infer<typeof SessionEntryWindow>;
 

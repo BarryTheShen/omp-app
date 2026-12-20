@@ -207,6 +207,54 @@ describe("session entry windows", () => {
     }
   });
 
+  test("with since, brings only the entries after the reader's newest kept entry, none when nothing is new", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "since.jsonl");
+      await writeFile(file, chain(["one", "two", "three", "four", "five"]), "utf8");
+
+      const newer = await readEntryWindow(file, { since: EntryId.parse("u3") });
+      expect(ids(newer.entries)).toEqual(["u4", "u5"]);
+      expect(newer.since).toBe("found");
+      expect(newer.hasOlder).toBe(true);
+      expect(newer.oldestId).toBe(EntryId.parse("u4"));
+
+      const none = await readEntryWindow(file, { since: EntryId.parse("u5") });
+      expect(none.entries).toEqual([]);
+      expect(none.since).toBe("found");
+
+      expect((await readEntryWindow(file, {})).since).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("with since past the budget or off the branch, brings the usual window and says so", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "since-missing.jsonl");
+      const names = Array.from({ length: 10 }, (_, index) => `e${index}`);
+      const lines = [header("since-missing")];
+      names.forEach((name, index) => {
+        lines.push(
+          message(name, index === 0 ? null : (names[index - 1] ?? null), "x".repeat(1000)),
+        );
+      });
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const tooFar = await readEntryWindow(file, { byteBudget: 3500, since: EntryId.parse("e2") });
+      expect(tooFar.since).toBe("missing");
+      expect(ids(tooFar.entries)).toEqual(["e7", "e8", "e9"]);
+
+      await appendFile(file, `${message("side", "e4", "another branch, written last")}\n`, "utf8");
+      const offBranch = await readEntryWindow(file, { since: EntryId.parse("e8") });
+      expect(offBranch.since).toBe("missing");
+      expect(ids(offBranch.entries)).toEqual(["e0", "e1", "e2", "e3", "e4", "side"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("counts the branch's entries older than a window read before an entry, only when asked", async () => {
     const root = await makeTempRoot();
     try {

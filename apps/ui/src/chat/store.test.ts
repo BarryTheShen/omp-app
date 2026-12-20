@@ -158,6 +158,24 @@ describe("ChatStore", () => {
     expect(store.beyondWindow).toBe(false);
   });
 
+  test("a turn's end read since the newest file entry adds only what is new: older rows stay, the live reply becomes the file's", () => {
+    const store = new ChatStore();
+    const ids = () => store.getSnapshot().entries.map((entry) => entry.id);
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T + 1 };
+    store.setWindow([fileEntry("o1", { ...user, timestamp: T }), fileEntry("u1", user)], true);
+    store.apply(event({ type: "message_end", messageId: "msg-2", message: assistant([], T + 2) }));
+    expect(store.newestFileId).toBe("u1");
+    expect(store.extendWindow("u1", [fileEntry("a2", { ...assistant([], T + 2) })])).toBe(true);
+    expect(ids()).toEqual(["o1", "u1", "a2"]);
+    expect(store.getSnapshot().hasOlder).toBe(true);
+    expect(store.newestFileId).toBe("a2");
+    // Nothing new: what is shown stays.
+    expect(store.extendWindow("a2", [])).toBe(true);
+    expect(ids()).toEqual(["o1", "u1", "a2"]);
+    // An entry no longer shown cannot be extended from: the caller reads the whole window.
+    expect(store.extendWindow("gone", [])).toBe(false);
+  });
+
   test("a new chat whose file omp has not written keeps what came by events; a branch's window drops it", () => {
     const store = new ChatStore();
     const ids = () => store.getSnapshot().entries.map((entry) => entry.id);

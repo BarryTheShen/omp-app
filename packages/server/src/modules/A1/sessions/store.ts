@@ -678,6 +678,7 @@ export class SessionFileStore {
       ...(args.outputBytes === undefined ? {} : { outputBytes: args.outputBytes }),
       ...(args.countOlder === true ? { countOlder: true } : {}),
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
+      ...(args.since === undefined ? {} : { since: args.since }),
       blobsDir: this.blobsDir,
     });
     return { sessionFile: args.sessionFile, ...window };

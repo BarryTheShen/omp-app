@@ -82,6 +82,8 @@ export interface WindowRequest {
   readonly prepareOlder?: boolean;
   /** omp's blob folder beside the sessions: where the pictures a window's references point at are kept. */
   readonly blobsDir?: string;
+  /** The newest entry the reader kept: only the entries after it, when the branch reaches it within the budget. */
+  readonly since?: EntryId;
 }
 
 export interface WindowResult {
@@ -92,6 +94,8 @@ export interface WindowResult {
   readonly hasOlder: boolean;
   /** The branch's entries older than the window, when asked (`countOlder`) for a window before an entry. */
   readonly olderEntries?: number;
+  /** Only when asked (`since`): whether the entries are those after it ("found") or the usual window ("missing"). */
+  readonly since?: "found" | "missing";
 }
 
 const cache = new Map<string, FileIndex>();
@@ -697,6 +701,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
   let leafFound = false;
   let nextParent: EntryId | null = null;
   let hasOlder = false;
+  let sinceFound = false;
 
   const handle = await open(file, "r");
   try {
@@ -715,6 +720,12 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         if (parsed.id !== nextParent) continue;
       }
 
+      // The reader's newest kept entry: what it has from here back stays, only the entries after it come.
+      if (request.since !== undefined && parsed.id === request.since) {
+        sinceFound = true;
+        hasOlder = true;
+        break;
+      }
       nextParent = parsed.record.parentId;
       const entry = await withImageBlobs(
         cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
@@ -747,6 +758,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       entries: chosen.reverse(),
       oldestId,
       hasOlder,
+      ...(request.since === undefined ? {} : { since: sinceFound ? "found" : "missing" }),
     };
   } finally {
     await handle.close();
@@ -805,6 +817,8 @@ async function readEntryWindowFromIndex(
       oldestId,
       hasOlder: olderEntries > 0,
       ...(request.countOlder === true ? { olderEntries } : {}),
+      // A branch read through the index (an Edit's, or before an entry) is always the whole window.
+      ...(request.since === undefined ? {} : { since: "missing" as const }),
     };
   });
 }

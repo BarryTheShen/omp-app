@@ -23,6 +23,7 @@ import {
   type McpCommandScope,
   type McpCommandServerSummary,
   McpCommandsPort,
+  type SessionEntryWindow,
   SessionFilePath,
   SessionFileStore,
   SharesPort,
@@ -67,7 +68,13 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { sendOnce } from "../../ui/src/chat/sendOnce";
-import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
+import {
+  type ChatModel,
+  ChatStore,
+  keptTail,
+  type PlanProposal,
+  toChatModel,
+} from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
@@ -1364,6 +1371,25 @@ export class NativeChat {
     this.#refreshWindow();
   }
 
+  /** Keeps what is shown of the file for the chat's next open: its newest entries, a window's worth at most. */
+  #keepShown(): void {
+    if (this.#threadId === null) return;
+    const all = this.store.fileEntries;
+    const entries = keptTail(all, WINDOW_BYTES);
+    const oldestId = (entries[0]?.id ?? null) as EntryId | null;
+    const above = this.olderCount;
+    const olderEntries =
+      above !== null && above.above === all[0]?.id
+        ? above.entries + all.length - entries.length
+        : undefined;
+    this.#windows?.keepWindow(this.#threadId, {
+      entries: entries as unknown as SessionEntryWindow["entries"],
+      hasOlder: entries.length < all.length || this.store.getSnapshot().hasOlder,
+      oldestId,
+      ...(olderEntries === undefined ? {} : { olderEntries }),
+    });
+  }
+
   async #readWindow(): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
@@ -1372,6 +1398,12 @@ export class NativeChat {
       if (!this.#disposed) this.store.setWindow([], false);
       return;
     }
+    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end only
+    // what is after it comes, not the whole 128 KB again (5-20 s over the owner's phone link from China, Dec 20).
+    const since =
+      this.#leaf === undefined && this.client.hasCapability("host.window-since")
+        ? this.store.newestFileId
+        : null;
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
@@ -1380,9 +1412,18 @@ export class NativeChat {
         outputBytes: OUTPUT_BYTES,
         prepareOlder: true,
         countOlder: true,
+        ...(since === null ? {} : { since: since as EntryId }),
       });
-      // The file's end: what came by events after it stays until the file holds it too.
       if (this.#disposed) return;
+      if (
+        since !== null &&
+        window.since === "found" &&
+        this.store.extendWindow(since, window.entries as unknown as SessionEntry[])
+      ) {
+        this.#keepShown();
+        return;
+      }
+      // The file's end: what came by events after it stays until the file holds it too.
       if (this.#leaf === undefined && this.#threadId !== null)
         this.#windows?.keepWindow(this.#threadId, window);
       // A window read again keeps the older entries shown in front of it, and the count they came with.

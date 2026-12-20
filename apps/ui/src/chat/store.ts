@@ -22,6 +22,22 @@ import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
 
 /**
+ * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
+ * window read `since` the last and would otherwise keep every entry the chat ever showed.
+ */
+export function keptTail(entries: readonly SessionEntry[], bytes: number): readonly SessionEntry[] {
+  let used = 0;
+  let from = entries.length;
+  while (from > 0) {
+    const size = JSON.stringify(entries[from - 1]).length;
+    if (from < entries.length && used + size > bytes) break;
+    used += size;
+    from -= 1;
+  }
+  return entries.slice(from);
+}
+
+/**
  * A chat's usage pause (#2781 part 3): the share of its provider's 5-hour window it is marked to pause at (null when it
  * is not marked and a usage rule holds it, #2836), and the hold on it.
  */
@@ -528,6 +544,29 @@ export class ChatStore {
   /** The oldest entry shown, to read the next older window from. */
   get oldestId(): string | null {
     return this.#entries[0]?.id ?? null;
+  }
+
+  /** The entries shown that came from the session file (not by events, not the message shown since Send), oldest first. */
+  get fileEntries(): readonly SessionEntry[] {
+    const pending = this.#pending?.entry;
+    return this.#entries.filter((entry) => entry !== pending && !entry.id.startsWith(LIVE_ID));
+  }
+
+  /** The newest entry shown from the session file: a window read `since` it brings only what the file has after it. */
+  get newestFileId(): string | null {
+    return this.fileEntries.at(-1)?.id ?? null;
+  }
+
+  /**
+   * The file's entries after `after` (a window read `since` it), in place of what is shown after it: as `setWindow` with
+   * the whole window, but only what is new came over the link. False when `after` is no longer shown (read it whole).
+   */
+  extendWindow(after: string, entries: readonly SessionEntry[]): boolean {
+    const shown = this.fileEntries;
+    const at = shown.findIndex((entry) => entry.id === after);
+    if (at === -1) return false;
+    this.setWindow([...shown.slice(0, at + 1), ...entries], this.#hasOlder, true);
+    return true;
   }
 
   /**
