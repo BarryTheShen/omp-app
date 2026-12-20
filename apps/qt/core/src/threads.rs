@@ -41,8 +41,9 @@ pub fn with_change(list: &Value, change: &Value) -> Option<Value> {
     });
     let mut next = list.clone();
     next["threads"] = Value::Array(threads);
-    // A thread named only by id (closed long ago) that moved is listed whole from now on.
-    if let Some(groups) = next["left"].as_array_mut() {
+    // A thread named only by id (closed long ago) that moved is listed whole from now on. `get_mut`: indexing a list
+    // without `left` would add `"left": null` to it.
+    if let Some(groups) = next.get_mut("left").and_then(Value::as_array_mut) {
         for group in groups {
             if let Some(ids) = group["ids"].as_array_mut() {
                 ids.retain(|id| *id != summary["id"]);
