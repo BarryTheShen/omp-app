@@ -114,6 +114,13 @@ export type Alert =
       readonly slowFrames: number;
     }
   | {
+      /** Something the person saw waiting (`kind`: what, as the app names it) longer than the line, or left waiting. */
+      readonly type: "wait_slow";
+      readonly kind: string;
+      readonly device: string;
+      readonly ms: number;
+    }
+  | {
       /** Typing that showed late: the longest and mean time from a key to the frame that showed it. */
       readonly type: "typing_slow";
       readonly kind: "typing";
@@ -154,6 +161,8 @@ export interface AlertLimits {
   readonly scrollSlowShare: number;
   /** Typing whose slowest key took longer than this to show is slow. */
   readonly typingMs: number;
+  /** A visible wait longer than this (the owner's "under a second") is an alert. */
+  readonly waitMs: number;
 }
 
 export const ALERT_LIMITS: AlertLimits = {
@@ -168,6 +177,7 @@ export const ALERT_LIMITS: AlertLimits = {
   scrollGapMs: 100,
   scrollSlowShare: 0.25,
   typingMs: 150,
+  waitMs: 1_000,
 };
 
 /**
@@ -328,6 +338,10 @@ export class AlertWatch {
           break;
         case "crash":
           this.#alert({ type: "crash", kind: event.name || "ended unexpectedly", device });
+          break;
+        case "wait":
+          if (ms > limits.waitMs)
+            this.#alert({ type: "wait_slow", kind: event.name || "something", device, ms });
           break;
       }
     }
@@ -570,6 +584,8 @@ function openTimesText(opens: readonly OpenTime[]): string {
 
 /** Alerts told one by one at the top: what was lost or broke. */
 const ONE_BY_ONE = new Set<Alert["type"]>(["send_lost", "crash", "page_error"]);
+/** Visible waits past the line, told as one line per device: what waited, how often, the median and the worst. */
+const WAITS = new Set<Alert["type"]>(["wait_slow"]);
 /** Alerts told as each device's chat opens and connection, one line each. */
 const OPENS = new Set<Alert["type"]>(["open_slow", "open_stuck"]);
 /** Alerts about how smooth a device was, told as one line per device. */
@@ -602,12 +618,15 @@ export function reportText(
   for (const [device, some] of links) lines.push(`- ${device} connection: ${linkText(some)}.`);
   const opens = groupByDevice(alerts.filter((one) => OPENS.has(one.type)));
   for (const [device, some] of opens) lines.push(`- ${device} chat opens: ${opensText(some)}.`);
+  const waits = groupByDevice(alerts.filter((one) => WAITS.has(one.type)));
+  for (const [device, some] of waits) lines.push(`- ${device} waits: ${waitsText(some)}.`);
   const byDevice = new Map<string, Alert[]>();
   for (const one of alerts)
     if (
       !ONE_BY_ONE.has(one.type) &&
       !SMOOTHNESS.has(one.type) &&
       !OPENS.has(one.type) &&
+      !WAITS.has(one.type) &&
       one.type !== "link_drop"
     )
       byDevice.set(one.device, [...(byDevice.get(one.device) ?? []), one]);
@@ -635,6 +654,22 @@ export function reportText(
     `Slow-load report, last ${hours} h (${alerts.length} alerts; each is an \`alert\` line in the server log):`,
     ...lines,
   ].join("\n");
+}
+
+/** One device's visible waits in one line, by what waited, the most waited first: how often, median, worst. */
+function waitsText(alerts: readonly Alert[]): string {
+  const byKind = new Map<string, number[]>();
+  for (const one of alerts)
+    if (one.type === "wait_slow") byKind.set(one.kind, [...(byKind.get(one.kind) ?? []), one.ms]);
+  return [...byKind]
+    .sort((a, b) => b[1].length - a[1].length || Math.max(...b[1]) - Math.max(...a[1]))
+    .slice(0, 6)
+    .map(([kind, all]) => {
+      const sorted = [...all].sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+      return `${kind} ×${all.length} (median ${seconds(median)}, worst ${seconds(sorted.at(-1) ?? 0)})`;
+    })
+    .join("; ");
 }
 
 function groupByDevice(alerts: readonly Alert[]): Map<string, Alert[]> {
@@ -793,6 +828,8 @@ export function alertText(alert: Alert): string {
         return `Rough scroll ${where}: frames up to ${alert.worstMs} ms apart, ${alert.slowFrames} of ${alert.frames} over 33 ms.`;
       case "typing_slow":
         return `Slow typing ${where}: a key took up to ${alert.worstMs} ms to show (mean ${alert.meanMs} ms, ${alert.keys} keys).`;
+      case "wait_slow":
+        return `Waited ${seconds(alert.ms)} for ${alert.kind} ${where}.`;
       case "rage_click":
         return `Rage click ${where} on ${alert.kind}.`;
       case "dead_click":

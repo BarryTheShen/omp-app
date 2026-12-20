@@ -124,7 +124,7 @@ export class CallTimes {
     if (this.#sendEvents === undefined || this.#eventsRefused) return;
     if (
       event.ms !== undefined &&
-      (event.type === "hitch" || event.type === "freeze") &&
+      (event.type === "hitch" || event.type === "freeze" || event.type === "wait") &&
       this.sleptWithin(event.ms)
     )
       return;

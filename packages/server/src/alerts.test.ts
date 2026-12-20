@@ -211,6 +211,28 @@ describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", ()
   });
 });
 
+describe("visible waits", () => {
+  test("a wait past 1 s is an alert, a left one too; the report groups them per device by what waited", () => {
+    const { alarm, logged, said } = watch();
+    alarm.events("iphone", [
+      { type: "wait", name: "usage: this chat", ms: 8_200 },
+      { type: "wait", name: "usage: this chat", ms: 12_000 },
+      { type: "wait", name: "usage: this chat", ms: 400 },
+      { type: "wait", name: "jobs: list (left)", ms: 20_000 },
+    ]);
+    expect(said()).toEqual([
+      "Waited 8.2 s for usage: this chat on iphone.",
+      "Waited 12 s for usage: this chat on iphone.",
+      "Waited 20 s for jobs: list (left) on iphone.",
+    ]);
+    const report = new AlertReport();
+    for (const alert of logged) report.add(alert);
+    expect(report.take(3_600_000)?.split("\n")[1]).toBe(
+      "- iphone waits: usage: this chat ×2 (median 12 s, worst 12 s); jobs: list (left) ×1 (median 20 s, worst 20 s).",
+    );
+  });
+});
+
 describe("the hourly report", () => {
   test("one text for a stretch: lost and stuck first, then slow ones by device, worst first; nothing new, no report", () => {
     const report = new AlertReport();

@@ -20,6 +20,7 @@ import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
 import { follow } from "../../follow";
 import { lastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import {
   barPercent,
@@ -323,6 +324,7 @@ function ChatUsageSection({
         ? undefined
         : keptUsage(chat.threadId).get();
   const whole = useWholeChat(client, usage?.stats.sessionFile, working);
+  useWaitProbe(client, "usage: this chat", usage === undefined, "usage");
   if (usage === undefined)
     return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   const { stats, tokensPerSecond } = usage;
@@ -603,6 +605,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
     };
   }, [client]);
 
+  useWaitProbe(client, "usage: your accounts", result === null, "usage");
   if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (result.state === "unavailable")
     return <p className="text-[0.8125rem] text-t3">{result.reason}</p>;

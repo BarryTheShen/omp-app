@@ -28,6 +28,7 @@ import {
   resetsInWords,
   spendWords,
 } from "../../ui/src/panels/usage/usage-words";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { colors } from "./theme";
 import { keepUsage, keptUsage } from "./usageCache";
@@ -157,6 +158,7 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
     };
   }, [chat, live, working, model]);
   const whole = useWholeChat(chat, usage?.stats.sessionFile, working);
+  useWaitProbe(chat.client, "usage: this chat", usage === null, "usage");
   if (usage === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   const { stats, tokensPerSecond } = usage;
   const context = stats.contextUsage;
@@ -563,6 +565,7 @@ export function useLimits(client: AppClient): {
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
 export function AccountsSection({ client }: { client: AppClient }) {
   const { result, problem, now } = useLimits(client);
+  useWaitProbe(client, "usage: your accounts", result === null, "usage");
   if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
   const fetched = new Date(result.fetchedAt);

@@ -189,6 +189,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
       reportEvents: (args: unknown, _call: PortHandlerContext): null => {
         const report = args as EventsReport;
         context.alerts?.events(report.device, report.events);
+        context.netLog?.waits(report.device, report.events);
         return null;
       },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.

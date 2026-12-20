@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -88,6 +89,7 @@ export function JobsTab({
     );
   };
 
+  useWaitProbe(chat.client, "jobs: list", !read, "jobs");
   const jobs = [...(list?.running ?? []), ...(list?.recent ?? [])];
   const shown = jobs.find((job) => job.id === open);
   if (open !== null)
@@ -200,6 +202,7 @@ function JobView({
       clearInterval(timer);
     };
   }, [chat, jobId, running]);
+  useWaitProbe(chat.client, "jobs: a job", detail === undefined, "jobs");
   const status = row === null ? null : STATUS[row.status];
   return (
     <View style={styles.tab}>

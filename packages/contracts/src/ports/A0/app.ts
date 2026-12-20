@@ -102,7 +102,20 @@ export type TimesReport = z.infer<typeof TimesReport>;
  */
 export const DeviceEvent = z
   .object({
-    type: z.enum(["hitch", "freeze", "scroll", "typing", "rage-click", "dead-click", "crash"]),
+    /**
+     * `wait`: something the person saw waiting (a panel's "Reading…", a list not there yet) until it showed: `name` says
+     * what (`usage:this-chat`), `ms` how long; a name ending in ` (left)` was left before it showed.
+     */
+    type: z.enum([
+      "hitch",
+      "freeze",
+      "scroll",
+      "typing",
+      "rage-click",
+      "dead-click",
+      "crash",
+      "wait",
+    ]),
     ms: z.number().finite().nonnegative().optional(),
     doing: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), z.int().nonnegative()).optional(),
     where: z.union([z.string().max(300), z.array(z.string().max(200)).max(8)]).optional(),

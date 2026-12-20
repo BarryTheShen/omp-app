@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
 import { pauseAllChats } from "../../chat/pauseAll";
 import { lastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
 import { openInChat } from "../panel-state";
 
@@ -183,6 +184,7 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
 
   const jobs = list === undefined ? [] : [...list.running, ...list.recent];
   const opened = openId === null ? undefined : jobs.find((job) => job.id === openId);
+  useWaitProbe(chat.client, "jobs: list", list === undefined && !older, "jobs");
   return (
     <div data-tour="jobs-panel" className="flex min-h-0 flex-1 flex-col">
       {older ? (
