@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { axisCost } from "./words";
 
 test("a cost axis of tiny bars gets ticks that differ, not five $0.00", () => {
