@@ -10,6 +10,8 @@
  * - An update is published on the server's own computer, by copying an export into the folder (no upload over the
  *   network): `<dir>/<runtime version>/<published at, ms>/` with `metadata.json`, `expoConfig.json` and the files
  *   `metadata.json` names. The newest folder for the app's runtime version is served.
+ * - The bundle goes as a binary patch when the publish made one from the update the app runs (`patches/<its id>.bsdiff`,
+ *   expo-updates' bsdiff support): a few hundred KB in place of a 3 MB download.
  */
 import { createHash, createSign, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -23,6 +25,7 @@ export const DEVICE_KEY_HEADER = "omp-device-key";
 /** A runtime version (a fingerprint hash, or a version) or a published-at folder: no separators, no dots first. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const PUBLISHED = /^\d{1,16}$/;
+const UPDATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface AppUpdatesOptions {
   /** Where updates are kept, and the signing key (`signing/private-key.pem`). */
@@ -263,11 +266,29 @@ async function gzipOf(path: string): Promise<Uint8Array> {
 }
 
 /**
- * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. Compressed when
- * the app accepts it (as expo-updates does) and the file is not an image: with Brotli from the `<file>.br` the publish
- * wrote beside it (21% smaller than gzip over an update's largest files, too slow to make per request: 16 s for the
- * bundle), else gzipped here (the bundle to about 40%). It matters on a slow relayed connection, where an update's
- * largest files did not get through in one go (the owner's phone from China, Dec 20).
+ * The patch to the bundle from the update the app runs, when it asks for one (`A-IM: bsdiff`, its running update in
+ * `Expo-Current-Update-ID`) and the publish made one from that update: `patches/<id>.bsdiff` in the update's folder.
+ */
+async function patchFor(
+  request: Request,
+  folder: string,
+): Promise<{ base: string; bytes: Uint8Array } | undefined> {
+  if (!/\bbsdiff\b/i.test(request.headers.get("a-im") ?? "")) return undefined;
+  const base = (request.headers.get("expo-current-update-id") ?? "").toLowerCase();
+  if (!UPDATE_ID.test(base)) return undefined;
+  const patch = Bun.file(join(folder, "patches", `${base}.bsdiff`));
+  if (!(await patch.exists())) return undefined;
+  return { base, bytes: new Uint8Array(await patch.arrayBuffer()) };
+}
+
+/**
+ * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. The bundle goes
+ * as a patch from the update the app runs when there is one (status 226, `IM: bsdiff`, the base's id in
+ * `Expo-Base-Update-ID`, as expo-updates checks): 300–700 KB where the whole bundle is 3 MB compressed. Otherwise
+ * compressed when the app accepts it (as expo-updates does) and the file is not an image: with Brotli from the
+ * `<file>.br` the publish wrote beside it (21% smaller than gzip over an update's largest files, too slow to make per
+ * request: 16 s for the bundle), else gzipped here (the bundle to about 40%). It matters on a slow relayed connection,
+ * where an update's largest files did not get through in one go (the owner's phone from China, Dec 20).
  */
 async function asset(
   request: Request,
@@ -303,37 +324,54 @@ async function asset(
     platforms.flatMap((files) => files.assets).find((each) => each.path === file)?.ext ?? "";
   const headers: Record<string, string> = {
     "Cache-Control": "private, max-age=31536000, immutable",
-    Vary: "Accept-Encoding",
+    // The bundle's answer depends on the update the app runs too (a patch from it, or the whole file).
+    Vary: isBundle ? "Accept-Encoding, A-IM, Expo-Current-Update-ID" : "Accept-Encoding",
     ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
   };
+  const patch = isBundle ? await patchFor(request, folder) : undefined;
   const accepted = request.headers.get("accept-encoding") ?? "";
   const compressible = !PACKED.has(ext.toLowerCase());
   const path = join(folder, file);
   const brotli = Bun.file(`${path}.br`);
   const encoding =
-    compressible && /\bbr\b/i.test(accepted) && (await brotli.exists())
-      ? "br"
-      : compressible && /\bgzip\b/i.test(accepted)
-        ? "gzip"
-        : null;
+    patch !== undefined
+      ? null
+      : compressible && /\bbr\b/i.test(accepted) && (await brotli.exists())
+        ? "br"
+        : compressible && /\bgzip\b/i.test(accepted)
+          ? "gzip"
+          : null;
   const bytes =
-    encoding === "br"
-      ? new Uint8Array(await brotli.arrayBuffer())
-      : encoding === "gzip"
-        ? await gzipOf(path)
-        : new Uint8Array(await Bun.file(path).arrayBuffer());
+    patch !== undefined
+      ? patch.bytes
+      : encoding === "br"
+        ? new Uint8Array(await brotli.arrayBuffer())
+        : encoding === "gzip"
+          ? await gzipOf(path)
+          : new Uint8Array(await Bun.file(path).arrayBuffer());
   const sent = {
     ...headers,
+    ...(patch === undefined
+      ? {}
+      : {
+          // A patch fits only the app that runs its base: never a cached answer for another.
+          "Cache-Control": "private, no-store",
+          "Content-Type": "application/octet-stream",
+          IM: "bsdiff",
+          "Expo-Base-Update-ID": patch.base,
+        }),
     ...(encoding === null ? {} : { "Content-Encoding": encoding }),
     "Content-Length": String(bytes.byteLength),
   };
-  if (options.log === undefined) return new Response(bytes, { headers: sent });
+  const status = patch === undefined ? 200 : 226;
+  if (options.log === undefined) return new Response(bytes, { status, headers: sent });
   const log = options.log;
   const started = Date.now();
   const fields = {
     update: published,
     file: file.split("/").at(-1) ?? file,
-    encoding: encoding ?? "none",
+    encoding: patch === undefined ? (encoding ?? "none") : "bsdiff",
+    ...(patch === undefined ? {} : { base: patch.base }),
     total: bytes.byteLength,
   };
   return new Response(
@@ -345,7 +383,7 @@ async function asset(
         ms: Date.now() - started,
       }),
     ),
-    { headers: sent },
+    { status, headers: sent },
   );
 }
 

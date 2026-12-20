@@ -10,9 +10,13 @@
  * - `expo export` makes the bundle and assets, `expo config` the public config the manifest carries; both go into a new
  *   folder `<data>/app-updates/<runtime>/<now, ms>/`, renamed into place whole, so the server never serves half of one.
  * - The newest five updates of a runtime are kept; each publish is a line in `<data>/app-updates/publish.log`.
+ * - The new bundle gets a binary patch (`patches/<base update id>.bsdiff`) from each bundle a phone may be running: the
+ *   one built into the .ipa and each kept update. The server sends a phone the patch from its own (300–700 KB, where the
+ *   whole bundle is 3 MB compressed); a patch no smaller than the bundle's Brotli copy is not kept.
  * Nothing goes over the network: the server signs each manifest with its key when it serves it.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   mkdirSync,
@@ -21,11 +25,13 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
+import { bsdiff } from "./bsdiff";
 import { plistString } from "./plist";
 
 const KEEP = 5;
@@ -51,6 +57,61 @@ function writeBrotliCopies(folder: string): void {
       }),
     );
   }
+}
+
+/** A bundle a phone may be running, by the id expo-updates knows its update by. */
+interface Base {
+  readonly id: string;
+  readonly bundle: Uint8Array;
+}
+
+/**
+ * The id the server gives a published update (`packages/server/src/app-updates/route.ts`): the first 32 hex digits of
+ * the SHA-256 of its `metadata.json`, grouped as a UUID. The phone names the update it runs by it.
+ */
+function updateIdOf(folder: string): string {
+  const hex = createHash("sha256")
+    .update(readFileSync(join(folder, "metadata.json")))
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** The bundle file of an exported or published update for iOS, as its `metadata.json` names it. */
+function bundleOf(folder: string): string {
+  const metadata = JSON.parse(readFileSync(join(folder, "metadata.json"), "utf8")) as {
+    fileMetadata: { ios: { bundle: string } };
+  };
+  return join(folder, metadata.fileMetadata.ios.bundle);
+}
+
+/** The update built into the .ipa: its bundle (`main.jsbundle`) and its id (`EXUpdates.bundle/app.manifest`). */
+function embeddedOf(ipa: string): Base | undefined {
+  const listing = run("unzip", ["-Z1", ipa]).split("\n");
+  const bundle = listing.find((path) => /^Payload\/[^/]+\.app\/main\.jsbundle$/.test(path));
+  const manifest = listing.find((path) =>
+    /^Payload\/[^/]+\.app\/EXUpdates\.bundle\/app\.manifest$/.test(path),
+  );
+  if (bundle === undefined || manifest === undefined) return undefined;
+  const read = (path: string) =>
+    spawnSync("unzip", ["-p", ipa, path], { maxBuffer: 256 * 1024 * 1024 }).stdout;
+  const { id } = JSON.parse(read(manifest).toString("utf8")) as { id: string };
+  return { id: id.toLowerCase(), bundle: new Uint8Array(read(bundle)) };
+}
+
+/** The patches from each base to the new update's bundle, kept where smaller than its Brotli copy; how many. */
+function writePatches(folder: string, bases: readonly Base[]): number {
+  const path = bundleOf(folder);
+  const next = new Uint8Array(readFileSync(path));
+  const whole = statSync(`${path}.br`).size;
+  mkdirSync(join(folder, "patches"));
+  let written = 0;
+  for (const base of bases) {
+    const patch = bsdiff(base.bundle, next);
+    if (patch.length >= whole) continue;
+    writeFileSync(join(folder, "patches", `${base.id}.bsdiff`), patch);
+    written++;
+  }
+  return written;
 }
 const app = resolve(import.meta.dir, "..");
 
@@ -121,6 +182,18 @@ try {
     run("bun", ["x", "expo", "config", "--type", "public", "--json"]),
   );
   writeBrotliCopies(staging);
+  const embedded = embeddedOf(ipa);
+  const earlier = readdirSync(join(updates, runtime))
+    .filter((name) => /^\d+$/.test(name))
+    .map((name) => join(updates, runtime, name))
+    .map((folder) => ({
+      id: updateIdOf(folder),
+      bundle: new Uint8Array(readFileSync(bundleOf(folder))),
+    }));
+  const patches = writePatches(staging, [
+    ...(embedded === undefined ? [] : [embedded]),
+    ...earlier,
+  ]);
   const published = String(Date.now());
   renameSync(staging, join(updates, runtime, published));
   const commit = run("git", ["rev-parse", "--short", "HEAD"]).trim();
@@ -135,7 +208,9 @@ try {
     .sort((a, b) => Number(b) - Number(a));
   for (const old of kept.slice(KEEP))
     rmSync(join(updates, runtime, old), { recursive: true, force: true });
-  console.log(`Published update ${published} for runtime ${runtime} (commit ${commit}${dirty}).`);
+  console.log(
+    `Published update ${published} for runtime ${runtime} (commit ${commit}${dirty}; ${patches} patches).`,
+  );
 } catch (failure) {
   rmSync(staging, { recursive: true, force: true });
   throw failure;
