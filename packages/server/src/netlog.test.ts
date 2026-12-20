@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { NetLog, PING_LOST_MS } from "./netlog";
 
 /** A network log on a clock the test moves, writing to memory. */
@@ -105,6 +106,6 @@ describe("the network log", () => {
       ["event:tool_execution_end", [1, 9_000]],
       ["event:message_update", [2, 200]],
     ]);
-    expect(written[0]?.file).toBe("/net/2026-12-20.jsonl");
+    expect(written[0]?.file).toBe(join("/net", "2026-12-20.jsonl"));
   });
 });
