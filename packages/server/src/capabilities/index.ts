@@ -59,6 +59,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.extension-catalog",
   "host.file-search",
   "host.git-state",
+  /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
+  "host.link-beat",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

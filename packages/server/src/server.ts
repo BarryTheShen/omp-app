@@ -31,6 +31,7 @@ import { Dispatcher, type DispatcherSession } from "./dispatcher";
 import { liteFrameAncestors } from "./frame-ancestors";
 import { launchTokenDigest } from "./launch-history";
 import { newLaunchToken } from "./launch-token";
+import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
 import type { Logger } from "./logging";
 import { type LinkStats, type NetLog, PING_EVERY_MS } from "./netlog";
 import type { PortRegistry } from "./registry/ports";
@@ -451,6 +452,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     /** The link's counters and its round-trip pings for the network log (`netlog.ts`). */
     link?: LinkStats;
     pinging?: ReturnType<typeof setInterval>;
+    /** Looks for a quiet link to send a beat on (`LinkBeat`). */
+    beating?: ReturnType<typeof setInterval>;
   }
 
   let bunServer: Bun.Server<SocketData>;
@@ -730,6 +733,16 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           isOpen: () => socket.readyState === 1,
         };
         socket.data.session = dispatcher.open(dispatcherSocket, socket.data.client);
+        const beat = new LinkBeat();
+        socket.data.beating = setInterval(() => {
+          const frame = beat.due(Date.now(), traffic.lastOut ?? traffic.openedAt);
+          if (frame === null || socket.readyState !== 1) return;
+          try {
+            dispatcherSocket.send(frame);
+          } catch {
+            // The link closed meanwhile: its close ends the beat.
+          }
+        }, LINK_BEAT_LOOK_MS);
         const deviceId = socket.data.deviceId;
         if (devices !== undefined && deviceId !== null) {
           devices.connections.add(socket.data.id, deviceId, (code, reason) =>
@@ -777,6 +790,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       },
       close: (socket, code, reason) => {
         clearInterval(socket.data.pinging);
+        clearInterval(socket.data.beating);
         if (socket.data.carried !== undefined) {
           socket.data.carried.close();
           devices?.connections.remove(socket.data.id);

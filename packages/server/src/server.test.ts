@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { connect } from "node:net";
 import { inflateRawSync } from "node:zlib";
-import type { ServerFrame } from "@omp-app/contracts";
-
 import {
   AppFailure,
   CapabilityMap,
   definePort,
+  LINK_BEAT_EVERY_MS,
+  LINK_BEAT_STREAM,
+  ServerFrame,
   serializeFrame,
   streamKey,
   WelcomeFrame,
@@ -15,6 +16,7 @@ import { z } from "zod";
 
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { launchTokenDigest } from "./launch-history";
+import { LINK_BEAT_LOOK_MS } from "./link-beat";
 import {
   createPortRegistry,
   type PortHandlerContext,
@@ -709,6 +711,45 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
+  test("a link that carried nothing for a beat's time gets a beat, on a stream no client subscribes to", async () => {
+    const app = createAppServer({ port: 0, token: "right", origins: ["http://allowed.test"] });
+    let socket: WebSocket | undefined;
+    try {
+      const frames: { readonly at: number; readonly frame: unknown }[] = [];
+      socket = await new Promise<WebSocket>((resolve, reject) => {
+        const candidate = new WebSocket(`${app.url}/ws?token=${app.token}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        candidate.onopen = () => resolve(candidate);
+        candidate.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+      socket.onmessage = (event) =>
+        frames.push({ at: Date.now(), frame: JSON.parse(String(event.data)) });
+      socket.send(
+        JSON.stringify({
+          type: "hello",
+          protocols: ["omp-app/1"],
+          client: { name: "test-client", version: "1.0.0" },
+        }),
+      );
+      await Bun.sleep(LINK_BEAT_EVERY_MS + LINK_BEAT_LOOK_MS + 500);
+      const [welcome, beat, ...more] = frames;
+      expect(welcome?.frame).toMatchObject({ type: "welcome" });
+      expect(beat?.frame).toEqual({
+        type: "event",
+        stream: LINK_BEAT_STREAM,
+        seq: 1,
+        payload: null,
+      });
+      expect(ServerFrame.safeParse(beat?.frame).success).toBe(true);
+      // Not before the link was quiet for a beat's time.
+      expect((beat?.at ?? 0) - (welcome?.at ?? 0)).toBeGreaterThanOrEqual(LINK_BEAT_EVERY_MS - 50);
+      expect(more).toEqual([]);
+    } finally {
+      if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  }, 15_000);
   test("deflates larger frames itself, as binary messages, for a client whose WebSocket has no compression and asks", async () => {
     // A welcome past the size the app deflates from.
     const serverVersion = `0.0.0-${"long".repeat(200)}`;
