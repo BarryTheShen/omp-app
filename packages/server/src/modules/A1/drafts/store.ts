@@ -28,6 +28,12 @@ import {
 
 const DRAFT_VERSION = 1;
 const MAX_FAILED_SENDS = 20;
+/**
+ * The longest box text kept, far past anything typed: a draft of 3.16 million characters (a box's text repeated over
+ * and over, Dec 20) went to every device at each open and reconnect, 3.1 MB a time over a link from China, and held
+ * each chat open behind it for a minute or more.
+ */
+export const MAX_DRAFT_TEXT = 500_000;
 const DRAFTS_DIRECTORY = "drafts";
 const THREADS_DIRECTORY = "threads";
 const FOLDERS_DIRECTORY = "folders";
@@ -383,6 +389,11 @@ export class DraftStoreService {
   async save(args: DraftSaveRequest): Promise<Draft> {
     const scope = normalizeScope(args.scope);
     const input = normalizeDraftInput(args.draft);
+    if (input.text.length > MAX_DRAFT_TEXT)
+      throw appFailure(
+        "invalid_args",
+        `This draft is ${input.text.length.toLocaleString("en-US")} characters, more than the ${MAX_DRAFT_TEXT.toLocaleString("en-US")} kept: it is kept on this device only.`,
+      );
     const before = await this.readState(scope);
     const beforeRevision = currentRevision(before);
     this.assertExpectedRevision(args.expectedRevision, beforeRevision);
