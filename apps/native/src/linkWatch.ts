@@ -33,7 +33,7 @@ export function watchLink(client: AppClient): () => void {
         {},
         { signal: AbortSignal.timeout(answerWithin(ANSWER_WITHIN_MS, client.roundTripMs, 6)) },
       )
-      .then(() => client.noteRoundTrip(Date.now() - sentAt))
+      // An answer's round trip goes into `roundTripMs` by itself (the client times every small answer).
       .catch((failure: unknown) => {
         // Nothing came back on this link in time, not even another frame: it is dead though open. A frame that came
         // meanwhile says it delivers, slowly (a plane's Wi-Fi).

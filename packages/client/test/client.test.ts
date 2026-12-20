@@ -1241,6 +1241,27 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("small answers measure the link's round trip before any check, a slow one counting as 2 s at most", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    // No check has run: a chat opened now is read by what the startup calls measured.
+    expect(client.roundTripMs).toBeUndefined();
+    const answered = async (ms: number): Promise<void> => {
+      server.holdNextHealth = true;
+      const call = client.port(AppPort).health({});
+      await turns(5);
+      clock.now += ms;
+      server.answerHeldHealth();
+      await call;
+    };
+    await answered(450);
+    expect(client.roundTripMs).toBe(450);
+    // A server call that took 10 s (a cold stats read) does not mark the link as one of 10 s.
+    await answered(10_000);
+    expect(client.roundTripMs).toBeCloseTo(450 + (2_000 - 450) * 0.3, 6);
+    client.dispose();
+  });
+
   test("on a server that beats, a silent link gets a spare, and is replaced by it once silent past its limit", async () => {
     const server = new FakeServer();
     server.capabilities = { "host.link-beat": { state: "available", via: "host" } };

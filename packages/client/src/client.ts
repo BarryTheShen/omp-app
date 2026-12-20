@@ -244,15 +244,16 @@ export interface AppClient {
    * downloading ahead of the answer), not a dead one.
    */
   quietMs(): number | undefined;
-  /** The link's usual round trip: a running average of the checks' answers, in ms; undefined before the first. */
+  /**
+   * The link's usual round trip: a running average over small answers (checks' and every call's under
+   * `DELAY_SAMPLE_CHARS`), from the call's frame going out to its answer, in ms; undefined before the first.
+   */
   readonly roundTripMs: number | undefined;
   /**
    * How long the link's tries usually take to be welcomed (connection, handshake, welcome): a running average, in ms;
    * undefined before the first welcome. Known from the start, unlike `roundTripMs`.
    */
   readonly welcomeMs: number | undefined;
-  /** Records how long a check's answer took, for `roundTripMs`. */
-  noteRoundTrip(ms: number): void;
   /**
    * How fast the link brings large answers: a running average over answers of 64 KB and more (their text, before the
    * link's compression), from the call's frame going out to the answer; undefined before the first. A link of modest
@@ -456,6 +457,14 @@ const COMING_LONGEST_MS = 120_000;
 
 /** Answers at least this long (characters) measure the link's speed; smaller ones are mostly its delay. */
 const SPEED_SAMPLE_CHARS = 64 * 1024;
+/**
+ * Answers at most this long measure the link's delay (`roundTripMs`). Checks alone left it unknown until the link went
+ * quiet: a chat opened first was judged by its welcome only, and a 450 ms link whose welcome came in under 1.5 s read
+ * its first window whole (the desktop app on the plane rig: 284 KB at 8 KB/s, a 42 s open, Dec 20).
+ */
+const DELAY_SAMPLE_CHARS = 4 * 1024;
+/** A slow server call (a cold stats read takes 10 s) counts as at most this, so one does not mark a fast link slow. */
+const DELAY_SAMPLE_MOST_MS = 2_000;
 
 function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
@@ -756,10 +765,8 @@ class AppClientImpl implements AppClient {
     const timer = this.timers.setTimeout?.(() => deadline.abort(), withinMs);
     const check = this.request(frame, AppPort.methods.health.result, { signal: deadline.signal })
       .then(
-        () => {
-          this.noteRoundTrip(this.clock() - checkedAt);
-          return true;
-        },
+        // Its round trip went into `roundTripMs` with its answer (`noteAnswer`).
+        () => true,
         (failure: unknown) => {
           if (deadline.signal.aborted) {
             // A frame came meanwhile: the link delivers, slowly (its answer is behind what came first).
@@ -804,11 +811,6 @@ class AppClientImpl implements AppClient {
 
   get kbPerSecond(): number | undefined {
     return this.averageKbPerSecond;
-  }
-
-  noteRoundTrip(ms: number): void {
-    if (Number.isFinite(ms) && ms >= 0)
-      this.averageRoundTripMs = averaged(this.averageRoundTripMs, ms);
   }
 
   /**
@@ -1301,7 +1303,7 @@ class AppClientImpl implements AppClient {
     if (frame.type === "welcome") {
       this.handleWelcome(frame);
     } else if (frame.type === "result") {
-      this.noteSpeed(frame.id, text.length);
+      this.noteAnswer(frame.id, text.length);
       this.handleResult(frame);
     } else {
       this.handleEvent(frame);
@@ -1381,13 +1383,25 @@ class AppClientImpl implements AppClient {
     this.comingLeft += 1;
   }
 
-  /** A large answer's size over its time since the call went out: the link's speed (`kbPerSecond`). */
-  private noteSpeed(id: string, chars: number): void {
-    if (chars < SPEED_SAMPLE_CHARS) return;
+  /**
+   * An answer's time since its call went out: a large one's size over it is the link's speed (`kbPerSecond`), a small
+   * one's is its round trip (`roundTripMs`, at most `DELAY_SAMPLE_MOST_MS`).
+   */
+  private noteAnswer(id: string, chars: number): void {
     const pending = this.pending.get(id);
     if (pending === undefined) return;
-    const seconds = Math.max(0.001, (this.clock() - pending.sentAt) / 1000);
-    this.averageKbPerSecond = averaged(this.averageKbPerSecond, chars / 1024 / seconds);
+    const ms = this.clock() - pending.sentAt;
+    if (chars >= SPEED_SAMPLE_CHARS) {
+      this.averageKbPerSecond = averaged(
+        this.averageKbPerSecond,
+        chars / 1024 / Math.max(0.001, ms / 1000),
+      );
+    } else if (chars <= DELAY_SAMPLE_CHARS && Number.isFinite(ms) && ms >= 0) {
+      this.averageRoundTripMs = averaged(
+        this.averageRoundTripMs,
+        Math.min(ms, DELAY_SAMPLE_MOST_MS),
+      );
+    }
   }
 
   private handleResult(frame: z.output<typeof ResultFrame>): void {
