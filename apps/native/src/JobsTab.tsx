@@ -50,17 +50,28 @@ export function JobsTab({
 
   useEffect(() => {
     let alive = true;
-    const readNow = () =>
-      chat.jobs().then(
-        (jobs) => {
-          if (!alive) return;
-          setList(jobs);
-          setRead(true);
-          setProblem(null);
-          setNow(Date.now());
-        },
-        (failure: unknown) => alive && setProblem(say(failure)),
-      );
+    // One read out at a time, as the web's Jobs panel: on a link where an answer takes 20 s, a read every second piled up
+    // twenty at once and slowed every other call (the owner's China link, 2026-12-20).
+    let reading = false;
+    const readNow = () => {
+      if (reading) return;
+      reading = true;
+      chat
+        .jobs()
+        .then(
+          (jobs) => {
+            if (!alive) return;
+            setList(jobs);
+            setRead(true);
+            setProblem(null);
+            setNow(Date.now());
+          },
+          (failure: unknown) => alive && setProblem(say(failure)),
+        )
+        .finally(() => {
+          reading = false;
+        });
+    };
     void readNow();
     const timer = setInterval(() => void readNow(), READ_EVERY_MS);
     return () => {
@@ -164,11 +175,20 @@ function JobView({
   const running = row?.status === "running";
   useEffect(() => {
     let alive = true;
-    const readNow = () =>
-      chat.inspectJob(jobId).then(
-        (job) => alive && setDetail(job),
-        (failure: unknown) => alive && setProblem(say(failure)),
-      );
+    let reading = false;
+    const readNow = () => {
+      if (reading) return;
+      reading = true;
+      chat
+        .inspectJob(jobId)
+        .then(
+          (job) => alive && setDetail(job),
+          (failure: unknown) => alive && setProblem(say(failure)),
+        )
+        .finally(() => {
+          reading = false;
+        });
+    };
     void readNow();
     if (!running)
       return () => {
