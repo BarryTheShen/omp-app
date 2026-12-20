@@ -7047,6 +7047,8 @@ async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 const SESSION_FILES: &str = "A1.sessionFileStore";
 const PINS: &str = "A1.sessionPinStore";
 const RUNNING: &str = "A0.runningChats";
+/// The status hub's stream of the app's sections (`A0.status`, `changed`, scope `app`).
+const STATUS_APP: &str = "A0.status/changed/app";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
 /// (each a failure of its own: an older server without one of them still gives the rest).
@@ -7143,8 +7145,35 @@ async fn follow_chat_list(
     let mut folders = shared.folder.subscribe();
     let mut folder = folders.borrow_and_update().clone();
     read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
-    if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
-        take_running(&qt, &shared, &connection, &listed);
+    // On a server with the status hub (`host.status`) the running chats come pushed, as the app scope's `running`
+    // section: no read of the list after each change (88 reads a day on the owner's desktop, Dec 20). Followed from the
+    // stream's start and read once; the stream's events up to the read's seq are in what it read.
+    let mut status = if connection.has_capability("host.status") {
+        connection.subscribe(STATUS_APP, Some(0)).ok()
+    } else {
+        None
+    };
+    let mut status_seq = 0;
+    if status.is_some() {
+        match connection.call("A0.status", "read", json!({ "scope": "app" })).await {
+            Ok(read) => {
+                status_seq = read["seq"].as_u64().unwrap_or(0);
+                if let Some(listed) = read["sections"].get("running") {
+                    shared.list.lock().unwrap().read_running(listed);
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                    take_running(&qt, &shared, &connection, listed);
+                }
+            }
+            Err(_) => {
+                connection.unsubscribe(STATUS_APP);
+                status = None;
+            }
+        }
+    }
+    if status.is_none() {
+        if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
+            take_running(&qt, &shared, &connection, &listed);
+        }
     }
     // The folder's chats are read again this long after the last change that asks for it.
     const SETTLE: Duration = Duration::from_millis(300);
@@ -7160,8 +7189,23 @@ async fn follow_chat_list(
                 None => std::future::pending().await,
             }
         };
+        let pushed = async {
+            match status.as_mut() {
+                Some(events) => events.recv().await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             _ = connection.wait_ended() => break,
+            Some(event) = pushed => {
+                if event.seq > status_seq && event.payload["section"] == "running" {
+                    status_seq = event.seq;
+                    let listed = &event.payload["value"];
+                    shared.list.lock().unwrap().read_running(listed);
+                    publish_chat_list(&qt, &shared, &generation, mine);
+                    take_running(&qt, &shared, &connection, listed);
+                }
+            }
             Ok(()) = folders.changed() => {
                 folder = folders.borrow_and_update().clone();
                 reread = None;
@@ -7207,6 +7251,10 @@ async fn follow_chat_list(
                 }
             }
             Some(_) = running.recv() => {
+                // The hub pushes the list itself.
+                if status.is_some() {
+                    continue;
+                }
                 if let Ok(listed) = connection.call(RUNNING, "list", json!({})).await {
                     shared.list.lock().unwrap().read_running(&listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
@@ -7228,6 +7276,9 @@ async fn follow_chat_list(
             }
             else => break,
         }
+    }
+    if status.is_some() {
+        connection.unsubscribe(STATUS_APP);
     }
     for stream in &streams {
         connection.unsubscribe(stream);
