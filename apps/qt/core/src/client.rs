@@ -11,7 +11,7 @@ use crate::protocol::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -84,8 +84,9 @@ struct Shared {
     ended: watch::Sender<Option<Ended>>,
     /// When the link last brought anything: bytes of a frame still arriving count (`Heard`).
     heard: Arc<Mutex<std::time::Instant>>,
-    /// The checks' answers, averaged: how slow the link usually is.
-    round_trip: Mutex<Option<Duration>>,
+    /// The newest small answers' round trips (`Shared::take`), at most `ROUND_TRIP_SAMPLES`: their median is how slow
+    /// the link usually is (`Shared::usual_round_trip`).
+    round_trips: Mutex<VecDeque<Duration>>,
     /// When each call went out, for the link's speed (`kb_per_second`).
     sent: Mutex<HashMap<String, std::time::Instant>>,
     /// Large answers' sizes over their times since their calls went out, averaged (the web client's `kbPerSecond`).
@@ -104,9 +105,8 @@ const SLOW_KB_PER_SECOND: f64 = 2048.0;
 /// delay was taken as fast whenever its welcome came in under 1.5 s: the first window was read whole (284 KB at 8 KB/s,
 /// a 42 s open on the plane rig, Dec 20) instead of small.
 const DELAY_SAMPLE_CHARS: usize = 4 * 1024;
-/// A slow server call (a cold stats read takes 10 s) counts as at most this, so one does not mark a fast link slow for
-/// long.
-const DELAY_SAMPLE_MOST: Duration = Duration::from_secs(2);
+/// How many of the newest small answers the usual round trip is the median of.
+const ROUND_TRIP_SAMPLES: usize = 9;
 
 impl Shared {
     fn end(&self, why: Ended) {
@@ -306,7 +306,7 @@ impl Connection {
             streams: Mutex::default(),
             ended,
             heard,
-            round_trip: Mutex::default(),
+            round_trips: Mutex::default(),
             sent: Mutex::default(),
             kb_per_second: Mutex::default(),
         });
@@ -368,7 +368,7 @@ impl Connection {
     /// its checks answer in over 400 ms, or large answers came at under 2 MB a second, as the web app judges it
     /// (`slowLink`). Its chat windows are read small.
     pub fn slow(&self) -> bool {
-        let checks = self.shared.round_trip.lock().unwrap().unwrap_or_default();
+        let checks = self.shared.usual_round_trip().unwrap_or_default();
         let speed = self.shared.kb_per_second.lock().unwrap().unwrap_or(f64::INFINITY);
         self.welcome_took > Duration::from_millis(1_500) || checks > Duration::from_millis(400) || speed < SLOW_KB_PER_SECOND
     }
@@ -501,7 +501,7 @@ impl Connection {
     /// How long a check waits for its answer: `ANSWER_WITHIN`, or six of the link's usual round trips when that is
     /// longer (a satellite link answers in seconds), at most a minute.
     pub fn check_within(&self) -> Duration {
-        let usual = self.shared.round_trip.lock().unwrap().unwrap_or_default();
+        let usual = self.shared.usual_round_trip().unwrap_or_default();
         (usual * 6).clamp(ANSWER_WITHIN, Duration::from_secs(60))
     }
 
@@ -537,10 +537,25 @@ impl Connection {
 }
 
 impl Shared {
-    /// One round trip of the link, into its usual one (`slow`, `check_within`).
+    /// One round trip of the link, among the newest ones (`slow`, `check_within`).
     fn note_round_trip(&self, took: Duration) {
-        let mut usual = self.round_trip.lock().unwrap();
-        *usual = Some(usual.map_or(took, |before| (before * 7 + took * 3) / 10));
+        let mut newest = self.round_trips.lock().unwrap();
+        newest.push_back(took);
+        if newest.len() > ROUND_TRIP_SAMPLES {
+            newest.pop_front();
+        }
+    }
+
+    /// The link's usual round trip: the median (the lower of the middle two) of the newest small answers' times. An
+    /// answer's time holds the server's too, and a call the server takes long over (an open waiting on omp, a cold stats
+    /// read) is rare among the quick ones, so it does not move the median; on a slow link nearly every answer is slow.
+    fn usual_round_trip(&self) -> Option<Duration> {
+        let mut sorted: Vec<Duration> = self.round_trips.lock().unwrap().iter().copied().collect();
+        if sorted.is_empty() {
+            return None;
+        }
+        sorted.sort_unstable();
+        Some(sorted[(sorted.len() - 1) / 2])
     }
 
     /// A frame from the server, `chars` long as it came (its text, before the link's compression).
@@ -553,7 +568,7 @@ impl Shared {
                         let mut speed = self.kb_per_second.lock().unwrap();
                         *speed = Some(speed.map_or(sample, |now| now + (sample - now) * 0.3));
                     } else if chars <= DELAY_SAMPLE_CHARS {
-                        self.note_round_trip(sent.elapsed().min(DELAY_SAMPLE_MOST));
+                        self.note_round_trip(sent.elapsed());
                     }
                 }
                 if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
