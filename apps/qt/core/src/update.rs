@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(newest_desktop("not json"), None);
         assert_eq!(
             by_hand("0.2.100"),
-            "wget https://github.com/BarryTheShen/omp-app/releases/download/desktop-v0.2.100/omp-desktop_0.2.100_amd64.deb && sudo apt install ./omp-desktop_0.2.100_amd64.deb"
+            "wget https://github.com/BarryTheShen/omp-app-desktop/releases/download/desktop-v0.2.100/omp-desktop_0.2.100_amd64.deb && sudo apt install ./omp-desktop_0.2.100_amd64.deb"
         );
     }
 
