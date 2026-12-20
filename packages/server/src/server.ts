@@ -32,6 +32,7 @@ import { liteFrameAncestors } from "./frame-ancestors";
 import { launchTokenDigest } from "./launch-history";
 import { newLaunchToken } from "./launch-token";
 import type { Logger } from "./logging";
+import { type LinkStats, type NetLog, PING_EVERY_MS } from "./netlog";
 import type { PortRegistry } from "./registry/ports";
 import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
@@ -72,6 +73,8 @@ export interface AppServerOptions {
   readonly registry?: PortRegistry;
   /** Where connections and failed calls are recorded; nothing is logged without one. */
   readonly logger?: Logger;
+  /** The network log (`netlog.ts`): each page's link, its round trips, calls and bytes. Off without it. */
+  readonly netLog?: NetLog;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
   readonly timed?: (kind: string, ms: number) => void;
   /** Digests (`launchTokenDigest`) of the launch tokens earlier starts printed: a link with one of them reads as expired, not as never printed. */
@@ -445,6 +448,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
      * shows which way the link had stopped.
      */
     traffic?: SocketTraffic;
+    /** The link's counters and its round-trip pings for the network log (`netlog.ts`). */
+    link?: LinkStats;
+    pinging?: ReturnType<typeof setInterval>;
   }
 
   let bunServer: Bun.Server<SocketData>;
@@ -675,6 +681,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           backpressured: 0,
         };
         socket.data.traffic = traffic;
+        const link = options.netLog?.opened(socket.data.id.slice(0, 8), {
+          client: socket.data.client,
+          device: socket.data.deviceId?.slice(0, 8) ?? null,
+          deflate: socket.data.deflateFrames,
+        });
+        if (link !== undefined) {
+          socket.data.link = link;
+          socket.data.pinging = setInterval(() => socket.ping(link.ping()), PING_EVERY_MS);
+        }
         const dispatcherSocket = {
           id: socket.data.id,
           send: (frame: ServerFrame) => {
@@ -698,6 +713,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             traffic.framesOut += 1;
             traffic.bytesOut += text.length;
             traffic.bytesSent += packed?.length ?? text.length;
+            link?.sent(frame, text.length, packed?.length ?? text.length);
             if (text.length > traffic.largestOut) traffic.largestOut = text.length;
             // One frame this big holds a slow link for a minute (a 14.6 MB chat window, Dec 19): named in the log.
             if (text.length > LARGE_FRAME_BYTES)
@@ -746,6 +762,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           traffic.framesIn += 1;
           traffic.lastIn = Date.now();
         }
+        if (typeof message === "string") socket.data.link?.received(message);
         // A frame that throws must not reach the process's last-resort handler, which ends the server.
         try {
           socket.data.session?.receive(message);
@@ -755,7 +772,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           });
         }
       },
+      pong: (socket, data) => {
+        socket.data.link?.pong(Buffer.from(data).toString(), socket.getBufferedAmount());
+      },
       close: (socket, code, reason) => {
+        clearInterval(socket.data.pinging);
         if (socket.data.carried !== undefined) {
           socket.data.carried.close();
           devices?.connections.remove(socket.data.id);
@@ -768,6 +789,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         if (socket.data.session !== undefined)
           dispatcher.close(socket.data.session, { code, reason });
         const traffic = socket.data.traffic;
+        if (socket.data.link !== undefined && traffic !== undefined)
+          options.netLog?.closed(socket.data.link, {
+            code,
+            frames_in: traffic.framesIn,
+            frames_out: traffic.framesOut,
+            bytes_out: traffic.bytesOut,
+            bytes_sent: traffic.bytesSent,
+            backpressured: traffic.backpressured,
+          });
         // A page's link that ended other than by a normal close: what went each way before it did (see `SocketTraffic`).
         if (traffic !== undefined && code !== 1000) {
           const now = Date.now();

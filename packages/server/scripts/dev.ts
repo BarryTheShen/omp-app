@@ -85,6 +85,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
+import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import {
   type A0PortContext,
@@ -536,8 +537,14 @@ export async function createCompositionServer(
       findById: (id) => sessionFileStore.findSession(id),
       display: sessionDisplayTitle,
     }).catch(() => null);
+  // The network log beside the server's log (`netlog/`): each link's round trips, calls and bytes, for measuring the
+  // owner's real links. Only in a run that keeps a log.
+  const netLog =
+    options.logger === undefined
+      ? undefined
+      : new NetLog({ dir: join(dirname(logger.path), "netlog") });
   // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
-  // gets one report of what is new every 2 hours, none when nothing is.
+  // gets one report of what is new every hour, none when nothing is.
   const alertReport = new AlertReport();
   const alerts = new AlertWatch({
     logged: (alert) => {
@@ -573,6 +580,7 @@ export async function createCompositionServer(
     processRegistry,
     newChatsReady,
     alerts,
+    ...(netLog === undefined ? {} : { netLog }),
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -1219,6 +1227,7 @@ export async function createCompositionServer(
     uiRoot,
     registry,
     logger,
+    ...(netLog === undefined ? {} : { netLog }),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),

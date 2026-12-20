@@ -183,6 +183,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         const report = args as TimesReport;
         context.alerts?.calls(report.device, report.calls);
         context.alerts?.sends(report.device, report.sends);
+        context.netLog?.device(report.device, report.calls, report.sends);
         return null;
       },
       reportEvents: (args: unknown, _call: PortHandlerContext): null => {
