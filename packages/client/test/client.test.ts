@@ -1241,7 +1241,7 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
-  test("small answers measure the link's round trip before any check, a slow one counting as 2 s at most", async () => {
+  test("small answers measure the link's round trip before any check, and a slow server call does not move it", async () => {
     const server = new FakeServer();
     const { client, clock } = await openStallable(server);
     // No check has run: a chat opened now is read by what the startup calls measured.
@@ -1258,7 +1258,11 @@ describe("createAppClient", () => {
     expect(client.roundTripMs).toBe(450);
     // A server call that took 10 s (a cold stats read) does not mark the link as one of 10 s.
     await answered(10_000);
-    expect(client.roundTripMs).toBeCloseTo(450 + (2_000 - 450) * 0.3, 6);
+    await answered(440);
+    expect(client.roundTripMs).toBe(450);
+    // A slow link: its answers are all slow, and the usual round trip follows them.
+    for (let at = 0; at < 9; at += 1) await answered(1_200);
+    expect(client.roundTripMs).toBe(1_200);
     client.dispose();
   });
 

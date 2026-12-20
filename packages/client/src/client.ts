@@ -245,7 +245,7 @@ export interface AppClient {
    */
   quietMs(): number | undefined;
   /**
-   * The link's usual round trip: a running average over small answers (checks' and every call's under
+   * The link's usual round trip: the median of the newest small answers' times (checks' and every call's under
    * `DELAY_SAMPLE_CHARS`), from the call's frame going out to its answer, in ms; undefined before the first.
    */
   readonly roundTripMs: number | undefined;
@@ -463,8 +463,8 @@ const SPEED_SAMPLE_CHARS = 64 * 1024;
  * its first window whole (the desktop app on the plane rig: 284 KB at 8 KB/s, a 42 s open, Dec 20).
  */
 const DELAY_SAMPLE_CHARS = 4 * 1024;
-/** A slow server call (a cold stats read takes 10 s) counts as at most this, so one does not mark a fast link slow. */
-const DELAY_SAMPLE_MOST_MS = 2_000;
+/** How many of the newest small answers the usual round trip is the median of. */
+const ROUND_TRIP_SAMPLES = 9;
 
 function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
@@ -551,7 +551,8 @@ class AppClientImpl implements AppClient {
    * seconds, so a try is neither replaced by a nudge nor timed out while it is merely slow.
    */
   private connectMs: number | undefined;
-  private averageRoundTripMs: number | undefined;
+  /** The newest small answers' round trips (`noteAnswer`), at most `ROUND_TRIP_SAMPLES`. */
+  private readonly roundTrips: number[] = [];
   private averageKbPerSecond: number | undefined;
   /**
    * Until when the current link is busy bringing a large message the server announced: its silence counts only from
@@ -806,7 +807,7 @@ class AppClientImpl implements AppClient {
   }
 
   get roundTripMs(): number | undefined {
-    return this.averageRoundTripMs;
+    return this.usualRoundTripMs;
   }
 
   get kbPerSecond(): number | undefined {
@@ -1148,7 +1149,7 @@ class AppClientImpl implements AppClient {
       if (at - (this.silenceLookAt ?? at) > 3 * SILENCE_LOOK_MS) this.silenceFrom = at;
       this.silenceLookAt = at;
       const quiet = at - Math.max(this.lastFrameAt ?? 0, this.silenceFrom ?? 0, this.busyUntil);
-      const limit = linkSilentTooLongMs(this.averageRoundTripMs);
+      const limit = linkSilentTooLongMs(this.usualRoundTripMs);
       const spareReady = this.spare?.welcome !== undefined;
       if (quiet >= limit * SILENT_KEPT_TIMES || (quiet >= limit && spareReady)) {
         this.reconnectNow("no-answer");
@@ -1376,16 +1377,26 @@ class AppClientImpl implements AppClient {
     const kbPerSecond = this.averageKbPerSecond ?? COMING_UNMEASURED_KB_PER_SECOND;
     const ms = Math.min(
       COMING_LONGEST_MS,
-      ((1.5 * chars) / 1024 / Math.max(1, kbPerSecond)) * 1000 +
-        2 * (this.averageRoundTripMs ?? 500),
+      ((1.5 * chars) / 1024 / Math.max(1, kbPerSecond)) * 1000 + 2 * (this.usualRoundTripMs ?? 500),
     );
     this.busyUntil = Math.max(this.busyUntil, this.clock()) + ms;
     this.comingLeft += 1;
   }
 
   /**
+   * The link's usual round trip: the median (the lower of the middle two) of the newest small answers' times. An answer's
+   * time holds the server's too, and a call the server takes long over (an open waiting on omp, a cold stats read) is
+   * rare among the quick ones, so it does not move the median; on a slow link nearly every answer is slow.
+   */
+  private get usualRoundTripMs(): number | undefined {
+    if (this.roundTrips.length === 0) return undefined;
+    const sorted = [...this.roundTrips].sort((left, right) => left - right);
+    return sorted[(sorted.length - 1) >> 1];
+  }
+
+  /**
    * An answer's time since its call went out: a large one's size over it is the link's speed (`kbPerSecond`), a small
-   * one's is its round trip (`roundTripMs`, at most `DELAY_SAMPLE_MOST_MS`).
+   * one's is a round trip of the link (`roundTripMs`).
    */
   private noteAnswer(id: string, chars: number): void {
     const pending = this.pending.get(id);
@@ -1397,10 +1408,8 @@ class AppClientImpl implements AppClient {
         chars / 1024 / Math.max(0.001, ms / 1000),
       );
     } else if (chars <= DELAY_SAMPLE_CHARS && Number.isFinite(ms) && ms >= 0) {
-      this.averageRoundTripMs = averaged(
-        this.averageRoundTripMs,
-        Math.min(ms, DELAY_SAMPLE_MOST_MS),
-      );
+      this.roundTrips.push(ms);
+      if (this.roundTrips.length > ROUND_TRIP_SAMPLES) this.roundTrips.shift();
     }
   }
 
