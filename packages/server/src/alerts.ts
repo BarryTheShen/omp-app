@@ -202,7 +202,7 @@ export interface OpenTime {
 export interface AlertWatchOptions {
   readonly limits?: AlertLimits;
   readonly now?: () => number;
-  /** Every alert, for the log and the 2-hour report. */
+  /** Every alert, for the log and the hourly report. */
   readonly logged: (alert: Alert) => void;
   /** Every chat open a device timed, for the report's open times. */
   readonly timed?: (device: string, open: OpenTime) => void;
@@ -515,8 +515,11 @@ const OPEN_STEPS = new Set([
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
-/** How often the main chat gets the report of what is new (the owner: "a report every 2hrs or smth for new information"). */
-export const REPORT_EVERY_MS = 2 * 60 * 60_000;
+/**
+ * How often the main chat gets the report of what is new (the owner: "a report every 2hrs or smth for new information";
+ * every hour since 2026-12-20: "u should make the 2 hr timer 1 hr").
+ */
+export const REPORT_EVERY_MS = 60 * 60_000;
 
 /**
  * The alarm's report: every alert is kept (each is in the log already), and once every {@link REPORT_EVERY_MS} the alerts

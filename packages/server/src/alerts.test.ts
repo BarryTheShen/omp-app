@@ -211,7 +211,7 @@ describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", ()
   });
 });
 
-describe("the 2-hour report", () => {
+describe("the hourly report", () => {
   test("one text for a stretch: lost and stuck first, then slow ones by device, worst first; nothing new, no report", () => {
     const report = new AlertReport();
     for (const [kind, ms] of [
@@ -224,15 +224,15 @@ describe("the 2-hour report", () => {
     report.add({ type: "send_lost", kind: "chat message", device: "iphone" });
     report.add({ type: "send_lost", kind: "chat message", device: "iphone" });
     report.add({ type: "slow_one", kind: "A0.todos.list", device: "server", ms: 6_000 });
-    expect(report.take(2 * 3_600_000)).toBe(
+    expect(report.take(3_600_000)).toBe(
       [
-        "Slow-load report, last 2 h (7 alerts; each is an `alert` line in the server log):",
+        "Slow-load report, last 1 h (7 alerts; each is an `alert` line in the server log):",
         "- Send never showed: a chat message sent on iphone did not appear within its wait. (×2)",
         "- desktop-webkit: 4 slow (3 kinds; worst A0.chatSession.request:get_state 16 s, A0.threads.readOpen 14 s, A0.chatSession.uiState 14 s).",
         "- the server itself: 1 slow (1 kind; worst A0.todos.list 6.0 s).",
       ].join("\n"),
     );
-    expect(report.take(2 * 3_600_000)).toBeNull();
+    expect(report.take(3_600_000)).toBeNull();
   });
 
   test("every timed chat open, fast ones too, is told per device: on screen and live, median and 90 %, kept copies", () => {
@@ -252,24 +252,19 @@ describe("the 2-hour report", () => {
     alarm.opened("desktop-webkit", { open_ms: 300, live_ms: 400 }, false);
     // A stuck open is told as stuck, not as a time.
     alarm.opened("desktop-webkit", { open_ms: 2_000, waited_ms: 120_000 }, true);
-    expect(
-      report
-        .take(2 * 3_600_000)
-        ?.split("\n")
-        .slice(0, 3),
-    ).toEqual([
-      "Slow-load report, last 2 h (1 alerts; each is an `alert` line in the server log):",
+    expect(report.take(3_600_000)?.split("\n").slice(0, 3)).toEqual([
+      "Slow-load report, last 1 h (1 alerts; each is an `alert` line in the server log):",
       "- iphone open times: 10 opens; on screen median 0.2 s, 90 % 2.0 s; live median 1.4 s, 90 % 3.0 s; 9 from a kept copy.",
       "- desktop-webkit open times: 1 open; live median 0.4 s, 90 % 0.4 s; 0 from a kept copy.",
     ]);
     alarm.opened("iphone", { drawn_ms: 60, live_ms: 300 }, false);
-    expect(report.take(2 * 3_600_000)).toBe(
+    expect(report.take(3_600_000)).toBe(
       [
-        "Slow-load report, last 2 h (0 alerts; each is an `alert` line in the server log):",
+        "Slow-load report, last 1 h (0 alerts; each is an `alert` line in the server log):",
         "- iphone open times: 1 open; on screen median 0.1 s, 90 % 0.1 s; live median 0.3 s, 90 % 0.3 s; 0 from a kept copy.",
       ].join("\n"),
     );
-    expect(report.take(2 * 3_600_000)).toBeNull();
+    expect(report.take(3_600_000)).toBeNull();
   });
 
   test("each device's drops and chat opens get a line of their own, before its slow calls", () => {
@@ -312,9 +307,9 @@ describe("the 2-hour report", () => {
       device: "native-react-native",
       ms: 6_000,
     });
-    expect(report.take(2 * 3_600_000)).toBe(
+    expect(report.take(3_600_000)).toBe(
       [
-        "Slow-load report, last 2 h (9 alerts; each is an `alert` line in the server log):",
+        "Slow-load report, last 1 h (9 alerts; each is an `alert` line in the server log):",
         "- desktop-webkit connection: 4 drops (no-answer ×3: nothing came for up to 93 s, then no answer; closed ×1: code 1006); down 21 s in all, worst 12 s; 1 back from away (slowest 5.7 s to reconnect).",
         "- native-react-native chat opens: 2 slow (worst 23 s; waited on subscribed ×1, open ×1); 1 stuck (last step reached: nothing ×1); 2 of them with the link down meanwhile.",
         "- native-react-native: 1 slow (1 kind; worst A0.threads.list 6.0 s).",
@@ -352,9 +347,9 @@ describe("the 2-hour report", () => {
       kind: "the last run ended without quitting",
       device: "omp-desktop",
     });
-    expect(report.take(2 * 3_600_000)).toBe(
+    expect(report.take(3_600_000)).toBe(
       [
-        "Slow-load report, last 2 h (8 alerts; each is an `alert` line in the server log):",
+        "Slow-load report, last 1 h (8 alerts; each is an `alert` line in the server log):",
         "- Crash on omp-desktop: the last run ended without quitting",
         "- omp-desktop: 4 lag spikes (worst 4.0 s; during thread-update ×2, scroll ×1, idle ×1); 1 freezes ≥ 2 s (worst 12 s, at QTextEngine::shapeText); 1 rough scrolls (worst frame gap 180 ms); 1 rage clicks (pane-frame).",
       ].join("\n"),
