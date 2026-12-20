@@ -1,0 +1,16 @@
+diff --git a/ios/EXUpdates/AppLoader/FileDownloader.swift b/ios/EXUpdates/AppLoader/FileDownloader.swift
+index 00684d5b1dbc5002045cb251fa26f96566d828e0..413ead09db55de6fb1036dbf60e712a104bb6d50 100644
+--- a/ios/EXUpdates/AppLoader/FileDownloader.swift
++++ b/ios/EXUpdates/AppLoader/FileDownloader.swift
+@@ -74,7 +74,10 @@ private extension Dictionary where Iterator.Element == (key: String, value: Any)
+  * and assets, using NSURLSession.
+  */
+ public final class FileDownloader {
+-  private static let DefaultTimeoutInterval: TimeInterval = 60
++  // omp app: 300 s, not 60. A request ends after this long with no bytes, and a file cannot resume: on a relayed link
++  // from China that stalls for one or two minutes the 3 MB bundle never got through ("Asset download response was
++  // empty" at 99%, 2026-12-20).
++  private static let DefaultTimeoutInterval: TimeInterval = 300
+   private static let MultipartManifestPartName = "manifest"
+   private static let MultipartDirectivePartName = "directive"
+   private static let MultipartExtensionsPartName = "extensions"

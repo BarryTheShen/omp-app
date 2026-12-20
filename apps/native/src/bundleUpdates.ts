@@ -13,6 +13,7 @@
  */
 import * as Updates from "expo-updates";
 import { reportProblem } from "./diagnostics";
+import { againWhileBrokenOff } from "./downloadRetry";
 import { autoDownloadUpdates } from "./updatePrefs";
 
 const EVERY_MS = 10 * 60_000;
@@ -36,6 +37,10 @@ let reportedUpTo = Date.now() - 5 * 60_000;
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
+/** Downloads the waiting update, again while the link breaks it off (`downloadRetry.ts`). */
+export const fetchBundleUpdate = (): Promise<Updates.UpdateFetchResult> =>
+  againWhileBrokenOff(() => Updates.fetchUpdateAsync());
+
 export function lookForBundleUpdate(now: number = Date.now()): void {
   if (!Updates.isEnabled || __DEV__) return;
   reportExpoFailures();
@@ -44,7 +49,7 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
   Updates.checkForUpdateAsync()
     .then((found) => {
       unreachedTries = 0;
-      return found.isAvailable && autoDownloadUpdates() ? Updates.fetchUpdateAsync() : undefined;
+      return found.isAvailable && autoDownloadUpdates() ? fetchBundleUpdate() : undefined;
     })
     .catch((failure: unknown) => {
       if (UNREACHED.test(say(failure)) && unreachedTries < UNREACHED_TRIES) {
@@ -61,7 +66,7 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
 
 /** The offered update, downloaded on the person's word (the banner's Download). */
 export function downloadBundleUpdate(): void {
-  Updates.fetchUpdateAsync().catch((failure: unknown) => {
+  fetchBundleUpdate().catch((failure: unknown) => {
     nextLook = Date.now() + RETRY_MS;
     reportProblem(`An update would not download: ${say(failure)}`);
   });
@@ -96,7 +101,7 @@ export async function fetchBundleInBackground(): Promise<void> {
   if (!Updates.isEnabled || __DEV__ || !autoDownloadUpdates()) return;
   try {
     const found = await Updates.checkForUpdateAsync();
-    if (found.isAvailable) await Updates.fetchUpdateAsync();
+    if (found.isAvailable) await fetchBundleUpdate();
   } catch (failure) {
     // Woken with no way to the server (no network, Tailscale not up): the next look in the app tries again.
     if (UNREACHED.test(say(failure))) return;

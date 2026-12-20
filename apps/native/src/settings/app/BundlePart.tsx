@@ -8,6 +8,7 @@ import * as Updates from "expo-updates";
 import { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import { UpdateSource } from "../../../modules/update-source";
+import { fetchBundleUpdate } from "../../bundleUpdates";
 import { Button, kit } from "../../dashboard/kit";
 import { restarting } from "../../diagnostics";
 import { Section } from "../../UsageTab";
@@ -28,7 +29,7 @@ export function BundlePart() {
           setNote("This is the newest update.");
           return;
         }
-        await Updates.fetchUpdateAsync();
+        await fetchBundleUpdate();
       })
       .catch((failure: unknown) => setNote(`No update was read: ${failureWords(failure)}`));
   };
