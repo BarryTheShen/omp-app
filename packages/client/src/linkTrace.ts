@@ -26,6 +26,7 @@ export function linkTrace(
       ...(report.quietMs === undefined ? {} : { quiet_ms: report.quietMs }),
       ...(report.bufferedBytes === undefined ? {} : { buffered_bytes: report.bufferedBytes }),
       ...(report.waitedMs === undefined ? {} : { waited_ms: report.waitedMs }),
+      ...(report.spare === true ? { spare: 1 } : {}),
       ...(awayMs === undefined ? {} : { away_ms: awayMs }),
     },
     gaps: [],

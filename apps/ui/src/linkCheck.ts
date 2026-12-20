@@ -118,6 +118,8 @@ export function watchLink(client: AppClient): () => void {
     }
     if (awayMs >= WAKE_AFTER_MS) {
       checkedAt = performance.now();
+      // A spare goes beside the check: if the link died while the page was away, it is ready when the check gives up.
+      client.raceSpare();
       void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
       return;
     }

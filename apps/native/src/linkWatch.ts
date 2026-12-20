@@ -65,9 +65,11 @@ export function watchLink(client: AppClient): () => void {
       return;
     }
     if (away >= SURELY_CLOSED_AFTER_MS) client.reconnectNow("away");
-    else if (away >= WAKE_AFTER_MS)
+    else if (away >= WAKE_AFTER_MS) {
+      // A spare goes beside the check: if the link died in the background, it is ready when the check gives up.
+      client.raceSpare();
       void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
-    else check();
+    } else check();
   };
 
   const subscription = AppState.addEventListener("change", onAppState);
