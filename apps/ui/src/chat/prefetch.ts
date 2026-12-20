@@ -10,13 +10,16 @@ const readAt = new Map<ThreadId, number>();
 
 /**
  * Reads a chat's newest window ahead (the pointer rests on it in the list) and keeps it, so opening the chat shows it at
- * once. Failures are of no consequence: opening reads the file anyway.
+ * once. Failures are of no consequence: opening reads the file anyway. A chat open in this page reads its own, and is
+ * left to it: the pointer rests on the row just clicked, and reading that chat ahead while it opened sent its window
+ * twice (50 KB beside the open's own read on a slow link, Dec 20).
  */
 export function prefetchWindow(
   client: AppClient,
   threadId: ThreadId,
   sessionFile: SessionFilePath,
 ): void {
+  if (isOpenInPage(threadId)) return;
   const now = Date.now();
   if ((readAt.get(threadId) ?? 0) > now - FRESH_MS) return;
   readAt.set(threadId, now);

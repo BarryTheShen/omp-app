@@ -13,7 +13,7 @@ vi.mock("idb-keyval", () => ({
   clear: async () => db.clear(),
 }));
 
-const { refreshKeptWindow } = await import("./prefetch");
+const { prefetchWindow, refreshKeptWindow } = await import("./prefetch");
 const { cachedWindow, keepWindow, openInPage } = await import("./windowCache");
 
 const entry = (id: string) => ({ type: "message", id }) as unknown as SessionEntry;
@@ -90,5 +90,27 @@ describe("refreshKeptWindow", () => {
     await refreshKeptWindow(client, A, file);
 
     expect(await cachedWindow(A)).toBeUndefined();
+  });
+});
+
+describe("prefetchWindow", () => {
+  beforeEach(() => {
+    db.clear();
+    vi.stubGlobal("document", { documentElement: { hasAttribute: () => true } });
+    vi.stubGlobal("window", { location: { pathname: "/" } });
+  });
+
+  it("reads nothing ahead for a chat this page is opening (the pointer still on its row)", () => {
+    const C = "chat-c" as ThreadId;
+    const close = openInPage({ threadId: C });
+    const { client, readEntryWindow } = fakeClient([entry("reply")]);
+
+    prefetchWindow(client, C, file);
+    expect(readEntryWindow).not.toHaveBeenCalled();
+
+    // Closed in the page, resting on its row reads it ahead.
+    close();
+    prefetchWindow(client, C, file);
+    expect(readEntryWindow).toHaveBeenCalledTimes(1);
   });
 });
