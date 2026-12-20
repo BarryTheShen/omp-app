@@ -55,7 +55,6 @@ FocusScope {
     onThreadIdChanged: {
         placed = false
         atEnd = true
-        timeline.readAt = null
         stepsOpen = false
         renaming = false
     }
@@ -79,7 +78,71 @@ FocusScope {
         function onStateChanged() { view.markSeen() }
     }
     onReplyKeyChanged: reply.text = bench.keptValue(replyKey) ?? ""
-    Component.onCompleted: reply.text = bench.keptValue(replyKey) ?? ""
+    Component.onCompleted: {
+        reply.text = bench.keptValue(replyKey) ?? ""
+        syncEntries()
+    }
+
+    // The timeline's rows, kept by entry id as the chat keeps its rows (`ChatView.sync`): an entry whose JSON changed is
+    // set in place, a new one inserted, a gone one removed. Any change to the thread (a new entry, a seen mark) made a new
+    // `entries`, and a list on it built its rows and their Markdown again from the first: 2 to 4 s of a frozen window on
+    // the owner's laptop for a thread of 137 entries (2026-12-20).
+    ListModel { id: entryRows }
+    property var heldIds: []
+    property var heldJsons: []
+    onEntriesChanged: syncEntries()
+    function syncEntries() {
+        view.bench.session.noteActivity("thread-update")
+        const list = view.entries
+        const ids = view.heldIds
+        const jsons = view.heldJsons
+        const held = new Set(ids)
+        // Another thread (or the first read): its entries go in at once, one change for the list.
+        if (list.length > 0 && !list.some((entry) => held.has(entry.id))) {
+            entryRows.clear()
+            ids.length = 0
+            jsons.length = 0
+            const rows = []
+            for (const entry of list) {
+                const json = JSON.stringify(entry)
+                ids.push(entry.id)
+                jsons.push(json)
+                rows.push({ json: json })
+            }
+            entryRows.append(rows)
+            return
+        }
+        for (let at = 0; at < list.length; at++) {
+            const id = list[at].id
+            const json = JSON.stringify(list[at])
+            if (at < ids.length && ids[at] === id) {
+                if (jsons[at] !== json) {
+                    entryRows.set(at, { json: json })
+                    jsons[at] = json
+                }
+                continue
+            }
+            const found = held.has(id) ? ids.indexOf(id, at + 1) : -1
+            if (found >= 0) {
+                entryRows.remove(at, found - at)
+                ids.splice(at, found - at)
+                jsons.splice(at, found - at)
+                if (jsons[at] !== json) {
+                    entryRows.set(at, { json: json })
+                    jsons[at] = json
+                }
+            } else {
+                entryRows.insert(at, { json: json })
+                ids.splice(at, 0, id)
+                jsons.splice(at, 0, json)
+            }
+        }
+        if (ids.length > list.length) {
+            entryRows.remove(list.length, ids.length - list.length)
+            ids.length = list.length
+            jsons.length = list.length
+        }
+    }
     // What you wrote goes: the box keeps what was typed meanwhile, and the end comes into view.
     Connections {
         target: view.bench
@@ -447,8 +510,24 @@ FocusScope {
             clip: true
             spacing: 12
             boundsBehavior: Flickable.StopAtBounds
-            model: view.entries
+            // Entries are built this far beyond the view, as the chat's rows are (`ChatView`, 2026-12-16): with ListView's
+            // 320 px, its guess of the entries not built, the content's height and the end (`positionViewAtEnd` on each
+            // change of height) followed one another without end; a thread of 130 entries froze the window for good and
+            // took memory at 100–200 MB a second (the owner's desktop app, 2026-12-20; reproduced in a test window).
+            cacheBuffer: 4000
+            model: entryRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            // The wheel and touchpad as the chat scrolls (`SmoothScroll`, Zen's feel): Qt's own wheel moved a thread in
+            // steps that jumped (the owner, 2026-12-20). Its moves are no Flickable movement, so whether the reader is at
+            // the end (`atEnd`) is taken when one settles, as `onMovementEnded` takes it after a drag.
+            SmoothScroll {
+                parent: timeline
+                anchors.fill: parent
+                z: 10
+                flickable: timeline
+                onMoved: (up) => { if (up) view.atEnd = false }
+                onSettled: view.atEnd = timeline.atYEnd
+            }
             header: ColumnLayout {
                 width: timeline.width
                 spacing: 6
@@ -491,9 +570,9 @@ FocusScope {
             footer: Item { width: timeline.width; height: 12 }
             delegate: Item {
                 id: entryItem
-                required property var modelData
+                required property string json
                 required property int index
-                readonly property var entry: modelData
+                readonly property var entry: JSON.parse(json)
                 readonly property var event: T.eventText(entry)
                 readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
                 readonly property bool mine: entry.by.kind === "person"
@@ -633,30 +712,7 @@ FocusScope {
                 }
             }
             onContentHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
-            onMovementEnded: {
-                view.atEnd = atYEnd
-                readAt = view.atEnd ? null : topEntry()
-            }
-            // The entry at the top and how far into it, while the reader is up in the timeline: an entry that arrives
-            // replaces the whole model (`view.entries`), and ListView started again at the first entry (live test,
-            // round 11: entry 01 after reading 18 to 25). Put back after each new model.
-            property var readAt: null
-            function topEntry() {
-                const index = indexAt(width / 2, contentY + 1)
-                const item = index < 0 ? null : itemAtIndex(index)
-                const entry = index < 0 ? undefined : view.entries[index]
-                return item === null || entry === undefined ? null : { id: entry.id, into: contentY - item.y }
-            }
-            function putBack() {
-                const at = readAt
-                if (at === null || view.atEnd) return
-                const index = view.entries.findIndex((entry) => entry.id === at.id)
-                if (index < 0) return
-                positionViewAtIndex(index, ListView.Beginning)
-                const item = itemAtIndex(index)
-                if (item !== null) contentY = item.y + at.into
-            }
-            onModelChanged: if (readAt !== null && !view.atEnd) Qt.callLater(putBack)
+            onMovementEnded: view.atEnd = atYEnd
             onCountChanged: {
                 if (count === 0) return
                 if (!view.placed) {

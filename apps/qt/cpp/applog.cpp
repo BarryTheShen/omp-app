@@ -97,6 +97,18 @@ void install_app_log(rust::Str path)
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QJsonArray>
+#include <QSet>
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <cxxabi.h>
+#include <execinfo.h>
+#include <pthread.h>
+#include <thread>
+#include <unistd.h>
 
 namespace {
 
@@ -181,6 +193,143 @@ QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
     return holds && !item->inherits("QQuickOverlay") ? item : nullptr;
 }
 
+qint64 monotonicMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+/**
+ * What the app was doing, for the lines that say it was slow (`stall`, `freeze`): the person scrolling, typing or
+ * clicking (counted from the window's own events, never what was typed), and the app's own work that Rust and QML mark
+ * (`note_activity`: a chat's rows applied, a thread's entries). The last 256, with their times; the window's thread only.
+ */
+struct Activity
+{
+    qint64 at = 0;
+    QString kind;
+};
+constexpr int MOST_ACTIVITY = 256;
+Activity activity[MOST_ACTIVITY];
+int activityNext = 0;
+int activityHeld = 0;
+
+void noteActivity(const QString &kind)
+{
+    activity[activityNext] = {monotonicMs(), kind};
+    activityNext = (activityNext + 1) % MOST_ACTIVITY;
+    activityHeld = qMin(activityHeld + 1, MOST_ACTIVITY);
+}
+
+/** What happened from `from` on: each kind and how many times, as `{"scroll": 12, "chat-update": 3}`. */
+QJsonObject doingSince(qint64 from)
+{
+    QJsonObject doing;
+    for (int back = 0; back < activityHeld; ++back) {
+        const Activity &one = activity[(activityNext - 1 - back + MOST_ACTIVITY) % MOST_ACTIVITY];
+        if (one.at < from)
+            break;
+        doing.insert(one.kind, doing.value(one.kind).toInt() + 1);
+    }
+    return doing;
+}
+
+/**
+ * How smooth the window is while the person scrolls or types, from its frames (`afterAnimating`, once a frame on the
+ * window's thread): a `scroll` line when a scroll ends (its frames, the longest gap between two, and how many gaps were
+ * longer than 33 ms, two frames at 60 Hz), and a `typing` line when typing pauses (keys pressed, and the longest and
+ * mean time from a key to the next frame, which is when it shows). Only counts and times.
+ */
+struct Smoothness
+{
+    qint64 lastWheel = 0;
+    qint64 scrollStart = 0;
+    qint64 scrollLastFrame = 0;
+    int scrollFrames = 0;
+    qint64 scrollWorst = 0;
+    int scrollSlow = 0;
+    bool scrolling = false;
+    qint64 keyWaiting = 0;
+    qint64 lastKey = 0;
+    int keys = 0;
+    int keysShown = 0;
+    qint64 keyWorst = 0;
+    qint64 keyTotal = 0;
+
+    void wheel()
+    {
+        const qint64 now = monotonicMs();
+        if (!scrolling) {
+            scrolling = true;
+            scrollStart = now;
+            scrollLastFrame = 0;
+            scrollFrames = 0;
+            scrollWorst = 0;
+            scrollSlow = 0;
+        }
+        lastWheel = now;
+    }
+    void key()
+    {
+        const qint64 now = monotonicMs();
+        ++keys;
+        lastKey = now;
+        if (keyWaiting == 0)
+            keyWaiting = now;
+    }
+    void frame()
+    {
+        const qint64 now = monotonicMs();
+        if (keyWaiting != 0) {
+            const qint64 waited = now - keyWaiting;
+            keyWorst = qMax(keyWorst, waited);
+            keyTotal += waited;
+            ++keysShown;
+            keyWaiting = 0;
+        }
+        if (scrolling && now - lastWheel < 400) {
+            if (scrollLastFrame != 0) {
+                const qint64 gap = now - scrollLastFrame;
+                scrollWorst = qMax(scrollWorst, gap);
+                if (gap > 33)
+                    ++scrollSlow;
+            }
+            ++scrollFrames;
+            scrollLastFrame = now;
+        }
+    }
+    /** On the window's tick: a scroll or a run of typing that has ended is written down. */
+    void tick()
+    {
+        const qint64 now = monotonicMs();
+        if (scrolling && now - lastWheel > 600) {
+            scrolling = false;
+            if (scrollFrames > 0)
+                probe("scroll", {{QStringLiteral("ms"), lastWheel - scrollStart},
+                                 {QStringLiteral("frames"), scrollFrames},
+                                 {QStringLiteral("worstMs"), scrollWorst},
+                                 {QStringLiteral("slowFrames"), scrollSlow}});
+        }
+        if (keys > 0 && now - lastKey > 1500) {
+            probe("typing", {{QStringLiteral("keys"), keys},
+                             {QStringLiteral("worstMs"), keyWorst},
+                             {QStringLiteral("meanMs"), keysShown > 0 ? keyTotal / keysShown : 0}});
+            keys = 0;
+            keysShown = 0;
+            keyWorst = 0;
+            keyTotal = 0;
+            keyWaiting = 0;
+        }
+    }
+};
+Smoothness smoothness;
+
+bool isModifier(int key)
+{
+    return key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_Shift
+        || key == Qt::Key_AltGr || key == Qt::Key_CapsLock;
+}
+
 class Probes : public QObject
 {
 public:
@@ -190,10 +339,27 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         switch (event->type()) {
+        // The window's own events, once each (the application's filter sees them again at each item they reach).
+        case QEvent::Wheel:
+            if (qobject_cast<QQuickWindow *>(watched)) {
+                noteActivity(QStringLiteral("scroll"));
+                smoothness.wheel();
+            }
+            break;
+        case QEvent::KeyPress:
+            if (qobject_cast<QQuickWindow *>(watched)) {
+                const auto *key = static_cast<QKeyEvent *>(event);
+                if (!isModifier(key->key())) {
+                    noteActivity(QStringLiteral("typing"));
+                    smoothness.key();
+                }
+            }
+            break;
         case QEvent::MouseButtonRelease: {
             auto *window = qobject_cast<QQuickWindow *>(watched);
             if (!window)
                 break;
+            noteActivity(QStringLiteral("click"));
             const auto *mouse = static_cast<QMouseEvent *>(event);
             QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
             // The control: the nearest item from the hit up that has a name, or (for the hit and its three nearest
@@ -223,6 +389,17 @@ protected:
                 fields.insert(QStringLiteral("button"), mouse->button() == Qt::RightButton ? QStringLiteral("right")
                                                                                             : QStringLiteral("other"));
             probe("click", fields);
+            // Three clicks within a second in the same small spot: the control did not answer as the person meant.
+            const qint64 now = monotonicMs();
+            const QPointF at = mouse->scenePosition();
+            if (now - rageFirst > 1000 || (at - rageAt).manhattanLength() > 24) {
+                rageFirst = now;
+                rageAt = at;
+                rageCount = 0;
+            }
+            if (++rageCount == 3)
+                probe("rage-click", {{QStringLiteral("name"), name.left(80)},
+                                     {QStringLiteral("doing"), doingSince(now - 3000)}});
             break;
         }
         // Keys at Qt's shortcut step: it goes once to the focused control before the key does, also for a key that
@@ -231,8 +408,7 @@ protected:
             const auto *key = static_cast<QKeyEvent *>(event);
             const Qt::KeyboardModifiers chord = key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
             const bool named = key->key() == Qt::Key_Escape || (key->key() >= Qt::Key_F1 && key->key() <= Qt::Key_F35);
-            if ((chord == Qt::NoModifier && !named) || key->isAutoRepeat() || key->key() == Qt::Key_Control
-                || key->key() == Qt::Key_Alt || key->key() == Qt::Key_Meta || key->key() == Qt::Key_Shift)
+            if ((chord == Qt::NoModifier && !named) || key->isAutoRepeat() || isModifier(key->key()))
                 break;
             // One key reaches the window and then its focused control: one line, by the event's time and keys.
             const quint64 stamp = key->timestamp();
@@ -265,13 +441,116 @@ protected:
 private:
     quint64 lastKeyStamp = 0;
     int lastKey = 0;
+    qint64 rageFirst = 0;
+    QPointF rageAt;
+    int rageCount = 0;
 };
+
+/**
+ * Where the window's thread is when it stops answering (the owner's desktop app froze for good on 2026-12-20 with no
+ * line saying where): the window's tick (`Stalls`) notes the time, and a thread of its own looks every 250 ms. Past
+ * 2 s with no tick, and again past 10 s, it asks the window's thread for its stack (a signal it answers with
+ * `backtrace`, in its own handler) and writes a `freeze` line: how long so far and the frames, newest first. The same
+ * frames twice is a thread stuck waiting; different ones, a thread busy in a loop. The clock is the monotonic one,
+ * which stands still while the computer sleeps, so a sleep is no freeze.
+ */
+pthread_t windowThread;
+std::atomic<qint64> lastTick{0};
+constexpr int MOST_FRAMES = 48;
+void *askedFrames[MOST_FRAMES];
+std::atomic<int> askedDepth{-1};
+/** A `freeze` line was written for the stall going on now: its `stall` line, once it ends, says so (`told`). */
+std::atomic<bool> freezeTold{false};
+
+void answerAsk(int)
+{
+    askedDepth.store(backtrace(askedFrames, MOST_FRAMES));
+}
+
+/** `libQt6Qml.so.6(_ZN3QV4…+0x12) [0x7f…]` as `libQt6Qml.so.6 QV4::…+0x12`, readable in the log. */
+QString frameName(const char *raw)
+{
+    QString text = QString::fromUtf8(raw);
+    const qsizetype open = text.indexOf(QLatin1Char('('));
+    const qsizetype close = text.indexOf(QLatin1Char(')'), open);
+    QString file = (open < 0 ? text : text.left(open)).section(QLatin1Char('/'), -1);
+    if (open < 0 || close < 0)
+        return file;
+    QString symbol = text.mid(open + 1, close - open - 1);
+    const qsizetype plus = symbol.indexOf(QLatin1Char('+'));
+    const QByteArray mangled = (plus < 0 ? symbol : symbol.left(plus)).toUtf8();
+    if (!mangled.isEmpty()) {
+        int status = 0;
+        char *plain = abi::__cxa_demangle(mangled.constData(), nullptr, nullptr, &status);
+        if (status == 0 && plain) {
+            symbol = QString::fromUtf8(plain).left(160) + (plus < 0 ? QString() : symbol.mid(plus));
+        }
+        std::free(plain);
+    }
+    return file + QLatin1Char(' ') + symbol;
+}
+
+void tellFreeze(qint64 waited, bool again)
+{
+    freezeTold.store(true);
+    askedDepth.store(-1);
+    QJsonArray frames;
+    if (pthread_kill(windowThread, SIGUSR2) == 0) {
+        for (int tries = 0; tries < 40 && askedDepth.load() < 0; ++tries)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const int depth = askedDepth.load();
+        if (depth > 0) {
+            char **names = backtrace_symbols(askedFrames, depth);
+            // The first two are the handler and the signal's own frame.
+            for (int index = 2; names && index < depth; ++index)
+                frames.append(frameName(names[index]));
+            std::free(names);
+        }
+    }
+    QJsonObject fields{{QStringLiteral("ms"), waited}, {QStringLiteral("where"), frames}};
+    if (again)
+        fields.insert(QStringLiteral("again"), true);
+    probe("freeze", fields);
+}
+
+void watchWindow()
+{
+    int told = 0;
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        const qint64 waited = monotonicMs() - lastTick.load();
+        if (waited < 2000) {
+            told = 0;
+            continue;
+        }
+        if ((told == 0 && waited >= 2000) || (told == 1 && waited >= 10000)) {
+            ++told;
+            tellFreeze(waited, told == 2);
+        }
+    }
+}
+
+void startWatchdog()
+{
+    windowThread = pthread_self();
+    // `backtrace` loads its unwinder on its first call; done here, not first inside the signal handler.
+    void *warm[2];
+    backtrace(warm, 2);
+    struct sigaction answer = {};
+    answer.sa_handler = answerAsk;
+    answer.sa_flags = SA_RESTART;
+    sigemptyset(&answer.sa_mask);
+    sigaction(SIGUSR2, &answer, nullptr);
+    lastTick.store(monotonicMs());
+    std::thread(watchWindow).detach();
+}
 
 /**
  * How the window keeps up on this computer (round 28: the owner's laptop lagged where the test screens did not): a tick
  * every 100 ms that comes late means the app was busy that long and could not draw or take a click. `shown` once, when
- * the first window is on screen, with how long that took from start; `stall` for each wait past 250 ms, with its length,
- * so the line's time sits beside the click or key just before it (at most 20 a minute).
+ * the first window is on screen, with how long that took from start; `stall` for each wait past 200 ms (a tick 100 ms
+ * late), with its length and what was going on meanwhile (`doing`: scrolling, typing, clicks, a chat's rows or a
+ * thread's entries arriving), at most 40 a minute. Each window's frames go to `smoothness`.
  */
 class Stalls : public QObject
 {
@@ -289,6 +568,7 @@ public:
 private:
     void onTick()
     {
+        lastTick.store(monotonicMs());
         const qint64 waited = last.restart();
         if (!shown) {
             const QWindowList windows = QGuiApplication::topLevelWindows();
@@ -300,13 +580,29 @@ private:
                 }
             }
         }
+        const QWindowList windows = QGuiApplication::topLevelWindows();
+        for (QWindow *window : windows) {
+            auto *quick = qobject_cast<QQuickWindow *>(window);
+            if (!quick || framed.contains(quick))
+                continue;
+            framed.insert(quick);
+            connect(quick, &QQuickWindow::afterAnimating, this, [] { smoothness.frame(); });
+            connect(quick, &QObject::destroyed, this, [this, quick] { framed.remove(quick); });
+        }
+        smoothness.tick();
         if (minute.elapsed() >= 60000) {
             told = 0;
             minute.restart();
         }
-        if (waited > 250 && told < 20) {
+        const bool frozeTold = freezeTold.exchange(false);
+        if (waited > 200 && told < 40) {
             ++told;
-            probe("stall", {{QStringLiteral("ms"), waited}, {QStringLiteral("atMs"), sinceStart.elapsed()}});
+            QJsonObject fields{{QStringLiteral("ms"), waited},
+                               {QStringLiteral("atMs"), sinceStart.elapsed()},
+                               {QStringLiteral("doing"), doingSince(monotonicMs() - waited - 300)}};
+            if (frozeTold)
+                fields.insert(QStringLiteral("told"), true);
+            probe("stall", fields);
         }
     }
     QTimer tick;
@@ -314,19 +610,56 @@ private:
     QElapsedTimer minute;
     bool shown = false;
     int told = 0;
+    QSet<QQuickWindow *> framed;
 };
 
 } // namespace
 
 #include <QQmlDebuggingEnabler>
 
+/** The run marker's path for the signal handler, which may only call `unlink` and `raise`. */
+static char runningPath[4096];
+
+/** Ended by the system (logout, shutdown, `kill`): no crash. The marker goes, then the signal ends the app as before. */
+static void endedBySignal(int signal)
+{
+    unlink(runningPath);
+    ::signal(signal, SIG_DFL);
+    raise(signal);
+}
+
+/**
+ * A run that did not end by quitting (a crash, or the app killed after a freeze) is found at the next start: a marker
+ * beside the log while the app runs, removed when it quits or the system ends it (SIGTERM, SIGHUP); still there at
+ * start, a `crash` line says so.
+ */
+static void watchForCrash(QGuiApplication *app)
+{
+    const QString marker = QFileInfo(logPath).dir().filePath(QStringLiteral("running"));
+    qstrncpy(runningPath, QFile::encodeName(marker).constData(), sizeof runningPath);
+    ::signal(SIGTERM, endedBySignal);
+    ::signal(SIGHUP, endedBySignal);
+    if (QFile::exists(marker)) {
+        QFile last(marker);
+        const QString since = last.open(QIODevice::ReadOnly) ? QString::fromUtf8(last.readAll()).trimmed() : QString();
+        probe("crash", {{QStringLiteral("name"), QStringLiteral("the last run ended without quitting")},
+                        {QStringLiteral("where"), since}});
+    }
+    QFile running(marker);
+    if (running.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        running.write(QDateTime::currentDateTime().toString(Qt::ISODate).toUtf8());
+    QObject::connect(app, &QCoreApplication::aboutToQuit, app, [marker] { QFile::remove(marker); });
+}
+
 void install_probes()
 {
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
     if (!app)
         return;
+    watchForCrash(app);
     app->installEventFilter(new Probes(app));
     new Stalls(app);
+    startWatchdog();
     // For measuring where the window's time goes (`qmlprofiler --attach localhost -p <port>`): with
     // OMP_DESKTOP_QML_PROFILE=<port> the app waits at start for the profiler to connect, and quits by itself after
     // OMP_DESKTOP_QML_PROFILE_SECONDS (so the profiler gets a whole trace). Off otherwise.
@@ -342,6 +675,11 @@ void install_probes()
                     {QStringLiteral("screen"), screen ? QStringLiteral("%1x%2").arg(screen->size().width()).arg(screen->size().height())
                                                      : QString()},
                     {QStringLiteral("qt"), QString::fromUtf8(qVersion())}});
+}
+
+void note_activity(rust::Str kind)
+{
+    noteActivity(QString::fromUtf8(kind.data(), static_cast<qsizetype>(kind.size())));
 }
 
 void log_probe(rust::Str kind, rust::Str fields)

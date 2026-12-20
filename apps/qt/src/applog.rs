@@ -23,6 +23,10 @@ pub mod ffi {
         /// Writes one probe line (`omp_core::probe`'s sink): its kind and its fields as a JSON object.
         fn log_probe(kind: &str, fields: &str);
 
+        /// Marks what the app is doing now (a chat's rows applied, a thread's entries), named in the next `stall`
+        /// line if the window stalls; on the window's thread.
+        fn note_activity(kind: &str);
+
         /// Gives the windows the installed `omp-desktop` icon (X11's window switcher shows it).
         fn use_app_icon();
 

@@ -782,6 +782,11 @@ pub mod qobject {
         #[cxx_name = "keepZoom"]
         fn keep_zoom(self: &Session, level: f64);
 
+        /// Marks what the window is doing now (`thread-update`, …), named in the next `stall` line if it stalls.
+        #[qinvokable]
+        #[cxx_name = "noteActivity"]
+        fn note_activity(self: &Session, kind: &QString);
+
         /// A column's width kept on this computer (`list`, `panel`, `file`); 0 when it has the layout's own.
         #[qinvokable]
         #[cxx_name = "keptWidth"]
@@ -2156,7 +2161,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Folder(folder) => session.as_mut().set_chat_folder(QString::from(folder.as_str())),
                 ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
                 ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
-                ChatChange::Rows(rows) => session.as_mut().set_transcript(QString::from(rows.as_str())),
+                ChatChange::Rows(rows) => {
+                    crate::applog::ffi::note_activity("chat-update");
+                    session.as_mut().set_transcript(QString::from(rows.as_str()));
+                }
                 ChatChange::Working(working) => session.as_mut().set_working(working),
                 ChatChange::HasOlder(has) => session.as_mut().set_has_older(has),
                 ChatChange::LoadingOlder(loading) => session.as_mut().set_loading_older(loading),
@@ -2264,7 +2272,9 @@ async fn read_agents(
     Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
 }
 
-/// The open chat's rows as the list draws them.
+/// The open chat's rows as the list draws them: each as `[key, its JSON]`. The list compares those strings with what it
+/// holds and redraws only the rows that changed; parsing every row and writing it out again to compare took the window's
+/// thread 100–160 ms on each change of a 68-row chat while a reply streamed (the owner's laptop, 2026-12-20).
 fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bool) -> String {
     let snapshot = state.snapshot();
     let results = call_results(&snapshot.entries, &snapshot.active_tools);
@@ -2281,7 +2291,8 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bo
             first["began"] = began;
         }
     }
-    Value::Array(rows).to_string()
+    let pairs: Vec<Value> = rows.iter().map(|row| json!([row["key"].as_str().unwrap_or_default(), row.to_string()])).collect();
+    Value::Array(pairs).to_string()
 }
 
 /// The sidebar starts in the last choice, if it still opens, else the folder the server started in.
@@ -4462,6 +4473,10 @@ impl qobject::Session {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
             omp_core::kept::keep_zoom(&path, level);
         }
+    }
+
+    pub fn note_activity(&self, kind: &QString) {
+        crate::applog::ffi::note_activity(&kind.to_string());
     }
 
     pub fn kept_width(&self, column: &QString) -> f64 {

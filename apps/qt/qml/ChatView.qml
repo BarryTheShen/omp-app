@@ -291,8 +291,8 @@ Rectangle {
     property bool browsingSets: false
     function sentHistory() {
         const sent = []
-        for (let index = 0; index < rowsModel.count; index++) {
-            const row = JSON.parse(rowsModel.get(index).json)
+        for (const json of view.heldJsons) {
+            const row = JSON.parse(json)
             if (row.kind !== "user") continue
             const text = Sent.readSent(row.markdown ?? "", Attach.splitAttached).text
             if (text.trim() !== "") sent.push(text)
@@ -494,9 +494,14 @@ Rectangle {
     }
 
     ListModel { id: rowsModel }
+    // What `rowsModel` holds, row by row: each key and JSON, read here rather than with the model's `get`, which builds
+    // an object on each call (three a row on each change, and one a row for the bar's tops after it).
+    property var heldKeys: []
+    property var heldJsons: []
 
-    // The rows, kept by key: a row whose JSON changed is set in place, a new key inserted, a gone one removed. A key the
-    // list does not hold yet is inserted without a search, so a window of older rows goes in front in one pass.
+    // The rows (`[key, JSON]` each, `rows_json`), kept by key: a row whose JSON changed is set in place, a new key
+    // inserted, a gone one removed. A key the list does not hold yet is inserted without a search, so a window of older
+    // rows goes in front in one pass. Only strings are compared: no row is parsed or written out again here.
     function sync(text) {
         const started = Date.now()
         let rows = []
@@ -505,54 +510,77 @@ Rectangle {
         } catch (error) {
             rows = []
         }
-        view.firstBegan = rows.length > 0 && rows[0].began ? String(rows[0].began) : ""
+        let began = ""
+        if (rows.length > 0) {
+            try {
+                const first = JSON.parse(rows[0][1])
+                began = first.began ? String(first.began) : ""
+            } catch (error) {
+                began = ""
+            }
+        }
+        view.firstBegan = began
         view.barTopsStale = true
-        const held = new Set()
-        for (let index = 0; index < rowsModel.count; index++) held.add(rowsModel.get(index).key)
+        const keys = view.heldKeys
+        const jsons = view.heldJsons
+        const held = new Set(keys)
         // A chat just opened (or another in its place): its rows go in at once, one change for the list rather than one
         // for each row, which held the window still for about half a second as a chat opened (round 28).
-        const fresh = rows.length > 0 && !rows.some((row) => held.has(row.key))
-        const firstBefore = rowsModel.count > 0 ? rowsModel.get(0).key : null
+        const fresh = rows.length > 0 && !rows.some((row) => held.has(row[0]))
+        const firstBefore = keys.length > 0 ? keys[0] : null
         const anchor = transcript.follow || fresh ? null : onScreen()
         if (fresh) {
             rowsModel.clear()
-            rowsModel.append(rows.map((row) => ({ key: row.key, json: JSON.stringify(row) })))
+            rowsModel.append(rows.map((row) => ({ key: row[0], json: row[1] })))
+            keys.length = 0
+            jsons.length = 0
+            for (const row of rows) {
+                keys.push(row[0])
+                jsons.push(row[1])
+            }
         }
         for (let at = 0; !fresh && at < rows.length; at++) {
-            const row = rows[at]
-            const json = JSON.stringify(row)
-            if (at < rowsModel.count && rowsModel.get(at).key === row.key) {
-                if (rowsModel.get(at).json !== json) rowsModel.set(at, { key: row.key, json: json })
+            const key = rows[at][0]
+            const json = rows[at][1]
+            if (at < keys.length && keys[at] === key) {
+                if (jsons[at] !== json) {
+                    rowsModel.set(at, { key: key, json: json })
+                    jsons[at] = json
+                }
                 continue
             }
-            let found = -1
-            if (held.has(row.key)) {
-                for (let later = at + 1; later < rowsModel.count; later++) {
-                    if (rowsModel.get(later).key === row.key) { found = later; break }
-                }
-            }
+            const found = held.has(key) ? keys.indexOf(key, at + 1) : -1
             if (found >= 0) {
                 rowsModel.remove(at, found - at)
-                if (rowsModel.get(at).json !== json) rowsModel.set(at, { key: row.key, json: json })
+                keys.splice(at, found - at)
+                jsons.splice(at, found - at)
+                if (jsons[at] !== json) {
+                    rowsModel.set(at, { key: key, json: json })
+                    jsons[at] = json
+                }
             } else {
-                rowsModel.insert(at, { key: row.key, json: json })
+                rowsModel.insert(at, { key: key, json: json })
+                keys.splice(at, 0, key)
+                jsons.splice(at, 0, json)
             }
         }
-        if (rowsModel.count > rows.length) rowsModel.remove(rows.length, rowsModel.count - rows.length)
+        if (keys.length > rows.length) {
+            rowsModel.remove(rows.length, keys.length - rows.length)
+            keys.length = rows.length
+            jsons.length = rows.length
+        }
         // Older rows went in front while the reader is up in the chat: the row they were reading stays where it was
         // (at the very top the list itself would show the new rows and push it down).
-        if (anchor !== null && firstBefore !== null && rowsModel.count > 0 && rowsModel.get(0).key !== firstBefore)
+        if (anchor !== null && firstBefore !== null && keys.length > 0 && keys[0] !== firstBefore)
             putBack(anchor)
         // A chat come back to: where it was read, once its rows are here; a row no longer held opens it at its end.
-        if (placeWanted !== null && rowsModel.count > 0) {
+        if (placeWanted !== null && keys.length > 0) {
             const wanted = placeWanted
             placeWanted = null
-            for (let index = 0; index < rowsModel.count; index++) {
-                if (rowsModel.get(index).key !== wanted.key) continue
+            if (keys.indexOf(wanted.key) >= 0) {
                 transcript.follow = false
                 putBack(wanted, false)
                 transcript.readAt = wanted
-                break
             }
         }
         // A slow pass shows in the app's log (sent to the server with the other probe lines).
@@ -574,22 +602,21 @@ Rectangle {
             const item = transcript.itemAtIndex(index)
             const offset = item ? item.y - transcript.contentY : 0
             const above = item && offset < 0 && item.height > 0 ? -offset / item.height : 0
-            return { key: rowsModel.get(index).key, offset: offset, above: above }
+            return { key: view.heldKeys[index], offset: offset, above: above }
         }
         return null
     }
 
     // The row back where it was: the same offset, or (`byShare`, after a resize) the same share of it above the view.
     function putBack(anchor, byShare) {
-        for (let index = 0; index < rowsModel.count; index++) {
-            if (rowsModel.get(index).key !== anchor.key) continue
+        const index = view.heldKeys.indexOf(anchor.key)
+        if (index >= 0) {
             transcript.positionViewAtIndex(index, ListView.Beginning)
             const item = transcript.itemAtIndex(index)
             if (byShare && item && anchor.above > 0)
                 transcript.contentY = item.y + anchor.above * item.height
             else
                 transcript.contentY -= anchor.offset
-            return
         }
     }
     // The row read before a width change, back where it was (`transcript.onWidthChanged`).
@@ -620,8 +647,7 @@ Rectangle {
         const keys = []
         let known = 0
         let measuredRows = 0
-        for (let index = 0; index < rowsModel.count; index++) {
-            const key = rowsModel.get(index).key
+        for (const key of view.heldKeys) {
             keys.push(key)
             if (heights[key] !== undefined) { known += heights[key]; measuredRows += 1 }
         }

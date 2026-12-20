@@ -11,6 +11,10 @@ void install_probes();
 // One probe line from the Rust side (`omp_core::probe`): its kind and its fields as a JSON object.
 void log_probe(rust::Str kind, rust::Str fields);
 
+// Marks what the app is doing now (a chat's rows applied, a thread's entries), named in the next `stall` line; on the
+// window's thread.
+void note_activity(rust::Str kind);
+
 // The windows' icon (X11's window switcher): the installed `omp-desktop` theme icon; after the QGuiApplication exists.
 void use_app_icon();
 
