@@ -12,7 +12,7 @@ import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -23,6 +23,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
@@ -37,6 +38,7 @@ import { InboxSheet } from "./InboxSheet";
 import { SwipeRow } from "./SwipeRow";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
+import { useViewJumps } from "./viewJumps";
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string | null, now = Date.now()): string {
@@ -99,6 +101,9 @@ export function ChatDrawer({
   const [folded, fold] = useFolded();
   const items = drawerItems(list, query, folded);
   const meaning = useMeaningSearch(client, query);
+  // Whether the reader is scrolling the list: its rows' moves are then theirs (`view-jump`'s `while-scrolling`).
+  const scrolling = useRef(false);
+  const firstJumps = useViewJumps(client, "chat-list-first", () => scrolling.current);
   const shownByTitle = new Set(
     items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
   );
@@ -210,67 +215,86 @@ export function ChatDrawer({
                 onSettings={onSettings}
               />
             }
-            renderItem={({ item }) => {
-              if (item.kind === "header")
+            onScrollBeginDrag={() => {
+              scrolling.current = true;
+            }}
+            onScrollEndDrag={({ nativeEvent }) => {
+              if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) scrolling.current = false;
+            }}
+            onMomentumScrollEnd={() => {
+              scrolling.current = false;
+            }}
+            renderItem={({ item, index }) => {
+              const drawn = ((): ReactElement | null => {
+                if (item.kind === "header")
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: !item.folded }}
+                      accessibilityLabel={
+                        item.folded ? `${item.title}, ${item.count} folded` : item.title
+                      }
+                      onPress={() => fold(item.title)}
+                      style={styles.sectionHead}
+                    >
+                      <Icon
+                        name={item.folded ? "chevron.right" : "chevron.down"}
+                        size={10}
+                        color={colors.muted}
+                      />
+                      <Text style={styles.section}>{item.title}</Text>
+                      {item.folded ? <Text style={styles.section}>{item.count}</Text> : null}
+                    </Pressable>
+                  );
+                if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
+                const row = item.row;
+                const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
                 return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: !item.folded }}
-                    accessibilityLabel={
-                      item.folded ? `${item.title}, ${item.count} folded` : item.title
-                    }
-                    onPress={() => fold(item.title)}
-                    style={styles.sectionHead}
+                  <ChatSwipe
+                    key={row.id}
+                    pinned={row.pinned}
+                    deletable={row.file !== null}
+                    onPin={() => togglePin(row)}
+                    onDelete={() => askDelete(row)}
                   >
-                    <Icon
-                      name={item.folded ? "chevron.right" : "chevron.down"}
-                      size={10}
-                      color={colors.muted}
-                    />
-                    <Text style={styles.section}>{item.title}</Text>
-                    {item.folded ? <Text style={styles.section}>{item.count}</Text> : null}
-                  </Pressable>
-                );
-              if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
-              const row = item.row;
-              const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
-              return (
-                <ChatSwipe
-                  key={row.id}
-                  pinned={row.pinned}
-                  deletable={row.file !== null}
-                  onPin={() => togglePin(row)}
-                  onDelete={() => askDelete(row)}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${row.title}, ${state}`}
-                    accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
-                    onPress={() => onOpen(row)}
-                    onLongPress={() => openMenu(row)}
-                    delayLongPress={350}
-                    style={({ pressed }) => [
-                      styles.row,
-                      row.id === currentId && styles.current,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View style={styles.rowText}>
-                      <Text style={styles.title} numberOfLines={1}>
-                        {row.title}
-                      </Text>
-                      {row.elsewhere === null ? null : (
-                        <Text style={styles.folder} numberOfLines={1}>
-                          {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${row.title}, ${state}`}
+                      accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
+                      onPress={() => onOpen(row)}
+                      onLongPress={() => openMenu(row)}
+                      delayLongPress={350}
+                      style={({ pressed }) => [
+                        styles.row,
+                        row.id === currentId && styles.current,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <View style={styles.rowText}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {row.title}
                         </Text>
-                      )}
-                    </View>
-                    <Mark mark={row.mark} />
-                    {row.mark === null ? (
-                      <Text style={styles.when}>{ago(row.updatedAt)}</Text>
-                    ) : null}
-                  </Pressable>
-                </ChatSwipe>
+                        {row.elsewhere === null ? null : (
+                          <Text style={styles.folder} numberOfLines={1}>
+                            {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+                          </Text>
+                        )}
+                      </View>
+                      <Mark mark={row.mark} />
+                      {row.mark === null ? (
+                        <Text style={styles.when}>{ago(row.updatedAt)}</Text>
+                      ) : null}
+                    </Pressable>
+                  </ChatSwipe>
+                );
+              })();
+              // The list's top row: the whole list moving while chats load in shows as it moving (`view-jump`).
+              return index === 0 ? (
+                <Animated.View ref={firstJumps.ref} onLayout={firstJumps.onLayout}>
+                  {drawn}
+                </Animated.View>
+              ) : (
+                drawn
               );
             }}
           />

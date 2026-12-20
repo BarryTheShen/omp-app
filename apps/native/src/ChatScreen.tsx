@@ -89,6 +89,7 @@ import { KnownThreadsContext, useThreadLinks } from "./threadIds";
 import { entryAt, rowEntryIndices, rowEntryStarts, thumbPlace } from "./thumbPlace";
 import { TourTarget, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
+import { useViewJumps } from "./viewJumps";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
@@ -338,6 +339,81 @@ export function ChatScreen({
     pins: number;
     samples: number;
   } | null>(null);
+  /**
+   * A finger's scroll from touch-down to rest, while the chat may grow under it (a reply streaming): each turn of the
+   * list back against the way it was going, the chat's growth, and each pin to the end in the second after it rests go
+   * to the server's log (a `stream-drag` trace). The owner: "when im scrolling down while the new messages are coming
+   * out, it jitters" (2026-12-20); no trace watched a scroll while rows grew.
+   */
+  const dragWatch = useRef<{
+    at: number;
+    start: number;
+    last: number;
+    way: number;
+    turns: number;
+    maxBack: number;
+    grows: number;
+    content: number;
+  } | null>(null);
+  const restWatch = useRef<{ at: number; pins: number; pinPx: number } | null>(null);
+  // The top bar (the chat's name, its buttons) holds still while the chat loads; a move is reported (`view-jump`).
+  const topJumps = useViewJumps(client, "chat-top");
+  const watchDrag = () => {
+    const { offset, content } = metrics.current;
+    dragWatch.current = {
+      at: performance.now(),
+      start: offset,
+      last: offset,
+      way: 0,
+      turns: 0,
+      maxBack: 0,
+      grows: 0,
+      content,
+    };
+  };
+  const sampleDrag = () => {
+    const watch = dragWatch.current;
+    if (watch === null) return;
+    const step = metrics.current.offset - watch.last;
+    watch.last = metrics.current.offset;
+    if (Math.abs(step) < 1) return;
+    const way = Math.sign(step);
+    if (watch.way !== 0 && way !== watch.way) {
+      watch.turns++;
+      watch.maxBack = Math.max(watch.maxBack, Math.abs(step));
+    }
+    watch.way = way;
+  };
+  const reportDrag = () => {
+    const watch = dragWatch.current;
+    dragWatch.current = null;
+    if (watch === null || (watch.grows === 0 && watch.turns < 2)) return;
+    const { offset, content } = metrics.current;
+    const rest = { at: performance.now(), pins: 0, pinPx: 0 };
+    restWatch.current = rest;
+    setTimeout(() => {
+      if (restWatch.current === rest) restWatch.current = null;
+      void client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            ms: Math.round(rest.at - watch.at),
+            moved: Math.round(Math.abs(offset - watch.start)),
+            down: offset > watch.start ? 1 : 0,
+            turns: watch.turns,
+            max_back: Math.round(watch.maxBack),
+            grows: watch.grows,
+            grew: Math.max(0, Math.round(content - watch.content)),
+            at_end: following.current ? 1 : 0,
+            pins_after: rest.pins,
+            pin_px: Math.round(rest.pinPx),
+          },
+          gaps: [],
+          supported: ["stream-drag", "native", "react-native"],
+        })
+        .catch(() => undefined);
+    }, 1_000);
+  };
   const sampleLanding = useCallback((pin = false, sizeOnly = false) => {
     const watch = landing.current;
     if (watch === null) return;
@@ -487,6 +563,7 @@ export function ChatScreen({
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+    reportDrag();
     keepPlace(contentOffset.y);
   };
   /** Where the reader rests, for coming back (`places`): the first row on screen and how far into it the top is. */
@@ -579,6 +656,12 @@ export function ChatScreen({
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
     sampleLanding(true);
+    // A pin right after a finger's scroll rests (`stream-drag`): how far it moved the list.
+    const rest = restWatch.current;
+    if (rest !== null && performance.now() - rest.at < 1_000) {
+      rest.pins++;
+      rest.pinPx = Math.max(rest.pinPx, content - offset - view);
+    }
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
@@ -889,6 +972,7 @@ export function ChatScreen({
                                           widths.current.content = width;
                                           checkWidths("content");
                                           sampleLanding(false, true);
+                                          if (dragWatch.current !== null) dragWatch.current.grows++;
                                           fillList("rows");
                                         }}
                                         onScroll={({ nativeEvent }) => {
@@ -899,6 +983,7 @@ export function ChatScreen({
                                             view: nativeEvent.layoutMeasurement.height,
                                           };
                                           sampleLanding();
+                                          sampleDrag();
                                           const below =
                                             nativeEvent.contentSize.height -
                                             (nativeEvent.contentOffset.y +
@@ -909,6 +994,7 @@ export function ChatScreen({
                                         scrollEventThrottle={16}
                                         onScrollBeginDrag={() => {
                                           dragging.current = true;
+                                          watchDrag();
                                         }}
                                         // A drag let go without a flick rests here; a flick rests at its momentum's end.
                                         onScrollEndDrag={({ nativeEvent }) => {
@@ -994,7 +1080,9 @@ export function ChatScreen({
                               {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
               frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
                               <TopFade height={insets.top + 56} />
-                              <View
+                              <Animated.View
+                                ref={topJumps.ref}
+                                onLayout={topJumps.onLayout}
                                 style={[styles.top, { paddingTop: insets.top + 6 }]}
                                 pointerEvents="box-none"
                               >
@@ -1066,7 +1154,7 @@ export function ChatScreen({
                                     />
                                   </TourTarget>
                                 </View>
-                              </View>
+                              </Animated.View>
                               <View
                                 style={styles.bottom}
                                 pointerEvents="box-none"
