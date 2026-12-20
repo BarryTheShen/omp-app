@@ -1,8 +1,9 @@
 //! The desktop app installs a newer release of itself, as the Tauri window does (`apps/desktop/src-tauri/src/update.rs`):
 //! it downloads the release's package and checksums from omp-app's releases, checks the package, and installs it
 //! through `pkexec`, so Ubuntu asks the person's password: only because they chose Update, never on its own. Only a
-//! newer release than this one installs, so nothing can move the app back. A release is offered only when it carries
-//! this app's package (`omp-desktop_<version>_amd64.deb` in its `SHA256SUMS`).
+//! newer release than this one installs, so nothing can move the app back. The desktop app has releases of its own,
+//! `desktop-v<version>` beside the server's `v<version>` (numbered apart), found in the repository's release list; one
+//! is offered only when it carries this app's package (`omp-desktop_<version>_amd64.deb` in its `SHA256SUMS`).
 
 use std::path::Path;
 use std::process::Command;
@@ -18,6 +19,32 @@ pub fn releases() -> String {
 /// This app's package of a release.
 pub fn package_name(version: &str) -> String {
     format!("omp-desktop_{version}_amd64.deb")
+}
+
+/// The release list (GitHub's API); `OMP_DESKTOP_RELEASE_LIST` names another place that answers the same (a test).
+fn release_list() -> String {
+    std::env::var("OMP_DESKTOP_RELEASE_LIST")
+        .ok()
+        .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("file://"))
+        .unwrap_or_else(|| "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=50".to_owned())
+}
+
+/// A desktop release's download folder: `<releases>/download/desktop-v<version>`.
+fn download_folder(version: &str) -> String {
+    format!("{}/download/desktop-v{version}", releases())
+}
+
+/// The newest desktop version a release list (GitHub's JSON) names by its `desktop-v<version>` tags; drafts are not
+/// releases yet, and a tag that is no plain version is skipped.
+pub fn newest_desktop(list: &str) -> Option<String> {
+    let releases: Vec<serde_json::Value> = serde_json::from_str(list).ok()?;
+    releases
+        .iter()
+        .filter(|release| release["draft"].as_bool() != Some(true))
+        .filter_map(|release| release["tag_name"].as_str()?.strip_prefix("desktop-v"))
+        .filter_map(|version| numbers(version).map(|found| (found, version.to_owned())))
+        .max_by_key(|(found, _)| *found)
+        .map(|(_, version)| version)
 }
 
 /// The three numbers of a version (`0.3.1684`); None for anything else.
@@ -110,13 +137,20 @@ fn download_counted(url: &str, to: &Path, progress: &dyn Fn(u64, Option<u64>)) -
 
 /// The release's checksums, read without keeping them.
 fn sums_of(version: &str) -> Result<String, String> {
-    let url = format!("{}/download/v{version}/SHA256SUMS", releases());
+    let url = format!("{}/SHA256SUMS", download_folder(version));
     run(Command::new("curl").args(["-fsSL", "--max-time", "60"]).arg(&url), &format!("downloading {url}"))
 }
 
-/// Whether `latest` is a newer release than `running` that carries this app's package; blocks (the network).
-pub fn offered(latest: &str, running: &str) -> bool {
-    is_newer(latest, running) && sums_of(latest).is_ok_and(|sums| sum_for(&sums, &package_name(latest)).is_some())
+/// The newest desktop release, when it is newer than `running` and carries this app's package; blocks (the network).
+pub fn offered(running: &str) -> Option<String> {
+    let list = run(
+        Command::new("curl").args(["-fsSL", "--max-time", "60", "-H", "Accept: application/vnd.github+json"]).arg(release_list()),
+        "reading the release list",
+    )
+    .ok()?;
+    let latest = newest_desktop(&list)?;
+    (is_newer(&latest, running) && sums_of(&latest).is_ok_and(|sums| sum_for(&sums, &package_name(&latest)).is_some()))
+        .then_some(latest)
 }
 
 /// Downloads, checks and installs this app's package of `version` (newer than `running`) into `folder`; blocks.
@@ -134,7 +168,7 @@ pub fn install(
     let name = package_name(version);
     let deb = folder.join(&name);
     let expected = sum_for(&sums_of(version)?, &name).ok_or(format!("the release lists no checksum for {name}"))?;
-    download_counted(&format!("{}/download/v{version}/{name}", releases()), &deb, progress)?;
+    download_counted(&format!("{}/{name}", download_folder(version)), &deb, progress)?;
     let actual = run(Command::new("sha256sum").arg(&deb), "checking the package")?;
     if actual.split_whitespace().next() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&deb);
@@ -150,7 +184,7 @@ pub fn install(
 /// The command to run by hand when the app cannot update itself, as the web app's Settings shows it.
 pub fn by_hand(version: &str) -> String {
     let name = package_name(version);
-    format!("wget {}/download/v{version}/{name} && sudo apt install ./{name}", releases())
+    format!("wget {}/{name} && sudo apt install ./{name}", download_folder(version))
 }
 
 #[cfg(test)]
@@ -193,6 +227,25 @@ mod tests {
         let missing = format!("file://{}", dir.join("nothing-here").display());
         assert!(download_counted(&missing, &dir.join("x.bin"), &|_, _| ()).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_newest_desktop_release_is_found_among_the_servers_releases() {
+        let list = r#"[
+            {"tag_name": "v0.3.2165", "draft": false},
+            {"tag_name": "desktop-v0.2.93", "draft": false},
+            {"tag_name": "desktop-v0.2.100", "draft": false},
+            {"tag_name": "desktop-v0.2.101", "draft": true},
+            {"tag_name": "desktop-v0.3.x", "draft": false},
+            {"tag_name": "desktop-v0.2.99", "draft": false}
+        ]"#;
+        assert_eq!(newest_desktop(list).as_deref(), Some("0.2.100"));
+        assert_eq!(newest_desktop(r#"[{"tag_name": "v0.3.2165"}]"#), None);
+        assert_eq!(newest_desktop("not json"), None);
+        assert_eq!(
+            by_hand("0.2.100"),
+            "wget https://github.com/BarryTheShen/omp-app/releases/download/desktop-v0.2.100/omp-desktop_0.2.100_amd64.deb && sudo apt install ./omp-desktop_0.2.100_amd64.deb"
+        );
     }
 
     #[test]

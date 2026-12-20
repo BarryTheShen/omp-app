@@ -6576,11 +6576,9 @@ async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
     loop {
         let Ok(updates) = connection.call("A0.app", "appUpdates", json!({})).await else { return };
         apply(&qt, &generation, mine, vec![Change::ServerUpdates(updates.to_string())]);
-        if let Some(latest) = updates["latest"]["version"].as_str().map(str::to_owned) {
-            let wanted = latest.clone();
-            let offered = tokio::task::spawn_blocking(move || update::offered(&wanted, VERSION)).await.unwrap_or(false);
-            apply(&qt, &generation, mine, vec![Change::AppUpdate(if offered { latest } else { String::new() })]);
-        }
+        // The desktop app's own releases (`desktop-v<version>`), numbered apart from the server's.
+        let offered = tokio::task::spawn_blocking(|| update::offered(VERSION)).await.ok().flatten();
+        apply(&qt, &generation, mine, vec![Change::AppUpdate(offered.unwrap_or_default())]);
         if matches!(updates["job"]["step"].as_str(), Some("downloading" | "installing")) {
             follow_server_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)).await;
         }
