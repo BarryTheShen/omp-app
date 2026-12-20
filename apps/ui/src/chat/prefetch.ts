@@ -2,7 +2,7 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import { type SessionFilePath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
 import { firstWindowBytes } from "./controller";
-import { keepWindow } from "./windowCache";
+import { keepWindow, keptNow, refreshWindow } from "./windowCache";
 
 /** A chat read ahead in the last half minute is not read again. */
 const FRESH_MS = 30_000;
@@ -30,4 +30,32 @@ export function prefetchWindow(
       }),
     )
     .catch(() => readAt.delete(threadId));
+}
+
+let refreshing = Promise.resolve();
+
+/**
+ * Reads again the newest window of a chat whose turn just ended, when this browser keeps a copy of it: the copy is what
+ * opening the chat (or the page reloading) shows first, and it would otherwise lack the reply until the chat is opened
+ * and its file read over the link. One read at a time; failures are of no consequence (opening reads the file anyway).
+ * Resolves once done.
+ */
+export function refreshKeptWindow(
+  client: AppClient,
+  threadId: ThreadId,
+  sessionFile: SessionFilePath,
+): Promise<void> {
+  refreshing = refreshing
+    .then(async () => {
+      if (!(await keptNow(threadId))) return;
+      const window = await client
+        .port(SessionFileStore)
+        .readEntryWindow({ sessionFile, byteBudget: firstWindowBytes(client) });
+      await refreshWindow(threadId, {
+        entries: window.entries as unknown as SessionEntry[],
+        hasOlder: window.hasOlder,
+      });
+    })
+    .catch(() => undefined);
+  return refreshing;
 }

@@ -12,6 +12,7 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { firstPromptOf, noteFirstPrompt } from "../chat/firstPrompts";
+import { refreshKeptWindow } from "../chat/prefetch";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
@@ -141,11 +142,19 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           namesKnown.current = false;
       }
     };
+    // The chats whose turn ended since the list was read: once it is read again (their reply is in their file then),
+    // the copies this browser keeps of them are read again too, so opening one shows the reply without the link.
+    const ended = new Set<ThreadId>();
     const read = async (): Promise<void> => {
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
+      const endedNow = new Set(ended);
+      ended.clear();
       const listed = await client.port(SessionFileStore).listSessions({ folder, limit: LIMIT });
       if (!active) return;
+      for (const session of listed.sessions)
+        if (endedNow.has(session.id))
+          void refreshKeptWindow(client, session.id, session.sessionFile);
       keptChats(folder).set(listed.sessions.map((session) => ({ ...session, subagents: [] })));
       setSessions(listed.sessions);
       firstCursor.current = listed.nextCursor;
@@ -198,6 +207,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           );
           void nameStarting([chat]);
         }
+        if (!change.busy) ended.add(change.id);
         // A turn's start or end can come with a file omp has just written.
         soon();
       }),

@@ -42,6 +42,32 @@ export function keepWindow(threadId: string, window: CachedWindow): void {
     .catch(() => undefined);
 }
 
+/** Whether a window is kept for a chat, once the writes asked for before are done. */
+export async function keptNow(threadId: string): Promise<boolean> {
+  await writing;
+  try {
+    return ((await get<string[]>(ORDER, store)) ?? []).includes(threadId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes a chat's newer window over the one kept, when one is still kept (a chat not opened in this browser, or forgotten
+ * since, is left out). Its place in the order stays: a chat whose turns end often does not push out the ones opened
+ * since. Resolves once written.
+ */
+export function refreshWindow(threadId: string, window: CachedWindow): Promise<void> {
+  writing = writing
+    .then(async () => {
+      const order = (await get<string[]>(ORDER, store)) ?? [];
+      if (!order.includes(threadId)) return;
+      await set(`chat:${threadId}`, { entries: window.entries, hasOlder: window.hasOlder }, store);
+    })
+    .catch(() => undefined);
+  return writing;
+}
+
 /** Forgets the window kept for a chat that was deleted. */
 export function forgetWindow(threadId: string): void {
   writing = writing
