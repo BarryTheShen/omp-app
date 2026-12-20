@@ -751,6 +751,10 @@ export class NativeChat {
 
   /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
   async loadOlder(byteBudget = WINDOW_BYTES): Promise<void> {
+    // While the chat opens, its own answers go first: the screen asks for older entries as soon as the first window
+    // shows (256 KB to fill it), and that read beside the open held its answers up on a slow link (the web's, Dec 20).
+    await this.#opening?.catch(() => undefined);
+    if (this.#disposed) return;
     const snapshot = this.store.getSnapshot();
     const before = this.store.oldestId;
     if (

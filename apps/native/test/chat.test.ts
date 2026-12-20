@@ -39,6 +39,8 @@ function fakeLink(options: {
   continuing?: { id: string; continuesAt: number }[];
   /** What a file read answers (none: no entries). */
   windowEntries?: Record<string, unknown>[];
+  /** Whether a file read says older entries remain. */
+  windowHasOlder?: boolean;
   /** The server lets a chat's requests go beside its open (`host.open-early`). */
   openEarly?: boolean;
   /** What `readEntryOutput` answers, by entry id. */
@@ -93,7 +95,10 @@ function fakeLink(options: {
               windowFailures -= 1;
               throw new Error("Connection to the app server closed");
             }
-            return { entries: options.windowEntries ?? [], hasOlder: false };
+            return {
+              entries: options.windowEntries ?? [],
+              hasOlder: options.windowHasOlder ?? false,
+            };
           },
           readEntryOutput: async (args: { entryId: string }) => {
             calls.push({ what: "readEntryOutput", args });
@@ -337,6 +342,46 @@ describe("NativeChat", () => {
     await opening;
     expect(link.count("readEntryWindow")).toBe(1);
     expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("an older window asked for while the chat opens is read once the open is through, not beside it", async () => {
+    let answer = () => {};
+    const link = fakeLink({
+      opens: [
+        () =>
+          new Promise((done) => {
+            answer = () => done({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+          }),
+      ],
+      windowEntries: [
+        { type: "message", id: "e1", parentId: null, message: { role: "user", content: "hi" } },
+      ],
+      windowHasOlder: true,
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1.jsonl" as never,
+    });
+    const opening = chat.open();
+    await settle();
+    // The first window showed, and does not fill the screen: the screen asks for the older ones at once.
+    const older = chat.loadOlder();
+    await settle();
+    // The older windows (the 1 KB probe that counts the entries above for the scroll thumb goes beside the open).
+    const before = () =>
+      link.calls.filter(
+        (call) =>
+          call.what === "readEntryWindow" &&
+          call.args.before !== undefined &&
+          (call.args.byteBudget as number) > 1024,
+      );
+    expect(before()).toHaveLength(0);
+    answer();
+    await opening;
+    await older;
+    expect(before()).toHaveLength(1);
   });
 
   test("a listed chat whose open names another file reads that file's window", async () => {
