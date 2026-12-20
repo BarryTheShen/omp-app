@@ -36,6 +36,8 @@ import { keepFolder, keptFolder } from "./keptFolder";
 const SETTLE_MS = 250;
 /** The first background refresh waits this long after launch, so it does not compete with the list's own first read. */
 const FIRST_REFRESH_MS = 15_000;
+/** How long after a chat's turn ends the kept chats are read again (several ending together share one refresh). */
+const ENDED_REFRESH_MS = 2_000;
 
 export interface ChatList {
   readonly rows: readonly ChatRow[];
@@ -260,20 +262,31 @@ export function useChatList(client: AppClient): ChatList {
     };
   }, [client, cache, folder, readPins]);
 
-  // The kept chats refreshed in the background: 15 s after launch, every 5 minutes while the app is in front, and when
-  // it comes back to the front (at most once a minute), one refresh at a time.
+  // The kept chats refreshed in the background: 15 s after launch, every 5 minutes while the app is in front, when it
+  // comes back to the front (at most once a minute), and soon after a chat's turn ends (its reply is in its file then:
+  // a chat opened next shows it at once, without waiting on the link). One refresh at a time; one asked for while
+  // another runs follows it.
   useEffect(() => {
     if (folder === null) return;
     let running = false;
+    let again = false;
     let last = 0;
     const run = (): void => {
-      if (running || AppState.currentState !== "active") return;
+      if (AppState.currentState !== "active") return;
+      if (running) {
+        again = true;
+        return;
+      }
       running = true;
       last = Date.now();
       refreshChats(client, cache, folder)
         .catch(() => undefined)
         .finally(() => {
           running = false;
+          if (again) {
+            again = false;
+            run();
+          }
         });
     };
     const first = setTimeout(run, FIRST_REFRESH_MS);
@@ -281,10 +294,18 @@ export function useChatList(client: AppClient): ChatList {
     const back = AppState.addEventListener("change", (state) => {
       if (state === "active" && Date.now() - last > 60_000) run();
     });
+    let ended: ReturnType<typeof setTimeout> | undefined;
+    const stopEnded = follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
+      if (change.folder !== folder || change.busy) return;
+      clearTimeout(ended);
+      ended = setTimeout(run, ENDED_REFRESH_MS);
+    });
     return () => {
       clearTimeout(first);
+      clearTimeout(ended);
       clearInterval(every);
       back.remove();
+      stopEnded();
     };
   }, [client, cache, folder]);
 
