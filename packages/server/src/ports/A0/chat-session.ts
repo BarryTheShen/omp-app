@@ -221,6 +221,8 @@ const USAGE_HOLD_MS = 60_000;
 
 /** How long one chat's host may take to answer an omp update's question (its state, a pause) before it counts as silent. */
 const HOST_ANSWER_MS = 5_000;
+/** How many sends (`sendId`) are remembered, across chats, for their repeats: a client repeats within minutes. */
+const REMEMBERED_SENDS = 512;
 
 /** What `promise` gives within `ms` on `timer`; undefined when it takes longer (it goes on, unheard). */
 function within<T>(promise: Promise<T>, ms: number, timer: ProcessTimer): Promise<T | undefined> {
@@ -554,6 +556,8 @@ function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
 export class ChatSessionPortRuntime {
   readonly #context: A0PortContext;
   readonly #entries = new Map<ThreadId, ChatEntry>();
+  /** Each send with a `sendId` and its answer, for its repeats (`request`); the oldest go first. */
+  readonly #sends = new Map<string, Promise<unknown>>();
   /**
    * The opens of chats by their id still under way: a page sends its chat's requests (the subscription's setup, omp's
    * state) beside the open, one round trip instead of two (`host.open-early`), and each waits here until the chat is
@@ -1372,8 +1376,38 @@ export class ChatSessionPortRuntime {
   /**
    * A request by a method's name: its params are checked against the method before the host sees them. A host tool or
    * URI scheme registration is merged with every other owner's; only a viewer of the chat may make one.
+   *
+   * A request with a `sendId` (`host.send-once`) is taken once: a repeat of it (the client's link died before the answer
+   * came back, so it sent it again) gets the first one's answer, and omp gets the message once. A first one that failed
+   * is forgotten, so its repeat goes through.
    */
-  async request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+  request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+    const sendId = args.sendId;
+    if (sendId === undefined) return this.#requestNow(args, call);
+    const key = `${args.threadId}\u0000${sendId}`;
+    const known = this.#sends.get(key);
+    if (known !== undefined) {
+      this.#context.logger?.info("chat_session.send_repeated", {
+        threadId: args.threadId,
+        method: args.method,
+        connection: call.connectionId,
+      });
+      return known;
+    }
+    const answer = this.#requestNow(args, call);
+    this.#sends.set(key, answer);
+    while (this.#sends.size > REMEMBERED_SENDS) {
+      const oldest = this.#sends.keys().next();
+      if (oldest.done) break;
+      this.#sends.delete(oldest.value);
+    }
+    answer.catch(() => {
+      if (this.#sends.get(key) === answer) this.#sends.delete(key);
+    });
+    return answer;
+  }
+
+  async #requestNow(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
     // Stop also stops the app's own continue after a usage limit (#2781). Who asked is logged, as for a pause: a chat
     // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
     if (args.method === "abort" || args.method === "abort_and_restore_queue") {

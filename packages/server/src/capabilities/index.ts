@@ -61,6 +61,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
   "host.link-beat",
+  /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
+  "host.send-once",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

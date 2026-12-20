@@ -92,6 +92,7 @@ import {
   openFailureAction,
   openFailureText,
 } from "./openFailure";
+import { sendOnce } from "./sendOnce";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "./store";
 import type { ShellRun } from "./triggers";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
@@ -1998,7 +1999,11 @@ export class ChatController {
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
-    return chat.request({ threadId, method, params });
+    if (method !== "prompt") return chat.request({ threadId, method, params });
+    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
+    return sendOnce(this.client, (sendId) =>
+      chat.request({ threadId, method, params, ...(sendId === undefined ? {} : { sendId }) }),
+    );
   }
 
   async #refreshState(): Promise<void> {

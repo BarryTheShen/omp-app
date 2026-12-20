@@ -1,0 +1,49 @@
+/**
+ * A message that survives a link lost before its answer (`host.send-once`): on a bad link the message can reach the
+ * server and the link die before the answer comes back, and the app took that for a failed send, put the text back in
+ * the box, and the person sent it again (the owner's iPhone, 2026-12-20: one message three times). Here the message
+ * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once.
+ */
+import type { AppClient } from "@omp-app/client";
+import { AppFailure } from "@omp-app/contracts";
+
+/** How often a message is sent at most, and for how long after the press, before the failure stands. */
+export const SEND_TRIES = 4;
+export const SEND_WITHIN_MS = 3 * 60_000;
+
+/** A new message id (Hermes has no `crypto.randomUUID`). */
+export function newSendId(): string {
+  return `send-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** Whether `failure` is a link lost before the answer: the message may have arrived. */
+function answerLost(failure: unknown): boolean {
+  return (
+    failure instanceof AppFailure &&
+    failure.appError.code === "unavailable" &&
+    failure.appError.retryable === true
+  );
+}
+
+/**
+ * Sends with `send(sendId)` until an answer comes: again with the same id after a link lost before the answer (the call
+ * waits for the link to be back), at most `SEND_TRIES` times within `SEND_WITHIN_MS`. Any other failure stands at once.
+ * A server that does not take sends once (`host.send-once`) gets one try without an id, as before.
+ */
+export async function sendOnce<T>(
+  client: Pick<AppClient, "hasCapability">,
+  send: (sendId: string | undefined) => Promise<T>,
+  clock: () => number = Date.now,
+): Promise<T> {
+  if (!client.hasCapability("host.send-once")) return send(undefined);
+  const sendId = newSendId();
+  const started = clock();
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await send(sendId);
+    } catch (failure) {
+      if (!answerLost(failure) || tries >= SEND_TRIES || clock() - started >= SEND_WITHIN_MS)
+        throw failure;
+    }
+  }
+}

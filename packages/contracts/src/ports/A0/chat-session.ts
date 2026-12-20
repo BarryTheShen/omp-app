@@ -126,6 +126,12 @@ export const ChatRequestArgs = z
     method: z.string().refine(isChatHostMethod, "expected a chat host method"),
     params: z.unknown(),
     registrationOwner: z.string().min(1).optional(),
+    /**
+     * One message's id, the same for each time the client sends it (`host.send-once`): a link that died before the
+     * answer came back leaves the client not knowing whether the message arrived, so it sends it again with the same
+     * id, and the server takes it once and answers the repeat with the first one's answer.
+     */
+    sendId: z.string().min(8).max(80).optional(),
   })
   .refine(
     ({ method, registrationOwner }) =>
@@ -137,6 +143,7 @@ export type ChatRequestArgs<M extends ChatHostMethod = ChatHostMethod> = {
   readonly method: M;
   readonly params: ChatHostMethodMap[M]["params"];
   readonly registrationOwner?: string;
+  readonly sendId?: string;
 };
 
 /** The browser's answer to a host request; the server checks it against the request's method first. */

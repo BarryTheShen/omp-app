@@ -627,6 +627,30 @@ describe("the chat session runtime: opening a chat", () => {
     expect(events).toEqual(["prompt_result", "session_settled"]);
   });
 
+  test("a message sent again with its id after a lost answer reaches omp once; the repeat gets the first one's answer (host.send-once)", async () => {
+    const created: FakeChatHost[] = [];
+    const handlers = handlersFor(context(created));
+    const opened = (await getHandler(handlers, "open")(
+      { folderPath: folder, start: "new" },
+      call("one"),
+    )) as { threadId: ThreadId };
+    const send = (connection: string, sendId: string) =>
+      getHandler(handlers, "request")(
+        { ...request(opened.threadId, "prompt", { text: "hello" }), sendId },
+        call(connection),
+      );
+    // The first went over a link that died before its answer; the repeat comes over the new link.
+    const first = await send("one", "send-aaaaaaaa");
+    const repeat = await send("two", "send-aaaaaaaa");
+    expect(repeat).toEqual(first);
+    const prompts = () =>
+      (created[0]?.requests ?? []).filter((one) => one.method === "prompt").length;
+    expect(prompts()).toBe(1);
+    // Another message, with its own id, goes.
+    await send("two", "send-bbbbbbbb");
+    expect(prompts()).toBe(2);
+  });
+
   test("requests sent beside an open by the chat's id wait for it, so a page opens in one round trip (host.open-early)", async () => {
     const created: FakeChatHost[] = [];
     const base = context(created);

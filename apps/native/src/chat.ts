@@ -66,6 +66,7 @@ import { endedAgent } from "../../ui/src/agents/endedAgent";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
+import { sendOnce } from "../../ui/src/chat/sendOnce";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
@@ -1318,7 +1319,16 @@ export class NativeChat {
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
-    return this.#chat().request({ threadId, method, params });
+    if (method !== "prompt") return this.#chat().request({ threadId, method, params });
+    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
+    return sendOnce(this.client, (sendId) =>
+      this.#chat().request({
+        threadId,
+        method,
+        params,
+        ...(sendId === undefined ? {} : { sendId }),
+      }),
+    );
   }
 
   async #readState(): Promise<void> {
