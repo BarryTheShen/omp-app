@@ -99,6 +99,7 @@ import {
   createRunningChatsRuntime,
   createSharesRuntime,
   createStatsRegistration,
+  createStatusRuntime,
   createTasksRuntime,
   createTodosRuntime,
   createWorkThreadsRuntime,
@@ -979,6 +980,61 @@ export async function createCompositionServer(
     onProblem: (problem) => logger.warn("todos.siyuan_copy", { problem }),
   });
   const todos = createTodosRuntime({ store: todoStore, mirror: siyuanCopy, publish });
+  // The status hub (A0.status): what panels show of the app and of each chat, sent only when it changes, and read only
+  // while a page follows it. The running list and the to-dos are read on their own change signals; a chat's jobs and
+  // subagents come from its host, each second while followed.
+  const runningChanges = [
+    (listener: () => void) => processRegistry.onHeldChange(listener),
+    (listener: () => void) => processRegistry.onBusyChange(() => listener()),
+    (listener: () => void) => processRegistry.onPauseChange(() => listener()),
+    (listener: () => void) => a0Runtime.waiting.onWaitingChange(listener),
+  ];
+  const status = createStatusRuntime({
+    sections: [
+      {
+        name: "running",
+        scope: "app",
+        read: () =>
+          Promise.resolve(
+            runningChats.registration.handlers.list?.({}, undefined as never) as Promise<unknown>,
+          ),
+        watch: (_threadId, changed) => {
+          const stops = runningChanges.map((subscribe) => subscribe(changed));
+          return () => {
+            for (const stop of stops) stop();
+          };
+        },
+      },
+      {
+        name: "todos",
+        scope: "app",
+        read: async () => todoStore.board(),
+        watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
+      },
+      {
+        name: "jobs",
+        scope: "chat",
+        read: async (threadId) =>
+          (await a0Runtime.hostRead(ThreadId.parse(threadId), "get_jobs", {}))?.jobs ?? null,
+      },
+      {
+        name: "subagents",
+        scope: "chat",
+        read: async (threadId) =>
+          (await a0Runtime.hostRead(ThreadId.parse(threadId), "get_subagents", {}))?.subagents ??
+          null,
+      },
+    ],
+    publish,
+    latestSeq: (stream) => replay.latestSeq(stream),
+    registerStreamActivity: (prefix, listener) => replay.registerStreamActivity(prefix, listener),
+    failed: (section, scope, error) =>
+      logger.warn("status.read_failed", {
+        section,
+        scope,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+  });
   // The queue of messages for chats (#14), kept in the app's data folder: each goes when its chat is free.
   const taskQueue = new TaskQueue({
     now: Date.now,
@@ -1204,6 +1260,7 @@ export async function createCompositionServer(
     shares.registration,
     runningChats.registration,
     todos.registration,
+    status.registration,
     tasks.registration,
     workThreads.registration,
     questions.registration,
@@ -1307,6 +1364,7 @@ export async function createCompositionServer(
           usageLimitStore.dispose();
           runningChats.stop();
           todos.stop();
+          status.stop();
           stopBriefings();
           stopIdleCloser();
           workThreads.stop();

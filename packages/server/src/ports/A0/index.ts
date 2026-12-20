@@ -1,5 +1,10 @@
 import type { SessionFilePath, TaskTarget, ThreadId, UsagePauseHold } from "@omp-app/contracts";
-import type { ChatHostHello, ChatHostImage } from "@omp-app/contracts/chat-host";
+import type {
+  ChatHostHello,
+  ChatHostImage,
+  ChatHostMethod,
+  ChatHostMethodMap,
+} from "@omp-app/contracts/chat-host";
 import type { CommandSession } from "../../modules/A1/gateway/command-session";
 import type { OmpProcess } from "../../process";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
@@ -26,6 +31,7 @@ export * from "./running-chats";
 export * from "./shares/shares";
 export * from "./shares/stats";
 export * from "./stats";
+export * from "./status";
 export * from "./tasks";
 export * from "./todos";
 export * from "./work-threads";
@@ -100,6 +106,12 @@ export interface A0Runtime {
   };
   /** Ends a chat's turn as Esc does, for the running list's Stop (D1; the chat runtime's `abort` request). */
   abortTurn(threadId: ThreadId, call: PortHandlerContext): Promise<unknown>;
+  /** A read from a running chat's host for the status hub; undefined when the chat runs no host here. */
+  hostRead<M extends ChatHostMethod>(
+    threadId: ThreadId,
+    method: M,
+    params: ChatHostMethodMap[M]["params"],
+  ): Promise<ChatHostMethodMap[M]["result"] | undefined>;
   /** Queued tasks' messages (#14; see the chat runtime): sent when the chat is free, and each chat settling after a turn. */
   readonly tasks: {
     /** With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. */
@@ -153,6 +165,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     waiting: chat.runtime.waiting,
     abortTurn: (threadId, call) =>
       chat.runtime.request({ threadId, method: "abort", params: {} }, call),
+    hostRead: (threadId, method, params) => chat.runtime.hostRead(threadId, method, params),
     tasks: {
       deliver: (target, text, options) => chat.runtime.deliverTask(target, text, options),
       resetOf: (threadId) => chat.runtime.taskResetOf(threadId),

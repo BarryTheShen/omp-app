@@ -1821,6 +1821,20 @@ export class ChatSessionPortRuntime {
     };
   }
 
+  /**
+   * Asks a running chat's host a read (`get_jobs`, `get_subagents`, `get_session_stats`) for the status hub, over the
+   * loopback; undefined for a chat with no running host here, which is never started for it.
+   */
+  async hostRead<M extends ChatHostMethod>(
+    threadId: ThreadId,
+    method: M,
+    params: ChatHostMethodMap[M]["params"],
+  ): Promise<ChatHostMethodMap[M]["result"] | undefined> {
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry === undefined || !this.#isRunning(entry)) return undefined;
+    return entry.client.request(method, params);
+  }
+
   /** The model each running chat answers with now (#15), from its omp's state; a chat that does not say is left out. */
   async runningModels(): Promise<RunningModelsResult> {
     const known = new Map([...this.#aliases].map(([page, own]) => [own, page]));
