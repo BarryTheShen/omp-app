@@ -79,6 +79,7 @@ import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
+import { noteDoing } from "../perf/smoothness";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { keepShareLink } from "../shares/link";
@@ -462,6 +463,7 @@ export class ChatController {
   }
 
   async #open(): Promise<void> {
+    noteDoing("chat-open");
     if (this.#openStartedAt === null) {
       this.#openStartedAt = performance.now();
       this.#openWatch = watchOpen(this.client, clientTags(), () => this.#marks);
@@ -1941,6 +1943,7 @@ export class ChatController {
   }
 
   #onEvent(payload: ChatSessionEvent): void {
+    noteDoing("chat-update");
     if (!this.#live) {
       this.#replayEvents += 1;
       this.#replayBytes += JSON.stringify(payload).length;
