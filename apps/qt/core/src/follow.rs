@@ -140,19 +140,24 @@ pub async fn rewind(connection: &Connection, thread_id: &str, entry_id: &str) ->
 }
 
 /// Opens the chat `thread_id` into `state` and follows its events; `session_file` (from the chat list) lets the
-/// window be read while the open runs.
+/// window be read while the open runs. `shown` is called with the window as soon as it is in `state`, while the open may
+/// still be under way: its rows show then (a slow link brought a window's rows 2-30 s before the open's answer, which
+/// waits on the chat's omp).
 pub async fn open(
     connection: &Connection,
     thread_id: &str,
     session_file: Option<&str>,
     state: &mut ChatState,
+    shown: impl FnOnce(&ChatState),
 ) -> Result<Followed, CallError> {
     let opening = connection.call(CHAT, "open", json!({ "threadId": thread_id }));
+    // Whether the window was read (and is in `state`).
     let reading = async {
-        match session_file {
-            Some(file) => read_first(connection, file).await.map(Some),
-            None => Ok(None),
-        }
+        let Some(file) = session_file else { return Ok(false) };
+        let (entries, has_older) = read_first(connection, file).await?;
+        state.set_window(entries, has_older, false);
+        shown(state);
+        Ok::<bool, CallError>(true)
     };
     // On a server that holds a chat's requests while its open is under way (`host.open-early`), the subscription and the
     // dialogs' switches go with the open (polled after it, so they leave after it): live a round trip sooner. Their
@@ -172,10 +177,7 @@ pub async fn open(
             if early {
                 connection.unsubscribe(&stream_key(thread_id));
             }
-            // The file's messages still show, with why the chat could not open under them.
-            if let Ok(Some((entries, has_older))) = window {
-                state.set_window(entries, has_older, false);
-            }
+            // The file's messages still show (already in `state`), with why the chat could not open under them.
             return Err(error);
         }
     };
@@ -183,12 +185,9 @@ pub async fn open(
     let thread_id = opened["threadId"].as_str().unwrap_or(asked).to_owned();
     let opened_file = opened["sessionFile"].as_str().map(str::to_owned);
     // Opened by its id alone, or moved to another file: the window is read from the file the open named.
-    let window = match (window?, opened_file.as_deref()) {
-        (Some(window), Some(file)) if Some(file) == session_file => Some(window),
-        (_, Some(file)) => Some(read_first(connection, file).await?),
-        (window, None) => window,
-    };
-    if let Some((entries, has_older)) = window {
+    let read = window?;
+    if let Some(file) = opened_file.as_deref().filter(|file| !read || Some(*file) != session_file) {
+        let (entries, has_older) = read_first(connection, file).await?;
         state.set_window(entries, has_older, false);
     }
     // What went with the open serves when the open kept the chat's id; a chat it found moved is followed under its new id.

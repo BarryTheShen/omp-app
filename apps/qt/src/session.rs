@@ -2856,15 +2856,26 @@ fn follow_chat(
         // On a server that holds a chat's requests while its open is under way (`host.open-early`), the rest of the chat
         // is asked for beside the open: one round trip for all of it instead of three.
         let early = connection.has_capability("host.open-early");
+        // The file's window shows as soon as it is read, while the open may still wait on the chat's omp.
+        let shown = |state: &ChatState| {
+            let mut keys = HashMap::new();
+            apply_chat(
+                &qt,
+                &chats,
+                mine,
+                vec![ChatChange::Rows(rows_json(state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+            );
+            mark("file_window_ms");
+        };
         let (opened, early_rest) = match &existing {
             Some((id, file)) if early => {
                 let (opened, rest) = tokio::join!(
-                    follow::open(&connection, id, file.as_deref(), &mut state),
+                    follow::open(&connection, id, file.as_deref(), &mut state, shown),
                     read_rest(&connection, id, file.as_deref()),
                 );
                 (opened, Some((id.clone(), rest)))
             }
-            Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state).await, None),
+            Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state, shown).await, None),
             None => (follow::open_new(&connection, &folder).await, None),
         };
         let Followed { thread_id, session_file, mut events } = match opened {
@@ -2903,7 +2914,7 @@ fn follow_chat(
                 vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
             );
         }
-        mark("file_window_ms");
+        mark("rows_after_open_ms");
         // The server's window is kept for the chat's next open (written off the chat's own task).
         if let Some(dir) = kept_chats {
             let (entries, has_older, id) = (state.window_entries().to_vec(), state.has_older(), thread_id.clone());
