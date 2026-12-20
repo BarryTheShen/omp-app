@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { useEffect, useState } from "react";
+import { onPageChanged, pageChanged } from "./pageChanged";
 
 /** How often an open page asks whether the app it runs is still the one served. */
 const CHECK_EVERY_MS = 10 * 60_000;
@@ -22,12 +23,13 @@ function runningEntryScript(): string | null {
 export type AppUpdate = { readonly kind: "none" } | { readonly kind: "served" };
 
 const NONE: AppUpdate = { kind: "none" };
+const SERVED: AppUpdate = { kind: "served" };
 
 /** The server's build against this page's: the page (`/`) the server serves now names its entry script. */
 async function servedUpdate(mine: string): Promise<AppUpdate> {
   const answer = await fetch("/", { cache: "no-store" });
   const served = entryScriptOf(answer.ok ? await answer.text() : "");
-  return served !== null && served !== mine ? { kind: "served" } : NONE;
+  return served !== null && served !== mine ? SERVED : NONE;
 }
 
 /**
@@ -37,7 +39,9 @@ async function servedUpdate(mine: string): Promise<AppUpdate> {
  * or focused again (a UI deploy restarts nothing), and every 10 minutes.
  */
 export function useAppUpdated(client: AppClient): AppUpdate {
-  const [update, setUpdate] = useState<AppUpdate>(NONE);
+  const [update, setUpdate] = useState<AppUpdate>(() => (pageChanged() ? SERVED : NONE));
+  // The service worker answered this load with a kept page and found the server serves another (`pageChanged.ts`).
+  useEffect(() => onPageChanged(() => setUpdate(SERVED)), []);
   useEffect(() => {
     const mine = runningEntryScript();
     if (mine === null) return;

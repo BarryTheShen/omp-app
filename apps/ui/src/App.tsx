@@ -79,7 +79,7 @@ import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
 import { isPhone, usePhone, useShort } from "./phone";
-import { registerWorker, useNotificationOpens } from "./push/push";
+import { useNotificationOpens } from "./push/push";
 import { SecretNotice } from "./secrets/SecretNotice";
 import { loadSettingsData } from "./settings/data";
 import type { SettingsPlace } from "./settings/SettingsPage";
@@ -479,8 +479,7 @@ function Shell({
       send();
     });
   }, [openChat, folder]);
-  // The app's own notifications: the worker that shows them, and a tap while the app is open opens its chat here.
-  useEffect(registerWorker, []);
+  // A tap on one of the app's own notifications while the app is open opens its chat here.
   useNotificationOpens(
     useCallback(
       (id: ThreadId) => {
