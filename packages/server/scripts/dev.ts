@@ -7,7 +7,9 @@ import {
   AppFailure,
   CapabilityMap,
   FolderPath,
+  RunningChatsPort,
   SessionFilePath,
+  streamKey,
   ThreadId,
   withAppNotice,
 } from "@omp-app/contracts";
@@ -981,14 +983,10 @@ export async function createCompositionServer(
   });
   const todos = createTodosRuntime({ store: todoStore, mirror: siyuanCopy, publish });
   // The status hub (A0.status): what panels show of the app and of each chat, sent only when it changes, and read only
-  // while a page follows it. The running list and the to-dos are read on their own change signals; a chat's jobs and
-  // subagents come from its host, each second while followed.
-  const runningChanges = [
-    (listener: () => void) => processRegistry.onHeldChange(listener),
-    (listener: () => void) => processRegistry.onBusyChange(() => listener()),
-    (listener: () => void) => processRegistry.onPauseChange(() => listener()),
-    (listener: () => void) => a0Runtime.waiting.onWaitingChange(listener),
-  ];
+  // while a page follows it. The running list is read on its port's own `changed` event (the changes of a turn's end
+  // coalesced: read at the bare busy signal, the list still said running), the to-dos on their store's; a chat's jobs
+  // and subagents come from its host, each second while followed.
+  const runningChanged = streamKey(RunningChatsPort.name, "changed");
   const status = createStatusRuntime({
     sections: [
       {
@@ -998,12 +996,7 @@ export async function createCompositionServer(
           Promise.resolve(
             runningChats.registration.handlers.list?.({}, undefined as never) as Promise<unknown>,
           ),
-        watch: (_threadId, changed) => {
-          const stops = runningChanges.map((subscribe) => subscribe(changed));
-          return () => {
-            for (const stop of stops) stop();
-          };
-        },
+        watch: (_threadId, changed) => replay.subscribe(runningChanged, () => changed()),
       },
       {
         name: "todos",
