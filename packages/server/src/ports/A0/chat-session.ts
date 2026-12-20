@@ -503,20 +503,32 @@ function requestFailure(method: string, error: unknown): AppFailure {
  * a page that opens the chat after the message ended gets the end without them (its store keeps nothing of them past
  * the end); a tool's updates likewise of the tool's end (a background job's reports after the end stay); the chat's
  * commands only as the newest list (91 KB each, and a chat that ran a while held three: 270 KB of a page's open from
- * China, Dec 19).
+ * China, Dec 19). A turn's messages and tools are its (`turn: "in"`) and `agent_end` ends it, so a page opening the chat
+ * gets no finished turn its file holds (`TURN_SETTLED_MS`); a tool's updates are not, as a background job reports after
+ * its turn.
  */
 function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
   if (payload.kind !== "event") return undefined;
   const { event } = payload;
   if (event.type === "message_update" && "messageId" in event)
-    return { key: event.messageId, whole: false };
+    return { key: event.messageId, whole: false, turn: "in" };
   if (event.type === "message_end" && "messageId" in event)
-    return { key: event.messageId, whole: true };
+    return { key: event.messageId, whole: true, turn: "in" };
   if (event.type === "tool_execution_update")
     return { key: `tool:${event.toolCallId}`, whole: false };
-  if (event.type === "tool_execution_end") return { key: `tool:${event.toolCallId}`, whole: true };
+  if (event.type === "tool_execution_end")
+    return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
   if (event.type === "available_commands")
     return { key: "available_commands", whole: true, latest: true };
+  if (
+    event.type === "agent_start" ||
+    event.type === "turn_start" ||
+    event.type === "turn_end" ||
+    event.type === "message_start" ||
+    event.type === "tool_execution_start"
+  )
+    return { turn: "in" };
+  if (event.type === "agent_end") return { turn: "end" };
   return undefined;
 }
 
