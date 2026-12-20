@@ -56,8 +56,13 @@ export function useAppUpdated(client: AppClient): AppUpdate {
           checking = false;
         });
     };
+    // The page's first connection is to the server that just served it: only a connection opened again (a release
+    // restarted the server) asks. Asking at the first one added a request on a slow link while the chat opened.
+    let connectedBefore = client.connectionState === "open";
     const stopState = client.onConnectionState((state) => {
-      if (state.state === "open") check();
+      if (state.state !== "open") return;
+      if (connectedBefore) check();
+      connectedBefore = true;
     });
     const onShown = (): void => {
       if (document.visibilityState === "visible") check();
