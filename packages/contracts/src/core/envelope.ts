@@ -255,6 +255,20 @@ export const LINK_SILENCE_LIMIT_SECONDS = 120;
  */
 export const LINK_BEAT_EVERY_MS = 5_000;
 export const LINK_BEAT_STREAM = "A0.app/beat";
+/**
+ * A message at least this long (characters of its JSON) is announced first by a beat whose payload is `{ coming }`, its
+ * length: a client sees a message only once all of it has come, so over a slow link a large one looked like silence,
+ * and the link was dropped for dead while it carried it, the answer asked for again, and dropped again (a desktop page
+ * on a cross-border link, 3.1 MB chat windows, every 30 to 60 s, 2026-12-20).
+ */
+export const LINK_COMING_MIN_BYTES = 64 * 1024;
+
+/** The size a beat announces (`LINK_COMING_MIN_BYTES`), or undefined for a plain beat. */
+export function linkBeatComing(payload: unknown): number | undefined {
+  if (typeof payload !== "object" || payload === null) return undefined;
+  const coming = (payload as { coming?: unknown }).coming;
+  return typeof coming === "number" && Number.isFinite(coming) && coming > 0 ? coming : undefined;
+}
 
 /** How long a link of a server that beats may stay silent before it is taken for dead: two beats and the way back. */
 export function linkSilentTooLongMs(roundTripMs: number | undefined): number {

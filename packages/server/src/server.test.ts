@@ -7,6 +7,7 @@ import {
   definePort,
   LINK_BEAT_EVERY_MS,
   LINK_BEAT_STREAM,
+  LINK_COMING_MIN_BYTES,
   ServerFrame,
   serializeFrame,
   streamKey,
@@ -750,6 +751,48 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   }, 15_000);
+  test("a large frame is announced first by a beat that says its size", async () => {
+    // A welcome past the size the server announces.
+    const serverVersion = `0.0.0-${"long".repeat(17_000)}`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    let socket: WebSocket | undefined;
+    try {
+      const texts: string[] = [];
+      socket = await new Promise<WebSocket>((resolve, reject) => {
+        const candidate = new WebSocket(`${app.url}/ws?token=${app.token}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        candidate.onopen = () => resolve(candidate);
+        candidate.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+      socket.onmessage = (event) => texts.push(String(event.data));
+      socket.send(
+        JSON.stringify({
+          type: "hello",
+          protocols: ["omp-app/1"],
+          client: { name: "test-client", version: "1.0.0" },
+        }),
+      );
+      for (let waited = 0; texts.length < 2 && waited < 5_000; waited += 50) await Bun.sleep(50);
+      const [announced, welcome] = texts;
+      expect(JSON.parse(announced ?? "null")).toEqual({
+        type: "event",
+        stream: LINK_BEAT_STREAM,
+        seq: 1,
+        payload: { coming: welcome?.length },
+      });
+      expect(welcome?.length).toBeGreaterThanOrEqual(LINK_COMING_MIN_BYTES);
+      expect(JSON.parse(welcome ?? "null")).toMatchObject({ type: "welcome", serverVersion });
+    } finally {
+      if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  });
   test("deflates larger frames itself, as binary messages, for a client whose WebSocket has no compression and asks", async () => {
     // A welcome past the size the app deflates from.
     const serverVersion = `0.0.0-${"long".repeat(200)}`;

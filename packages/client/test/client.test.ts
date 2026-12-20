@@ -1276,6 +1276,54 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a link bringing a large message the server announced is busy, not silent, until it should have come", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    // 200 KB announced on a link whose speed is not measured yet (16 KB/s): about 20 s of bringing it.
+    server.emit(LINK_BEAT_STREAM, 1, { coming: 200 * 1024 }, first);
+    server.silent.add(first);
+    await look(20_000);
+    expect(server.connections).toHaveLength(1);
+    expect(first.socket.closed).toBe(false);
+    // Past its time, silence counts: a spare, and the link is taken for dead once silent past its limit.
+    await look(12_000);
+    expect(first.socket.closed).toBe(true);
+    expect(client.connectionState).toBe("open");
+    client.dispose();
+  });
+
+  test("once an announced message has come, the link's silence counts from it again", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    server.emit(LINK_BEAT_STREAM, 1, { coming: 200 * 1024 }, first);
+    server.emit("A0.app/elsewhere", 1, "x".repeat(70 * 1024), first);
+    await turns(10);
+    server.silent.add(first);
+    await look(12_000); // silent 12 s after the message came: dead
+    expect(first.socket.closed).toBe(true);
+    client.dispose();
+  });
+
   test("on a bad link a silent link whose spare is not welcomed is kept, and a frame on it closes the spare", async () => {
     const server = new FakeServer();
     server.capabilities = { "host.link-beat": { state: "available", via: "host" } };

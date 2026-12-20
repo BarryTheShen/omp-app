@@ -693,15 +693,19 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           socket.data.link = link;
           socket.data.pinging = setInterval(() => socket.ping(link.ping()), PING_EVERY_MS);
         }
+        const beat = new LinkBeat();
         const dispatcherSocket = {
           id: socket.data.id,
-          send: (frame: ServerFrame) => {
+          send: (frame: ServerFrame): void => {
             // Bun compresses a frame only when asked (the second argument), and only for a client that negotiated it:
             // without it a link offered compression still carried every frame whole (2026-12-18).
             // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
             // and the socket with it: a session closed under an open socket left the client waiting on a link that
             // carried nothing more.
             const text = JSON.stringify(ServerFrameSchema.parse(frame));
+            // A large frame is announced first, so the client takes the link for busy, not silent, while it comes.
+            const coming = beat.coming(text.length);
+            if (coming !== null) dispatcherSocket.send(coming);
             // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
             // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
             const packed =
@@ -733,7 +737,6 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           isOpen: () => socket.readyState === 1,
         };
         socket.data.session = dispatcher.open(dispatcherSocket, socket.data.client);
-        const beat = new LinkBeat();
         socket.data.beating = setInterval(() => {
           const frame = beat.due(Date.now(), traffic.lastOut ?? traffic.openedAt);
           if (frame === null || socket.readyState !== 1) return;

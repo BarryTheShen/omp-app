@@ -13,6 +13,9 @@ import {
   FRAMES_DEFLATE,
   FRAMES_PARAM,
   HelloFrame,
+  LINK_BEAT_STREAM,
+  LINK_COMING_MIN_BYTES,
+  linkBeatComing,
   linkSilentTooLongMs,
   type Port,
   type PortCallOptions,
@@ -446,6 +449,10 @@ const SILENT_KEPT_TIMES = 3;
 const LONGEST_TRY_MS = 32_000;
 /** A running average's weight for its newest sample. */
 const AVERAGE_WEIGHT = 0.3;
+/** The link's speed taken before it is measured, for a large message announced (`LINK_COMING_MIN_BYTES`): a slow one. */
+const COMING_UNMEASURED_KB_PER_SECOND = 16;
+/** How long an announced message may hold a link counted busy, at most. */
+const COMING_LONGEST_MS = 120_000;
 
 /** Answers at least this long (characters) measure the link's speed; smaller ones are mostly its delay. */
 const SPEED_SAMPLE_CHARS = 64 * 1024;
@@ -537,6 +544,13 @@ class AppClientImpl implements AppClient {
   private connectMs: number | undefined;
   private averageRoundTripMs: number | undefined;
   private averageKbPerSecond: number | undefined;
+  /**
+   * Until when the current link is busy bringing a large message the server announced: its silence counts only from
+   * then, as a client sees a message only once all of it has come.
+   */
+  private busyUntil = 0;
+  /** How many announced messages have not come yet. */
+  private comingLeft = 0;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -920,6 +934,8 @@ class AppClientImpl implements AppClient {
     this.socket = socket;
     this.welcomeReceived = false;
     this.lastFrameAt = undefined;
+    this.busyUntil = 0;
+    this.comingLeft = 0;
     this.tryStartedAt = startedAt;
     this.tryOpenedAt = openedAt;
     if (this.outage !== undefined) this.outage.tries += 1;
@@ -1129,7 +1145,7 @@ class AppClientImpl implements AppClient {
       const at = this.clock();
       if (at - (this.silenceLookAt ?? at) > 3 * SILENCE_LOOK_MS) this.silenceFrom = at;
       this.silenceLookAt = at;
-      const quiet = at - Math.max(this.lastFrameAt ?? 0, this.silenceFrom ?? 0);
+      const quiet = at - Math.max(this.lastFrameAt ?? 0, this.silenceFrom ?? 0, this.busyUntil);
       const limit = linkSilentTooLongMs(this.averageRoundTripMs);
       const spareReady = this.spare?.welcome !== undefined;
       if (quiet >= limit * SILENT_KEPT_TIMES || (quiet >= limit && spareReady)) {
@@ -1271,6 +1287,11 @@ class AppClientImpl implements AppClient {
 
   private async receiveMessage(data: unknown): Promise<void> {
     const text = await this.frameText(data);
+    // An announced message that came: once the last of them has, the link's silence counts from it again.
+    if (text.length >= LINK_COMING_MIN_BYTES && this.comingLeft > 0) {
+      this.comingLeft -= 1;
+      if (this.comingLeft === 0) this.busyUntil = 0;
+    }
     const parsed = parseServerFrame(text);
     if (!parsed.ok) {
       this.protocolFailure(this.socket);
@@ -1344,6 +1365,22 @@ class AppClientImpl implements AppClient {
     );
   }
 
+  /**
+   * A large message announced (`LINK_COMING_MIN_BYTES`): the link is busy until it should have come, at half the link's
+   * speed (unmeasured: a slow link's), plus the way back; messages announced one after another add up.
+   */
+  private noteComing(chars: number | undefined): void {
+    if (chars === undefined) return;
+    const kbPerSecond = this.averageKbPerSecond ?? COMING_UNMEASURED_KB_PER_SECOND;
+    const ms = Math.min(
+      COMING_LONGEST_MS,
+      ((1.5 * chars) / 1024 / Math.max(1, kbPerSecond)) * 1000 +
+        2 * (this.averageRoundTripMs ?? 500),
+    );
+    this.busyUntil = Math.max(this.busyUntil, this.clock()) + ms;
+    this.comingLeft += 1;
+  }
+
   /** A large answer's size over its time since the call went out: the link's speed (`kbPerSecond`). */
   private noteSpeed(id: string, chars: number): void {
     if (chars < SPEED_SAMPLE_CHARS) return;
@@ -1379,6 +1416,10 @@ class AppClientImpl implements AppClient {
   }
 
   private handleEvent(frame: z.output<typeof EventFrame>): void {
+    if (frame.stream === LINK_BEAT_STREAM) {
+      this.noteComing(linkBeatComing(frame.payload));
+      return;
+    }
     const record = this.subscriptions.get(frame.stream);
     if (!record?.active) return;
     if (frame.seq <= record.lastSeq) return;
