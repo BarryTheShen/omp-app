@@ -162,3 +162,55 @@ export function holdStatus(
     },
   };
 }
+
+/** What a panel shows of one section: its value, whether the server's came, whether the server has a hub. */
+export interface StatusView<T> {
+  readonly value: T | undefined;
+  readonly live: boolean;
+  readonly hub: boolean;
+}
+
+/**
+ * Follows one section of a scope for a panel, calling `show` with each new view; returns the stop. Until the server's
+ * welcome comes (the app or page starts before its link is up) nobody knows whether the server has a hub: `hub` is true
+ * meanwhile, so the panel makes none of its old reads, and at the welcome the feed starts, or `hub` turns false on an
+ * older server. Until 2026-12-20 the check ran once, when the panel mounted: a phone app that started before its link
+ * was up read the old way for good, the whole running list again after every reconnect (10 reads in 9 minutes).
+ */
+export function followStatusSection<T>(
+  client: AppClient,
+  scope: StatusScope,
+  name: string,
+  keep: StatusKeep | undefined,
+  show: (view: StatusView<T>) => void,
+): () => void {
+  let held: ReturnType<typeof holdStatus> = null;
+  let stopFeed: (() => void) | undefined;
+  let stopWait: (() => void) | undefined;
+  const start = (): boolean => {
+    held = holdStatus(client, scope, keep);
+    if (held === null) return false;
+    const feed = held.feed;
+    const draw = (): void => show({ value: feed.section<T>(name), live: feed.live, hub: true });
+    draw();
+    stopFeed = feed.onChange(draw);
+    return true;
+  };
+  if (!start()) {
+    const welcomed = client.connectionState === "open";
+    show({ value: undefined, live: false, hub: !welcomed });
+    if (!welcomed)
+      stopWait = client.onConnectionState((event) => {
+        if (event.state !== "open" || stopWait === undefined) return;
+        stopWait();
+        stopWait = undefined;
+        if (!start()) show({ value: undefined, live: false, hub: false });
+      });
+  }
+  return () => {
+    stopWait?.();
+    stopWait = undefined;
+    stopFeed?.();
+    held?.release();
+  };
+}

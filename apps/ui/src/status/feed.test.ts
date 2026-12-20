@@ -1,16 +1,19 @@
 import type { AppClient } from "@omp-app/client";
 import type { StatusChange } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { holdStatus, type StatusKeep } from "./feed";
+import { followStatusSection, holdStatus, type StatusKeep, type StatusView } from "./feed";
 
 /** A client whose status read answers when the test says, and whose stream the test feeds. */
-function fakeClient(hub = true, firstSubscribeLost = false) {
+function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
   let onEvent: ((change: StatusChange, seq: number) => void) | undefined;
   let answer: (read: { sections: Record<string, unknown>; seq: number }) => void = () => undefined;
   let unsubscribed = 0;
   let subscribes = 0;
-  let opened: ((event: { state: string }) => void) | undefined;
+  const opened = new Set<(event: { state: string }) => void>();
   const client = {
+    get connectionState() {
+      return state;
+    },
     hasCapability: (key: string) => hub && key === "host.status",
     subscribe: (_port: unknown, _event: unknown, options: { onEvent: typeof onEvent }) => {
       subscribes += 1;
@@ -23,9 +26,10 @@ function fakeClient(hub = true, firstSubscribeLost = false) {
         },
       });
     },
-    onConnectionState: (listener: typeof opened) => {
-      opened = listener;
-      return () => undefined;
+    onConnectionState: (listener: (event: { state: string }) => void) => {
+      opened.add(listener);
+      listener({ state });
+      return () => opened.delete(listener);
     },
     onResync: () => () => undefined,
     port: () => ({
@@ -40,7 +44,16 @@ function fakeClient(hub = true, firstSubscribeLost = false) {
     event: (section: string, value: unknown, seq: number) => onEvent?.({ section, value }, seq),
     answer: (sections: Record<string, unknown>, seq: number) => answer({ sections, seq }),
     counts: () => ({ subscribes, unsubscribed }),
-    reopen: () => opened?.({ state: "open" }),
+    reopen: () => {
+      state = "open";
+      for (const listener of [...opened]) listener({ state });
+    },
+    /** The welcome of a server with (or without) the hub. */
+    welcome: (withHub: boolean) => {
+      hub = withHub;
+      state = "open";
+      for (const listener of [...opened]) listener({ state });
+    },
   };
 }
 
@@ -114,5 +127,37 @@ describe("a scope's status on a device", () => {
 
   test("an older server without the hub gets none: the panel reads as before", () => {
     expect(holdStatus(fakeClient(false).client, "app")).toBeNull();
+    const views: StatusView<unknown>[] = [];
+    followStatusSection(fakeClient(false).client, "app", "running", undefined, (view) =>
+      views.push(view),
+    );
+    expect(views.at(-1)?.hub).toBe(false);
+  });
+
+  test("before the welcome a panel makes no old reads, and the feed starts when the welcome says the server has a hub", async () => {
+    const server = fakeClient(false, false, "connecting");
+    const views: StatusView<unknown>[] = [];
+    const stop = followStatusSection(server.client, "app", "running", undefined, (view) =>
+      views.push(view),
+    );
+    expect(views.at(-1)?.hub).toBe(true);
+    expect(server.counts().subscribes).toBe(0);
+    server.welcome(true);
+    await settle();
+    expect(server.counts().subscribes).toBe(1);
+    server.event("running", { chats: [] }, 1);
+    expect(views.at(-1)).toEqual({ value: { chats: [] }, live: true, hub: true });
+    stop();
+    await settle();
+    expect(server.counts().unsubscribed).toBe(1);
+  });
+
+  test("a welcome without the hub turns the panel to its old reads", () => {
+    const server = fakeClient(false, false, "connecting");
+    const views: StatusView<unknown>[] = [];
+    followStatusSection(server.client, "app", "running", undefined, (view) => views.push(view));
+    server.welcome(false);
+    expect(views.map((view) => view.hub)).toEqual([true, false]);
+    expect(server.counts().subscribes).toBe(0);
   });
 });
