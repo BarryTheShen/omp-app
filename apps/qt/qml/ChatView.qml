@@ -921,9 +921,12 @@ Rectangle {
                     anchors.centerIn: parent
                     visible: transcript.count > 0
                     spacing: 8
+                    // Turns only while a read of them is under way: a running animation makes the window draw a frame
+                    // each vsync even while this band is out of view above the rows (a long chat kept its older
+                    // entries unread and drew 500 frames a second at idle on a software renderer, Dec 20).
                     BusyIndicator {
                         visible: view.session.hasOlder
-                        running: visible
+                        running: visible && view.session.loadingOlder
                         Layout.preferredWidth: 14
                         Layout.preferredHeight: 14
                     }
