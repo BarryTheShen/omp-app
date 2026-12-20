@@ -99,6 +99,7 @@ import { newestCopy } from "../../modules/A1/sessions/continuation";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
+import { lightAgentEnd } from "./agent-end";
 import type { A0PortContext, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { startupReason } from "./startup-reason";
@@ -2088,12 +2089,15 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  #receive(entry: ChatEntry, payload: ChatSessionEvent): void {
+  #receive(entry: ChatEntry, received: ChatSessionEvent): void {
     // The events of a process that is stopping, its exit among them, reach no viewer and no replay.
     if (this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) return;
+    let payload = received;
     if (payload.kind === "event") {
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       if (payload.event.type === "pause_changed") entry.pausedAt = payload.event.pausedAt;
+      // A run's end goes out without the run's messages, which can be megabytes (`lightAgentEnd`).
+      payload = { ...payload, event: lightAgentEnd(payload.event) };
     }
     if (!entry.rekeyed) {
       entry.startupEvents.push(payload);
