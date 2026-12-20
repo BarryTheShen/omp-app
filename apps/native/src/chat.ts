@@ -8,7 +8,7 @@
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import type { AppClient, AppClientSubscription } from "@omp-app/client";
+import { type AppClient, type AppClientSubscription, noteDoing } from "@omp-app/client";
 import {
   AppFailure,
   AppPort,
@@ -252,6 +252,7 @@ export class NativeChat {
   }
 
   async #open(): Promise<void> {
+    noteDoing("chat-open");
     this.#openedAt = performance.now();
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
@@ -1315,6 +1316,7 @@ export class NativeChat {
   }
 
   #onEvent(payload: ChatSessionEvent): void {
+    noteDoing("chat-update");
     if (payload.kind === "moved") {
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);

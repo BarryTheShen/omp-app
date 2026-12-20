@@ -1,5 +1,5 @@
+import { describe, expect, test } from "bun:test";
 import type { DeviceEvent } from "@omp-app/contracts";
-import { describe, expect, test } from "vitest";
 import { noteDoing, Smoothness } from "./smoothness";
 
 function watch() {

@@ -83,6 +83,7 @@ import {
   WholeResultContext,
 } from "./Rows";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
+import { smoothScroll } from "./smoothness";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
@@ -976,6 +977,7 @@ export function ChatScreen({
                                           fillList("rows");
                                         }}
                                         onScroll={({ nativeEvent }) => {
+                                          smoothScroll();
                                           placeThumb(nativeEvent);
                                           metrics.current = {
                                             offset: nativeEvent.contentOffset.y,

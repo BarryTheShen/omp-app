@@ -5,6 +5,7 @@
 import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
 import { inflateSync, strFromU8 } from "fflate";
 import type { SavedServer } from "./saved";
+import { watchSmoothness } from "./smoothness";
 
 /** React Native's WebSocket takes headers as a third argument, which the DOM's type does not declare. */
 type NativeWebSocket = new (
@@ -23,7 +24,7 @@ export function serverOrigin(): string {
 export function connect(server: SavedServer): AppClient {
   connectedOrigin = server.origin;
   const Socket = WebSocket as unknown as NativeWebSocket;
-  return createAppClient({
+  const client = createAppClient({
     url: `${server.origin.replace(/^http/, "ws")}/ws`,
     device: server.key,
     webSocketFactory: (url, protocols) =>
@@ -34,4 +35,7 @@ export function connect(server: SavedServer): AppClient {
     // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
     inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
   });
+  // How smooth the app is, for the same alarm's report: lag spikes and their cause, scrolls, typing, taps.
+  watchSmoothness(client);
+  return client;
 }

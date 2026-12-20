@@ -1,5 +1,6 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
+import { noteDoing } from "@omp-app/client";
 import {
   AppFailure,
   AppPort,
@@ -79,7 +80,6 @@ import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
-import { noteDoing } from "../perf/smoothness";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { keepShareLink } from "../shares/link";

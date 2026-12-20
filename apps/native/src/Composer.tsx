@@ -79,6 +79,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
+import { smoothKey } from "./smoothness";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
@@ -859,6 +860,7 @@ export function Composer({
                 value={text}
                 onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
                 onChangeText={(next) => {
+                  smoothKey();
                   setProblem(null);
                   const kept = keptEdit(latestText.current, next, taken.keys());
                   if (kept === null) {
