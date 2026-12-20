@@ -48,9 +48,12 @@ Rectangle {
             color: Theme.accent
             width: bar.fraction < 0 ? parent.width / 3 : parent.width * bar.fraction
             Behavior on width { enabled: bar.fraction >= 0; NumberAnimation { duration: 300 } }
-            // Size not known yet: a third of the bar pulses.
+            // Size not known yet: a third of the bar pulses, only while this bar is on screen (`visible` is false
+            // under a hidden card too). A running animation draws a frame each vsync: the pulses of the hidden bars
+            // kept the whole window redrawing at idle (500 frames a second on a software renderer, Dec 20). An inline
+            // component does not share the file's ids, so it does not look at `card`.
             SequentialAnimation on opacity {
-                running: bar.fraction < 0 && card.visible
+                running: bar.fraction < 0 && bar.visible
                 loops: Animation.Infinite
                 NumberAnimation { to: 0.35; duration: 700 }
                 NumberAnimation { to: 1; duration: 700 }
