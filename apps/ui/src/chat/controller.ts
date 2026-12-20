@@ -212,9 +212,14 @@ export class ChatController {
   #loadingOlder = false;
   #draft: ChatDraft;
   #disposed = false;
-  /** When this controller began, for the times its open reports (`#mark`). */
-  readonly #createdAt = performance.now();
-  /** Each step of the open, in milliseconds since `#createdAt`; reported into the server's log once the chat is live. */
+  /**
+   * When this chat's open began (its first `#open`), for the times it reports (`#mark`). Not when the controller was
+   * made: a desktop's panes wait for their workspace to come to the front (`OpenGate`), and the wait was counted as the
+   * first step (a kept copy "shown after 24 s") or, past two minutes, as an open stuck before its first step (three at
+   * once, the owner's desktop window, 2026-12-19).
+   */
+  #openStartedAt: number | null = null;
+  /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */
   readonly #marks: Record<string, number> = {};
   /** The page's frames while the chat opens, from the start of `#open` until the chat is live. */
   #openFrames: ReturnType<typeof watchFrames> | null = null;
@@ -302,15 +307,14 @@ export class ChatController {
   /** The folder the chat works in: `@` mentions search it, and a new chat's welcome names it. */
   readonly folder: FolderPath;
 
-  /** An open not live within 2 minutes is reported stuck, with the steps it reached (the slow-load alarm). */
-  readonly #openWatch: { readonly live: () => void; readonly stop: () => void };
+  /** An open not live within 2 minutes of its start is reported stuck, with the steps it reached (the slow-load alarm). */
+  #openWatch: { readonly live: () => void; readonly stop: () => void } | null = null;
 
   /** `paneChat` names the pane's chat: a new chat's unsent text is kept under it until the chat has an id. */
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
     this.client = client;
     this.target = target;
     this.folder = folder;
-    this.#openWatch = watchOpen(client, clientTags(), () => this.#marks);
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
     this.#draft =
@@ -458,6 +462,10 @@ export class ChatController {
   }
 
   async #open(): Promise<void> {
+    if (this.#openStartedAt === null) {
+      this.#openStartedAt = performance.now();
+      this.#openWatch = watchOpen(this.client, clientTags(), () => this.#marks);
+    }
     this.#openFrames = watchFrames(() => {
       if (document.visibilityState === "hidden") this.#hiddenDuringOpen = true;
     });
@@ -807,7 +815,9 @@ export class ChatController {
   }
 
   #mark(step: string): void {
-    this.#marks[step] ??= Math.round(performance.now() - this.#createdAt);
+    this.#marks[step] ??= Math.round(
+      performance.now() - (this.#openStartedAt ?? performance.now()),
+    );
   }
 
   /**
@@ -817,7 +827,7 @@ export class ChatController {
    * frame is the page busy, so a step that waited on it took long without the server being slow).
    */
   #reportTimes(): void {
-    this.#openWatch.live();
+    this.#openWatch?.live();
     const frames = this.#openFrames?.stop();
     this.#openFrames = null;
     const marks = {
@@ -2066,7 +2076,7 @@ export class ChatController {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
-    this.#openWatch.stop();
+    this.#openWatch?.stop();
     clearInterval(this.#quietTimer);
     this.#openFrames?.stop();
     this.#stopReopenWait?.();

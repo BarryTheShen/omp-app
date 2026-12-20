@@ -25,19 +25,42 @@ function setup(answer: () => Promise<unknown> = () => Promise.resolve(null)) {
     },
     () => now,
   );
+  // Time passing as it does on a running device: each timer at its own moment, in order.
   const pass = async (ms: number) => {
-    now += ms;
-    for (const timer of timers.filter((one) => one.at <= now)) {
-      timers.splice(timers.indexOf(timer), 1);
-      timer.run();
+    const until = now + ms;
+    for (;;) {
+      const due = timers.filter((one) => one.at <= until).sort((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      timers.splice(timers.indexOf(due), 1);
+      now = Math.max(now, due.at);
+      due.run();
     }
+    now = until;
     await Promise.resolve();
     await Promise.resolve();
   };
-  return { times, sent, pass };
+  // A device asleep: its clock goes on, its timers do not run until it wakes.
+  const sleep = (ms: number) => {
+    now += ms;
+  };
+  return { times, sent, pass, sleep };
 }
 
 describe("a device's call and send times", () => {
+  test("a call that waited through the device's sleep is not counted; a slow one while awake is", async () => {
+    const { times, sent, pass, sleep } = setup();
+    await pass(10_000);
+    sleep(11 * 3_600_000);
+    // Answered as the device wakes, before its next tick: 11 h counted from before the sleep.
+    times.call("A0.chatSession.request:get_state", 11 * 3_600_000 + 2_000);
+    await pass(60_000);
+    // A slow call a minute after waking: counted.
+    times.call("A0.chatSession.request:get_state", 9_000);
+    await pass(60_000);
+    const calls = sent.flatMap((report) => report.calls);
+    expect(calls.map((call) => call.maxMs)).toEqual([9_000]);
+  });
+
   test("ordinary calls go with the minute's report, summed by kind", async () => {
     const { times, sent, pass } = setup();
     times.call("A0.threads.read", 200);

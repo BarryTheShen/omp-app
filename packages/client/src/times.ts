@@ -11,6 +11,15 @@ const REPORT_EVERY_MS = 60_000;
 const REPORT_SOON_MS = 1_000;
 /** Kinds a report carries at most; the rest wait for the next one. */
 const MOST_KINDS = 400;
+/**
+ * The device's own clock is ticked this often; a tick this much later than the one before means the device slept or
+ * the page was frozen between them, and a call that spanned that gap is not counted: a laptop shut with a request out
+ * reported it as taking 40,870 s (11 h 21 min) on waking (the owner's desktop window, 2026-12-19).
+ */
+const TICK_MS = 5_000;
+const ASLEEP_GAP_MS = 30_000;
+/** The sleeps kept to check calls against: a call never spans more than a few. */
+const MOST_SLEEPS = 8;
 
 export interface TimesReportBody {
   readonly device: string;
@@ -38,6 +47,9 @@ export class CallTimes {
   #due = Number.POSITIVE_INFINITY;
   #refused = false;
   #now: () => number;
+  #lastTick: number;
+  /** The gaps the device slept through, `[from, until]`, newest last. */
+  #sleeps: [number, number][] = [];
 
   constructor(
     device: string,
@@ -49,10 +61,34 @@ export class CallTimes {
     this.#send = send;
     this.#timers = timers;
     this.#now = now;
+    this.#lastTick = now();
+    this.#tick();
+  }
+
+  #tick(): void {
+    this.#noteSleep();
+    this.#timers.setTimeout(() => this.#tick(), TICK_MS);
+  }
+
+  /** Records the gap since the last tick when it was a sleep, and moves the tick on. */
+  #noteSleep(): void {
+    const now = this.#now();
+    if (now - this.#lastTick > ASLEEP_GAP_MS) {
+      this.#sleeps.push([this.#lastTick, now]);
+      if (this.#sleeps.length > MOST_SLEEPS) this.#sleeps.shift();
+    }
+    this.#lastTick = now;
+  }
+
+  /** Whether the device slept at some moment of the last `ms` (a call that ended now and took that long). */
+  sleptWithin(ms: number): boolean {
+    this.#noteSleep();
+    const start = this.#now() - ms;
+    return this.#sleeps.some(([, until]) => until > start);
   }
 
   call(kind: string, ms: number): void {
-    if (this.#refused) return;
+    if (this.#refused || this.sleptWithin(ms)) return;
     const kept = this.#calls.get(kind);
     if (kept === undefined) this.#calls.set(kind, { n: 1, totalMs: ms, maxMs: ms });
     else {
@@ -65,7 +101,7 @@ export class CallTimes {
 
   /** A send watched until it showed (`ms`), or that never did within its wait (null). */
   send(kind: string, ms: number | null): void {
-    if (this.#refused) return;
+    if (this.#refused || (ms !== null && this.sleptWithin(ms))) return;
     this.#sends.push({ kind, ms });
     this.#schedule(REPORT_SOON_MS);
   }

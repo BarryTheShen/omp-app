@@ -17,7 +17,12 @@ export function timedSend<T>(client: AppClient, kind: string, taking: Promise<T>
     clearTimeout(lost);
     client.noteSend(kind, ms);
   };
-  const lost = setTimeout(() => tell(null), SEND_LOST_MS);
+  // A timer that ran late is a device that slept with the send out: not a lost send (a laptop shut mid-send reported
+  // one as it woke, 2026-12-19). It is told when it settles, if it does, and dropped there too (`CallTimes`).
+  const lost = setTimeout(() => {
+    if (Date.now() - started > SEND_LOST_MS + 30_000) told = true;
+    else tell(null);
+  }, SEND_LOST_MS);
   taking.then(
     () => tell(Date.now() - started),
     () => tell(null),
