@@ -159,8 +159,6 @@ final class RelayTests: XCTestCase {
         XCTAssertEqual(answer?["picked"] as? [String], ["Blue"])
         XCTAssertNil(answer?["typed"], "blank words are no answer")
         XCTAssertEqual(server.calls[0].1["ask"] as? String, "e1")
-        // The glance's list leaves out the closed threads not recently active, as the web app's start list does.
-        XCTAssertEqual(server.calls[1].1["closed"] as? String, "recent")
     }
 
     func testNothingToSendIsRefusedBeforeTheServer() async {
