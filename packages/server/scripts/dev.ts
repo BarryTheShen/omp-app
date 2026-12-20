@@ -1017,6 +1017,21 @@ export async function createCompositionServer(
           (await a0Runtime.hostRead(ThreadId.parse(threadId), "get_subagents", {}))?.subagents ??
           null,
       },
+      {
+        // The Usage panels' numbers of the chat (omp's /session figures and the last reply's speed), as they read them.
+        name: "stats",
+        scope: "chat",
+        read: async (threadId) => {
+          const id = ThreadId.parse(threadId);
+          const [stats, state] = await Promise.all([
+            a0Runtime.hostRead(id, "get_session_stats", {}),
+            a0Runtime.hostRead(id, "get_state", {}),
+          ]);
+          return stats === undefined || state === undefined
+            ? null
+            : { stats, tokensPerSecond: state.tokensPerSecond };
+        },
+      },
     ],
     publish,
     latestSeq: (stream) => replay.latestSeq(stream),

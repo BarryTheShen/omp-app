@@ -22,6 +22,7 @@ import { follow } from "../../follow";
 import { lastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
+import { useStatusSection } from "../../status/useStatus";
 import {
   barPercent,
   combinedShare,
@@ -252,8 +253,9 @@ function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }):
 }
 
 /**
- * The focused chat's numbers: read when it shows, every 10 s while a turn runs, when a turn ends and when its model
- * changes. A busy chat would otherwise show nothing until its turn ends. Its whole history comes from omp's statistics.
+ * The focused chat's numbers: from the server's status hub, sent when they change; from a server without one, read
+ * when it shows, every 10 s while a turn runs, when a turn ends and when its model changes. A busy chat would
+ * otherwise show nothing until its turn ends. Its whole history comes from omp's statistics.
  */
 function ChatUsageSection({
   chat,
@@ -280,9 +282,21 @@ function ChatUsageSection({
     readonly usage: ChatUsage;
   } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const hub = useStatusSection<ChatUsage | null>(
+    client,
+    chat.threadId === null ? null : `chat:${chat.threadId}`,
+    "stats",
+  );
+  const fromHub = hub.hub && chat.threadId !== null;
+  useEffect(() => {
+    if (!fromHub || hub.value === undefined || hub.value === null) return;
+    if (chat.threadId !== null) keptUsage(chat.threadId).set(hub.value);
+    setRead({ chat, usage: hub.value });
+    setProblem(null);
+  }, [chat, fromHub, hub.value]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed model is read again too
   useEffect(() => {
-    if (!live) return;
+    if (!live || fromHub) return;
     let alive = true;
     let reading = false;
     const read = () => {
@@ -314,7 +328,7 @@ function ChatUsageSection({
       alive = false;
       window.clearInterval(timer);
     };
-  }, [chat, live, working, model]);
+  }, [chat, live, working, model, fromHub]);
 
   // Until this chat's numbers are read, the ones this page showed last.
   const usage =
