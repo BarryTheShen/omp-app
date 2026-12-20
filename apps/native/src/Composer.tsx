@@ -219,10 +219,18 @@ export function Composer({
   /** Recent recordings, from ＋'s panel while voice input is on. */
   const [recent, setRecent] = useState(false);
   const voiceOn = voiceUsable(useSpeechSettings(client));
-  /** A saved secret's placeholder, in the box where the caret is. */
+  /**
+   * A saved secret's placeholder or a picture's marker, in the box where the caret is now: a picture comes seconds after
+   * Photos was tapped (a large or iCloud one), and the box as it was then lost what was typed meanwhile (the simulator's
+   * f2-attach flow, 2026-12-20).
+   */
   function insertAtCaret(inserted: string) {
-    const at = Math.min(caret, text.length);
-    setText(text.slice(0, at) + inserted + text.slice(at));
+    const current = textNow.current;
+    const at = Math.min(caretNow.current, current.length);
+    const next = current.slice(0, at) + inserted + current.slice(at);
+    textNow.current = next;
+    caretNow.current = at + inserted.length;
+    setText(next);
     setCaret(at + inserted.length);
     setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
   }
@@ -575,7 +583,7 @@ export function Composer({
     setAttached((list) => [...list, ...added]);
     insertAtCaret(
       markersFor(
-        latestText.current.slice(0, Math.min(caret, latestText.current.length)),
+        textNow.current.slice(0, Math.min(caretNow.current, textNow.current.length)),
         first,
         images,
       ),
