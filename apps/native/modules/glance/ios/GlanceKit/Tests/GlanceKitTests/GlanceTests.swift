@@ -154,7 +154,8 @@ final class RelayTests: XCTestCase {
         let reply = await Relay.handle(.answer(thread: "t", ask: "e1", questionId: "q", picked: ["Blue"], typed: " "), on: server)
         XCTAssertTrue(reply.ok)
         // No `sendAnswers`: the server sends a whole ask by itself, and refuses a send with nothing left to send.
-        XCTAssertEqual(server.calls.map(\.0), ["answer", "list"])
+        // An older server has no `glance`: the list then.
+        XCTAssertEqual(server.calls.map(\.0), ["answer", "glance", "list"])
         let answer = server.calls[0].1["answer"] as? [String: Any]
         XCTAssertEqual(answer?["picked"] as? [String], ["Blue"])
         XCTAssertNil(answer?["typed"], "blank words are no answer")
@@ -194,6 +195,17 @@ final class RelayTests: XCTestCase {
         XCTAssertFalse(reply.ok)
         XCTAssertEqual(reply.problem, "The server refused it.")
         XCTAssertEqual(server.calls.map(\.0), ["setState"])
+    }
+
+    func testAServerWithItsOwnGlanceIsAskedOnce() async throws {
+        let thread = #"{"id":"t1","title":"T","kind":"task","state":"open","owner":null,"updatedAt":1,"progress":null,"unanswered":1,"last":null}"#
+        let question = #"{"id":"e2","type":"question","questions":[{"id":"q","question":"Go?","options":[],"multi":false}]}"#
+        let answer = #"{"list":{"threads":[\#(thread)],"mainChat":null},"reads":{"t1":{"entries":[\#(question)]}}}"#
+        let server = RecordedServer(answers: ["glance": answer])
+        let glance = try await Relay.glance(from: server, at: Date())
+        XCTAssertEqual(server.calls.map(\.0), ["glance"])
+        XCTAssertEqual(glance.questions.map(\.question), ["Go?"])
+        XCTAssertEqual(glance.waiting, 1)
     }
 
     func testTheGlanceReadsOnlyTheTimelinesWithQuestionsOpenAtMostEight() async throws {

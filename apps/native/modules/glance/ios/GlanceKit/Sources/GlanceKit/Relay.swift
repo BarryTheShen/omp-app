@@ -82,9 +82,14 @@ public enum Relay {
         }
     }
 
-    /// The list and the timelines of its threads with questions open, as a glance. Closed threads only as recent as the
-    /// web app's start list (`closed: "recent"`): every thread was 287 KB a refresh, uncompressed, over a link from China.
+    /// The glance from the server's own answer for it (`A0.threads.glance`: the open threads and only the questions of
+    /// those asking, one small answer); from an older server, the list and the timelines of its threads with questions
+    /// open. The list and timelines were 39 MB in a day, uncompressed, over the owner's phone link from China.
     public static func glance(from server: ServerCalls, at: Date) async throws -> Glance {
+        if let data = try? await server.call(threads, "glance", [:]),
+           let answer = try? JSONDecoder().decode(ServerGlance.self, from: data) {
+            return Glance.build(list: answer.list, reads: answer.reads, at: at)
+        }
         let list = try JSONDecoder().decode(
             ServerThreadList.self, from: try await server.call(threads, "list", ["closed": "recent"]))
         var reads: [String: ServerThreadRead] = [:]
