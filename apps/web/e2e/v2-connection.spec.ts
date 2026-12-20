@@ -68,7 +68,7 @@ realTest.describe("new UI: the connection to the app", () => {
   );
 
   realTest(
-    "a link that stops answering is dropped for a new one, and Reconnect now is offered meanwhile",
+    "a link that stops answering (not even the server's beat comes) is replaced by a spare made ready beside it, with no Reconnecting in between",
     async ({ realApp }) => {
       let connections = 0;
       let silent = false;
@@ -99,12 +99,18 @@ realTest.describe("new UI: the connection to the app", () => {
           }),
       });
       await expect(dot(page, "Connected")).toBeVisible({ timeout: 60_000 });
+      const seen = await recordDot(page);
+      const quiet = Date.now();
       silent = true;
-      // Back online: the page checks its link at once.
-      await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      await expect(dot(page, "Reconnecting…")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole("button", { name: "Reconnect now" })).toBeVisible();
-      await expect(dot(page, "Connected")).toBeVisible({ timeout: 30_000 });
+      // About 7 s of silence: a spare goes (its link takes 4 s to reach the server); about 11 s: it takes the link's place.
+      await expect.poll(() => connections, { timeout: 20_000 }).toBe(2);
+      const spareAt = Date.now() - quiet;
+      expect(spareAt).toBeGreaterThan(5_000);
+      expect(spareAt).toBeLessThan(10_000);
+      // The silent link is let go once the spare is ready: the page goes on, on the new link, without a drop shown.
+      await page.waitForTimeout(8_000);
+      await expect(dot(page, "Connected")).toBeVisible();
+      expect(await seen()).toEqual(["Connection: Connected"]);
       expect(connections).toBe(2);
       expect(realApp.problems).toEqual([]);
     },
@@ -161,7 +167,7 @@ realTest.describe("new UI: the connection to the app", () => {
   );
 
   realTest(
-    "a page back whose new link takes 4 seconds shows no banner: right after a return the banner waits 6 seconds",
+    "a page back whose new link takes 4 seconds gets through on a spare beside it, with no banner",
     async ({ realApp }) => {
       realApp.allowProblem(/WebSocket/i);
       let connections = 0;
@@ -215,8 +221,9 @@ realTest.describe("new UI: the connection to the app", () => {
       });
       await expect(dot(page, "Reconnecting…")).toBeVisible();
       await expect(dot(page, "Connected")).toBeVisible({ timeout: 10_000 });
-      expect(Date.now() - back).toBeGreaterThan(3_000);
-      expect(connections).toBe(2);
+      // The spare, 1.5 s after the slow try, is welcomed before it.
+      expect(Date.now() - back).toBeLessThan(3_500);
+      expect(connections).toBe(3);
       expect(
         await page.evaluate(() => (window as unknown as { bannersShown: string[] }).bannersShown),
       ).toEqual([]);
@@ -224,7 +231,7 @@ realTest.describe("new UI: the connection to the app", () => {
   );
 
   realTest(
-    "a try the server never welcomes is dropped after its time, and the next one gets through",
+    "a try the server never welcomes gets a spare beside it, which gets through",
     async ({ realApp }) => {
       realApp.allowProblem(/WebSocket/i);
       let connections = 0;
@@ -247,11 +254,10 @@ realTest.describe("new UI: the connection to the app", () => {
       const lost = Date.now();
       await (first as WebSocketRoute | null)?.close({ code: 1001, reason: "going away" });
       await expect(dot(page, "Reconnecting…")).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByRole("button", { name: "Reconnect now" })).toBeVisible();
       await expect(dot(page, "Connected")).toBeVisible({ timeout: 30_000 });
       expect(connections).toBe(3);
-      // The stalled try had 8 seconds; the system's own limit would have taken minutes.
-      expect(Date.now() - lost).toBeLessThan(15_000);
+      // The spare went 1.5 s into the stalled try; before spares it waited out the try's 8 seconds.
+      expect(Date.now() - lost).toBeLessThan(5_000);
     },
   );
 
