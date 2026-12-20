@@ -2395,6 +2395,18 @@ async fn read_agents(
     Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
 }
 
+/// Keeps what the chat shows of its file for its next open (the newest 1 MB of its file entries), written off the
+/// chat's own task.
+fn keep_shown(dir: Option<&std::path::Path>, thread_id: &str, state: &ChatState) {
+    let Some(dir) = dir else { return };
+    let (entries, left_out) = omp_core::kept::kept_tail(&state.file_entries(), 1024 * 1024);
+    if entries.is_empty() {
+        return;
+    }
+    let (dir, id, has_older) = (dir.to_owned(), thread_id.to_owned(), state.has_older() || left_out);
+    runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older));
+}
+
 /// The open chat's rows as the list draws them: each as `[key, its JSON]`. The list compares those strings with what it
 /// holds and redraws only the rows that changed; parsing every row and writing it out again to compare took the window's
 /// thread 100–160 ms on each change of a 68-row chat while a reply streamed (the owner's laptop, 2026-12-20).
@@ -2917,14 +2929,8 @@ fn follow_chat(
             );
         }
         mark("rows_after_open_ms");
-        // The server's window is kept for the chat's next open (written off the chat's own task).
-        if let Some(dir) = kept_chats {
-            let (entries, left_out) = omp_core::kept::kept_tail(&state.file_entries(), 1024 * 1024);
-            let (has_older, id) = (state.has_older() || left_out, thread_id.clone());
-            if !entries.is_empty() {
-                runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older));
-            }
-        }
+        // The server's window is kept for the chat's next open; again when older windows or a turn's entries come in.
+        keep_shown(kept_chats.as_deref(), &thread_id, &state);
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
@@ -3128,7 +3134,9 @@ fn follow_chat(
                         // Only what the file has after the newest entry shown comes, not the whole window again.
                         if let Some(file) = &file {
                             let keep_live = leaf == Leaf::End;
-                            let _ = follow::read_newest_into(&connection, file, &leaf, &mut state, keep_live).await;
+                            if follow::read_newest_into(&connection, file, &leaf, &mut state, keep_live).await.is_ok() {
+                                keep_shown(kept_chats.as_deref(), &thread_id, &state);
+                            }
                         }
                     }
                 }
@@ -3302,6 +3310,9 @@ fn follow_chat(
                     match follow::read_window(&connection, file, Some(&oldest)).await {
                         Ok((entries, has_older)) => {
                             state.prepend_window(entries, has_older);
+                            // Kept with what is shown above: a reopened chat fills the view without reading them again
+                            // (two windows, 284 KB, on a 64 kbit test link before, Dec 20).
+                            keep_shown(kept_chats.as_deref(), &thread_id, &state);
                             dirty = true;
                             apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(false)]);
                         }
