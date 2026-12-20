@@ -1,6 +1,7 @@
 /**
  * The chat's background jobs, as the omp app's Jobs tab shows them: Pause all chats / Resume all; the running and
- * recent jobs (read every second while shown, as omp emits no event for a job), each with its type, state and age; and
+ * recent jobs (from the status hub, `A0.status`: the copy kept on the phone at once, then each change the server sends;
+ * an older server's are read every second while shown, as omp emits no event for a job), each with its type, state and age; and
  * a job in full (its facts, command and output, read every second while it runs), with Cancel job for the chat's own.
  * A subagent's task opens that agent.
  */
@@ -15,9 +16,11 @@ import {
   View,
 } from "react-native";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useStatusSection } from "../../ui/src/status/useStatus";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
 
 const READ_EVERY_MS = 1000;
@@ -48,8 +51,30 @@ export function JobsTab({
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState<string | null>(null);
   const [pausing, setPausing] = useState<{ text: string; failed: boolean } | null>(null);
+  const threadId = chat.threadId;
+  const hub = useStatusSection<JobList | null>(
+    chat.client,
+    threadId === null ? null : `chat:${threadId}`,
+    "jobs",
+    statusKeep,
+  );
+  const fromHub = hub.hub && threadId !== null;
+
+  // From the hub: the kept copy at once, the server's when it comes; the clock ticks for the ages.
+  useEffect(() => {
+    if (!fromHub || hub.value === undefined) return;
+    setList(hub.value);
+    setRead(hub.live || hub.value !== null);
+    setNow(Date.now());
+  }, [fromHub, hub.value, hub.live]);
+  useEffect(() => {
+    if (!fromHub) return;
+    const timer = setInterval(() => setNow(Date.now()), READ_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [fromHub]);
 
   useEffect(() => {
+    if (fromHub) return;
     let alive = true;
     // One read out at a time, as the web's Jobs panel: on a link where an answer takes 20 s, a read every second piled up
     // twenty at once and slowed every other call (the owner's China link, 2026-12-20).
@@ -79,7 +104,7 @@ export function JobsTab({
       alive = false;
       clearInterval(timer);
     };
-  }, [chat]);
+  }, [chat, fromHub]);
 
   const pauseAll = (paused: boolean) => {
     setPausing(null);

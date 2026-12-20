@@ -63,6 +63,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.link-beat",
   /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
   "host.send-once",
+  /** The status hub (`A0.status`): the app's and each chat's sections, sent only when they change. */
+  "host.status",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",
