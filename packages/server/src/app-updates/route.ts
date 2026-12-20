@@ -263,9 +263,11 @@ async function gzipOf(path: string): Promise<Uint8Array> {
 }
 
 /**
- * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. Gzipped when
- * the app accepts it (as expo-updates does) and the file is not an image: the bundle shrinks to about 40%, which
- * matters on a slow relayed connection, where an app sent to the background mid-download gives up.
+ * One file of a published update, only one its metadata names: `assets/<runtime>/<published>/<file…>`. Compressed when
+ * the app accepts it (as expo-updates does) and the file is not an image: with Brotli from the `<file>.br` the publish
+ * wrote beside it (21% smaller than gzip over an update's largest files, too slow to make per request: 16 s for the
+ * bundle), else gzipped here (the bundle to about 40%). It matters on a slow relayed connection, where an update's
+ * largest files did not get through in one go (the owner's phone from China, Dec 20).
  */
 async function asset(
   request: Request,
@@ -304,14 +306,25 @@ async function asset(
     Vary: "Accept-Encoding",
     ...(isBundle ? { "Content-Type": "application/javascript" } : {}),
   };
-  const gzipOk = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
-  const packed = gzipOk && !PACKED.has(ext.toLowerCase());
-  const bytes = packed
-    ? await gzipOf(join(folder, file))
-    : new Uint8Array(await Bun.file(join(folder, file)).arrayBuffer());
+  const accepted = request.headers.get("accept-encoding") ?? "";
+  const compressible = !PACKED.has(ext.toLowerCase());
+  const path = join(folder, file);
+  const brotli = Bun.file(`${path}.br`);
+  const encoding =
+    compressible && /\bbr\b/i.test(accepted) && (await brotli.exists())
+      ? "br"
+      : compressible && /\bgzip\b/i.test(accepted)
+        ? "gzip"
+        : null;
+  const bytes =
+    encoding === "br"
+      ? new Uint8Array(await brotli.arrayBuffer())
+      : encoding === "gzip"
+        ? await gzipOf(path)
+        : new Uint8Array(await Bun.file(path).arrayBuffer());
   const sent = {
     ...headers,
-    ...(packed ? { "Content-Encoding": "gzip" } : {}),
+    ...(encoding === null ? {} : { "Content-Encoding": encoding }),
     "Content-Length": String(bytes.byteLength),
   };
   if (options.log === undefined) return new Response(bytes, { headers: sent });
@@ -320,7 +333,7 @@ async function asset(
   const fields = {
     update: published,
     file: file.split("/").at(-1) ?? file,
-    gzip: packed,
+    encoding: encoding ?? "none",
     total: bytes.byteLength,
   };
   return new Response(

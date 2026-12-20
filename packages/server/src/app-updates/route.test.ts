@@ -184,6 +184,25 @@ describe("app updates", () => {
     expect(plain?.headers.get("content-encoding")).toBeNull();
   });
 
+  test("an app that accepts Brotli gets the copy the publish made beside the file; one that accepts only gzip, gzip", async () => {
+    const { brotliCompressSync, brotliDecompressSync } = await import("node:zlib");
+    const copy = path.join(dir, RUNTIME, PUBLISHED, `${BUNDLE}.br`);
+    await writeFile(copy, brotliCompressSync(Buffer.from("console.log('new bundle');")));
+    try {
+      const url = `/app-updates/assets/${RUNTIME}/${PUBLISHED}/${BUNDLE}`;
+      const brotli = await ask(url, { [DEVICE_KEY_HEADER]: KEY, "accept-encoding": "br, gzip" });
+      expect(brotli?.headers.get("content-encoding")).toBe("br");
+      const body = Buffer.from((await brotli?.arrayBuffer()) ?? new ArrayBuffer(0));
+      expect(brotliDecompressSync(body).toString()).toBe("console.log('new bundle');");
+      const gzip = await ask(url, { [DEVICE_KEY_HEADER]: KEY, "accept-encoding": "gzip" });
+      expect(gzip?.headers.get("content-encoding")).toBe("gzip");
+      // The copy itself is not a file of the update.
+      expect((await ask(`${url}.br`, { [DEVICE_KEY_HEADER]: KEY }))?.status).toBe(404);
+    } finally {
+      await rm(copy);
+    }
+  });
+
   test("each file's sending is logged when it ends: all of it, or how much went before the app went away", async () => {
     const lines: Record<string, string | number | boolean>[] = [];
     const url = new URL(
@@ -205,7 +224,7 @@ describe("app updates", () => {
         whole: true,
         sent: body?.length,
         total: body?.length,
-        gzip: false,
+        encoding: "none",
       }),
     ]);
     const left = await appUpdatesRoute(new Request(url.href, { headers }), url, {
