@@ -544,6 +544,7 @@ export async function createCompositionServer(
       logger?.warn("alert", { ...alert });
       alertReport.add(alert);
     },
+    timed: (device, open) => alertReport.opened(device, open),
   });
   const alertReportTimer = setInterval(() => {
     const words = alertReport.take(REPORT_EVERY_MS);

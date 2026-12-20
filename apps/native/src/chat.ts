@@ -92,6 +92,8 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
  * what no card draws (2026-12-03).
  */
 export const OUTPUT_BYTES = 2 * 1024;
+/** How long an open's times wait, once live, for the chat's rows to be on screen before they are sent without them. */
+const DRAWN_WAIT_MS = 3_000;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
@@ -150,8 +152,15 @@ export class NativeChat {
   #opening: Promise<void> | null = null;
   readonly #gone = new Set<(unsent: string | null) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
-  /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
-  #openedAt = 0;
+  /**
+   * When the open started (the screen made for the tap; a retry starts again), and when each of its steps ended (ms
+   * after it): the server's log gets them at the end.
+   */
+  #openedAt = performance.now();
+  /** Opens tried so far: a retry after a failed one times from its own start. */
+  #opens = 0;
+  /** The open's times wait for the rows to be on screen (`drawn_ms`) a while after it is live. */
+  #timesHeld: ReturnType<typeof setTimeout> | null = null;
   /** An open not live within 2 minutes is reported stuck (the slow-load alarm). */
   #openWatch: OpenWatch | null = null;
   readonly #marks: Record<string, number> = {};
@@ -173,6 +182,7 @@ export class NativeChat {
       this.store.setWindow(kept.window.entries as unknown as SessionEntry[], kept.window.hasOlder);
       if (kept.window.oldestId !== null && kept.window.olderEntries !== undefined)
         this.olderCount = { above: kept.window.oldestId, entries: kept.window.olderEntries };
+      this.#marks.kept_window_ms = 0;
     }
     // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
     // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
@@ -253,7 +263,7 @@ export class NativeChat {
 
   async #open(): Promise<void> {
     noteDoing("chat-open");
-    this.#openedAt = performance.now();
+    if (this.#opens++ > 0) this.#openedAt = performance.now();
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
@@ -1133,6 +1143,7 @@ export class NativeChat {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#openWatch?.stop();
+    if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
     this.draft.dispose();
     this.#stopLinkWatch();
     this.#stopResync();
@@ -1153,10 +1164,38 @@ export class NativeChat {
   }
 
   /**
-   * The open's steps into the server's log as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the
-   * two apps' opens compare from the same log.
+   * The screen laid out `rows` rows of this chat (FlashList's first layout with rows): the open's `drawn_ms`, when the
+   * reader first saw the chat, from the copy kept on the phone or from the server's window.
+   */
+  noteDrawn(rows: number): void {
+    if (rows === 0 || this.#marks.drawn_ms !== undefined) return;
+    this.#mark("drawn_ms");
+    if (this.#timesHeld === null) return;
+    clearTimeout(this.#timesHeld);
+    this.#timesHeld = null;
+    this.#sendTimes();
+  }
+
+  /**
+   * The open's steps into the server's log, once live. A chat with rows not yet on screen waits for them a while
+   * (`DRAWN_WAIT_MS`), so the line says when the reader saw the chat; an empty one goes at once.
    */
   #reportTimes(): void {
+    if (this.#marks.drawn_ms !== undefined || this.store.getSnapshot().entries.length === 0) {
+      this.#sendTimes();
+      return;
+    }
+    this.#timesHeld = setTimeout(() => {
+      this.#timesHeld = null;
+      this.#sendTimes();
+    }, DRAWN_WAIT_MS);
+  }
+
+  /**
+   * The open's steps as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the two apps' opens
+   * compare from the same log.
+   */
+  #sendTimes(): void {
     void this.client
       .port(AppPort)
       .reportClientTrace({

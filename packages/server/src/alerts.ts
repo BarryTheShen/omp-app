@@ -189,17 +189,30 @@ const WAITS_BY_DESIGN = new Set([
   "A0.app.reportClientTrace",
 ]);
 
+/**
+ * One chat open a device timed, slow or not: when its rows were on screen (`drawnMs`) and when it was live (`liveMs`),
+ * from the open's start, and whether the device showed a copy it kept before the server's answer (`kept`).
+ */
+export interface OpenTime {
+  readonly drawnMs?: number;
+  readonly liveMs?: number;
+  readonly kept: boolean;
+}
+
 export interface AlertWatchOptions {
   readonly limits?: AlertLimits;
   readonly now?: () => number;
   /** Every alert, for the log and the 2-hour report. */
   readonly logged: (alert: Alert) => void;
+  /** Every chat open a device timed, for the report's open times. */
+  readonly timed?: (device: string, open: OpenTime) => void;
 }
 
 export class AlertWatch {
   readonly #limits: AlertLimits;
   readonly #now: () => number;
   readonly #logged: (alert: Alert) => void;
+  readonly #timed: ((device: string, open: OpenTime) => void) | undefined;
   /** Recent calls per device and kind, for averages. */
   readonly #recent = new Map<string, { at: number; n: number; totalMs: number; maxMs: number }[]>();
 
@@ -207,6 +220,7 @@ export class AlertWatch {
     this.#limits = options.limits ?? ALERT_LIMITS;
     this.#now = options.now ?? Date.now;
     this.#logged = options.logged;
+    this.#timed = options.timed;
   }
 
   /** Calls timed by `device` (`server` for the server's own handling). */
@@ -369,6 +383,11 @@ export class AlertWatch {
       return;
     }
     const live = marks.live_ms === undefined ? undefined : marks.live_ms - waited;
+    this.#timed?.(device, {
+      ...(marks.drawn_ms === undefined ? {} : { drawnMs: Math.max(0, marks.drawn_ms - waited) }),
+      ...(live === undefined ? {} : { liveMs: live }),
+      kept: marks.kept_window_ms !== undefined,
+    });
     if (live === undefined || live <= this.#limits.openMs) return;
     let step = "live";
     let stepMs = 0;
@@ -505,17 +524,45 @@ export const REPORT_EVERY_MS = 2 * 60 * 60_000;
  */
 export class AlertReport {
   #held: Alert[] = [];
+  #opens = new Map<string, OpenTime[]>();
 
   add(alert: Alert): void {
     this.#held.push(alert);
   }
 
-  /** The report of the alerts held, which are then let go; null when there are none. */
+  /** A chat open a device timed: the report tells each device's open times, fast ones too. */
+  opened(device: string, open: OpenTime): void {
+    this.#opens.set(device, [...(this.#opens.get(device) ?? []), open]);
+  }
+
+  /** The report of the alerts and open times held, which are then let go; null when there are none. */
   take(sinceMs: number): string | null {
     const held = this.#held;
+    const opens = this.#opens;
     this.#held = [];
-    return held.length === 0 ? null : reportText(held, sinceMs);
+    this.#opens = new Map();
+    return held.length === 0 && opens.size === 0 ? null : reportText(held, sinceMs, opens);
   }
+}
+
+/** The value `share` of the way up `values` (0.5 the median), sorted or not. */
+function quantile(values: readonly number[], share: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))] ?? 0;
+}
+
+/** One device's open times in one line: how many, the median and 90th of on screen and live, how many from a kept copy. */
+function openTimesText(opens: readonly OpenTime[]): string {
+  const parts = [`${opens.length} ${opens.length === 1 ? "open" : "opens"}`];
+  const spread = (values: readonly number[]): string =>
+    `median ${seconds(quantile(values, 0.5))}, 90 % ${seconds(quantile(values, 0.9))}`;
+  const drawn = opens.flatMap((one) => (one.drawnMs === undefined ? [] : [one.drawnMs]));
+  if (drawn.length > 0) parts.push(`on screen ${spread(drawn)}`);
+  const live = opens.flatMap((one) => (one.liveMs === undefined ? [] : [one.liveMs]));
+  if (live.length > 0) parts.push(`live ${spread(live)}`);
+  const kept = opens.filter((one) => one.kept).length;
+  parts.push(`${kept} from a kept copy`);
+  return parts.join("; ");
 }
 
 /** Alerts told one by one at the top: what was lost or broke. */
@@ -537,8 +584,14 @@ const SMOOTHNESS = new Set<Alert["type"]>([
  * drops and slow or stuck chat opens, then slow calls by device, worst first, then each device's smoothness (lag spikes
  * and what was going on, freezes and where, rough scrolling, slow typing, rage and dead clicks).
  */
-export function reportText(alerts: readonly Alert[], sinceMs: number): string {
+export function reportText(
+  alerts: readonly Alert[],
+  sinceMs: number,
+  openTimes: ReadonlyMap<string, readonly OpenTime[]> = new Map(),
+): string {
   const lines: string[] = [];
+  for (const [device, some] of openTimes)
+    lines.push(`- ${device} open times: ${openTimesText(some)}.`);
   const lost = alerts.filter((one) => ONE_BY_ONE.has(one.type));
   for (const [text, n] of countBy(lost.map(alertText)))
     lines.push(`- ${text}${n > 1 ? ` (×${n})` : ""}`);

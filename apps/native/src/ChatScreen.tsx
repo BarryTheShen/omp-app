@@ -1007,8 +1007,12 @@ export function ChatScreen({
                                           if (dragging.current) settledAt(nativeEvent);
                                         }}
                                         // After every layout FlashList commits (a row measured, the window read again): the end.
-                                        onCommitLayoutEffect={pinEnd}
+                                        onCommitLayoutEffect={() => {
+                                          chat.noteDrawn(rows.length);
+                                          pinEnd();
+                                        }}
                                         onLoad={() => {
+                                          chat.noteDrawn(rows.length);
                                           stepDone("rows");
                                           pinEnd();
                                           setLaidOut(true);

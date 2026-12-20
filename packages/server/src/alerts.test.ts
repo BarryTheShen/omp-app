@@ -235,6 +235,43 @@ describe("the 2-hour report", () => {
     expect(report.take(2 * 3_600_000)).toBeNull();
   });
 
+  test("every timed chat open, fast ones too, is told per device: on screen and live, median and 90 %, kept copies", () => {
+    const report = new AlertReport();
+    const alarm = new AlertWatch({
+      logged: (alert) => report.add(alert),
+      timed: (device, open) => report.opened(device, open),
+    });
+    for (let i = 0; i < 9; i++)
+      alarm.opened(
+        "iphone",
+        { kept_window_ms: 5, drawn_ms: 100 + i * 20, live_ms: 900 + i * 100 },
+        false,
+      );
+    // A pane made long before its open began is timed from its first step, as slow opens are.
+    alarm.opened("iphone", { open_ms: 90_000, drawn_ms: 92_000, live_ms: 93_000 }, false);
+    alarm.opened("desktop-webkit", { open_ms: 300, live_ms: 400 }, false);
+    // A stuck open is told as stuck, not as a time.
+    alarm.opened("desktop-webkit", { open_ms: 2_000, waited_ms: 120_000 }, true);
+    expect(
+      report
+        .take(2 * 3_600_000)
+        ?.split("\n")
+        .slice(0, 3),
+    ).toEqual([
+      "Slow-load report, last 2 h (1 alerts; each is an `alert` line in the server log):",
+      "- iphone open times: 10 opens; on screen median 0.2 s, 90 % 2.0 s; live median 1.4 s, 90 % 3.0 s; 9 from a kept copy.",
+      "- desktop-webkit open times: 1 open; live median 0.4 s, 90 % 0.4 s; 0 from a kept copy.",
+    ]);
+    alarm.opened("iphone", { drawn_ms: 60, live_ms: 300 }, false);
+    expect(report.take(2 * 3_600_000)).toBe(
+      [
+        "Slow-load report, last 2 h (0 alerts; each is an `alert` line in the server log):",
+        "- iphone open times: 1 open; on screen median 0.1 s, 90 % 0.1 s; live median 0.3 s, 90 % 0.3 s; 0 from a kept copy.",
+      ].join("\n"),
+    );
+    expect(report.take(2 * 3_600_000)).toBeNull();
+  });
+
   test("each device's drops and chat opens get a line of their own, before its slow calls", () => {
     const report = new AlertReport();
     for (const [ms, quietMs] of [

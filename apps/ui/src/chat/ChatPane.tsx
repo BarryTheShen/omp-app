@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,6 +60,13 @@ export function ChatPane({
   readonly onComposer?: (handle: ComposerHandle | null) => void;
 }): ReactNode {
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
+  // The open's `drawn_ms`: the frame the chat's first rows paint in (an animation frame runs just before its paint).
+  const rowsShown = snapshot.entries.length > 0;
+  useLayoutEffect(() => {
+    if (!rowsShown) return;
+    const frame = requestAnimationFrame(() => controller.noteDrawn());
+    return () => cancelAnimationFrame(frame);
+  }, [rowsShown, controller]);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
   // Stable, so the role track's timer is not restarted by every render while omp streams.
   const hideRoleTrack = useCallback(

@@ -157,7 +157,7 @@ describe("DraftStoreService", () => {
       store.save({
         scope,
         draft: draftInput("x".repeat(MAX_DRAFT_TEXT + 1), []),
-        expectedRevision: kept.revision,
+        expectedRevision: kept.draft?.revision ?? null,
       }),
     );
     expect(refused.appError.code).toBe("invalid_args");

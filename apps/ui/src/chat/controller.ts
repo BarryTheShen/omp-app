@@ -173,6 +173,8 @@ export type ChatTarget =
 const QUIET_MS = 20_000;
 /** How often the quiet check looks. */
 const QUIET_EVERY_MS = 5_000;
+/** How long an open's times wait, once live, for the chat's rows to paint before they are sent without them. */
+const DRAWN_WAIT_MS = 3_000;
 
 /** Whether the page's frames run: an animation frame comes within a second (a page whose frames stopped draws nothing). */
 function framesRun(): Promise<boolean> {
@@ -222,6 +224,9 @@ export class ChatController {
   #openStartedAt: number | null = null;
   /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */
   readonly #marks: Record<string, number> = {};
+  /** The open's times, live, waiting a while for the chat's rows to paint (`drawn_ms`) before they are sent. */
+  #timesHeld: { readonly timer: ReturnType<typeof setTimeout>; readonly send: () => void } | null =
+    null;
   /** The page's frames while the chat opens, from the start of `#open` until the chat is live. */
   #openFrames: ReturnType<typeof watchFrames> | null = null;
   /** The page was hidden at some moment of the open (its frames then say nothing about how it draws). */
@@ -832,6 +837,34 @@ export class ChatController {
     this.#openWatch?.live();
     const frames = this.#openFrames?.stop();
     this.#openFrames = null;
+    const send = (): void => this.#sendTimes(frames);
+    // A chat with rows not painted yet waits for them a while, so the line says when the reader saw the chat.
+    if (this.#marks.drawn_ms !== undefined || this.store.getSnapshot().entries.length === 0) {
+      send();
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.#timesHeld = null;
+      send();
+    }, DRAWN_WAIT_MS);
+    this.#timesHeld = { timer, send };
+  }
+
+  /**
+   * The frame this chat's rows first painted in (the pane calls it from the frame after the rows' layout): the open's
+   * `drawn_ms`, when the reader first saw the chat, from the browser's copy or from the file's window.
+   */
+  noteDrawn(): void {
+    if (this.#openStartedAt === null || this.#marks.drawn_ms !== undefined) return;
+    this.#mark("drawn_ms");
+    const held = this.#timesHeld;
+    if (held === null) return;
+    this.#timesHeld = null;
+    clearTimeout(held.timer);
+    held.send();
+  }
+
+  #sendTimes(frames: ReturnType<ReturnType<typeof watchFrames>["stop"]> | undefined): void {
     const marks = {
       ...this.#marks,
       ...(frames === undefined ? {} : frameMarks(frames)),
@@ -2081,6 +2114,7 @@ export class ChatController {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#openWatch?.stop();
+    if (this.#timesHeld !== null) clearTimeout(this.#timesHeld.timer);
     clearInterval(this.#quietTimer);
     this.#openFrames?.stop();
     this.#stopReopenWait?.();
