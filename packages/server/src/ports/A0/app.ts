@@ -13,6 +13,7 @@ import {
   type ClientLogSaved,
   type ClientTraceReport,
   type DebugReport,
+  type EventsReport,
   OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
@@ -21,6 +22,7 @@ import {
   type UpdateAppArgs,
   UsableModels,
 } from "@omp-app/contracts";
+import { probeEvents } from "../../alerts";
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
@@ -137,6 +139,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           return null;
         }
         written += 1;
+        if (report.kind !== "console")
+          context.alerts?.clientError(report.page ?? "a page", report.message);
         context.logger?.warn("client.error", {
           kind: report.kind,
           message: truncate(report.message, 500),
@@ -171,6 +175,11 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         context.alerts?.sends(report.device, report.sends);
         return null;
       },
+      reportEvents: (args: unknown, _call: PortHandlerContext): null => {
+        const report = args as EventsReport;
+        context.alerts?.events(report.device, report.events);
+        return null;
+      },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.
       reportClientLog: async (args: unknown, call: PortHandlerContext): Promise<ClientLogSaved> => {
         const logFile = context.serverInfo.logFile;
@@ -183,6 +192,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         }
         const report = args as ClientLogReport;
         const saved = await saveClientLog(dirname(logFile), report, new Date());
+        // The desktop app's lag spikes, freezes, scrolls and typing are lines of its log: they count in the alarm too.
+        context.alerts?.events(report.client, probeEvents(report.text));
         context.logger?.info("client.log", {
           client: report.client,
           version: report.version,

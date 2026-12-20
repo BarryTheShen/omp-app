@@ -93,6 +93,40 @@ export const TimesReport = z
   .strict();
 export type TimesReport = z.infer<typeof TimesReport>;
 
+/**
+ * What a device saw of its own smoothness (the owner, Dec 20: "as much probes as possible, with cause … for all
+ * platforms"): a lag spike (`hitch`, the window held `ms`) or a freeze (2 s or more, with `where` it was stuck), a
+ * scroll's frames, a run of typing (key to frame), a rage or dead click on a control (`name`), a crash. `doing` names
+ * what was going on meanwhile (`scroll`, `typing`, `chat-update`, …) and how often. Names, counts and times only: never
+ * anything typed or shown.
+ */
+export const DeviceEvent = z
+  .object({
+    type: z.enum(["hitch", "freeze", "scroll", "typing", "rage-click", "dead-click", "crash"]),
+    ms: z.number().finite().nonnegative().optional(),
+    doing: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), z.int().nonnegative()).optional(),
+    where: z.union([z.string().max(300), z.array(z.string().max(200)).max(8)]).optional(),
+    frames: z.int().nonnegative().optional(),
+    worstMs: z.number().finite().nonnegative().optional(),
+    slowFrames: z.int().nonnegative().optional(),
+    keys: z.int().nonnegative().optional(),
+    meanMs: z.number().finite().nonnegative().optional(),
+    name: z.string().max(120).optional(),
+    /** The screen it happened on (`chat`, `workbench`, `settings`, …). */
+    screen: z.string().max(40).optional(),
+  })
+  .strict();
+export type DeviceEvent = z.infer<typeof DeviceEvent>;
+
+/** A device's smoothness events since its last report (at most 60 a minute); `device` as in `TimesReport`. */
+export const EventsReport = z
+  .object({
+    device: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+    events: z.array(DeviceEvent).max(60),
+  })
+  .strict();
+export type EventsReport = z.infer<typeof EventsReport>;
+
 /** The most of an app's own log one report carries (an app frame is 1 MiB). */
 export const MAX_CLIENT_LOG_CHARS = 256 * 1024;
 
@@ -306,6 +340,11 @@ export const AppPort = definePort({
     /** A device's call and send times for the slow-load and lost-send alarm; an older server refuses it. */
     reportTimes: {
       args: TimesReport,
+      result: z.null(),
+    },
+    /** A device's smoothness events (lag spikes, freezes, scrolls, typing, clicks, crashes); an older server refuses it. */
+    reportEvents: {
+      args: EventsReport,
       result: z.null(),
     },
     reportClientLog: {

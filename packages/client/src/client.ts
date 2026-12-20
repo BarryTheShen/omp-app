@@ -6,6 +6,7 @@ import {
   CallFrame,
   CancelFrame,
   DEVICE_KEY_SHAPE,
+  type DeviceEvent,
   type EventFrame,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
@@ -206,6 +207,11 @@ export interface AppClient {
    * the server's slow-load and lost-send alarm. Nothing without `timesDevice`.
    */
   noteSend(kind: string, ms: number | null): void;
+  /**
+   * A smoothness event the page or app saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash), for
+   * the server's 2-hour report (`A0.app.reportEvents`). Nothing without `timesDevice`.
+   */
+  noteEvent(event: DeviceEvent): void;
   /**
    * Checks that the open link still answers before anything else goes on it, as when a phone wakes: a link can die
    * without closing, and what is sent into it is lost. Calls made while the check runs wait. An answer lets them go on
@@ -502,12 +508,17 @@ class AppClientImpl implements AppClient {
               clearTimeout: (handle) => this.timers.clearTimeout?.(handle as TimerHandle),
             },
             this.clock,
+            (report) => this.callPort(AppPort, "reportEvents", report),
           );
     this.connectNow();
   }
 
   noteSend(kind: string, ms: number | null): void {
     this.times?.send(kind, ms);
+  }
+
+  noteEvent(event: DeviceEvent): void {
+    this.times?.event(event);
   }
 
   get connectionState(): ConnectionState {
@@ -1300,7 +1311,11 @@ class AppClientImpl implements AppClient {
       });
       const answer = this.request(frame, method.result, options);
       const times = this.times;
-      if (times === undefined || (port.name === AppPort.name && methodName === "reportTimes"))
+      if (
+        times === undefined ||
+        (port.name === AppPort.name &&
+          (methodName === "reportTimes" || methodName === "reportEvents"))
+      )
         return answer;
       // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
       const started = this.clock();

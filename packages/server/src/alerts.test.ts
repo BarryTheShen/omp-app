@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Alert, AlertReport, AlertWatch, alertText } from "./alerts";
+import { type Alert, AlertReport, AlertWatch, alertText, probeEvents } from "./alerts";
 
 function watch() {
   let now = 0;
@@ -88,6 +88,78 @@ describe("the slow-load and lost-send alarm", () => {
   });
 });
 
+describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", () => {
+  test("a spike past 200 ms names what was going on; past 2 s it is a freeze with where it stuck; less is nothing", () => {
+    const { alarm, said } = watch();
+    alarm.events("omp-desktop", [
+      { type: "hitch", ms: 150, doing: { scroll: 3 } },
+      { type: "hitch", ms: 640, doing: { "thread-update": 2, scroll: 5 } },
+      { type: "hitch", ms: 380 },
+      {
+        type: "freeze",
+        ms: 2_100,
+        where: ["libQt6Gui QTextEngine::shapeText", "libQt6Quick QQuickTextEdit::updateSize"],
+      },
+      { type: "hitch", ms: 3_967, doing: { "thread-update": 1 } },
+    ]);
+    expect(said()).toEqual([
+      "Lag spike: held 0.6 s on omp-desktop during scroll ×5, thread-update ×2.",
+      "Lag spike: held 0.4 s on omp-desktop.",
+      "Freeze: held 2.1 s on omp-desktop, at libQt6Gui QTextEngine::shapeText < libQt6Quick QQuickTextEdit::updateSize.",
+      "Freeze: held 4.0 s on omp-desktop, during thread-update ×1.",
+    ]);
+  });
+
+  test("rough scrolls, slow typing, rage and dead clicks, crashes and page errors; smooth ones raise nothing", () => {
+    const { alarm, said } = watch();
+    alarm.events("iphone", [
+      { type: "scroll", frames: 60, worstMs: 17, slowFrames: 0 },
+      { type: "scroll", frames: 40, worstMs: 180, slowFrames: 3 },
+      { type: "scroll", frames: 20, worstMs: 50, slowFrames: 8 },
+      { type: "typing", keys: 30, worstMs: 40, meanMs: 12 },
+      { type: "typing", keys: 12, worstMs: 420, meanMs: 90 },
+      { type: "rage-click", name: "Workbench" },
+      { type: "dead-click", name: "Send" },
+      { type: "crash", name: "The app ended unexpectedly while in front" },
+    ]);
+    alarm.clientError("/", "TypeError: x is undefined\n  at foo");
+    alarm.clientError(
+      "ios-app",
+      "The app ended unexpectedly while in front (a crash in native code)",
+    );
+    expect(said()).toEqual([
+      "Rough scroll on iphone: frames up to 180 ms apart, 3 of 40 over 33 ms.",
+      "Rough scroll on iphone: frames up to 50 ms apart, 8 of 20 over 33 ms.",
+      "Slow typing on iphone: a key took up to 420 ms to show (mean 90 ms, 12 keys).",
+      "Rage click on iphone on Workbench.",
+      "Dead click on iphone on Send: nothing changed.",
+      "Crash on iphone: The app ended unexpectedly while in front",
+      "Page error on /: TypeError: x is undefined",
+      "Crash on ios-app: The app ended unexpectedly while in front (a crash in native code)",
+    ]);
+  });
+
+  test("the desktop app's probe lines are its events; a freeze is counted once, not again at 10 s or when it ends", () => {
+    const log = [
+      '2026-12-20T09:02:22.464 info [omp.probe] stall {"atMs":340942,"doing":{"thread-update":2},"ms":3967}',
+      '2026-12-20T09:02:23.001 info [omp.probe] click {"kind":"Rectangle","name":"pane-frame","x":1,"y":2}',
+      '2026-12-20T09:03:33.000 info [omp.probe] freeze {"ms":2010,"where":["libQt6Qml.so.6 QQmlObjectCreator::create"]}',
+      '2026-12-20T09:03:41.000 info [omp.probe] freeze {"again":true,"ms":10020,"where":["libQt6Gui.so.6 QTextEngine::shapeText"]}',
+      '2026-12-20T09:03:45.000 info [omp.probe] stall {"atMs":1,"doing":{},"ms":14000,"told":true}',
+      '2026-12-20T09:03:50.000 info [omp.probe] scroll {"frames":95,"ms":1085,"slowFrames":0,"worstMs":17}',
+      '2026-12-20T09:03:55.000 info [omp.probe] rage-click {"doing":{"click":3},"name":"Send"}',
+    ].join("\n");
+    expect(
+      probeEvents(log).map((event) => [event.type, event.ms ?? event.name ?? event.frames]),
+    ).toEqual([
+      ["hitch", 3967],
+      ["freeze", 2010],
+      ["scroll", 1085],
+      ["rage-click", "Send"],
+    ]);
+  });
+});
+
 describe("the 2-hour report", () => {
   test("one text for a stretch: lost and stuck first, then slow ones by device, worst first; nothing new, no report", () => {
     const report = new AlertReport();
@@ -110,5 +182,44 @@ describe("the 2-hour report", () => {
       ].join("\n"),
     );
     expect(report.take(2 * 3_600_000)).toBeNull();
+  });
+
+  test("each device's smoothness in one line: spikes by cause, the worst freeze and where, scrolls, typing, clicks", () => {
+    const report = new AlertReport();
+    for (const [kind, ms] of [
+      ["thread-update", 3_967],
+      ["thread-update", 2_600],
+      ["scroll", 400],
+      ["idle", 300],
+    ] as const)
+      report.add({ type: "hitch", kind, device: "omp-desktop", ms, doing: "" });
+    report.add({
+      type: "freeze",
+      kind: "freeze",
+      device: "omp-desktop",
+      ms: 12_000,
+      where: "at QTextEngine::shapeText",
+    });
+    report.add({
+      type: "scroll_rough",
+      kind: "scroll",
+      device: "omp-desktop",
+      worstMs: 180,
+      frames: 40,
+      slowFrames: 3,
+    });
+    report.add({ type: "rage_click", kind: "pane-frame", device: "omp-desktop" });
+    report.add({
+      type: "crash",
+      kind: "the last run ended without quitting",
+      device: "omp-desktop",
+    });
+    expect(report.take(2 * 3_600_000)).toBe(
+      [
+        "Slow-load report, last 2 h (8 alerts; each is an `alert` line in the server log):",
+        "- Crash on omp-desktop: the last run ended without quitting",
+        "- omp-desktop: 4 lag spikes (worst 4.0 s; during thread-update ×2, scroll ×1, idle ×1); 1 freezes ≥ 2 s (worst 12 s, at QTextEngine::shapeText); 1 rough scrolls (worst frame gap 180 ms); 1 rage clicks (pane-frame).",
+      ].join("\n"),
+    );
   });
 });

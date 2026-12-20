@@ -6,6 +6,8 @@
  * chat at most once per kind per hour (a lost send every time), with how many more came meanwhile.
  */
 
+import type { DeviceEvent } from "@omp-app/contracts";
+
 /** Calls of one kind, as one device or the server timed them over a stretch: how many, their total and the worst. */
 export interface CallTimes {
   readonly kind: string;
@@ -62,6 +64,56 @@ export type Alert =
       readonly device: string;
       readonly ms: number;
       readonly reached: string;
+    }
+  | {
+      /** The device's window or page could not draw or take input for `ms`; `kind` is what it was doing most. */
+      readonly type: "hitch";
+      readonly kind: string;
+      readonly device: string;
+      readonly ms: number;
+      /** What was going on meanwhile, as `scroll ×12, chat-update ×3`; "" for nothing the device saw. */
+      readonly doing: string;
+    }
+  | {
+      /**
+       * Held for 2 s or more; `where` says where it was stuck (`at` the window thread's frames, the script, the step) or,
+       * with none, what was going on (`during …`); "" for neither.
+       */
+      readonly type: "freeze";
+      readonly kind: "freeze";
+      readonly device: string;
+      readonly ms: number;
+      readonly where: string;
+    }
+  | {
+      /** A scroll whose frames came unevenly: its longest gap, and how many of its frames came over 33 ms apart. */
+      readonly type: "scroll_rough";
+      readonly kind: "scroll";
+      readonly device: string;
+      readonly worstMs: number;
+      readonly frames: number;
+      readonly slowFrames: number;
+    }
+  | {
+      /** Typing that showed late: the longest and mean time from a key to the frame that showed it. */
+      readonly type: "typing_slow";
+      readonly kind: "typing";
+      readonly device: string;
+      readonly worstMs: number;
+      readonly meanMs: number;
+      readonly keys: number;
+    }
+  | {
+      /** The same spot clicked or tapped again and again (`kind`: the control), or a click that changed nothing. */
+      readonly type: "rage_click" | "dead_click";
+      readonly kind: string;
+      readonly device: string;
+    }
+  | {
+      /** The app ended unexpectedly, or a page threw (`kind`: the first line of what it said). */
+      readonly type: "crash" | "page_error";
+      readonly kind: string;
+      readonly device: string;
     };
 
 export interface AlertLimits {
@@ -75,6 +127,14 @@ export interface AlertLimits {
   readonly sendMs: number;
   /** A chat open live later than this is an alert. */
   readonly openMs: number;
+  /** A window held this long is a lag spike; this long, a freeze. */
+  readonly hitchMs: number;
+  readonly freezeMs: number;
+  /** A scroll with a gap between frames longer than this, or more than this share of its gaps over 33 ms, is rough. */
+  readonly scrollGapMs: number;
+  readonly scrollSlowShare: number;
+  /** Typing whose slowest key took longer than this to show is slow. */
+  readonly typingMs: number;
 }
 
 export const ALERT_LIMITS: AlertLimits = {
@@ -84,6 +144,11 @@ export const ALERT_LIMITS: AlertLimits = {
   windowMs: 10 * 60_000,
   sendMs: 10_000,
   openMs: 10_000,
+  hitchMs: 200,
+  freezeMs: 2_000,
+  scrollGapMs: 100,
+  scrollSlowShare: 0.25,
+  typingMs: 150,
 };
 
 /**
@@ -99,6 +164,7 @@ const WAITS_BY_DESIGN = new Set([
   "A0.chatSession.request:live_start",
   "A0.chatSession.request:prompt",
   "A0.app.reportTimes",
+  "A0.app.reportEvents",
   // The link checks a device makes while its link is in doubt, and its own reports: they wait on the link they test.
   "A0.app.health",
   "A0.app.reportClientTrace",
@@ -158,6 +224,90 @@ export class AlertWatch {
         this.#recent.set(key, []);
       }
     }
+  }
+
+  /**
+   * What `device` saw of its own smoothness (`A0.app.reportEvents`, or the desktop app's probe lines, `probeEvents`):
+   * lag spikes, freezes, scrolls, typing, rage and dead clicks, crashes.
+   */
+  events(device: string, events: readonly DeviceEvent[]): void {
+    const limits = this.#limits;
+    for (const event of events) {
+      const ms = Math.round(event.ms ?? 0);
+      switch (event.type) {
+        case "hitch":
+        case "freeze": {
+          if (event.type === "freeze" || ms >= limits.freezeMs) {
+            const stuck = Array.isArray(event.where)
+              ? event.where.slice(0, 4).join(" < ")
+              : (event.where ?? "");
+            const doing = doingText(event.doing);
+            const where = stuck !== "" ? `at ${stuck}` : doing !== "" ? `during ${doing}` : "";
+            this.#alert({ type: "freeze", kind: "freeze", device, ms, where });
+          } else if (ms >= limits.hitchMs)
+            this.#alert({
+              type: "hitch",
+              kind: mostDone(event.doing),
+              device,
+              ms,
+              doing: doingText(event.doing),
+            });
+          break;
+        }
+        case "scroll": {
+          const frames = event.frames ?? 0;
+          const worstMs = Math.round(event.worstMs ?? 0);
+          const slowFrames = event.slowFrames ?? 0;
+          if (
+            frames > 0 &&
+            (worstMs > limits.scrollGapMs || slowFrames / frames > limits.scrollSlowShare)
+          )
+            this.#alert({
+              type: "scroll_rough",
+              kind: "scroll",
+              device,
+              worstMs,
+              frames,
+              slowFrames,
+            });
+          break;
+        }
+        case "typing": {
+          const worstMs = Math.round(event.worstMs ?? 0);
+          if (worstMs > limits.typingMs)
+            this.#alert({
+              type: "typing_slow",
+              kind: "typing",
+              device,
+              worstMs,
+              meanMs: Math.round(event.meanMs ?? 0),
+              keys: event.keys ?? 0,
+            });
+          break;
+        }
+        case "rage-click":
+        case "dead-click":
+          this.#alert({
+            type: event.type === "rage-click" ? "rage_click" : "dead_click",
+            kind: event.name || "an unnamed spot",
+            device,
+          });
+          break;
+        case "crash":
+          this.#alert({ type: "crash", kind: event.name || "ended unexpectedly", device });
+          break;
+      }
+    }
+  }
+
+  /** A page's or app's error report (`reportClientError`): a crash when the app says it ended unexpectedly. */
+  clientError(device: string, message: string): void {
+    const first = message.split("\n")[0]?.slice(0, 160) ?? "";
+    this.#alert({
+      type: /ended unexpectedly/i.test(first) ? "crash" : "page_error",
+      kind: first,
+      device,
+    });
   }
 
   /** Sends `device` watched until they showed (or never did). */
@@ -224,6 +374,42 @@ export class AlertWatch {
   }
 }
 
+/** The kind done most in `doing` (`scroll`, `chat-update`, …), or `idle` when the device saw nothing going on. */
+function mostDone(doing: Readonly<Record<string, number>> | undefined): string {
+  const most = Object.entries(doing ?? {}).sort((a, b) => b[1] - a[1])[0];
+  return most === undefined ? "idle" : most[0];
+}
+
+/** `doing` in words, most first: `scroll ×12, chat-update ×3`. */
+function doingText(doing: Readonly<Record<string, number>> | undefined): string {
+  return Object.entries(doing ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, n]) => `${kind} ×${n}`)
+    .join(", ");
+}
+
+/**
+ * The desktop app's probe lines that are events (`[omp.probe] stall {…}` and the like), as `DeviceEvent`s. A freeze is
+ * told once: its line again at 10 s (`again`) and the stall when it ended (`told`) are left out.
+ */
+export function probeEvents(log: string): DeviceEvent[] {
+  const events: DeviceEvent[] = [];
+  for (const match of log.matchAll(
+    /\[omp\.probe\] (stall|freeze|scroll|typing|rage-click|dead-click|crash) (\{.*\})$/gm,
+  )) {
+    let fields: Record<string, unknown>;
+    try {
+      fields = JSON.parse(match[2] ?? "{}") as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (fields.again === true || fields.told === true) continue;
+    const kind = match[1] === "stall" ? "hitch" : (match[1] as DeviceEvent["type"]);
+    events.push({ ...(fields as DeviceEvent), type: kind });
+  }
+  return events;
+}
+
 /** A first step later than this means the page waited before it began to open (asleep, hidden). */
 const OPEN_WAITED_BEFORE_MS = 60_000;
 
@@ -263,15 +449,31 @@ export class AlertReport {
   }
 }
 
-/** The alerts of a stretch in a few lines: lost sends and stuck opens first, then slow ones by device, worst first. */
+/** Alerts told one by one at the top: what was lost or broke. */
+const ONE_BY_ONE = new Set<Alert["type"]>(["send_lost", "open_stuck", "crash", "page_error"]);
+/** Alerts about how smooth a device was, told as one line per device. */
+const SMOOTHNESS = new Set<Alert["type"]>([
+  "hitch",
+  "freeze",
+  "scroll_rough",
+  "typing_slow",
+  "rage_click",
+  "dead_click",
+]);
+
+/**
+ * The alerts of a stretch in a few lines: lost sends, stuck opens, crashes and page errors first, then slow calls by
+ * device, worst first, then each device's smoothness (lag spikes and what was going on, freezes and where, rough
+ * scrolling, slow typing, rage and dead clicks).
+ */
 export function reportText(alerts: readonly Alert[], sinceMs: number): string {
   const lines: string[] = [];
-  const lost = alerts.filter((one) => one.type === "send_lost" || one.type === "open_stuck");
+  const lost = alerts.filter((one) => ONE_BY_ONE.has(one.type));
   for (const [text, n] of countBy(lost.map(alertText)))
     lines.push(`- ${text}${n > 1 ? ` (×${n})` : ""}`);
   const byDevice = new Map<string, Alert[]>();
   for (const one of alerts)
-    if (one.type !== "send_lost" && one.type !== "open_stuck")
+    if (!ONE_BY_ONE.has(one.type) && !SMOOTHNESS.has(one.type))
       byDevice.set(one.device, [...(byDevice.get(one.device) ?? []), one]);
   for (const [device, some] of byDevice) {
     const where = device === "server" ? "the server itself" : device;
@@ -289,11 +491,57 @@ export function reportText(alerts: readonly Alert[], sinceMs: number): string {
       `- ${where}: ${some.length} slow (${kinds.size} kinds; worst ${top}${kinds.size > 5 ? ", …" : ""})${opens.length > 0 ? `; ${opens.length} slow chat opens` : ""}.`,
     );
   }
+  const smooth = new Map<string, Alert[]>();
+  for (const one of alerts)
+    if (SMOOTHNESS.has(one.type)) smooth.set(one.device, [...(smooth.get(one.device) ?? []), one]);
+  for (const [device, some] of smooth) lines.push(`- ${device}: ${smoothnessText(some)}.`);
   const hours = Math.max(1, Math.round(sinceMs / 3_600_000));
   return [
     `Slow-load report, last ${hours} h (${alerts.length} alerts; each is an \`alert\` line in the server log):`,
     ...lines,
   ].join("\n");
+}
+
+/** One device's smoothness alerts in one line. */
+function smoothnessText(alerts: readonly Alert[]): string {
+  const parts: string[] = [];
+  const hitches = alerts.flatMap((one) => (one.type === "hitch" ? [one] : []));
+  if (hitches.length > 0) {
+    const causes = [...countBy(hitches.map((one) => one.kind))]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([kind, n]) => `${kind} ×${n}`)
+      .join(", ");
+    const worst = Math.max(...hitches.map((one) => one.ms));
+    parts.push(`${hitches.length} lag spikes (worst ${seconds(worst)}; during ${causes})`);
+  }
+  const freezes = alerts.flatMap((one) => (one.type === "freeze" ? [one] : []));
+  if (freezes.length > 0) {
+    const worst = freezes.reduce((a, b) => (b.ms > a.ms ? b : a));
+    parts.push(
+      `${freezes.length} freezes ≥ 2 s (worst ${seconds(worst.ms)}${worst.where === "" ? "" : `, ${worst.where}`})`,
+    );
+  }
+  const scrolls = alerts.flatMap((one) => (one.type === "scroll_rough" ? [one] : []));
+  if (scrolls.length > 0)
+    parts.push(
+      `${scrolls.length} rough scrolls (worst frame gap ${Math.max(...scrolls.map((one) => one.worstMs))} ms)`,
+    );
+  const typing = alerts.flatMap((one) => (one.type === "typing_slow" ? [one] : []));
+  if (typing.length > 0)
+    parts.push(
+      `${typing.length} slow typing runs (worst key ${Math.max(...typing.map((one) => one.worstMs))} ms)`,
+    );
+  for (const type of ["rage_click", "dead_click"] as const) {
+    const clicks = alerts.filter((one) => one.type === type);
+    if (clicks.length === 0) continue;
+    const named = [...countBy(clicks.map((one) => one.kind))]
+      .slice(0, 3)
+      .map(([kind, n]) => `${kind}${n > 1 ? ` ×${n}` : ""}`)
+      .join(", ");
+    parts.push(`${clicks.length} ${type === "rage_click" ? "rage" : "dead"} clicks (${named})`);
+  }
+  return parts.join("; ");
 }
 
 function countBy(texts: readonly string[]): Map<string, number> {
@@ -319,6 +567,22 @@ export function alertText(alert: Alert): string {
         return `Slow chat open: ${seconds(alert.ms)} until live ${where}; the slowest step was ${alert.step} (${seconds(alert.stepMs)}).`;
       case "open_stuck":
         return `Chat open stuck: not live after ${seconds(alert.ms)} ${where}; the last step it reached was ${alert.reached}.`;
+      case "hitch":
+        return `Lag spike: held ${seconds(alert.ms)} ${where}${alert.doing === "" ? "" : ` during ${alert.doing}`}.`;
+      case "freeze":
+        return `Freeze: held ${seconds(alert.ms)} ${where}${alert.where === "" ? "" : `, ${alert.where}`}.`;
+      case "scroll_rough":
+        return `Rough scroll ${where}: frames up to ${alert.worstMs} ms apart, ${alert.slowFrames} of ${alert.frames} over 33 ms.`;
+      case "typing_slow":
+        return `Slow typing ${where}: a key took up to ${alert.worstMs} ms to show (mean ${alert.meanMs} ms, ${alert.keys} keys).`;
+      case "rage_click":
+        return `Rage click ${where} on ${alert.kind}.`;
+      case "dead_click":
+        return `Dead click ${where} on ${alert.kind}: nothing changed.`;
+      case "crash":
+        return `Crash ${where}: ${alert.kind}`;
+      case "page_error":
+        return `Page error ${where}: ${alert.kind}`;
     }
   })();
   return line;

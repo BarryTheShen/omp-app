@@ -5,6 +5,8 @@
  * decides what is an alert. A server that refuses the report (one from before it) is not asked again.
  */
 
+import type { DeviceEvent } from "@omp-app/contracts";
+
 /** A call slower than this, or a send, is reported within a second rather than with the minute's report. */
 export const REPORT_AT_ONCE_MS = 5_000;
 const REPORT_EVERY_MS = 60_000;
@@ -20,6 +22,8 @@ const TICK_MS = 5_000;
 const ASLEEP_GAP_MS = 30_000;
 /** The sleeps kept to check calls against: a call never spans more than a few. */
 const MOST_SLEEPS = 8;
+/** Smoothness events a device sends a minute at most (`A0.app.reportEvents`); the rest of a bad minute is dropped. */
+const MOST_EVENTS_A_MINUTE = 60;
 
 export interface TimesReportBody {
   readonly device: string;
@@ -30,6 +34,12 @@ export interface TimesReportBody {
     readonly maxMs: number;
   }[];
   readonly sends: readonly { readonly kind: string; readonly ms: number | null }[];
+}
+
+/** What `A0.app.reportEvents` carries: the device and its smoothness events (`DeviceEvent`). */
+export interface EventsReportBody {
+  readonly device: string;
+  readonly events: readonly DeviceEvent[];
 }
 
 export interface TimesTimers {
@@ -50,17 +60,24 @@ export class CallTimes {
   #lastTick: number;
   /** The gaps the device slept through, `[from, until]`, newest last. */
   #sleeps: [number, number][] = [];
+  readonly #sendEvents: ((report: EventsReportBody) => Promise<unknown>) | undefined;
+  #events: DeviceEvent[] = [];
+  #eventsRefused = false;
+  #eventsMinute = 0;
+  #eventsThisMinute = 0;
 
   constructor(
     device: string,
     send: (report: TimesReportBody) => Promise<unknown>,
     timers: TimesTimers,
     now: () => number = Date.now,
+    sendEvents?: (report: EventsReportBody) => Promise<unknown>,
   ) {
     this.#device = device;
     this.#send = send;
     this.#timers = timers;
     this.#now = now;
+    this.#sendEvents = sendEvents;
     this.#lastTick = now();
     this.#tick();
   }
@@ -99,6 +116,31 @@ export class CallTimes {
     this.#schedule(ms > REPORT_AT_ONCE_MS ? REPORT_SOON_MS : REPORT_EVERY_MS);
   }
 
+  /**
+   * A smoothness event the device saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash), sent with
+   * the minute's report, a freeze within a second. One that spanned a sleep is no event; past 60 in a minute, dropped.
+   */
+  event(event: DeviceEvent): void {
+    if (this.#sendEvents === undefined || this.#eventsRefused) return;
+    if (
+      event.ms !== undefined &&
+      (event.type === "hitch" || event.type === "freeze") &&
+      this.sleptWithin(event.ms)
+    )
+      return;
+    const minute = Math.floor(this.#now() / 60_000);
+    if (minute !== this.#eventsMinute) {
+      this.#eventsMinute = minute;
+      this.#eventsThisMinute = 0;
+    }
+    if (this.#eventsThisMinute >= MOST_EVENTS_A_MINUTE) return;
+    this.#eventsThisMinute += 1;
+    this.#events.push(event);
+    this.#schedule(
+      event.type === "freeze" || event.type === "crash" ? REPORT_SOON_MS : REPORT_EVERY_MS,
+    );
+  }
+
   /** A send watched until it showed (`ms`), or that never did within its wait (null). */
   send(kind: string, ms: number | null): void {
     if (this.#refused || (ms !== null && this.sleptWithin(ms))) return;
@@ -117,11 +159,24 @@ export class CallTimes {
   #flush(): void {
     this.#timer = undefined;
     this.#due = Number.POSITIVE_INFINITY;
+    const events = this.#events.slice(0, MOST_EVENTS_A_MINUTE);
+    this.#events = this.#events.slice(MOST_EVENTS_A_MINUTE);
+    if (events.length > 0 && this.#sendEvents !== undefined)
+      this.#sendEvents({ device: this.#device, events }).catch((failure: unknown) => {
+        // An older server has no such method: events stop; the call and send times go on.
+        if (isUnknownMethod(failure)) {
+          this.#eventsRefused = true;
+          this.#events = [];
+        }
+      });
     const entries = [...this.#calls].slice(0, MOST_KINDS);
     for (const [kind] of entries) this.#calls.delete(kind);
     const sends = this.#sends.slice(0, 100);
     this.#sends = this.#sends.slice(100);
-    if (entries.length === 0 && sends.length === 0) return;
+    if (entries.length === 0 && sends.length === 0) {
+      if (this.#events.length > 0) this.#schedule(REPORT_EVERY_MS);
+      return;
+    }
     const report: TimesReportBody = {
       device: this.#device,
       calls: entries.map(([kind, kept]) => ({
@@ -143,7 +198,8 @@ export class CallTimes {
         this.#sends = [];
       }
     });
-    if (this.#calls.size > 0 || this.#sends.length > 0) this.#schedule(REPORT_EVERY_MS);
+    if (this.#calls.size > 0 || this.#sends.length > 0 || this.#events.length > 0)
+      this.#schedule(REPORT_EVERY_MS);
   }
 }
 

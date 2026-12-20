@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { CallTimes, type TimesReportBody } from "./times";
+import { CallTimes, type EventsReportBody, type TimesReportBody } from "./times";
 
-function setup(answer: () => Promise<unknown> = () => Promise.resolve(null)) {
+function setup(
+  answer: () => Promise<unknown> = () => Promise.resolve(null),
+  answerEvents: () => Promise<unknown> = () => Promise.resolve(null),
+) {
   let now = 0;
   const timers: { at: number; run: () => void; id: number }[] = [];
   let next = 0;
   const sent: TimesReportBody[] = [];
+  const sentEvents: EventsReportBody[] = [];
   const times = new CallTimes(
     "browser-gecko",
     (report) => {
@@ -24,6 +28,10 @@ function setup(answer: () => Promise<unknown> = () => Promise.resolve(null)) {
       },
     },
     () => now,
+    (report) => {
+      sentEvents.push(report);
+      return answerEvents();
+    },
   );
   // Time passing as it does on a running device: each timer at its own moment, in order.
   const pass = async (ms: number) => {
@@ -43,8 +51,52 @@ function setup(answer: () => Promise<unknown> = () => Promise.resolve(null)) {
   const sleep = (ms: number) => {
     now += ms;
   };
-  return { times, sent, pass, sleep };
+  return { times, sent, sentEvents, pass, sleep };
 }
+
+describe("a device's smoothness events", () => {
+  test("go with the minute's report, a freeze within a second; one across a sleep is dropped; 60 a minute at most", async () => {
+    const { times, sentEvents, pass, sleep } = setup();
+    times.event({ type: "scroll", frames: 40, worstMs: 180, slowFrames: 3 });
+    await pass(2_000);
+    expect(sentEvents).toEqual([]);
+    times.event({ type: "freeze", ms: 2_500, where: "chat open" });
+    await pass(1_000);
+    expect(sentEvents.flatMap((one) => one.events.map((event) => event.type))).toEqual([
+      "scroll",
+      "freeze",
+    ]);
+    await pass(10_000);
+    sleep(3_600_000);
+    // Awake again for a few seconds: a spike timed from before the sleep is none.
+    await pass(6_000);
+    times.event({ type: "hitch", ms: 3_600_000 + 500 });
+    for (let index = 0; index < 70; index++) times.event({ type: "hitch", ms: 300 });
+    await pass(60_000);
+    const later = sentEvents.slice(1).flatMap((one) => one.events);
+    expect(later.length).toBe(60);
+    expect(later.every((event) => event.ms === 300)).toBe(true);
+  });
+
+  test("a server that does not know them stops the events only; call times go on", async () => {
+    const { times, sent, sentEvents, pass } = setup(
+      () => Promise.resolve(null),
+      () =>
+        Promise.reject({
+          appError: { code: "not_found", message: "Unknown method A0.app.reportEvents" },
+        }),
+    );
+    times.event({ type: "crash", name: "ended" });
+    times.call("A0.threads.list", 6_000);
+    await pass(1_000);
+    expect(sentEvents.length).toBe(1);
+    times.event({ type: "crash", name: "again" });
+    times.call("A0.threads.list", 7_000);
+    await pass(60_000);
+    expect(sentEvents.length).toBe(1);
+    expect(sent.flatMap((one) => one.calls.map((call) => call.maxMs))).toEqual([6_000, 7_000]);
+  });
+});
 
 describe("a device's call and send times", () => {
   test("a call that waited through the device's sleep is not counted; a slow one while awake is", async () => {
