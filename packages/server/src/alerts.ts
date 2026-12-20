@@ -488,7 +488,7 @@ export function reportText(alerts: readonly Alert[], sinceMs: number): string {
       .join(", ");
     const opens = some.filter((one) => one.type === "open_slow");
     lines.push(
-      `- ${where}: ${some.length} slow (${kinds.size} kinds; worst ${top}${kinds.size > 5 ? ", …" : ""})${opens.length > 0 ? `; ${opens.length} slow chat opens` : ""}.`,
+      `- ${where}: ${some.length} slow (${kinds.size} ${kinds.size === 1 ? "kind" : "kinds"}; worst ${top}${kinds.size > 5 ? ", …" : ""})${opens.length > 0 ? `; ${opens.length} slow chat ${opens.length === 1 ? "open" : "opens"}` : ""}.`,
     );
   }
   const smooth = new Map<string, Alert[]>();

@@ -178,7 +178,7 @@ describe("the 2-hour report", () => {
         "Slow-load report, last 2 h (7 alerts; each is an `alert` line in the server log):",
         "- Send never showed: a chat message sent on iphone did not appear within its wait. (×2)",
         "- desktop-webkit: 4 slow (3 kinds; worst A0.chatSession.request:get_state 16 s, A0.threads.readOpen 14 s, A0.chatSession.uiState 14 s).",
-        "- the server itself: 1 slow (1 kinds; worst A0.todos.list 6.0 s).",
+        "- the server itself: 1 slow (1 kind; worst A0.todos.list 6.0 s).",
       ].join("\n"),
     );
     expect(report.take(2 * 3_600_000)).toBeNull();
