@@ -14,7 +14,7 @@ vi.mock("idb-keyval", () => ({
 }));
 
 const { refreshKeptWindow } = await import("./prefetch");
-const { cachedWindow, keepWindow } = await import("./windowCache");
+const { cachedWindow, keepWindow, openInPage } = await import("./windowCache");
 
 const entry = (id: string) => ({ type: "message", id }) as unknown as SessionEntry;
 
@@ -62,6 +62,20 @@ describe("refreshKeptWindow", () => {
 
     expect(readEntryWindow).not.toHaveBeenCalled();
     expect(await cachedWindow(A)).toBeUndefined();
+  });
+
+  it("reads nothing for a chat this page has open: the chat reads its own again when its turn ends", async () => {
+    keepWindow(A, { entries: [entry("old")], hasOlder: false });
+    const close = openInPage({ threadId: A });
+    const { client, readEntryWindow } = fakeClient([entry("reply")]);
+
+    await refreshKeptWindow(client, A, file);
+    expect(readEntryWindow).not.toHaveBeenCalled();
+
+    // Closed in the page, it is read again like any kept chat.
+    close();
+    await refreshKeptWindow(client, A, file);
+    expect(readEntryWindow).toHaveBeenCalledTimes(1);
   });
 
   it("leaves out a chat forgotten while its window was read", async () => {

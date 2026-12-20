@@ -42,6 +42,24 @@ export function keepWindow(threadId: string, window: CachedWindow): void {
     .catch(() => undefined);
 }
 
+/**
+ * The chats this page has open (a pane's, or one kept open after its pane moved on): each reads its own window again when
+ * a turn ends and keeps it (`ChatController`), so nothing else reads it for them.
+ */
+const openHere = new Set<{ readonly threadId: string | null }>();
+
+/** A chat open in this page from now until the returned function is called. */
+export function openInPage(chat: { readonly threadId: string | null }): () => void {
+  openHere.add(chat);
+  return () => openHere.delete(chat);
+}
+
+/** Whether this page has the chat open, so its window is kept current already. */
+export function isOpenInPage(threadId: string): boolean {
+  for (const chat of openHere) if (chat.threadId === threadId) return true;
+  return false;
+}
+
 /** Whether a window is kept for a chat, once the writes asked for before are done. */
 export async function keptNow(threadId: string): Promise<boolean> {
   await writing;

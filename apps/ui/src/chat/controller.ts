@@ -94,7 +94,7 @@ import {
 } from "./openFailure";
 import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "./store";
 import type { ShellRun } from "./triggers";
-import { cachedWindow, keepWindow } from "./windowCache";
+import { cachedWindow, keepWindow, openInPage } from "./windowCache";
 
 /** The first window read from a session file: enough for the newest screens, small enough to parse at once. */
 const FIRST_WINDOW_BYTES = 512 * 1024;
@@ -329,6 +329,8 @@ export class ChatController {
 
   /** An open not live within 2 minutes of its start is reported stuck, with the steps it reached (the slow-load alarm). */
   #openWatch: OpenWatch | null = null;
+  /** Ends this chat's place among the page's open chats (`openInPage`), at `dispose`. */
+  readonly #closeInPage: () => void;
 
   /** `paneChat` names the pane's chat: a new chat's unsent text is kept under it until the chat has an id. */
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
@@ -337,6 +339,7 @@ export class ChatController {
     this.folder = folder;
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
+    this.#closeInPage = openInPage(this);
     this.#draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
@@ -2173,6 +2176,7 @@ export class ChatController {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#closeInPage();
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld.timer);
     this.#dropEarly();
