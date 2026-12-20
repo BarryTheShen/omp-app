@@ -47,23 +47,39 @@ export class StatusFeed {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Follows the scope: the subscribe and the read go together. */
+  /**
+   * Follows the scope: the subscribe and the read go together. A subscribe the link lost before its answer is made
+   * again, with a read, once the link is back (a subscribed stream the client resumes by itself).
+   */
   start(): void {
-    const subscription = this.#client.subscribe(StatusPort, "changed", {
-      scope: this.#scope,
-      afterSeq: 0,
-      onEvent: (change: StatusChange, seq: number) =>
-        this.#apply(change.section, change.value, seq),
+    let held: Promise<{ unsubscribe(): Promise<void> } | null> | undefined;
+    const subscribe = (): void => {
+      held = this.#client
+        .subscribe(StatusPort, "changed", {
+          scope: this.#scope,
+          afterSeq: 0,
+          onEvent: (change: StatusChange, seq: number) =>
+            this.#apply(change.section, change.value, seq),
+        })
+        .catch(() => null);
+      void this.#read();
+    };
+    const stopState = this.#client.onConnectionState((event) => {
+      if (event.state !== "open" || this.#stopped) return;
+      void held?.then((subscription) => {
+        if (subscription === null && !this.#stopped) subscribe();
+      });
     });
     const stopResync = this.#client.onResync((event) => {
       // History the server no longer holds: read the scope again.
       if (event.stream?.endsWith(`/${this.#scope}`)) void this.#read();
     });
     this.#stop = () => {
+      stopState();
       stopResync();
-      void subscription.then((held) => held.unsubscribe()).catch(() => undefined);
+      void held?.then((subscription) => subscription?.unsubscribe()).catch(() => undefined);
     };
-    void this.#read();
+    subscribe();
   }
 
   dispose(): void {

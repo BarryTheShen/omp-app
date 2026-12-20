@@ -3,7 +3,6 @@ import { type RunningChat, RunningChatsList, RunningChatsPort } from "@omp-app/c
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
-import { useStatusSection } from "../status/useStatus";
 
 /** The running list as this browser saw it last: shown at once, after a reload too, while it is read again. */
 const kept = lastSeen<RunningChatsList>("running-chats", (stored) => {
@@ -12,22 +11,12 @@ const kept = lastSeen<RunningChatsList>("running-chats", (stored) => {
 });
 
 /**
- * The chats that run on the server, from every folder (D1), kept current: from the status hub's `running` section when
- * the server has one (each change as it sends it, resumed after an outage without reading); else read again each time
- * the server says the list changed. A server from before the list has none to give, and the list stays empty.
+ * The chats that run on the server, from every folder (D1), kept current: read again each time the server says the
+ * list changed. A server from before the list has none to give, and the list stays empty.
  */
 export function useRunningChats(client: AppClient): readonly RunningChat[] {
   const [chats, setChats] = useState<readonly RunningChat[]>(() => kept.get()?.chats ?? []);
-  const hub = useStatusSection<unknown>(client, "app", "running");
   useEffect(() => {
-    if (!hub.hub || hub.value === undefined) return;
-    const parsed = RunningChatsList.safeParse(hub.value);
-    if (!parsed.success) return;
-    kept.set(parsed.data);
-    setChats(parsed.data.chats);
-  }, [hub.hub, hub.value]);
-  useEffect(() => {
-    if (hub.hub) return;
     let active = true;
     const read = (): void => {
       client
@@ -51,6 +40,6 @@ export function useRunningChats(client: AppClient): readonly RunningChat[] {
       stop();
       stopOutage();
     };
-  }, [client, hub.hub]);
+  }, [client]);
   return chats;
 }
