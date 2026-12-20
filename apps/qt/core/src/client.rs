@@ -86,7 +86,19 @@ struct Shared {
     heard: Arc<Mutex<std::time::Instant>>,
     /// The checks' answers, averaged: how slow the link usually is.
     round_trip: Mutex<Option<Duration>>,
+    /// When each call went out, for the link's speed (`kb_per_second`).
+    sent: Mutex<HashMap<String, std::time::Instant>>,
+    /// Large answers' sizes over their times since their calls went out, averaged (the web client's `kbPerSecond`).
+    kb_per_second: Mutex<Option<f64>>,
 }
+
+/// An answer this big (in text, before the link's compression) measures the link's speed; smaller ones measure mostly
+/// its delay. As the web client (`SPEED_SAMPLE_CHARS`).
+const SPEED_SAMPLE_CHARS: usize = 64 * 1024;
+/// Under this many KB a second (answers' text) a link is slow: the web client's `slowLink`. The owner's laptop path
+/// from China carried about 6 KB/s compressed while its checks answered in 260 ms (Dec 20), under the 400 ms that
+/// alone marked a link slow.
+const SLOW_KB_PER_SECOND: f64 = 2048.0;
 
 impl Shared {
     fn end(&self, why: Ended) {
@@ -100,6 +112,7 @@ impl Shared {
         });
         // Dropping the senders fails every waiting call and ends every subscription.
         self.waiting.lock().unwrap().clear();
+        self.sent.lock().unwrap().clear();
         self.streams.lock().unwrap().clear();
     }
 }
@@ -286,6 +299,8 @@ impl Connection {
             ended,
             heard,
             round_trip: Mutex::default(),
+            sent: Mutex::default(),
+            kb_per_second: Mutex::default(),
         });
         let (out, mut outgoing) = mpsc::unbounded_channel::<Message>();
 
@@ -317,9 +332,11 @@ impl Connection {
                     Ok(Message::Close(None)) => break Ended::Lost("The server closed the connection.".into()),
                     Ok(message @ (Message::Text(_) | Message::Binary(_))) => {
                         match frame_text(message).map_err(Ended::Protocol).and_then(|text| {
-                            ServerFrame::parse(&text).map_err(|error| Ended::Protocol(error.to_string()))
+                            ServerFrame::parse(&text)
+                                .map(|frame| (frame, text.len()))
+                                .map_err(|error| Ended::Protocol(error.to_string()))
                         }) {
-                            Ok(frame) => reader.take(frame),
+                            Ok((frame, chars)) => reader.take(frame, chars),
                             Err(why) => break why,
                         }
                     }
@@ -339,11 +356,13 @@ impl Connection {
         })
     }
 
-    /// A link where a large read takes seconds (a relay across a border, a plane's Wi-Fi): its welcome took over 1.5 s or
-    /// its checks answer in over 400 ms, as the web app judges it (`slowLink`). Its chat windows are read small.
+    /// A link where a large read takes seconds (a relay across a border, a plane's Wi-Fi): its welcome took over 1.5 s,
+    /// its checks answer in over 400 ms, or large answers came at under 2 MB a second, as the web app judges it
+    /// (`slowLink`). Its chat windows are read small.
     pub fn slow(&self) -> bool {
         let checks = self.shared.round_trip.lock().unwrap().unwrap_or_default();
-        self.welcome_took > Duration::from_millis(1_500) || checks > Duration::from_millis(400)
+        let speed = self.shared.kb_per_second.lock().unwrap().unwrap_or(f64::INFINITY);
+        self.welcome_took > Duration::from_millis(1_500) || checks > Duration::from_millis(400) || speed < SLOW_KB_PER_SECOND
     }
 
     fn id(&self) -> String {
@@ -410,9 +429,11 @@ impl Connection {
         let id = self.id();
         let (done, result) = oneshot::channel();
         self.shared.waiting.lock().unwrap().insert(id.clone(), done);
+        self.shared.sent.lock().unwrap().insert(id.clone(), std::time::Instant::now());
         let frame = ClientFrame::Call { id: id.clone(), port: port.into(), method: method.into(), args };
         if let Err(why) = self.send(&frame) {
             self.shared.waiting.lock().unwrap().remove(&id);
+            self.shared.sent.lock().unwrap().remove(&id);
             return Err(CallError::Ended(why));
         }
         match result.await {
@@ -512,9 +533,17 @@ impl Connection {
 }
 
 impl Shared {
-    fn take(&self, frame: ServerFrame) {
+    /// A frame from the server, `chars` long as it came (its text, before the link's compression).
+    fn take(&self, frame: ServerFrame, chars: usize) {
         match frame {
             ServerFrame::Result { id, outcome } => {
+                if let Some(sent) = self.sent.lock().unwrap().remove(&id) {
+                    if chars >= SPEED_SAMPLE_CHARS {
+                        let sample = chars as f64 / 1024.0 / sent.elapsed().as_secs_f64().max(0.001);
+                        let mut speed = self.kb_per_second.lock().unwrap();
+                        *speed = Some(speed.map_or(sample, |now| now + (sample - now) * 0.3));
+                    }
+                }
                 if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
                     let _ = done.send(outcome);
                 }
