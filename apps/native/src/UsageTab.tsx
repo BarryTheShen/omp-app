@@ -30,6 +30,7 @@ import {
 } from "../../ui/src/panels/usage/usage-words";
 import type { NativeChat } from "./chat";
 import { colors } from "./theme";
+import { keepUsage, keptUsage } from "./usageCache";
 
 /** How often the chat's numbers are read again while its turn runs. */
 const DURING_TURN_EVERY_MS = 10_000;
@@ -119,7 +120,10 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
   const live = snapshot.phase === "live";
   const working = snapshot.working;
   const model = snapshot.model === null ? "" : `${snapshot.model.provider}/${snapshot.model.id}`;
-  const [usage, setUsage] = useState<ChatUsage | null>(null);
+  // The numbers kept from the last read show at once; omp's answer replaces them.
+  const [usage, setUsage] = useState<ChatUsage | null>(() =>
+    chat.threadId === null ? null : keptUsage<ChatUsage>(chat.threadId),
+  );
   const [problem, setProblem] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed model is read again too
   useEffect(() => {
@@ -136,6 +140,7 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
             if (!alive) return;
             setUsage(found);
             setProblem(null);
+            if (chat.threadId !== null) keepUsage(chat.threadId, found);
           },
           (failure: unknown) =>
             alive && setProblem(`Could not read this chat's usage: ${say(failure)}`),
