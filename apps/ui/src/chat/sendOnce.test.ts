@@ -1,6 +1,6 @@
 import { AppFailure } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
+import { postOnce, SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
 
 const lost = () =>
   new AppFailure({
@@ -73,5 +73,35 @@ describe("a message sent on a bad link", () => {
       }),
     ).rejects.toThrow("closed");
     expect(ids).toEqual([undefined]);
+  });
+});
+
+describe("a Workbench post sent on a bad link", () => {
+  const taking = (capabilities: readonly string[]) => ({
+    hasCapability: (key: string) => capabilities.includes(key),
+  });
+
+  test("a lost answer sends the post again with the same id, when the server keeps posts once", async () => {
+    const sent: { sendId?: string }[] = [];
+    const answer = await postOnce(taking(["host.threads-send-once"]), async (once) => {
+      sent.push(once);
+      if (sent.length < 2) throw lost();
+      return "posted";
+    });
+    expect(answer).toBe("posted");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.sendId).toMatch(/^send-/);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  test("a server that keeps chat messages once but not posts gets the post once, with no id it would refuse", async () => {
+    const sent: { sendId?: string }[] = [];
+    await expect(
+      postOnce(taking(["host.send-once"]), async (once) => {
+        sent.push(once);
+        throw lost();
+      }),
+    ).rejects.toThrow("closed");
+    expect(sent).toEqual([{}]);
   });
 });

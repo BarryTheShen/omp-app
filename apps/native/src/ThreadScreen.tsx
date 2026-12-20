@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { postOnce } from "../../ui/src/chat/sendOnce";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { timedSend } from "../../ui/src/perf/sends";
@@ -106,9 +107,11 @@ export function ThreadScreen({
     await timedSend(
       client,
       "workbench reply",
-      client
-        .port(WorkThreadsPort)
-        .message({ id, text, ...(images.length === 0 ? {} : { images }) }),
+      postOnce(client, (once) =>
+        client
+          .port(WorkThreadsPort)
+          .message({ id, text, ...(images.length === 0 ? {} : { images }), ...once }),
+      ),
     );
   };
   // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,

@@ -11,6 +11,7 @@ import {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { postOnce } from "../../ui/src/chat/sendOnce";
 import { KINDS } from "../../ui/src/panels/workbench/words";
 import { timedSend } from "../../ui/src/perf/sends";
 import { colors } from "./theme";
@@ -44,12 +45,15 @@ export function NewThreadSheet({
     timedSend(
       client,
       "workbench thread",
-      client.port(WorkThreadsPort).open({
-        title: title.trim(),
-        kind,
-        text: details.trim(),
-        to: { kind: "chat", threadId: chatId },
-      }),
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          title: title.trim(),
+          kind,
+          text: details.trim(),
+          to: { kind: "chat", threadId: chatId },
+          ...once,
+        }),
+      ),
     )
       .then(
         (summary) => {

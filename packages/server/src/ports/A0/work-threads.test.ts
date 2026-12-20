@@ -404,6 +404,53 @@ describe("Workbench's port", () => {
     expect(sent.at(-1)?.target).toEqual({ kind: "chat", threadId: MAIN });
   });
 
+  test("a post sent again with its id after a lost answer is kept and told to its chat once; a new id posts again (host.threads-send-once)", async () => {
+    const { sent, call, store } = await setup();
+    const owned = await store.open(
+      { title: "Owned", kind: "task", text: "a", owner: CHAT },
+      { kind: "person" },
+    );
+    const entries = () => store.read(owned.id)?.entries.length ?? 0;
+    const before = { entries: entries(), sent: sent.length };
+    const first = { id: owned.id, text: "Could u separate these", sendId: "send-abc-123" };
+    const [a, b] = await Promise.all([
+      call<WorkThreadSummary>("message", first),
+      call<WorkThreadSummary>("message", first),
+    ]);
+    await call("message", first);
+    expect(entries()).toBe(before.entries + 1);
+    expect(sent).toHaveLength(before.sent + 1);
+    expect(b).toEqual(a);
+    await call("message", { ...first, sendId: "send-abc-456" });
+    expect(entries()).toBe(before.entries + 2);
+
+    const opened = {
+      title: "Opened once",
+      kind: "new",
+      text: "x",
+      to: { kind: "chat", threadId: CHAT },
+    };
+    const threads = () => store.list().length;
+    const count = threads();
+    await call("open", { ...opened, sendId: "send-open-1" });
+    await call("open", { ...opened, sendId: "send-open-1" });
+    expect(threads()).toBe(count + 1);
+  });
+
+  test("a post whose first try failed goes through when sent again with the same id", async () => {
+    const { call, store } = await setup();
+    const owned = await store.open(
+      { title: "Owned", kind: "task", text: "a", owner: CHAT },
+      { kind: "person" },
+    );
+    const count = store.read(owned.id)?.entries.length ?? 0;
+    await expect(
+      call("message", { id: "no-such-thread", text: "x", sendId: "send-x-1" }),
+    ).rejects.toThrow();
+    await call("message", { id: owned.id, text: "x", sendId: "send-x-1" });
+    expect(store.read(owned.id)?.entries.length).toBe(count + 1);
+  });
+
   test("keeps the images the person sends beside the thread, and hands them to its chat with the notice", async () => {
     const { sent, call, store } = await setup();
     const png = Buffer.from("89504e470d0a1a0a-not-really-a-png").toString("base64");

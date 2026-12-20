@@ -25,6 +25,7 @@ import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortRegistration } from "../../registry/ports";
 import { stillNeeds } from "../../threads/agent";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
+import { REMEMBERED_SENDS } from "./chat-session";
 
 /** Where a thread's notices come from in a chat. */
 export const THREAD_NOTICE_SOURCE = "thread";
@@ -373,6 +374,35 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   let listingRecent: Promise<WorkThreadList> | null = null;
 
+  /**
+   * Each post with a `sendId` and its answer (`host.threads-send-once`): a repeat of it (the app's link died before the
+   * answer came back) gets the first one's answer and posts nothing. A first one that failed is forgotten, so its repeat
+   * goes through. The newest few hundred are kept: an app repeats within minutes.
+   */
+  const sends = new Map<string, Promise<WorkThreadSummary>>();
+  const once = (
+    kind: "open" | "message",
+    args: unknown,
+    post: () => Promise<WorkThreadSummary>,
+  ): Promise<WorkThreadSummary> => {
+    const sendId = (args as { sendId?: string } | undefined)?.sendId;
+    if (sendId === undefined) return post();
+    const key = `${kind}\u0000${sendId}`;
+    const known = sends.get(key);
+    if (known !== undefined) return known;
+    const answer = post();
+    sends.set(key, answer);
+    while (sends.size > REMEMBERED_SENDS) {
+      const oldest = sends.keys().next();
+      if (oldest.done) break;
+      sends.delete(oldest.value);
+    }
+    answer.catch(() => {
+      if (sends.get(key) === answer) sends.delete(key);
+    });
+    return answer;
+  };
+
   const handlers = {
     list: (args: unknown): Promise<WorkThreadList> => {
       const { owner, closed } = (args ?? {}) as { owner?: ThreadId; closed?: "recent" };
@@ -417,88 +447,92 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return threads.length < wanted.length ? { threads, more: true } : { threads };
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
-        const {
-          title,
-          kind,
-          text,
-          to,
-          images = [],
-          fromMessage,
-        } = args as {
-          title: string;
-          kind: WorkThreadKind;
-          text: string;
-          to: WorkThreadTarget;
-          images?: readonly WorkThreadImageUpload[];
-          fromMessage?: boolean;
-        };
-        const owner =
-          to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
-        if (to.kind === "main" && owner === null)
-          throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
-        const summary = await store.open(
-          // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
-          { title, kind, text, owner, fromMessage: fromMessage === true },
-          PERSON,
-          images,
-        );
-        const first = store.read(summary.id)?.entries[0];
-        const sent = sentImages(
-          summary.id,
-          first?.type === "created" ? first.images : undefined,
-          images,
-        );
-        const notice = withAppNotice(
-          THREAD_NOTICE_SOURCE,
-          openedNotice(summary, kind, text, sent.paths),
-        );
-        const target: TaskTarget =
-          owner === null ? (to as TaskTarget) : { kind: "chat", threadId: owner };
-        let took: ThreadId | null;
-        try {
-          took = await context.deliver(target, notice, sent.inline);
-        } catch (error) {
-          throw new AppFailure({
-            code: "unavailable",
-            message: `The thread is open, but it could not reach a chat: ${error instanceof Error ? error.message : String(error)}`,
-            retryable: false,
-          });
-        }
-        if (owner === null && took !== null) {
-          return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
-        }
-        return summary;
-      }),
+      once("open", args, () =>
+        refusedAsArgs(async () => {
+          const {
+            title,
+            kind,
+            text,
+            to,
+            images = [],
+            fromMessage,
+          } = args as {
+            title: string;
+            kind: WorkThreadKind;
+            text: string;
+            to: WorkThreadTarget;
+            images?: readonly WorkThreadImageUpload[];
+            fromMessage?: boolean;
+          };
+          const owner =
+            to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
+          if (to.kind === "main" && owner === null)
+            throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
+          const summary = await store.open(
+            // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
+            { title, kind, text, owner, fromMessage: fromMessage === true },
+            PERSON,
+            images,
+          );
+          const first = store.read(summary.id)?.entries[0];
+          const sent = sentImages(
+            summary.id,
+            first?.type === "created" ? first.images : undefined,
+            images,
+          );
+          const notice = withAppNotice(
+            THREAD_NOTICE_SOURCE,
+            openedNotice(summary, kind, text, sent.paths),
+          );
+          const target: TaskTarget =
+            owner === null ? (to as TaskTarget) : { kind: "chat", threadId: owner };
+          let took: ThreadId | null;
+          try {
+            took = await context.deliver(target, notice, sent.inline);
+          } catch (error) {
+            throw new AppFailure({
+              code: "unavailable",
+              message: `The thread is open, but it could not reach a chat: ${error instanceof Error ? error.message : String(error)}`,
+              retryable: false,
+            });
+          }
+          if (owner === null && took !== null) {
+            return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
+          }
+          return summary;
+        }),
+      ),
     message: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
-        const {
-          id,
-          text,
-          images = [],
-        } = args as { id: string; text: string; images?: readonly WorkThreadImageUpload[] };
-        if (text === "" && images.length === 0)
-          throw new WorkThreadRefused("Write something or add an image.");
-        const before = found(id);
-        // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
-        if (before.state === "closed")
-          await store.post(before.id, { type: "state", state: "open" }, PERSON);
-        const { summary, entry } = await store.post(
-          before.id,
-          { type: "message", text },
-          PERSON,
-          images,
-        );
-        const sent = sentImages(
-          summary.id,
-          entry.type === "message" ? entry.images : undefined,
-          images,
-        );
-        const chat = chatOf(summary);
-        if (chat !== null)
-          await deliverTo(chat, messageNotice(summary, text, sent.paths), sent.inline);
-        return summary;
-      }),
+      once("message", args, () =>
+        refusedAsArgs(async () => {
+          const {
+            id,
+            text,
+            images = [],
+          } = args as { id: string; text: string; images?: readonly WorkThreadImageUpload[] };
+          if (text === "" && images.length === 0)
+            throw new WorkThreadRefused("Write something or add an image.");
+          const before = found(id);
+          // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
+          if (before.state === "closed")
+            await store.post(before.id, { type: "state", state: "open" }, PERSON);
+          const { summary, entry } = await store.post(
+            before.id,
+            { type: "message", text },
+            PERSON,
+            images,
+          );
+          const sent = sentImages(
+            summary.id,
+            entry.type === "message" ? entry.images : undefined,
+            images,
+          );
+          const chat = chatOf(summary);
+          if (chat !== null)
+            await deliverTo(chat, messageNotice(summary, text, sent.paths), sent.inline);
+          return summary;
+        }),
+      ),
     image: async (args: unknown) => {
       const { id, name } = args as { id: string; name: string };
       const image = await store.image(found(id).id, name);

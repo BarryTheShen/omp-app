@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { postOnce } from "../../ui/src/chat/sendOnce";
 import {
   emptyQuery,
   hasFilter,
@@ -209,15 +210,18 @@ export function WorkbenchScreen({
     const summary = await timedSend(
       client,
       "workbench thread",
-      client.port(WorkThreadsPort).open({
-        title,
-        kind: "new",
-        // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
-        fromMessage: true,
-        text: made?.text ?? words.trim(),
-        to: { kind: "chat", threadId: chatId },
-        ...(images.length === 0 ? {} : { images }),
-      }),
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          title,
+          kind: "new",
+          // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
+          fromMessage: true,
+          text: made?.text ?? words.trim(),
+          to: { kind: "chat", threadId: chatId },
+          ...(images.length === 0 ? {} : { images }),
+          ...once,
+        }),
+      ),
     );
     onOpen(summary);
   };

@@ -67,6 +67,7 @@ import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import { withRestored } from "../../chat/restored";
+import { postOnce } from "../../chat/sendOnce";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { timedSend } from "../../perf/sends";
@@ -469,15 +470,18 @@ function WorkbenchMessage({
     timedSend(
       client,
       "workbench thread",
-      client.port(WorkThreadsPort).open({
-        ...message,
-        // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-        kind: "new",
-        // Its title is the start of the message: the chat that takes it names it.
-        fromMessage: true,
-        to: { kind: "chat", threadId: here },
-        ...uploadsOf(going),
-      }),
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          ...message,
+          // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
+          kind: "new",
+          // Its title is the start of the message: the chat that takes it names it.
+          fromMessage: true,
+          to: { kind: "chat", threadId: here },
+          ...uploadsOf(going),
+          ...once,
+        }),
+      ),
     )
       .then((thread) => {
         trace.done({ images: going.length });
@@ -1065,7 +1069,9 @@ export function ThreadView({
         await timedSend(
           client,
           "workbench reply",
-          client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) }),
+          postOnce(client, (once) =>
+            client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
+          ),
         );
       } catch (failure) {
         setReply(withRestored([typed], latestReply.current));
@@ -1917,12 +1923,15 @@ function NewThread({
     timedSend(
       client,
       "workbench thread",
-      client.port(WorkThreadsPort).open({
-        title: title.trim(),
-        kind,
-        text: text.trim(),
-        to: { kind: "chat", threadId: here },
-      }),
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          title: title.trim(),
+          kind,
+          text: text.trim(),
+          to: { kind: "chat", threadId: here },
+          ...once,
+        }),
+      ),
     )
       .then((thread) => {
         trace.done({ images: 0 });

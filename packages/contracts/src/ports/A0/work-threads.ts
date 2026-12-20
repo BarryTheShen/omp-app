@@ -396,6 +396,12 @@ export const WorkBriefing = z.strictObject({
 export type WorkBriefing = z.infer<typeof WorkBriefing>;
 
 const ById = { id: WorkThreadId };
+/**
+ * One post's id, the same each time the app sends it (`host.threads-send-once`): a link that died before the answer
+ * leaves the app not knowing whether the post arrived, so it sends it again with the same id, and the server keeps it
+ * once (a message posted three times from China, 2026-12-20).
+ */
+const SendId = z.string().min(8).max(80);
 
 /**
  * The list, the chat that takes a thread no chat owns (null: none set), the names of the chats that own threads, and
@@ -492,12 +498,18 @@ export const WorkThreadsPort = definePort({
         images: Uploads,
         /** The title is the start of the message (the box): the chat that takes the thread names it. */
         fromMessage: z.boolean().optional(),
+        sendId: SendId.optional(),
       }),
       result: WorkThreadSummary,
     },
     /** The person writes in a thread (words, images or both): kept, and sent to its chat. */
     message: {
-      args: z.strictObject({ ...ById, text: FirstText, images: Uploads }),
+      args: z.strictObject({
+        ...ById,
+        text: FirstText,
+        images: Uploads,
+        sendId: SendId.optional(),
+      }),
       result: WorkThreadSummary,
     },
     /** One image a message carried (its entry's `images`), for the page to show. */

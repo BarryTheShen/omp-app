@@ -2,7 +2,8 @@
  * A message that survives a link lost before its answer (`host.send-once`): on a bad link the message can reach the
  * server and the link die before the answer comes back, and the app took that for a failed send, put the text back in
  * the box, and the person sent it again (the owner's iPhone, 2026-12-20: one message three times). Here the message
- * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once.
+ * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once. The same
+ * holds for a Workbench post (`host.threads-send-once`): one was posted three times from China the same day.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppFailure } from "@omp-app/contracts";
@@ -28,14 +29,16 @@ function answerLost(failure: unknown): boolean {
 /**
  * Sends with `send(sendId)` until an answer comes: again with the same id after a link lost before the answer (the call
  * waits for the link to be back), at most `SEND_TRIES` times within `SEND_WITHIN_MS`. Any other failure stands at once.
- * A server that does not take sends once (`host.send-once`) gets one try without an id, as before.
+ * A server that does not take these sends once (`capability`, a chat message's by default) gets one try without an id,
+ * as before.
  */
 export async function sendOnce<T>(
   client: Pick<AppClient, "hasCapability">,
   send: (sendId: string | undefined) => Promise<T>,
   clock: () => number = Date.now,
+  capability: "host.send-once" | "host.threads-send-once" = "host.send-once",
 ): Promise<T> {
-  if (!client.hasCapability("host.send-once")) return send(undefined);
+  if (!client.hasCapability(capability)) return send(undefined);
   const sendId = newSendId();
   const started = clock();
   for (let tries = 1; ; tries += 1) {
@@ -46,4 +49,20 @@ export async function sendOnce<T>(
         throw failure;
     }
   }
+}
+
+/**
+ * A Workbench post (a thread opened, a message in one) sent once (`host.threads-send-once`): `post` gets the id to spread
+ * into its arguments, nothing on a server that does not take it.
+ */
+export function postOnce<T>(
+  client: Pick<AppClient, "hasCapability">,
+  post: (once: { sendId?: string }) => Promise<T>,
+): Promise<T> {
+  return sendOnce(
+    client,
+    (sendId) => post(sendId === undefined ? {} : { sendId }),
+    Date.now,
+    "host.threads-send-once",
+  );
 }

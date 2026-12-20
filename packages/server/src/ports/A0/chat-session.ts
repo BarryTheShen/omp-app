@@ -222,7 +222,7 @@ const USAGE_HOLD_MS = 60_000;
 /** How long one chat's host may take to answer an omp update's question (its state, a pause) before it counts as silent. */
 const HOST_ANSWER_MS = 5_000;
 /** How many sends (`sendId`) are remembered, across chats, for their repeats: a client repeats within minutes. */
-const REMEMBERED_SENDS = 512;
+export const REMEMBERED_SENDS = 512;
 
 /** What `promise` gives within `ms` on `timer`; undefined when it takes longer (it goes on, unheard). */
 function within<T>(promise: Promise<T>, ms: number, timer: ProcessTimer): Promise<T | undefined> {
