@@ -451,6 +451,34 @@ export function probeEvents(log: string): DeviceEvent[] {
   return events;
 }
 
+/**
+ * The desktop app's probe lines for a lost link and a chat open (`[omp.probe] link {…}`, `chat-open {…}`,
+ * `chat-open-stuck {…}`): what the pages send as `link` and `chat-open` traces, with the same fields, so the alarm
+ * reads them alike. Numbers only; a link's `cause` is its own.
+ */
+export function probeTraces(log: string): {
+  readonly links: readonly { readonly cause: string; readonly marks: Record<string, number> }[];
+  readonly opens: readonly { readonly marks: Record<string, number>; readonly stuck: boolean }[];
+} {
+  const links: { cause: string; marks: Record<string, number> }[] = [];
+  const opens: { marks: Record<string, number>; stuck: boolean }[] = [];
+  for (const match of log.matchAll(/\[omp\.probe\] (link|chat-open|chat-open-stuck) (\{.*\})$/gm)) {
+    let fields: Record<string, unknown>;
+    try {
+      fields = JSON.parse(match[2] ?? "{}") as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const marks: Record<string, number> = {};
+    for (const [name, value] of Object.entries(fields))
+      if (typeof value === "number" && Number.isFinite(value)) marks[name] = value;
+    if (match[1] === "link") {
+      if (typeof fields.cause === "string") links.push({ cause: fields.cause, marks });
+    } else opens.push({ marks, stuck: match[1] === "chat-open-stuck" });
+  }
+  return { links, opens };
+}
+
 /** A first step later than this means the page waited before it began to open (asleep, hidden). */
 const OPEN_WAITED_BEFORE_MS = 60_000;
 

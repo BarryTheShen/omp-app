@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Alert, AlertReport, AlertWatch, alertText, probeEvents } from "./alerts";
+import { type Alert, AlertReport, AlertWatch, alertText, probeEvents, probeTraces } from "./alerts";
 
 function watch() {
   let now = 0;
@@ -187,6 +187,26 @@ describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", ()
       ["freeze", 2010],
       ["scroll", 1085],
       ["rage-click", "Send"],
+    ]);
+  });
+
+  test("the desktop app's lost links and chat opens are alerts as the pages' traces are", () => {
+    const log = [
+      '2026-12-20T09:10:00.000 info [omp.probe] connected {"ms":5200}',
+      '2026-12-20T09:10:00.001 info [omp.probe] link {"cause":"no-answer","outage_ms":4820,"to_welcome_ms":4820,"quiet_ms":33050}',
+      '2026-12-20T09:11:00.000 info [omp.probe] chat-open {"open_ms":1200,"file_window_ms":1300,"state_ms":14100,"live_ms":14200,"new_chat":0}',
+      '2026-12-20T09:13:00.000 info [omp.probe] chat-open-stuck {"open_ms":900,"waited_ms":120000,"new_chat":0}',
+      '2026-12-20T09:20:00.000 info [omp.probe] link {"cause":"away","outage_ms":3100,"to_welcome_ms":3100}',
+    ].join("\n");
+    const { alarm, said } = watch();
+    const { links, opens } = probeTraces(log);
+    for (const link of links) alarm.linked("omp-desktop", link.cause, link.marks);
+    for (const open of opens) alarm.opened("omp-desktop", open.marks, open.stuck);
+    expect(said()).toEqual([
+      "Connection dropped on omp-desktop (no-answer, nothing came for 33 s): down 4.8 s.",
+      "Back from away on omp-desktop: 3.1 s to reconnect.",
+      "Slow chat open: 14 s until live on omp-desktop; the slowest step was state (13 s).",
+      "Chat open stuck: not live after 120 s on omp-desktop; the last step it reached was open.",
     ]);
   });
 });

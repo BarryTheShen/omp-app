@@ -22,7 +22,7 @@ import {
   type UpdateAppArgs,
   UsableModels,
 } from "@omp-app/contracts";
-import { probeEvents } from "../../alerts";
+import { probeEvents, probeTraces } from "../../alerts";
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
@@ -202,8 +202,12 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         }
         const report = args as ClientLogReport;
         const saved = await saveClientLog(dirname(logFile), report, new Date());
-        // The desktop app's lag spikes, freezes, scrolls and typing are lines of its log: they count in the alarm too.
+        // The desktop app's lag spikes, freezes, scrolls and typing are lines of its log: they count in the alarm too,
+        // as do its lost links and chat opens.
         context.alerts?.events(report.client, probeEvents(report.text));
+        const { links, opens } = probeTraces(report.text);
+        for (const link of links) context.alerts?.linked(report.client, link.cause, link.marks);
+        for (const open of opens) context.alerts?.opened(report.client, open.marks, open.stuck);
         context.logger?.info("client.log", {
           client: report.client,
           version: report.version,
