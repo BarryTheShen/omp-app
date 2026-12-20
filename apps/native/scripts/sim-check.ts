@@ -664,7 +664,8 @@ await step(
 
 await step(
   "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
-  async () => flow("f18-banner"),
+  // On video: the banner stays six seconds, and a slow runner's look at the screen can fall on either side of them.
+  () => recorded("banner", async () => flow("f18-banner")),
 );
 
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
