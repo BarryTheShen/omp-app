@@ -14,9 +14,13 @@ export const TEX_LINK = "omp-tex:";
 
 /** A fenced code block, kept whole. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*(?:\n|$)|$)/gm;
-/** A code span, a link, a display formula (all kept), or an inline formula. */
-const SPAN =
-  /(`+)[\s\S]*?\1|!?\[[^\]\n]*\]\([^)\n]*\)|\$\$[\s\S]*?\$\$|(?<!\\)\$(?![\s$])([^$\n]*?[^\s\\$])\$(?!\d)/g;
+/**
+ * A code span, a link or a display formula, kept as they are. Found before any inline formula, as md4c does: a `$` that
+ * would open one before a code span cannot close inside it (`$10, … code: \`$x$\`` is text and a code span).
+ */
+const KEPT = /(`+)[\s\S]*?\1|!?\[[^\]\n]*\]\([^)\n]*\)|\$\$[\s\S]*?\$\$/g;
+/** An inline formula, in text outside what {@link KEPT} keeps. */
+const INLINE = /(?<!\\)\$(?![\s$])([^$\n]*?[^\s\\$])\$(?!\d)/g;
 
 /** Square brackets that pair up, so the link's text around the formula ends where it should. */
 function balanced(tex: string): boolean {
@@ -43,12 +47,20 @@ export function texOfLink(url: string): string | null {
   }
 }
 
-function convert(text: string): string {
-  return text.replace(SPAN, (match: string, ticks: string | undefined, tex: string | undefined) =>
-    ticks !== undefined || tex === undefined || !balanced(tex)
-      ? match
-      : `[${match}](${texLink(tex)})`,
+function linkInline(text: string): string {
+  return text.replace(INLINE, (match: string, tex: string) =>
+    balanced(tex) ? `[${match}](${texLink(tex)})` : match,
   );
+}
+
+function convert(text: string): string {
+  let out = "";
+  let at = 0;
+  for (const kept of text.matchAll(KEPT)) {
+    out += linkInline(text.slice(at, kept.index)) + kept[0];
+    at = kept.index + kept[0].length;
+  }
+  return out + linkInline(text.slice(at));
 }
 
 export function linkMath(text: string): string {

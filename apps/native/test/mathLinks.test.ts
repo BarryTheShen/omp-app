@@ -14,6 +14,8 @@ describe("linkMath", () => {
       "Cost: \\$3 and \\$4",
       "$$\\int_0^1 t\\,dt$$",
       "Use `$x$` in code.",
+      // The simulator's stream_math reply: a `$` before a code span does not close inside it.
+      "It costs $5 and $10, which is plain text. Code stays code: `$x$`.",
       "```\nlet a = $b$;\n```\n",
       "See [the $x$ page](https://example.com).",
       "Still streaming $x^",
