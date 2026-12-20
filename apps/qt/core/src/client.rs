@@ -35,6 +35,17 @@ pub const LONGEST_WELCOME_WITHIN: Duration = Duration::from_secs(48);
 pub const QUIET_BEFORE_CHECK: Duration = Duration::from_secs(20);
 /// The least a check waits for its answer; a slow link's measured round trips stretch it (`Connection::check_within`).
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(15);
+/// A link of a server that beats (`host.link-beat`, a small frame on a link quiet for 5 s) silent this long is taken for
+/// dead once a spare is ready: two beats and the way back (the web app's `linkSilentTooLongMs`).
+pub const BEAT_SILENT_TOO_LONG: Duration = Duration::from_secs(11);
+/// A silent link gets a spare this long before it is taken for dead, so the spare is ready by then.
+pub const SPARE_BEFORE_DEAD: Duration = Duration::from_secs(4);
+/// A silent link whose spare is not welcomed is kept until this many times `BEAT_SILENT_TOO_LONG`: on a bad link both stall
+/// alike, and a link dropped then lost the replies still on it for a new one no faster.
+pub const SILENT_KEPT_TIMES: u32 = 3;
+/// A try not welcomed after this long (or its usual time, when longer) gets a spare beside it: on a lossy link a lost
+/// handshake packet costs a resend of a second or more, which the spare's own handshake skips.
+pub const SPARE_AFTER: Duration = Duration::from_millis(1_500);
 
 /// Why a connection ended, or never began.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -169,6 +180,42 @@ fn ended_by_close(code: u16, reason: &str, origin: &str) -> Ended {
 }
 
 impl Connection {
+    /// Connects as `open` does, with a spare try beside it once `spare_after` passed without a welcome: the first one
+    /// welcomed is the link, the other is dropped (its socket closes). A refusal as not paired stands at once.
+    pub async fn open_racing(
+        origin: &str,
+        key: &str,
+        client: ClientInfo,
+        within: Duration,
+        spare_after: Duration,
+    ) -> Result<Connection, Ended> {
+        let first = Connection::open(origin, key, client.clone(), within);
+        tokio::pin!(first);
+        tokio::select! {
+            result = &mut first => return result,
+            () = tokio::time::sleep(spare_after) => {}
+        }
+        let second = Connection::open(origin, key, client, within);
+        tokio::pin!(second);
+        let (mut first_open, mut second_open) = (true, true);
+        loop {
+            tokio::select! {
+                result = &mut first, if first_open => match result {
+                    Ok(connection) => return Ok(connection),
+                    Err(Ended::Unpaired) => return Err(Ended::Unpaired),
+                    Err(why) if !second_open => return Err(why),
+                    Err(_) => first_open = false,
+                },
+                result = &mut second, if second_open => match result {
+                    Ok(connection) => return Ok(connection),
+                    Err(Ended::Unpaired) => return Err(Ended::Unpaired),
+                    Err(why) if !first_open => return Err(why),
+                    Err(_) => second_open = false,
+                },
+            }
+        }
+    }
+
     /// Connects to `origin` with the device's `key` and waits for the server's welcome, each step for at most `within`.
     pub async fn open(origin: &str, key: &str, client: ClientInfo, within: Duration) -> Result<Connection, Ended> {
         if !is_device_key(key) {

@@ -227,13 +227,29 @@ pub enum Delivery {
     FollowUp,
 }
 
-/// Sends a message with its pictures (omp's image blocks) as `delivery` says (the web app's Send and Ctrl+Enter).
+/// How often a message is sent at most after its answer was lost with the link, and for how long after the press
+/// (`host.send-once`, the web app's `sendOnce`).
+pub const SEND_TRIES: u32 = 4;
+pub const SEND_WITHIN: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// A new message id: the same for each time one message is sent.
+pub fn new_send_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_nanos())
+        .unwrap_or_default();
+    format!("send-{nanos:x}-{:x}", std::process::id())
+}
+
+/// Sends a message with its pictures (omp's image blocks) as `delivery` says (the web app's Send and Ctrl+Enter). With
+/// `send_id` (a server that takes sends once), a repeat of it after a lost answer reaches omp once.
 pub async fn send(
     connection: &Connection,
     thread_id: &str,
     text: &str,
     images: &[Value],
     delivery: Delivery,
+    send_id: Option<&str>,
 ) -> Result<Value, CallError> {
     let mut params = json!({ "text": text });
     if !images.is_empty() {
@@ -244,7 +260,11 @@ pub async fn send(
         Delivery::Steer => params["streamingBehavior"] = json!("steer"),
         Delivery::FollowUp => params["streamingBehavior"] = json!("followUp"),
     }
-    connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": "prompt", "params": params })).await
+    let mut args = json!({ "threadId": thread_id, "method": "prompt", "params": params });
+    if let Some(send_id) = send_id {
+        args["sendId"] = json!(send_id);
+    }
+    connection.call(CHAT, "request", args).await
 }
 
 /// Takes a queued message (`queue`: "steering" or "followUp") back out of omp's queue: the message (`{text, images?}`,

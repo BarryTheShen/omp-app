@@ -1485,7 +1485,10 @@ use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::ChatState;
 use omp_core::chat_list::{self, title_of, ChatList};
-use omp_core::client::{CallError, Connection, Ended, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, WELCOME_WITHIN};
+use omp_core::client::{
+    CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
+    SPARE_AFTER, SPARE_BEFORE_DEAD, WELCOME_WITHIN,
+};
 use omp_core::config::{self, ConfigView, ConfigWrite};
 use omp_core::download;
 use omp_core::files;
@@ -1829,6 +1832,54 @@ fn menu_json(data: &MenuData) -> String {
         .collect();
     json!({ "sections": sections, "hidden": hidden.iter().map(mark).collect::<Vec<_>>(), "searching": !data.query.trim().is_empty() })
         .to_string()
+}
+
+/// Sends a message so that a bad link cannot lose or double it (`host.send-once`, the web app's `sendOnce`): on a server
+/// that takes sends once it carries one id, and an answer lost with the link sends it again with that id on the next link
+/// the app makes, which the server answers with the first send's answer. Any other failure stands at once.
+async fn send_once(
+    shared: &Arc<Shared>,
+    thread_id: &str,
+    text: &str,
+    images: &[Value],
+    delivery: follow::Delivery,
+) -> Result<Value, String> {
+    let started = std::time::Instant::now();
+    let mut send_id: Option<String> = None;
+    let mut lost: Option<Arc<Connection>> = None;
+    let mut tries = 0;
+    loop {
+        // The link to send on: after a lost answer, the next one the app makes.
+        let connection = loop {
+            match shared.connection() {
+                Some(connection)
+                    if connection.ended().is_none()
+                        && lost.as_ref().map_or(true, |gone| !Arc::ptr_eq(gone, &connection)) =>
+                {
+                    break connection
+                }
+                None if lost.is_none() => return Err("not connected".to_owned()),
+                _ => {}
+            }
+            if started.elapsed() >= follow::SEND_WITHIN {
+                return Err("the connection did not come back".to_owned());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        };
+        if send_id.is_none() && connection.has_capability("host.send-once") {
+            send_id = Some(follow::new_send_id());
+        }
+        tries += 1;
+        match follow::send(&connection, thread_id, text, images, delivery, send_id.as_deref()).await {
+            Ok(answer) => return Ok(answer),
+            Err(CallError::Ended(_))
+                if send_id.is_some() && tries < follow::SEND_TRIES && started.elapsed() < follow::SEND_WITHIN =>
+            {
+                lost = Some(connection);
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
 }
 
 impl Shared {
@@ -2359,8 +2410,12 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
     // constant connection drops"): when, by the clock that stops while the computer sleeps and by the wall clock (their
     // gap is a sleep, told as `away`), why, and how long nothing had come over it.
     let mut lost: Option<LostLink> = None;
+    // A spare welcomed while the link went silent, which takes its place (no new connection's handshake).
+    let mut ready: Option<Connection> = None;
+    // How long tries usually take to be welcomed: a try gets a spare once it takes longer (`SPARE_AFTER` at least).
+    let mut usual = Duration::ZERO;
     while current() {
-        let wait = backoff.next_wait();
+        let wait = if ready.is_some() { Duration::ZERO } else { backoff.next_wait() };
 
         if !wait.is_zero() {
             tokio::select! {
@@ -2373,9 +2428,15 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         }
         apply(&qt, &generation, mine, vec![Change::State("connecting")]);
         let tried = std::time::Instant::now();
-        let connection = match Connection::open(&saved.origin, &saved.key, me(), within).await {
+        let opened = match ready.take() {
+            Some(spare) => Ok(spare),
+            None => Connection::open_racing(&saved.origin, &saved.key, me(), within, SPARE_AFTER.max(usual)).await,
+        };
+        let connection = match opened {
             Ok(connection) => {
-                within = (tried.elapsed() * 3).clamp(WELCOME_WITHIN, LONGEST_WELCOME_WITHIN);
+                let took = tried.elapsed();
+                within = (took * 3).clamp(WELCOME_WITHIN, LONGEST_WELCOME_WITHIN);
+                usual = if usual.is_zero() { took } else { (usual * 7 + took * 3) / 10 };
                 Arc::new(connection)
             }
             Err(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
@@ -2448,6 +2509,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         let checking = Arc::new(AtomicBool::new(false));
         // How long the link had been quiet when a check got no answer (0: none did): the link then ends as `no-answer`.
         let unanswered = Arc::new(AtomicU64::new(0));
+        // A server that beats: silence alone says the link is dead, and a spare is made ready before it is taken so.
+        let beats = connection.has_capability("host.link-beat");
+        let mut spare: Option<tokio::task::JoinHandle<Result<Connection, Ended>>> = None;
         let ended = loop {
             tokio::select! {
                 why = connection.wait_ended() => break Some(why),
@@ -2455,6 +2519,43 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
                     if !current() {
                         connection.close();
                         break None;
+                    }
+                    if beats {
+                        let quiet = connection.quiet();
+                        if quiet + SPARE_BEFORE_DEAD < BEAT_SILENT_TOO_LONG {
+                            // The link spoke again: its spare is not needed.
+                            if let Some(handle) = spare.take() {
+                                let_go_of_spare(handle).await;
+                            }
+                            if let Some(unneeded) = ready.take() {
+                                unneeded.close();
+                            }
+                            continue;
+                        }
+                        if spare.is_none() && ready.is_none() {
+                            let (origin, key) = (saved.origin.clone(), saved.key.clone());
+                            spare = Some(runtime().spawn(async move { Connection::open(&origin, &key, me(), within).await }));
+                        }
+                        if spare.as_ref().is_some_and(|handle| handle.is_finished()) {
+                            // Welcomed, it waits ready; failed, another is opened at the next look.
+                            if let Some(Ok(Ok(connection))) = match spare.take() {
+                                Some(handle) => Some(handle.await),
+                                None => None,
+                            } {
+                                ready = Some(connection);
+                            }
+                        }
+                        if quiet >= BEAT_SILENT_TOO_LONG && ready.is_some() {
+                            unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
+                            connection.close();
+                            break Some(Ended::Lost("The link stopped answering; a spare took its place.".to_owned()));
+                        }
+                        if quiet >= BEAT_SILENT_TOO_LONG * SILENT_KEPT_TIMES {
+                            unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
+                            connection.close();
+                            break Some(Ended::Lost("The link stopped answering.".to_owned()));
+                        }
+                        continue;
                     }
                     if connection.quiet() >= QUIET_BEFORE_CHECK && !checking.swap(true, Ordering::SeqCst) {
                         let (link, checking, unanswered) =
@@ -2470,9 +2571,17 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
                 }
             }
         };
+        if let Some(handle) = spare.take() {
+            let_go_of_spare(handle).await;
+        }
         *shared.connection.lock().unwrap() = None;
         match ended {
-            None => return,
+            None => {
+                if let Some(ready) = ready.take() {
+                    ready.close();
+                }
+                return;
+            }
             Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Some(why) => {
                 if !pane_only {
@@ -2487,6 +2596,18 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
                 apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())])
             }
         }
+    }
+}
+
+/// Lets a spare link go that the link it was opened for no longer needs: a finished one is closed, one still on its way
+/// is stopped (its socket closes).
+async fn let_go_of_spare(handle: tokio::task::JoinHandle<Result<Connection, Ended>>) {
+    if handle.is_finished() {
+        if let Ok(Ok(connection)) = handle.await {
+            connection.close();
+        }
+    } else {
+        handle.abort();
     }
 }
 
@@ -2836,9 +2957,13 @@ fn follow_chat(
         // The chat is shown: its open threads are read next, so any of them opens at once.
         runtime().spawn(preload_threads(Arc::clone(&shared), Arc::clone(&connection), thread_id.clone()));
         if let Some((text, images)) = first {
-            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, follow::Delivery::Prompt).await {
-                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
-            }
+            // On its own: a send waiting for the link to come back must not hold up the chat's events.
+            let (shared, qt, chats, thread_id) = (Arc::clone(&shared), qt.clone(), Arc::clone(&chats), thread_id.clone());
+            runtime().spawn(async move {
+                if let Err(error) = send_once(&shared, &thread_id, &text, &images, follow::Delivery::Prompt).await {
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+                }
+            });
         }
         let mut file = session_file;
         let mut dirty = false;
@@ -2949,9 +3074,12 @@ fn follow_chat(
                         // A message typed while a new chat was opening.
                         Command::Send(text, images) => {
                             let delivery = if state.snapshot().working { follow::Delivery::Steer } else { follow::Delivery::Prompt };
-                            if let Err(error) = follow::send(&connection, &thread_id, &text, &images, delivery).await {
-                                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
-                            }
+                            let (shared, qt, chats, thread_id) = (Arc::clone(&shared), qt.clone(), Arc::clone(&chats), thread_id.clone());
+                            runtime().spawn(async move {
+                                if let Err(error) = send_once(&shared, &thread_id, &text, &images, delivery).await {
+                                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not sent: {error}"))]);
+                                }
+                            });
                             continue;
                         }
                         Command::Answered(id) => {
@@ -3769,15 +3897,12 @@ impl qobject::Session {
                 let qt = self.qt_thread();
                 let mine = chats.load(Ordering::SeqCst);
                 runtime().spawn(async move {
-                    let failure = match shared.connection() {
-                        None => "not connected".to_owned(),
-                        Some(connection) => match follow::send(&connection, &thread_id, &text, &images, delivery).await {
-                            Ok(_) => {
-                                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
-                                return;
-                            }
-                            Err(error) => error.to_string(),
-                        },
+                    let failure = match send_once(&shared, &thread_id, &text, &images, delivery).await {
+                        Ok(_) => {
+                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.let_go_of(&sent));
+                            return;
+                        }
+                        Err(error) => error,
                     };
                     let problem = format!("Not sent: {}. Your message is back in the box.", failure.trim_end_matches('.'));
                     apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(problem)]);

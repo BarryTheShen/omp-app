@@ -37,7 +37,7 @@ async fn a_turn_followed_live_and_read_back_from_the_file() {
 
     let mut followed = follow::open_new(&connection, &folder).await.expect("a new chat");
     let mut state = ChatState::new(now);
-    let started = follow::send(&connection, &followed.thread_id, "hello from the desktop", &[], follow::Delivery::Prompt)
+    let started = follow::send(&connection, &followed.thread_id, "hello from the desktop", &[], follow::Delivery::Prompt, None)
         .await
         .expect("sent");
     eprintln!("prompt answered: {started}");
