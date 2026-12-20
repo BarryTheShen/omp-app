@@ -99,6 +99,14 @@ const SPEED_SAMPLE_CHARS: usize = 64 * 1024;
 /// from China carried about 6 KB/s compressed while its checks answered in 260 ms (Dec 20), under the 400 ms that
 /// alone marked a link slow.
 const SLOW_KB_PER_SECOND: f64 = 2048.0;
+/// An answer this small measures the link's delay: its call's round trip goes into the usual one. A server that beats
+/// (`host.link-beat`) is never checked, so without these the usual round trip stayed unknown, and a link with 450 ms of
+/// delay was taken as fast whenever its welcome came in under 1.5 s: the first window was read whole (284 KB at 8 KB/s,
+/// a 42 s open on the plane rig, Dec 20) instead of small.
+const DELAY_SAMPLE_CHARS: usize = 4 * 1024;
+/// A slow server call (a cold stats read takes 10 s) counts as at most this, so one does not mark a fast link slow for
+/// long.
+const DELAY_SAMPLE_MOST: Duration = Duration::from_secs(2);
 
 impl Shared {
     fn end(&self, why: Ended) {
@@ -502,13 +510,9 @@ impl Connection {
     /// app shows it is offline and connects again: false.
     pub async fn check(&self, within: Duration) -> bool {
         let asked = std::time::Instant::now();
+        // Its answer's round trip goes into the usual one as every small answer's does (`Shared::take`).
         match tokio::time::timeout(within, self.call_once("A0.app", "health", serde_json::json!({}))).await {
-            Ok(Ok(_)) => {
-                let took = asked.elapsed();
-                let mut usual = self.shared.round_trip.lock().unwrap();
-                *usual = Some(usual.map_or(took, |before| (before * 7 + took * 3) / 10));
-                true
-            }
+            Ok(Ok(_)) => true,
             // Any answer came over the link.
             Ok(Err(CallError::App(_))) => true,
             Ok(Err(CallError::Ended(_))) => false,
@@ -533,6 +537,12 @@ impl Connection {
 }
 
 impl Shared {
+    /// One round trip of the link, into its usual one (`slow`, `check_within`).
+    fn note_round_trip(&self, took: Duration) {
+        let mut usual = self.round_trip.lock().unwrap();
+        *usual = Some(usual.map_or(took, |before| (before * 7 + took * 3) / 10));
+    }
+
     /// A frame from the server, `chars` long as it came (its text, before the link's compression).
     fn take(&self, frame: ServerFrame, chars: usize) {
         match frame {
@@ -542,6 +552,8 @@ impl Shared {
                         let sample = chars as f64 / 1024.0 / sent.elapsed().as_secs_f64().max(0.001);
                         let mut speed = self.kb_per_second.lock().unwrap();
                         *speed = Some(speed.map_or(sample, |now| now + (sample - now) * 0.3));
+                    } else if chars <= DELAY_SAMPLE_CHARS {
+                        self.note_round_trip(sent.elapsed().min(DELAY_SAMPLE_MOST));
                     }
                 }
                 if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
