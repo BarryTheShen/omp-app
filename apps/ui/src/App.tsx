@@ -41,7 +41,7 @@ import { runUndoKeys } from "./desktop/undo";
 import { keptZoom, setDesktopZoom, stepZoom } from "./desktop/zoom";
 import { DownloadsTray } from "./downloads/DownloadsTray";
 import { FolderMenu } from "./folders/FolderMenu";
-import { keepLinkFolder } from "./folders/folder";
+import { keepLaunchFolder, keepLinkFolder, keptLaunchFolder } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
@@ -193,16 +193,38 @@ export function App(): ReactNode {
           return { kind: "refused", refusal };
         });
       });
+      // The launch folder this browser heard last: the app shows as soon as the link is welcomed (a refusal comes before
+      // that, and the server's capabilities with it), not a round trip later; `serverInfo` below only corrects it.
+      const kept = keptLaunchFolder();
+      const stopEarly =
+        kept === null
+          ? () => undefined
+          : client.onConnectionState(({ state }) => {
+              if (!active || state !== "open") return;
+              setConnection((now) =>
+                now.kind === "connecting" ? { kind: "ready", client, folder: kept } : now,
+              );
+            });
       void (async () => {
         try {
           const info = await client.port(AppPort).serverInfo({});
-          if (active) setConnection({ kind: "ready", client, folder: info.launchFolder });
-        } catch (error) {
-          // The call fails when the server refuses the page: the screen the refusal chose (pairing, no link, its words)
-          // stays. A refusal that comes after the failure replaces it (above).
+          keepLaunchFolder(info.launchFolder);
           if (active)
             setConnection((now) =>
-              now.kind === "refused" || now.kind === "pairing" || now.kind === "no-link"
+              now.kind === "ready" && now.folder === info.launchFolder
+                ? now
+                : { kind: "ready", client, folder: info.launchFolder },
+            );
+        } catch (error) {
+          // The call fails when the server refuses the page: the screen the refusal chose (pairing, no link, its words)
+          // stays. A refusal that comes after the failure replaces it (above). An app shown already stays: its link
+          // comes back by itself.
+          if (active)
+            setConnection((now) =>
+              now.kind === "refused" ||
+              now.kind === "pairing" ||
+              now.kind === "no-link" ||
+              now.kind === "ready"
                 ? now
                 : {
                     kind: "failed",
@@ -214,6 +236,7 @@ export function App(): ReactNode {
       stop = () => {
         setPageErrorSink(undefined);
         stopWatching();
+        stopEarly();
         client.dispose();
       };
     };
@@ -275,9 +298,18 @@ export function App(): ReactNode {
     return <Note>Connecting…</Note>;
   }
   // The lite view (#2843): one chat for another app's side panel, on the same connection and sign-in.
+  // Keyed by the launch folder: one the server corrects (it was started in another folder since) starts afresh.
   if (isLiteView())
-    return <LiteShell client={connection.client} launchFolder={connection.folder} />;
-  return <Shell client={connection.client} launchFolder={connection.folder} />;
+    return (
+      <LiteShell
+        key={connection.folder}
+        client={connection.client}
+        launchFolder={connection.folder}
+      />
+    );
+  return (
+    <Shell key={connection.folder} client={connection.client} launchFolder={connection.folder} />
+  );
 }
 
 /**
