@@ -50,6 +50,8 @@ const SWEEP_MS = 60_000;
 const CLIENT_CHARACTERS = 160;
 /** A frame over this many bytes (before compression) is logged as `frame.large`, with its first characters. */
 const LARGE_FRAME_BYTES = 512 * 1024;
+/** How long an HTTP connection may carry nothing before the server closes it (Bun allows at most 255 s). */
+export const HTTP_IDLE_SECONDS = 240;
 
 export interface AppServerOptions {
   readonly port?: number;
@@ -462,6 +464,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     port,
     // Only `/pair/*` takes a body, a few hundred bytes; files and messages go over the WebSocket.
     maxRequestBodySize: 64 * 1024,
+    // A response may sit unread that long while a slow link stalls (Bun's default is 10 s): the phone's update files (3
+    // MB) were cut each time on the owner's cross-border link, "response was empty" at 95 to 99% (2026-12-20).
+    idleTimeout: HTTP_IDLE_SECONDS,
     fetch: async (request, server) => {
       const url = new URL(request.url);
       if (devices !== undefined) {

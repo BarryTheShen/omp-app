@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
+import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
   AppFailure,
@@ -487,6 +489,47 @@ describe("A0.6 upgrade and static serving", () => {
       });
     }
   });
+
+  test("a large download whose reader stalls longer than Bun's default 10 s is not cut", async () => {
+    const scratch = resolve(import.meta.dir, "../../../.data");
+    await mkdir(scratch, { recursive: true });
+    const root = await mkdtemp(join(scratch, "idle-download-"));
+    const size = 20 * 1024 * 1024;
+    const file = new Uint8Array(size);
+    for (let at = 0; at < size; at += 65_536)
+      crypto.getRandomValues(file.subarray(at, at + 65_536));
+    await writeFile(join(root, "big.bin"), file);
+    const app = createAppServer({ port: 0, uiRoot: root, origins: ["http://allowed.test"] });
+    try {
+      const got = await new Promise<number>((resolve) => {
+        let bytes = 0;
+        let paused = false;
+        const socket = connect(app.port, "127.0.0.1", () =>
+          socket.write(
+            `GET /big.bin HTTP/1.1\r\nHost: 127.0.0.1:${app.port}\r\nConnection: close\r\n\r\n`,
+          ),
+        );
+        socket.on("data", (chunk) => {
+          bytes += chunk.length;
+          // All of it (and the headers) came: done, whatever the connection does after.
+          if (bytes > size) {
+            socket.destroy();
+            return;
+          }
+          if (paused || bytes < 2 * 1024 * 1024) return;
+          // A slow link stalls: nothing is read for 12 s.
+          paused = true;
+          socket.pause();
+          setTimeout(() => socket.resume(), 12_000);
+        });
+        socket.on("close", () => resolve(bytes));
+      });
+      expect(got).toBeGreaterThan(size);
+    } finally {
+      await app.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 40_000);
 
   test("binds loopback, serves the new UI at the root and exposes a random token", async () => {
     const fixtures = `${import.meta.dir}/test-fixtures`;
