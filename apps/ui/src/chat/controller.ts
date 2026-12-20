@@ -78,7 +78,7 @@ import { type ModelPreferencesStore, modelPreferencesFor } from "../models/prefe
 import { keepBothName } from "../panels/files/names";
 import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
-import { watchOpen } from "../perf/openWatch";
+import { type OpenWatch, watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
@@ -309,7 +309,7 @@ export class ChatController {
   readonly folder: FolderPath;
 
   /** An open not live within 2 minutes of its start is reported stuck, with the steps it reached (the slow-load alarm). */
-  #openWatch: { readonly live: () => void; readonly stop: () => void } | null = null;
+  #openWatch: OpenWatch | null = null;
 
   /** `paneChat` names the pane's chat: a new chat's unsent text is kept under it until the chat has an id. */
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
@@ -839,6 +839,7 @@ export class ChatController {
       replay_events: this.#replayEvents,
       replay_kb: Math.round(this.#replayBytes / 1024),
       hidden: this.#hiddenDuringOpen ? 1 : 0,
+      offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
     };
     void this.client
       .port(AppPort)

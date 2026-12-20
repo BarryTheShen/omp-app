@@ -49,21 +49,40 @@ export type Alert =
       readonly device: string;
     }
   | {
-      /** A chat open past the line until live, with its slowest step and how long that step took. */
+      /**
+       * A chat open past the line until live, with its slowest step and how long that step took; `offlineMs`: how long
+       * of it the device's link was down (0: up all along, or a device that does not tell).
+       */
       readonly type: "open_slow";
       readonly kind: string;
       readonly device: string;
       readonly ms: number;
       readonly step: string;
       readonly stepMs: number;
+      readonly offlineMs: number;
     }
   | {
-      /** A chat open not live within the page's wait, with the last step it reached. */
+      /** A chat open not live within the page's wait, with the last step it reached and how long the link was down. */
       readonly type: "open_stuck";
       readonly kind: string;
       readonly device: string;
       readonly ms: number;
       readonly reached: string;
+      readonly offlineMs: number;
+    }
+  | {
+      /**
+       * A device lost its link to the server and got it back (the owner, Dec 19: "probes for constant connection
+       * drops"). `kind` is why: `no-answer` (nothing came over it and a check got no answer), `closed` (the network or
+       * the server closed it), `away` (the device was asleep or the page hidden; `ms` is then how long it took to be
+       * back once it returned). `ms`: how long it was down; `quietMs`: how long nothing had come before it was given up.
+       */
+      readonly type: "link_drop";
+      readonly kind: string;
+      readonly device: string;
+      readonly ms: number;
+      readonly quietMs?: number;
+      readonly closeCode?: number;
     }
   | {
       /** The device's window or page could not draw or take input for `ms`; `kind` is what it was doing most. */
@@ -336,6 +355,7 @@ export class AlertWatch {
       .filter(([name]) => OPEN_STEPS.has(name))
       .map(([name, at]): [string, number] => [name, at - waited])
       .sort((a, b) => a[1] - b[1]);
+    const offlineMs = Math.round(marks.offline_ms ?? 0);
     if (stuck) {
       const reached = steps.at(-1)?.[0].replace(/_ms$/, "") ?? "nothing";
       this.#alert({
@@ -344,6 +364,7 @@ export class AlertWatch {
         device,
         ms: Math.round(marks.waited_ms ?? 0),
         reached,
+        offlineMs,
       });
       return;
     }
@@ -366,6 +387,26 @@ export class AlertWatch {
       ms: Math.round(live),
       step,
       stepMs: Math.round(stepMs),
+      offlineMs,
+    });
+  }
+
+  /**
+   * A link a device lost and got back (its `link` trace, sent once the new link is up): why (`no-answer`, `closed`,
+   * `away`, …), how long it was down (`outage_ms`; after being away, `to_welcome_ms`, the time to be back once it
+   * returned, as the away time itself is no drop), how long nothing had come before (`quiet_ms`), the close code.
+   */
+  linked(device: string, cause: string, marks: Readonly<Record<string, number>>): void {
+    const ms = cause === "away" ? (marks.to_welcome_ms ?? 0) : (marks.outage_ms ?? 0);
+    this.#alert({
+      type: "link_drop",
+      kind: cause,
+      device,
+      ms: Math.round(ms),
+      ...(marks.quiet_ms === undefined || cause === "away"
+        ? {}
+        : { quietMs: Math.round(marks.quiet_ms) }),
+      ...(marks.close_code === undefined ? {} : { closeCode: marks.close_code }),
     });
   }
 
@@ -450,7 +491,9 @@ export class AlertReport {
 }
 
 /** Alerts told one by one at the top: what was lost or broke. */
-const ONE_BY_ONE = new Set<Alert["type"]>(["send_lost", "open_stuck", "crash", "page_error"]);
+const ONE_BY_ONE = new Set<Alert["type"]>(["send_lost", "crash", "page_error"]);
+/** Alerts told as each device's chat opens and connection, one line each. */
+const OPENS = new Set<Alert["type"]>(["open_slow", "open_stuck"]);
 /** Alerts about how smooth a device was, told as one line per device. */
 const SMOOTHNESS = new Set<Alert["type"]>([
   "hitch",
@@ -462,18 +505,27 @@ const SMOOTHNESS = new Set<Alert["type"]>([
 ]);
 
 /**
- * The alerts of a stretch in a few lines: lost sends, stuck opens, crashes and page errors first, then slow calls by
- * device, worst first, then each device's smoothness (lag spikes and what was going on, freezes and where, rough
- * scrolling, slow typing, rage and dead clicks).
+ * The alerts of a stretch in a few lines: lost sends, crashes and page errors first, then each device's connection
+ * drops and slow or stuck chat opens, then slow calls by device, worst first, then each device's smoothness (lag spikes
+ * and what was going on, freezes and where, rough scrolling, slow typing, rage and dead clicks).
  */
 export function reportText(alerts: readonly Alert[], sinceMs: number): string {
   const lines: string[] = [];
   const lost = alerts.filter((one) => ONE_BY_ONE.has(one.type));
   for (const [text, n] of countBy(lost.map(alertText)))
     lines.push(`- ${text}${n > 1 ? ` (×${n})` : ""}`);
+  const links = groupByDevice(alerts.filter((one) => one.type === "link_drop"));
+  for (const [device, some] of links) lines.push(`- ${device} connection: ${linkText(some)}.`);
+  const opens = groupByDevice(alerts.filter((one) => OPENS.has(one.type)));
+  for (const [device, some] of opens) lines.push(`- ${device} chat opens: ${opensText(some)}.`);
   const byDevice = new Map<string, Alert[]>();
   for (const one of alerts)
-    if (!ONE_BY_ONE.has(one.type) && !SMOOTHNESS.has(one.type))
+    if (
+      !ONE_BY_ONE.has(one.type) &&
+      !SMOOTHNESS.has(one.type) &&
+      !OPENS.has(one.type) &&
+      one.type !== "link_drop"
+    )
       byDevice.set(one.device, [...(byDevice.get(one.device) ?? []), one]);
   for (const [device, some] of byDevice) {
     const where = device === "server" ? "the server itself" : device;
@@ -486,9 +538,8 @@ export function reportText(alerts: readonly Alert[], sinceMs: number): string {
       .slice(0, 5)
       .map(([kind, ms]) => `${kind} ${seconds(ms)}`)
       .join(", ");
-    const opens = some.filter((one) => one.type === "open_slow");
     lines.push(
-      `- ${where}: ${some.length} slow (${kinds.size} ${kinds.size === 1 ? "kind" : "kinds"}; worst ${top}${kinds.size > 5 ? ", …" : ""})${opens.length > 0 ? `; ${opens.length} slow chat ${opens.length === 1 ? "open" : "opens"}` : ""}.`,
+      `- ${where}: ${some.length} slow (${kinds.size} ${kinds.size === 1 ? "kind" : "kinds"}; worst ${top}${kinds.size > 5 ? ", …" : ""}).`,
     );
   }
   const smooth = new Map<string, Alert[]>();
@@ -500,6 +551,85 @@ export function reportText(alerts: readonly Alert[], sinceMs: number): string {
     `Slow-load report, last ${hours} h (${alerts.length} alerts; each is an \`alert\` line in the server log):`,
     ...lines,
   ].join("\n");
+}
+
+function groupByDevice(alerts: readonly Alert[]): Map<string, Alert[]> {
+  const grouped = new Map<string, Alert[]>();
+  for (const one of alerts) grouped.set(one.device, [...(grouped.get(one.device) ?? []), one]);
+  return grouped;
+}
+
+/**
+ * One device's lost links in one line: drops by cause (how long nothing came before a check gave up; the close codes),
+ * the time down in all and the worst, then the returns from being away and how long the slowest took.
+ */
+function linkText(alerts: readonly Alert[]): string {
+  const drops = alerts.flatMap((one) => (one.type === "link_drop" ? [one] : []));
+  const parts: string[] = [];
+  const lost = drops.filter((one) => one.kind !== "away");
+  if (lost.length > 0) {
+    const causes = [...countBy(lost.map((one) => one.kind))]
+      .sort((a, b) => b[1] - a[1])
+      .map(([cause, n]) => {
+        const some = lost.filter((one) => one.kind === cause);
+        const quiet = Math.max(0, ...some.map((one) => one.quietMs ?? 0));
+        const codes = [
+          ...new Set(some.flatMap((one) => (one.closeCode === undefined ? [] : [one.closeCode]))),
+        ];
+        const why =
+          cause === "no-answer"
+            ? quiet > 0
+              ? `: nothing came for up to ${seconds(quiet)}, then no answer`
+              : ""
+            : codes.length > 0
+              ? `: code ${codes.join(", ")}`
+              : "";
+        return `${cause} ×${n}${why}`;
+      })
+      .join("; ");
+    const down = lost.reduce((sum, one) => sum + one.ms, 0);
+    const worst = Math.max(...lost.map((one) => one.ms));
+    parts.push(
+      `${lost.length} ${lost.length === 1 ? "drop" : "drops"} (${causes}); down ${seconds(down)} in all, worst ${seconds(worst)}`,
+    );
+  }
+  const back = drops.filter((one) => one.kind === "away");
+  if (back.length > 0)
+    parts.push(
+      `${back.length} back from away (slowest ${seconds(Math.max(...back.map((one) => one.ms)))} to reconnect)`,
+    );
+  return parts.join("; ");
+}
+
+/**
+ * One device's slow and stuck chat opens in one line: the worst, the steps they waited on, where stuck opens stopped,
+ * and how many had the link down while they opened.
+ */
+function opensText(alerts: readonly Alert[]): string {
+  const parts: string[] = [];
+  const slow = alerts.flatMap((one) => (one.type === "open_slow" ? [one] : []));
+  if (slow.length > 0) {
+    const steps = [...countBy(slow.map((one) => one.step))]
+      .sort((a, b) => b[1] - a[1])
+      .map(([step, n]) => `${step} ×${n}`)
+      .join(", ");
+    parts.push(
+      `${slow.length} slow (worst ${seconds(Math.max(...slow.map((one) => one.ms)))}; waited on ${steps})`,
+    );
+  }
+  const stuck = alerts.flatMap((one) => (one.type === "open_stuck" ? [one] : []));
+  if (stuck.length > 0) {
+    const reached = [...countBy(stuck.map((one) => one.reached))]
+      .sort((a, b) => b[1] - a[1])
+      .map(([step, n]) => `${step} ×${n}`)
+      .join(", ");
+    parts.push(`${stuck.length} stuck (last step reached: ${reached})`);
+  }
+  const offline = alerts.filter(
+    (one) => (one.type === "open_slow" || one.type === "open_stuck") && one.offlineMs > 0,
+  );
+  if (offline.length > 0) parts.push(`${offline.length} of them with the link down meanwhile`);
+  return parts.join("; ");
 }
 
 /** One device's smoothness alerts in one line. */
@@ -564,9 +694,13 @@ export function alertText(alert: Alert): string {
       case "send_lost":
         return `Send never showed: a ${alert.kind} sent ${where} did not appear within its wait.`;
       case "open_slow":
-        return `Slow chat open: ${seconds(alert.ms)} until live ${where}; the slowest step was ${alert.step} (${seconds(alert.stepMs)}).`;
+        return `Slow chat open: ${seconds(alert.ms)} until live ${where}; the slowest step was ${alert.step} (${seconds(alert.stepMs)})${alert.offlineMs > 0 ? `; the link was down ${seconds(alert.offlineMs)} of it` : ""}.`;
       case "open_stuck":
-        return `Chat open stuck: not live after ${seconds(alert.ms)} ${where}; the last step it reached was ${alert.reached}.`;
+        return `Chat open stuck: not live after ${seconds(alert.ms)} ${where}; the last step it reached was ${alert.reached}${alert.offlineMs > 0 ? `; the link was down ${seconds(alert.offlineMs)} of it` : ""}.`;
+      case "link_drop":
+        return alert.kind === "away"
+          ? `Back from away ${where}: ${seconds(alert.ms)} to reconnect.`
+          : `Connection dropped ${where} (${alert.kind}${alert.quietMs === undefined ? "" : `, nothing came for ${seconds(alert.quietMs)}`}${alert.closeCode === undefined ? "" : `, code ${alert.closeCode}`}): down ${seconds(alert.ms)}.`;
       case "hitch":
         return `Lag spike: held ${seconds(alert.ms)} ${where}${alert.doing === "" ? "" : ` during ${alert.doing}`}.`;
       case "freeze":

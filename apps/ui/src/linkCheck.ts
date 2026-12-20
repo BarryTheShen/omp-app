@@ -1,10 +1,5 @@
-import { type AppClient, answerWithin, type OutageReport } from "@omp-app/client";
-import {
-  AppFailure,
-  AppPort,
-  type ClientTraceReport,
-  LINK_SILENCE_LIMIT_SECONDS,
-} from "@omp-app/contracts";
+import { type AppClient, answerWithin, linkTrace } from "@omp-app/client";
+import { AppFailure, AppPort, LINK_SILENCE_LIMIT_SECONDS } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 
 /** How often an open link is checked while the page is shown. */
@@ -157,7 +152,13 @@ export function watchLink(client: AppClient): () => void {
         : null;
     client
       .port(AppPort)
-      .reportClientTrace(linkTrace(report, recent))
+      .reportClientTrace(
+        linkTrace(
+          report,
+          [...clientTags(), ...(recent === null ? [] : [recent.how])],
+          recent?.awayMs,
+        ),
+      )
       .catch(() => undefined);
   });
   const checks = setInterval(check, CHECK_EVERY_MS);
@@ -172,29 +173,5 @@ export function watchLink(client: AppClient): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("focus", again);
     window.removeEventListener("online", online);
-  };
-}
-
-/** An outage as the server's debug log keeps it: what lost the link, how long each step took, and the return before. */
-export function linkTrace(report: OutageReport, recent: Return | null): ClientTraceReport {
-  return {
-    marks: {
-      outage_ms: report.outageMs,
-      to_welcome_ms: report.toWelcomeMs,
-      tries: report.tries,
-      failed_tries: report.failedTries,
-      stalled_tries: report.stalledTries,
-      open_ms: report.openMs,
-      welcome_ms: report.welcomeMs,
-      streams: report.streams,
-      resume_ms: report.resumeMs,
-      ...(report.closeCode === undefined ? {} : { close_code: report.closeCode }),
-      ...(report.quietMs === undefined ? {} : { quiet_ms: report.quietMs }),
-      ...(report.bufferedBytes === undefined ? {} : { buffered_bytes: report.bufferedBytes }),
-      ...(report.waitedMs === undefined ? {} : { waited_ms: report.waitedMs }),
-      ...(recent === null ? {} : { away_ms: recent.awayMs }),
-    },
-    gaps: [],
-    supported: ["link", report.cause, ...clientTags(), ...(recent === null ? [] : [recent.how])],
   };
 }

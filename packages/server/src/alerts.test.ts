@@ -74,6 +74,37 @@ describe("the slow-load and lost-send alarm", () => {
     ]);
   });
 
+  test("a lost link is told with why, how long nothing came, the close code and how long it was down; after being away, the time to be back", () => {
+    const { alarm, said } = watch();
+    alarm.linked("desktop-webkit", "no-answer", {
+      outage_ms: 4_820,
+      quiet_ms: 33_050,
+      waited_ms: 29_310,
+    });
+    alarm.linked("browser-gecko", "closed", { outage_ms: 2_100, close_code: 1006 });
+    // Asleep for 11 hours: the drop is the 5.7 s it took to be back, not the night.
+    alarm.linked("desktop-webkit", "away", {
+      outage_ms: 40_691_774,
+      to_welcome_ms: 5_705,
+      quiet_ms: 40_691_774,
+    });
+    expect(said()).toEqual([
+      "Connection dropped on desktop-webkit (no-answer, nothing came for 33 s): down 4.8 s.",
+      "Connection dropped on browser-gecko (closed, code 1006): down 2.1 s.",
+      "Back from away on desktop-webkit: 5.7 s to reconnect.",
+    ]);
+  });
+
+  test("a chat open with the link down says for how long", () => {
+    const { alarm, said } = watch();
+    alarm.opened("iphone", { open_ms: 2_000, live_ms: 23_000, offline_ms: 18_000 }, false);
+    alarm.opened("desktop-webkit", { waited_ms: 30_000, offline_ms: 30_000 }, true);
+    expect(said()).toEqual([
+      "Slow chat open: 23 s until live on iphone; the slowest step was live (21 s); the link was down 18 s of it.",
+      "Chat open stuck: not live after 30 s on desktop-webkit; the last step it reached was nothing; the link was down 30 s of it.",
+    ]);
+  });
+
   test("a send shown after 10 s, and one never shown, are alerts", () => {
     const { alarm, said } = watch();
     alarm.sends("browser-gecko", [
@@ -182,6 +213,56 @@ describe("the 2-hour report", () => {
       ].join("\n"),
     );
     expect(report.take(2 * 3_600_000)).toBeNull();
+  });
+
+  test("each device's drops and chat opens get a line of their own, before its slow calls", () => {
+    const report = new AlertReport();
+    for (const [ms, quietMs] of [
+      [4_800, 33_000],
+      [2_600, 68_000],
+      [12_000, 93_000],
+    ] as const)
+      report.add({ type: "link_drop", kind: "no-answer", device: "desktop-webkit", ms, quietMs });
+    report.add({
+      type: "link_drop",
+      kind: "closed",
+      device: "desktop-webkit",
+      ms: 1_500,
+      closeCode: 1006,
+    });
+    report.add({ type: "link_drop", kind: "away", device: "desktop-webkit", ms: 5_700 });
+    const open = { kind: "chat open", device: "native-react-native" } as const;
+    report.add({
+      type: "open_slow",
+      ...open,
+      ms: 22_772,
+      step: "subscribed",
+      stepMs: 16_739,
+      offlineMs: 0,
+    });
+    report.add({
+      type: "open_slow",
+      ...open,
+      ms: 12_000,
+      step: "open",
+      stepMs: 9_000,
+      offlineMs: 7_000,
+    });
+    report.add({ type: "open_stuck", ...open, ms: 30_000, reached: "nothing", offlineMs: 30_000 });
+    report.add({
+      type: "slow_one",
+      kind: "A0.threads.list",
+      device: "native-react-native",
+      ms: 6_000,
+    });
+    expect(report.take(2 * 3_600_000)).toBe(
+      [
+        "Slow-load report, last 2 h (9 alerts; each is an `alert` line in the server log):",
+        "- desktop-webkit connection: 4 drops (no-answer ×3: nothing came for up to 93 s, then no answer; closed ×1: code 1006); down 21 s in all, worst 12 s; 1 back from away (slowest 5.7 s to reconnect).",
+        "- native-react-native chat opens: 2 slow (worst 23 s; waited on subscribed ×1, open ×1); 1 stuck (last step reached: nothing ×1); 2 of them with the link down meanwhile.",
+        "- native-react-native: 1 slow (1 kind; worst A0.threads.list 6.0 s).",
+      ].join("\n"),
+    );
   });
 
   test("each device's smoothness in one line: spikes by cause, the worst freeze and where, scrolls, typing, clicks", () => {

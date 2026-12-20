@@ -167,6 +167,16 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
             report.marks,
             what !== "chat-open",
           );
+        // A lost link and its return (`link`, cause, then the device's kind and engine, then how it came back).
+        if (what === "link") {
+          const [cause, kind, engine] = device;
+          if (cause !== undefined)
+            context.alerts?.linked(
+              [kind, engine].filter(Boolean).join("-") || "a device",
+              cause,
+              report.marks,
+            );
+        }
         return null;
       },
       reportTimes: (args: unknown, _call: PortHandlerContext): null => {
