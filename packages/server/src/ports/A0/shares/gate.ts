@@ -151,9 +151,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
   /** The request's headers as the service sees them: its own host and origin, and none of the app's cookies. */
   const forwarded = (request: Request, url: URL): Headers => {
     const headers = new Headers(request.headers);
-    const kept = cookiesOf(request.headers.get("cookie")).filter(
-      ([name]) => !isReserved(name),
-    );
+    const kept = cookiesOf(request.headers.get("cookie")).filter(([name]) => !isReserved(name));
     if (kept.length > 0)
       headers.set("cookie", kept.map(([name, value]) => `${name}=${value}`).join("; "));
     else headers.delete("cookie");
@@ -230,6 +228,10 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
         redirect: "manual",
         decompress: false,
+        // The browser leaving (a closed page, a broken link) ends the request to the service too: a stream that never
+        // ends by itself (omp's statistics page's) otherwise held its connection for good, until the server's 256 were
+        // all taken and every request it made timed out (Dec 20).
+        signal: request.signal,
       } as RequestInit);
     } catch {
       return page(
