@@ -91,6 +91,12 @@ impl ChatList {
             .or_else(|| self.on_server.iter().find(|chat| chat.id == id).map(|chat| chat.folder.as_str()))
     }
 
+    /// The file a listed chat is saved in, so its newest window can be read while it opens.
+    pub fn chat_file(&self, id: &str) -> Option<&str> {
+        self.saved.iter().find(|chat| chat.id == id).map(|chat| chat.session_file.as_str())
+            .or_else(|| self.on_server.iter().find(|chat| chat.id == id).and_then(|chat| chat.session_file.as_deref()))
+    }
+
     /// A chat of a `listSessions` page as the list keeps it.
     fn saved_of(&self, session: &Value) -> Option<Saved> {
         Some(Saved {

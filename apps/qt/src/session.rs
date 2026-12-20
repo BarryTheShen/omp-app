@@ -2524,13 +2524,25 @@ fn follow_chat(
             .or_else(|| shared.list.lock().unwrap().chat_folder(id).map(str::to_owned))
     }).unwrap_or_else(|| shared.folder.borrow().clone());
     let open_folder = folder.clone();
+    // A chat named without its file (a pane, a link, the dashboard) takes the list's: with it, the newest window is read
+    // while the open runs, not after it (one more round trip, half a second from China: the owner's 0.2.88 log).
+    let existing = existing.map(|(id, file)| {
+        let file = file.or_else(|| shared.list.lock().unwrap().chat_file(&id).map(str::to_owned));
+        (id, file)
+    });
     // What the window holds while the open runs: the chat named, or none yet for a new one.
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
         let (qt, shared, chats, working) = (task_qt, task_shared, task_chats, task_working);
+        // Another chat left is let go without waiting for the server's answer, so the next one opens at once; the same
+        // chat opened again is closed first, so the close cannot land after its new open.
         if let (Some(previous), Some(connection)) = (previous, shared.connection()) {
             previous.task.abort();
-            follow::close(&connection, &previous.thread_id).await;
+            if existing.as_ref().is_some_and(|(id, _)| *id == previous.thread_id) {
+                follow::close(&connection, &previous.thread_id).await;
+            } else {
+                runtime().spawn(async move { follow::close(&connection, &previous.thread_id).await });
+            }
         }
         let Some(connection) = shared.connection() else {
             apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
@@ -2572,6 +2584,18 @@ fn follow_chat(
             chat.thread_id = thread_id.clone();
             chat.session_file = session_file.clone();
         }
+        // The window's rows show as soon as it is read, while the rest of the chat (its dialogs, omp's state, the side
+        // panels, the model) is asked for: on a link of half a second each way the rows waited behind five more answers,
+        // about 3.5 s (the owner's 0.2.88 log, Dec 20).
+        {
+            let mut keys = HashMap::new();
+            apply_chat(
+                &qt,
+                &chats,
+                mine,
+                vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+            );
+        }
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
@@ -2607,29 +2631,32 @@ fn follow_chat(
                 _ => {}
             }
         }
-        if let Ok(listed) = follow::open_requests(&connection, &thread_id).await {
+        // The rest at once, each answer independent of the others: the dialogs still open, omp's state (where it
+        // continues, the model and thinking level), the goal, the subagents, the roles and plan mode.
+        let (listed, omp_state, goal, agents, roles, plan) = tokio::join!(
+            follow::open_requests(&connection, &thread_id),
+            models::chat_state(&connection, &thread_id),
+            models::request(&connection, &thread_id, "goal", json!({ "op": "get" })),
+            read_agents(&connection, &thread_id, session_file.as_deref()),
+            models::role_models(&connection, &thread_id),
+            models::plan_mode(&connection, &thread_id),
+        );
+        if let Ok(listed) = listed {
             asks.restore(&listed);
         }
-        // omp's state: where it continues (an Edit made before the open moved it back from the file's end), and the
-        // chat's model and thinking level for the message box.
-        let omp_state = models::chat_state(&connection, &thread_id).await.unwrap_or(Value::Null);
+        let omp_state = omp_state.unwrap_or(Value::Null);
+        // Where omp continues: an Edit made before the open moved it back from the file's end.
         let mut leaf = follow::leaf_of_state(&omp_state);
         // A chat opened while paused or compacting: its line says so before any event does.
         state.set_state_flags(omp_state.get("pausedAt").cloned(), omp_state["isCompacting"].as_bool());
         // What the side panels show: the todo list from omp's state, the goal, the subagents.
         details.read_state(&omp_state);
-        let (goal, agents) = tokio::join!(
-            models::request(&connection, &thread_id, "goal", json!({ "op": "get" })),
-            read_agents(&connection, &thread_id, session_file.as_deref())
-        );
         if let Ok(goal) = goal {
             details.set_goal(&goal["goal"]);
         }
         if let Ok((live, ended)) = agents {
             details.set_agents(&live, &ended);
         }
-        let (roles, plan) =
-            tokio::join!(models::role_models(&connection, &thread_id), models::plan_mode(&connection, &thread_id));
         apply_chat(
             &qt,
             &chats,
