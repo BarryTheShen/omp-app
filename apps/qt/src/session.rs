@@ -2999,6 +2999,13 @@ fn follow_chat(
         );
         mark("live_ms");
         open_live.store(true, Ordering::SeqCst);
+        // On a slow link the first window was a screen or two (`follow::read_first`): the next one is asked for now, as
+        // scrolling up would, so the rows above are there before the reader gets to them.
+        if connection.slow() && state.has_older() {
+            if let Some(chat) = shared.chat.lock().unwrap().as_ref().filter(|chat| chat.thread_id == thread_id) {
+                let _ = chat.commands.send(Command::Older);
+            }
+        }
         {
             let mut fields = open_marks.lock().unwrap().clone();
             fields.insert("new_chat".into(), json!(u8::from(existing.is_none())));

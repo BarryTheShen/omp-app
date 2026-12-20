@@ -15,6 +15,10 @@ const WINDOW_BYTES: u64 = 1024 * 1024;
 /// On a slow link (`Connection::slow`), as the web app reads it there: 1 MB took 19 to 40 s from China even compressed;
 /// older windows come as the reader scrolls up.
 const SLOW_WINDOW_BYTES: u64 = 128 * 1024;
+/// The first window of a chat opened on a slow link: one or two screens, shown at once; the next 128 KB is read right
+/// after the chat is live (`session.rs`). On the owner's laptop link from China (about 6 KB/s, Dec 20) a 128 KB first
+/// window was 24-86 KB compressed and the chat showed nothing for 9-16 s; 32 KB of his chats is 5-14 KB compressed.
+const FIRST_SLOW_WINDOW_BYTES: u64 = 32 * 1024;
 /// A closed tool card shows none of its output; an opened one reads its whole entry.
 const OUTPUT_BYTES: u64 = 16 * 1024;
 const SESSION_FILES: &str = "A1.sessionFileStore";
@@ -37,7 +41,17 @@ pub async fn read_window(
     session_file: &str,
     before: Option<&str>,
 ) -> Result<(Vec<Value>, bool), CallError> {
-    window(connection, session_file, before, None).await
+    window(connection, session_file, before, None, window_bytes(connection)).await
+}
+
+/// The window an open reads first: on a slow link smaller than the others, so the chat shows sooner.
+async fn read_first(connection: &Connection, session_file: &str) -> Result<(Vec<Value>, bool), CallError> {
+    let budget = if connection.slow() { FIRST_SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
+    window(connection, session_file, None, None, budget).await
+}
+
+fn window_bytes(connection: &Connection) -> u64 {
+    if connection.slow() { SLOW_WINDOW_BYTES } else { WINDOW_BYTES }
 }
 
 async fn window(
@@ -45,8 +59,8 @@ async fn window(
     session_file: &str,
     before: Option<&str>,
     leaf: Option<&str>,
+    budget: u64,
 ) -> Result<(Vec<Value>, bool), CallError> {
-    let budget = if connection.slow() { SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
     let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
     if let Some(before) = before {
         args["before"] = json!(before);
@@ -95,8 +109,8 @@ pub fn leaf_change(payload: &Value) -> Option<Leaf> {
 /// The newest window from where omp continues.
 pub async fn read_newest(connection: &Connection, session_file: &str, leaf: &Leaf) -> Result<(Vec<Value>, bool), CallError> {
     match leaf {
-        Leaf::End => window(connection, session_file, None, None).await,
-        Leaf::At(id) => window(connection, session_file, None, Some(id)).await,
+        Leaf::End => window(connection, session_file, None, None, window_bytes(connection)).await,
+        Leaf::At(id) => window(connection, session_file, None, Some(id), window_bytes(connection)).await,
         Leaf::Nothing => Ok((Vec::new(), false)),
     }
 }
@@ -136,7 +150,7 @@ pub async fn open(
     let opening = connection.call(CHAT, "open", json!({ "threadId": thread_id }));
     let reading = async {
         match session_file {
-            Some(file) => read_window(connection, file, None).await.map(Some),
+            Some(file) => read_first(connection, file).await.map(Some),
             None => Ok(None),
         }
     };
@@ -171,7 +185,7 @@ pub async fn open(
     // Opened by its id alone, or moved to another file: the window is read from the file the open named.
     let window = match (window?, opened_file.as_deref()) {
         (Some(window), Some(file)) if Some(file) == session_file => Some(window),
-        (_, Some(file)) => Some(read_window(connection, file, None).await?),
+        (_, Some(file)) => Some(read_first(connection, file).await?),
         (window, None) => window,
     };
     if let Some((entries, has_older)) = window {
