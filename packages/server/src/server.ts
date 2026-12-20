@@ -47,7 +47,7 @@ const SWEEP_MS = 60_000;
 /** How much of a client's user agent the log keeps, to tell the desktop app, a browser and a phone apart. */
 const CLIENT_CHARACTERS = 160;
 /** A frame over this many bytes (before compression) is logged as `frame.large`, with its first characters. */
-const LARGE_FRAME_BYTES = 2 * 1024 * 1024;
+const LARGE_FRAME_BYTES = 512 * 1024;
 
 export interface AppServerOptions {
   readonly port?: number;

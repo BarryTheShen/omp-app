@@ -78,6 +78,7 @@ function fakeLink(options: {
     },
   };
   const client = {
+    noteSend: () => undefined,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)

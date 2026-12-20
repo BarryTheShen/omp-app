@@ -70,6 +70,7 @@ import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../..
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
+import { timedSend } from "../../ui/src/perf/sends";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
@@ -357,7 +358,8 @@ export class NativeChat {
       this.#threadId === null && this.#opening !== undefined && !this.store.getSnapshot().working;
     if (early) this.store.sendStarted(text, images);
     try {
-      await this.#sendOpen(text, mode, images, early);
+      // From the press until omp took it (or it failed, or never came back): the lost-send alarm, as the web's.
+      await timedSend(this.client, "chat message", this.#sendOpen(text, mode, images, early));
     } catch (failure) {
       if (early) this.store.takeBackSent();
       throw failure;

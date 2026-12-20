@@ -59,6 +59,7 @@ import {
   tagsInUse,
   titleOf,
 } from "../../ui/src/panels/workbench/words";
+import { timedSend } from "../../ui/src/perf/sends";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -205,15 +206,19 @@ export function WorkbenchScreen({
     if (chatId === null) return;
     const made = threadFromMessage(words);
     const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
-    const summary = await client.port(WorkThreadsPort).open({
-      title,
-      kind: "new",
-      // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
-      fromMessage: true,
-      text: made?.text ?? words.trim(),
-      to: { kind: "chat", threadId: chatId },
-      ...(images.length === 0 ? {} : { images }),
-    });
+    const summary = await timedSend(
+      client,
+      "workbench thread",
+      client.port(WorkThreadsPort).open({
+        title,
+        kind: "new",
+        // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
+        fromMessage: true,
+        text: made?.text ?? words.trim(),
+        to: { kind: "chat", threadId: chatId },
+        ...(images.length === 0 ? {} : { images }),
+      }),
+    );
     onOpen(summary);
   };
 

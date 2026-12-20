@@ -23,6 +23,7 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+import { timedSend } from "../../ui/src/perf/sends";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
@@ -100,9 +101,15 @@ export function ThreadScreen({
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
-    await client
-      .port(WorkThreadsPort)
-      .message({ id, text, ...(images.length === 0 ? {} : { images }) });
+    // From the press until the server took it: the lost-send alarm, as the web's reply box (a reply that took 181 s to
+    // be taken showed as stuck, 2026-12-20).
+    await timedSend(
+      client,
+      "workbench reply",
+      client
+        .port(WorkThreadsPort)
+        .message({ id, text, ...(images.length === 0 ? {} : { images }) }),
+    );
   };
   // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
   // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
@@ -414,9 +421,13 @@ function QuestionView({
     setSending(true);
     setProblem(null);
     try {
-      await client
-        .port(WorkThreadsPort)
-        .answer({ id: threadId, ask: ask.id, questionId: question.id, answer });
+      await timedSend(
+        client,
+        "workbench answer",
+        client
+          .port(WorkThreadsPort)
+          .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
+      );
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
