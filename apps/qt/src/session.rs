@@ -2333,6 +2333,10 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
     // (a slow link stays slow), within `WELCOME_WITHIN`..`LONGEST_WELCOME_WITHIN`.
     let mut within = WELCOME_WITHIN;
     let current = || generation.load(Ordering::SeqCst) == mine;
+    // The link lost last and not back yet, told as a `link` probe line once it is (the owner, Dec 19: "probes for
+    // constant connection drops"): when, by the clock that stops while the computer sleeps and by the wall clock (their
+    // gap is a sleep, told as `away`), why, and how long nothing had come over it.
+    let mut lost: Option<LostLink> = None;
     while current() {
         let wait = backoff.next_wait();
 
@@ -2401,6 +2405,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         changes.push(Change::State("connected"));
         if !pane_only {
             omp_core::probe::emit("connected", &json!({ "ms": crate::applog::STARTED.elapsed().as_millis() as u64 }));
+            if let Some(link) = lost.take() {
+                omp_core::probe::emit("link", &link.back());
+            }
         }
         apply(&qt, &generation, mine, changes);
         if started && !pane_only {
@@ -2417,6 +2424,8 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         // `QUIET_BEFORE_CHECK` is asked whether it still answers; one that brings nothing at all is ended as lost, so the
         // window says offline and the loop connects again (a plane's Wi-Fi drops links without closing them).
         let checking = Arc::new(AtomicBool::new(false));
+        // How long the link had been quiet when a check got no answer (0: none did): the link then ends as `no-answer`.
+        let unanswered = Arc::new(AtomicU64::new(0));
         let ended = loop {
             tokio::select! {
                 why = connection.wait_ended() => break Some(why),
@@ -2426,11 +2435,12 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
                         break None;
                     }
                     if connection.quiet() >= QUIET_BEFORE_CHECK && !checking.swap(true, Ordering::SeqCst) {
-                        let (link, checking) = (Arc::clone(&connection), Arc::clone(&checking));
+                        let (link, checking, unanswered) =
+                            (Arc::clone(&connection), Arc::clone(&checking), Arc::clone(&unanswered));
                         runtime().spawn(async move {
                             let alive = link.check(link.check_within()).await;
                             if !alive {
-                                omp_core::probe::emit("no-answer", &json!({ "quiet_ms": link.quiet().as_millis() as u64 }));
+                                unanswered.store((link.quiet().as_millis() as u64).max(1), Ordering::SeqCst);
                             }
                             checking.store(false, Ordering::SeqCst);
                         });
@@ -2443,9 +2453,51 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             None => return,
             Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Some(why) => {
+                if !pane_only {
+                    let quiet_ms = unanswered.load(Ordering::SeqCst);
+                    lost = Some(LostLink {
+                        at: std::time::Instant::now(),
+                        wall: std::time::SystemTime::now(),
+                        cause: if quiet_ms > 0 { "no-answer" } else { "closed" },
+                        quiet_ms: if quiet_ms > 0 { quiet_ms } else { connection.quiet().as_millis() as u64 },
+                    });
+                }
                 apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())])
             }
         }
+    }
+}
+
+/// A link lost and not back yet (`stay_connected`).
+struct LostLink {
+    at: std::time::Instant,
+    wall: std::time::SystemTime,
+    cause: &'static str,
+    quiet_ms: u64,
+}
+
+/// A wall-clock gap this much longer than the awake time is a sleep of the computer.
+const SLEPT_OVER: Duration = Duration::from_secs(30);
+
+/// A chat not live this long after its open began is told as stuck, as the web app's open watch does (`OPEN_STUCK_MS`).
+const OPEN_STUCK: Duration = Duration::from_secs(120);
+
+impl LostLink {
+    /// Its `link` probe line, now that a new link is up: the web app's `link` trace's fields (`linkTrace`), so the
+    /// server's alarm counts the desktop app's drops as it counts the pages'.
+    fn back(&self) -> Value {
+        let awake = self.at.elapsed();
+        let wall = self.wall.elapsed().unwrap_or(awake);
+        let slept = wall.saturating_sub(awake) > SLEPT_OVER;
+        let mut fields = json!({
+            "cause": if slept { "away" } else { self.cause },
+            "outage_ms": awake.as_millis() as u64,
+            "to_welcome_ms": awake.as_millis() as u64,
+        });
+        if !slept {
+            fields["quiet_ms"] = json!(self.quiet_ms);
+        }
+        fields
     }
 }
 
@@ -2545,6 +2597,30 @@ fn follow_chat(
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
         let (qt, shared, chats, working) = (task_qt, task_shared, task_chats, task_working);
+        // The open's steps, in ms from its start, for a `chat-open` probe line once live, or a `chat-open-stuck` one
+        // if it is not live within `OPEN_STUCK` (the owner, Dec 19: "Sometimes it takes forever"): the server's alarm
+        // reads them as it reads the pages' chat-open traces.
+        let began = std::time::Instant::now();
+        let open_marks = Arc::new(std::sync::Mutex::new(serde_json::Map::new()));
+        let open_live = Arc::new(AtomicBool::new(false));
+        {
+            let (marks, live, chats) = (Arc::clone(&open_marks), Arc::clone(&open_live), Arc::clone(&chats));
+            let new_chat = existing.is_none();
+            runtime().spawn(async move {
+                tokio::time::sleep(OPEN_STUCK).await;
+                // Live, or another chat opened since: nothing to tell.
+                if live.load(Ordering::SeqCst) || chats.load(Ordering::SeqCst) != mine {
+                    return;
+                }
+                let mut fields = marks.lock().unwrap().clone();
+                fields.insert("waited_ms".into(), json!(OPEN_STUCK.as_millis() as u64));
+                fields.insert("new_chat".into(), json!(u8::from(new_chat)));
+                omp_core::probe::emit("chat-open-stuck", &Value::Object(fields));
+            });
+        }
+        let mark = |name: &str| {
+            open_marks.lock().unwrap().insert(name.to_owned(), json!(began.elapsed().as_millis() as u64));
+        };
         // Another chat left is let go without waiting for the server's answer, so the next one opens at once; the same
         // chat opened again is closed first, so the close cannot land after its new open.
         if let (Some(previous), Some(connection)) = (previous, shared.connection()) {
@@ -2591,6 +2667,7 @@ fn follow_chat(
                 return;
             }
         };
+        mark("open_ms");
         if let Some(chat) = shared.chat.lock().unwrap().as_mut() {
             chat.thread_id = thread_id.clone();
             chat.session_file = session_file.clone();
@@ -2607,6 +2684,7 @@ fn follow_chat(
                 vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
             );
         }
+        mark("file_window_ms");
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
@@ -2652,6 +2730,7 @@ fn follow_chat(
             models::role_models(&connection, &thread_id),
             models::plan_mode(&connection, &thread_id),
         );
+        mark("state_ms");
         if let Ok(listed) = listed {
             asks.restore(&listed);
         }
@@ -2697,6 +2776,13 @@ fn follow_chat(
                 ChatChange::Widgets(json!(widgets).to_string()),
             ],
         );
+        mark("live_ms");
+        open_live.store(true, Ordering::SeqCst);
+        {
+            let mut fields = open_marks.lock().unwrap().clone();
+            fields.insert("new_chat".into(), json!(u8::from(existing.is_none())));
+            omp_core::probe::emit("chat-open", &Value::Object(fields));
+        }
         // The chat is shown: its open threads are read next, so any of them opens at once.
         runtime().spawn(preload_threads(Arc::clone(&shared), Arc::clone(&connection), thread_id.clone()));
         if let Some((text, images)) = first {

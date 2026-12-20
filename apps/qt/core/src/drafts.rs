@@ -29,6 +29,11 @@ pub fn retry_after(failures: u32) -> Duration {
     RETRY.saturating_mul(1 << failures.min(5)).min(RETRY_MAX)
 }
 
+/// The longest text the server keeps (its `MAX_DRAFT_TEXT`, in characters): a longer one stays on this computer only. A
+/// box's text of 3.16 million characters went to the server and back at each failed write, 3 MB each way over a link
+/// from China, until the link gave up (Dec 20).
+pub const MAX_SERVER_TEXT: usize = 500_000;
+
 /// Where a new chat's text is kept on this computer until the chat has an id.
 pub const NEW_CHAT_KEY: &str = "new-chat";
 
@@ -97,6 +102,11 @@ impl Write {
     /// same: a turned-down clear reads its revision and goes again.
     pub fn is_needed(&self) -> bool {
         !self.text.is_empty() || self.expected.is_some() || !self.known
+    }
+
+    /// Longer than the server keeps: not sent at all.
+    pub fn too_long(&self) -> bool {
+        self.text.chars().count() > MAX_SERVER_TEXT
     }
 
     pub fn method(&self) -> &'static str {
@@ -237,6 +247,12 @@ impl DraftState {
         self.writing = false;
     }
 
+    /// The write is not one the server keeps (too long, or refused as such): it is not tried again; the text stays on
+    /// this computer, and the next thing typed is written as usual.
+    pub fn refused(&mut self) {
+        self.writing = false;
+    }
+
     /// The write was turned down (another writer moved the copy on): the revision the server has now, for one more try.
     pub fn retry_with(&mut self, revision: Option<String>) {
         self.revision = revision;
@@ -369,6 +385,23 @@ mod tests {
         assert_eq!(typed.take_write().expect("the newer").text, "abc");
         assert_eq!(retry_after(0), RETRY);
         assert_eq!(retry_after(30), RETRY_MAX);
+    }
+
+    #[test]
+    fn a_text_longer_than_the_server_keeps_is_not_sent_and_not_tried_again() {
+        let mut draft = DraftState::for_thread(THREAD);
+        draft.loaded(None, Some(&copy("short", "r1")));
+        draft.change(&"x".repeat(MAX_SERVER_TEXT + 1));
+        let long = draft.take_write().expect("a write");
+        assert!(long.too_long());
+        draft.refused();
+        assert!(!draft.is_waiting(), "a refused write does not wait to go again");
+        assert!(draft.take_write().is_none());
+        // Cut back under the limit, the next thing typed is written as usual, at the copy's revision.
+        draft.change("short again");
+        let next = draft.take_write().expect("the next write");
+        assert!(!next.too_long());
+        assert_eq!((next.method(), next.expected.as_deref()), ("save", Some("r1")));
     }
 
     #[test]

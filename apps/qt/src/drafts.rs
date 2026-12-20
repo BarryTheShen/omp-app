@@ -86,12 +86,18 @@ async fn write_now(shared: &Shared, state: &mut DraftState) -> bool {
         state.written(None);
         return false;
     }
+    if write.too_long() {
+        state.refused();
+        return false;
+    }
     let Some(connection) = shared.connection() else {
         state.write_failed(write);
         return true;
     };
     match call(&connection, &write).await {
         Ok(revision) => state.written(revision),
+        // Refused for what it is (a server with a smaller limit): reading the copy and writing again would not help.
+        Err(CallError::App(error)) if error.code == "invalid_args" => state.refused(),
         Err(_) => {
             // Out of reach as well (a slow or dropped link): the revision stays as it was, and the write goes again.
             let Ok(current) = connection.call(PORT, "get", json!({ "scope": thread_scope(&write.thread_id) })).await else {
