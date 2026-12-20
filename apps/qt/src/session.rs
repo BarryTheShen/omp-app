@@ -2840,8 +2840,10 @@ fn follow_chat(
         // The copy this computer kept of the chat shows at once, before the server answers (seconds over a slow link); the
         // server's window replaces it when it comes.
         let kept_chats = omp_core::kept::state_file(omp_core::kept::CHATS);
+        let mut from_kept = false;
         if let (Some((id, _)), Some(dir)) = (&existing, &kept_chats) {
             if let Some((entries, has_older)) = omp_core::kept::kept_chat(dir, id) {
+                from_kept = true;
                 state.set_window(entries, has_older, false);
                 let mut keys = HashMap::new();
                 apply_chat(
@@ -3011,9 +3013,10 @@ fn follow_chat(
         );
         mark("live_ms");
         open_live.store(true, Ordering::SeqCst);
-        // On a slow link the first window was a screen or two (`follow::read_first`): the next one is asked for now, as
-        // scrolling up would, so the rows above are there before the reader gets to them.
-        if connection.slow() && state.has_older() {
+        // On a slow link a chat with no kept copy got a screen or two first: the next window is asked for now, as
+        // scrolling up would, so the rows above are there before the reader gets to them. A kept copy holds them already
+        // (reopening a chat read three older windows, 415 KB, on a 64 kbit test link before this, Dec 20).
+        if connection.slow() && state.has_older() && !from_kept {
             if let Some(chat) = shared.chat.lock().unwrap().as_ref().filter(|chat| chat.thread_id == thread_id) {
                 let _ = chat.commands.send(Command::Older);
             }
