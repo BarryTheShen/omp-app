@@ -132,6 +132,9 @@ export interface OutageReport {
   readonly waitedMs?: number;
   /** The new link was a spare, opened beside the lost link or a slow try before it was needed (`raceSpare`). */
   readonly spare?: boolean;
+  /** The stream that took longest to resume (its port and event, not its scope), and how long it took. */
+  readonly slowestStream?: string;
+  readonly slowestMs?: number;
 }
 
 export interface CreateAppClientOptions {
@@ -1226,7 +1229,13 @@ class AppClientImpl implements AppClient {
   }
 
   /** The new link's streams are resumed: the outage is over, and its report goes to the listeners. */
-  private endOutage(welcomedAt: number, streams: number): void {
+  private endOutage(
+    welcomedAt: number,
+    resumed: {
+      readonly streams: number;
+      readonly slowest?: { readonly stream: string; readonly ms: number };
+    },
+  ): void {
     const outage = this.outage;
     this.outage = undefined;
     if (outage === undefined || this.outageListeners.size === 0) return;
@@ -1243,7 +1252,10 @@ class AppClientImpl implements AppClient {
       stalledTries: outage.stalledTries,
       openMs: Math.max(0, (this.tryOpenedAt ?? welcomedAt) - started),
       welcomeMs: Math.max(0, welcomedAt - started),
-      streams,
+      streams: resumed.streams,
+      ...(resumed.slowest === undefined
+        ? {}
+        : { slowestStream: resumed.slowest.stream, slowestMs: resumed.slowest.ms }),
       resumeMs: Math.max(0, now - welcomedAt),
       ...(outage.quietMs === undefined ? {} : { quietMs: outage.quietMs }),
       ...(outage.bufferedBytes === undefined ? {} : { bufferedBytes: outage.bufferedBytes }),
@@ -1323,8 +1335,8 @@ class AppClientImpl implements AppClient {
       }
     }
     void this.resumeSubscriptions(instanceChanged).then(
-      (streams) => {
-        if (this.welcomeReceived) this.endOutage(welcomedAt, streams);
+      (resumed) => {
+        if (this.welcomeReceived) this.endOutage(welcomedAt, resumed);
       },
       () => {
         // A close during resume is retried after the next welcome.
@@ -1535,13 +1547,17 @@ class AppClientImpl implements AppClient {
    * Subscribes the link's streams again after a welcome, all at once (one round trip for all of them, not one each):
    * how many it resumed.
    */
-  private async resumeSubscriptions(instanceChanged: boolean): Promise<number> {
+  private async resumeSubscriptions(
+    instanceChanged: boolean,
+  ): Promise<{ streams: number; slowest?: { stream: string; ms: number } }> {
     const records = [...this.subscriptions.values()].filter(
       (record) => record.active && record.subscribed,
     );
+    let slowest: { stream: string; ms: number } | undefined;
     await Promise.all(
       records.map(async (record) => {
         if (!record.active || !record.subscribed || this.disposed || !this.welcomeReceived) return;
+        const started = this.clock();
         try {
           await this.subscribeRecord(
             record,
@@ -1567,9 +1583,15 @@ class AppClientImpl implements AppClient {
               .appError,
           });
         }
+        const ms = this.clock() - started;
+        // Its port and event: a chat's scope names the chat, which the report needs not.
+        if (slowest === undefined || ms > slowest.ms)
+          slowest = { stream: record.stream.split("/").slice(0, 2).join("/"), ms };
       }),
     );
-    return records.length;
+    return slowest === undefined
+      ? { streams: records.length }
+      : { streams: records.length, slowest };
   }
 
   private callPort<P extends Port>(

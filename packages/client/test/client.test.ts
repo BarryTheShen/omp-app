@@ -5,6 +5,7 @@ import {
   AppFailure,
   AppPort,
   type ClientFrame,
+  ClientTraceReport,
   definePort,
   EventFrame,
   LINK_BEAT_STREAM,
@@ -21,6 +22,7 @@ import {
   type AppClient,
   type ConnectionStateEvent,
   createAppClient,
+  linkTrace,
   type OutageReport,
   type TimerScheduler,
   type WebSocketFactory,
@@ -1360,9 +1362,15 @@ describe("createAppClient", () => {
       openMs: 0,
       welcomeMs: 0,
       streams: 2,
+      slowestStream: "A0.testEvents/updated",
+      slowestMs: 0,
       resumeMs: 0,
       quietMs: 0,
     });
+    // Its trace is one the server takes (its tags in their allowed form), naming the slowest stream.
+    const trace = linkTrace(reports[0] as OutageReport, ["browser", "chromium"]);
+    expect(ClientTraceReport.safeParse(trace).success).toBe(true);
+    expect(trace.supported).toContain("slowest-a0-testevents-updated");
     // A link a check found dead says so.
     client.reconnectNow("no-answer");
     await eventually(() => reports.length === 2);

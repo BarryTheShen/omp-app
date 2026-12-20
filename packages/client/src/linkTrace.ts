@@ -27,9 +27,23 @@ export function linkTrace(
       ...(report.bufferedBytes === undefined ? {} : { buffered_bytes: report.bufferedBytes }),
       ...(report.waitedMs === undefined ? {} : { waited_ms: report.waitedMs }),
       ...(report.spare === true ? { spare: 1 } : {}),
+      ...(report.slowestMs === undefined ? {} : { slowest_ms: report.slowestMs }),
       ...(awayMs === undefined ? {} : { away_ms: awayMs }),
     },
     gaps: [],
-    supported: ["link", report.cause, ...tags],
+    supported: [
+      "link",
+      report.cause,
+      ...tags,
+      // A tag takes lowercase letters, digits and dashes only (`ClientTraceReport`): `slowest-a0-chatsession-events`.
+      ...(report.slowestStream === undefined
+        ? []
+        : [
+            `slowest-${report.slowestStream.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`.slice(
+              0,
+              64,
+            ),
+          ]),
+    ],
   };
 }
