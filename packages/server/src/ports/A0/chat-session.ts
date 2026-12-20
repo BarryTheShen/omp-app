@@ -681,8 +681,10 @@ export class ChatSessionPortRuntime {
     close: (args, call) => this.close(args as { threadId: ThreadId }, call),
     rename: (args, call) => this.rename(args as SessionRenameArgs, call),
     answer: (args, call) => this.answer(args as AnswerHostRequestArgs, call),
-    openRequests: (args) => this.openRequests(args as { threadId: ThreadId }),
-    uiState: (args) => this.uiState(args as { threadId: ThreadId }),
+    // A page asks for these beside the chat's open (`host.open-early`): they wait for it, and answer at once otherwise.
+    openRequests: (args) =>
+      this.#afterOpen(args, () => this.openRequests(args as { threadId: ThreadId })),
+    uiState: (args) => this.#afterOpen(args, () => this.uiState(args as { threadId: ThreadId })),
     setSubagentSubscription: (args, call) =>
       this.setSubagentSubscription(args as SetSubagentSubscriptionArgs, call),
     setEventOptions: (args, call) => this.setEventOptions(args as SetEventOptionsArgs, call),
@@ -1028,6 +1030,15 @@ export class ChatSessionPortRuntime {
   async #whenOpened(threadId: ThreadId): Promise<void> {
     const pending = this.#opening.get(threadId);
     if (pending !== undefined && this.#entryOrUndefined(threadId) === undefined) await pending;
+  }
+
+  /** `answer()` once the open of the chat `args` names is through; at once when none is under way. */
+  #afterOpen<T>(args: unknown, answer: () => T): T | Promise<T> {
+    const { threadId } = args as { threadId: ThreadId };
+    const pending = this.#opening.get(threadId);
+    return pending === undefined || this.#entryOrUndefined(threadId) !== undefined
+      ? answer()
+      : pending.then(answer);
   }
 
   async #openNow(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
@@ -1497,6 +1508,7 @@ export class ChatSessionPortRuntime {
     args: SetSubagentSubscriptionArgs,
     call: PortHandlerContext,
   ): Promise<SetSubagentSubscriptionResult> {
+    await this.#whenOpened(args.threadId);
     const entry = this.#entry(args.threadId);
     await this.#ensureRunning(entry);
     entry.preferences.set(call.connectionId, {

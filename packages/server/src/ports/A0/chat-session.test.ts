@@ -655,11 +655,21 @@ describe("the chat session runtime: opening a chat", () => {
       { threadId: authorityThread, messageUpdates: "delta" },
       call("one"),
     ) as Promise<unknown>;
+    const dialogs = getHandler(handlers, "openRequests")(
+      { threadId: authorityThread },
+      call("one"),
+    ) as Promise<unknown>;
+    const agents = getHandler(handlers, "setSubagentSubscription")(
+      { threadId: authorityThread, level: "progress" },
+      call("one"),
+    ) as Promise<unknown>;
     await ticks();
     resolve();
     expect((await opening).threadId).toBe(authorityThread);
     expect(await state).toEqual(expect.objectContaining({}));
     expect(await options).toEqual(expect.objectContaining({}));
+    expect(await dialogs).toEqual([]);
+    expect(await agents).toEqual(expect.objectContaining({}));
     expect(created).toHaveLength(1);
   });
 
