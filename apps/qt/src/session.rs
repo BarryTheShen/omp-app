@@ -1882,6 +1882,56 @@ async fn send_once(
     }
 }
 
+/// One call that a bad link cannot lose or double, as `send_once` sends a chat's message: on a server with `capability`
+/// it carries a `sendId`, and an answer lost with the link sends it again with that id on the next link the app makes,
+/// which the server answers with the first one's answer (a Workbench post doubled from China, 2026-12-20). The answer
+/// comes with the link that gave it. Any other failure stands at once.
+async fn call_once(
+    shared: &Arc<Shared>,
+    port: &str,
+    method: &str,
+    mut args: Value,
+    capability: &str,
+) -> Result<(Value, Arc<Connection>), String> {
+    let started = std::time::Instant::now();
+    let mut send_id: Option<String> = None;
+    let mut lost: Option<Arc<Connection>> = None;
+    let mut tries = 0;
+    loop {
+        let connection = loop {
+            match shared.connection() {
+                Some(connection)
+                    if connection.ended().is_none()
+                        && lost.as_ref().map_or(true, |gone| !Arc::ptr_eq(gone, &connection)) =>
+                {
+                    break connection
+                }
+                None if lost.is_none() => return Err("Not connected to the server.".to_owned()),
+                _ => {}
+            }
+            if started.elapsed() >= follow::SEND_WITHIN {
+                return Err("the connection did not come back".to_owned());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        };
+        if send_id.is_none() && connection.has_capability(capability) {
+            let id = follow::new_send_id();
+            args["sendId"] = json!(id);
+            send_id = Some(id);
+        }
+        tries += 1;
+        match connection.call(port, method, args.clone()).await {
+            Ok(answer) => return Ok((answer, connection)),
+            Err(CallError::Ended(_))
+                if send_id.is_some() && tries < follow::SEND_TRIES && started.elapsed() < follow::SEND_WITHIN =>
+            {
+                lost = Some(connection);
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
 impl Shared {
     fn connection(&self) -> Option<Arc<Connection>> {
         self.connection.lock().unwrap().clone()
@@ -4884,7 +4934,16 @@ impl qobject::Session {
             };
             connection
         };
+        let shared = Arc::clone(&self.rust().shared);
         runtime().spawn(async move {
+            // A Workbench post (the Dashboard's reply box) is sent once even on a bad link, as `threadsCall` sends it.
+            if port == threads::PORT && (method == "open" || method == "message") {
+                match call_once(&shared, &port, &method, args, "host.threads-send-once").await {
+                    Ok((result, _)) => said(false, result.to_string()),
+                    Err(failure) => said(true, failure),
+                }
+                return;
+            }
             match connection.call(&port, &method, args).await {
                 Ok(result) => said(false, result.to_string()),
                 Err(failure) => said(true, failure.to_string()),
@@ -6353,8 +6412,15 @@ impl qobject::Session {
             return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "Not connected to the server.".into())]);
         };
         runtime().spawn(async move {
-            match connection.call(threads::PORT, &method, args).await {
-                Ok(result) => {
+            // A post (a thread opened, a message in one) is sent once even on a bad link (`host.threads-send-once`); the
+            // rest are asked once, as before.
+            let answered = if method == "open" || method == "message" {
+                call_once(&shared, threads::PORT, &method, args, "host.threads-send-once").await
+            } else {
+                connection.call(threads::PORT, &method, args).await.map(|result| (result, Arc::clone(&connection))).map_err(|error| error.to_string())
+            };
+            match answered {
+                Ok((result, connection)) => {
                     // A thread's summary back (most calls): the list and the thread shown take it at once, as the
                     // `changed` every device hears would.
                     if result["id"].is_string() && result["entries"].is_u64() {
@@ -6363,7 +6429,7 @@ impl qobject::Session {
                     }
                     apply(&qt, &generation, mine, vec![Change::ThreadsAnswered(tag, result.to_string())]);
                 }
-                Err(error) => apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, error.to_string())]),
+                Err(error) => apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, error)]),
             }
         });
     }

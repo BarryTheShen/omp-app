@@ -1,19 +1,20 @@
 //! The desktop app installs a newer release of itself, as the Tauri window does (`apps/desktop/src-tauri/src/update.rs`):
-//! it downloads the release's package and checksums from omp-app's releases, checks the package, and installs it
-//! through `pkexec`, so Ubuntu asks the person's password: only because they chose Update, never on its own. Only a
-//! newer release than this one installs, so nothing can move the app back. The desktop app has releases of its own,
-//! `desktop-v<version>` beside the server's `v<version>` (numbered apart), found in the repository's release list; one
-//! is offered only when it carries this app's package (`omp-desktop_<version>_amd64.deb` in its `SHA256SUMS`).
+//! it downloads the release's package and checksums from the desktop app's own release list, checks the package, and
+//! installs it through `pkexec`, so Ubuntu asks the person's password: only because they chose Update, never on its own.
+//! Only a newer release than this one installs, so nothing can move the app back. The desktop app's releases,
+//! `desktop-v<version>`, live in a repository of their own (`omp-app-desktop`, releases only), apart from the server's
+//! `v<version>` (until 0.2.97 they sat among those); one is offered only when it carries this app's package
+//! (`omp-desktop_<version>_amd64.deb` in its `SHA256SUMS`).
 
 use std::path::Path;
 use std::process::Command;
 
-/// omp-app's releases; `OMP_DESKTOP_RELEASES` names another place laid out the same (a mirror, a test server).
+/// The desktop app's releases; `OMP_DESKTOP_RELEASES` names another place laid out the same (a mirror, a test server).
 pub fn releases() -> String {
     std::env::var("OMP_DESKTOP_RELEASES")
         .ok()
         .filter(|base| base.starts_with("https://") || base.starts_with("http://127.0.0.1"))
-        .unwrap_or_else(|| "https://github.com/BarryTheShen/omp-app/releases".to_owned())
+        .unwrap_or_else(|| "https://github.com/BarryTheShen/omp-app-desktop/releases".to_owned())
 }
 
 /// This app's package of a release.
@@ -26,7 +27,7 @@ fn release_list() -> String {
     std::env::var("OMP_DESKTOP_RELEASE_LIST")
         .ok()
         .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("file://"))
-        .unwrap_or_else(|| "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=50".to_owned())
+        .unwrap_or_else(|| "https://api.github.com/repos/BarryTheShen/omp-app-desktop/releases?per_page=50".to_owned())
 }
 
 /// A desktop release's download folder: `<releases>/download/desktop-v<version>`.

@@ -3,6 +3,7 @@
 // At 1 MiB the file starts again, the one before kept as `<file>.1`.
 #include "applog.h"
 
+#include <QCursor>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QWindow>
@@ -355,6 +356,23 @@ protected:
                 }
             }
             break;
+        // The pointer's shape, once per change, with the item under it (a text cursor that did not show over message
+        // text, 2026-12-20). The shape is the one the window set for the move before, a few pixels back; the item tree
+        // is walked only on a change.
+        case QEvent::MouseMove: {
+            auto *window = qobject_cast<QQuickWindow *>(watched);
+            if (!window)
+                break;
+            const int shape = window->cursor().shape();
+            if (shape == lastShape)
+                break;
+            lastShape = shape;
+            QQuickItem *hit = deepestAt(window->contentItem(), static_cast<QMouseEvent *>(event)->scenePosition());
+            probe("pointer", {{QStringLiteral("shape"), shapeName(shape)},
+                              {QStringLiteral("over"), hit ? kindOf(hit) : QString()},
+                              {QStringLiteral("object"), hit ? hit->objectName() : QString()}});
+            break;
+        }
         case QEvent::MouseButtonRelease: {
             auto *window = qobject_cast<QQuickWindow *>(watched);
             if (!window)
@@ -439,6 +457,16 @@ protected:
     }
 
 private:
+    static QString shapeName(int shape)
+    {
+        switch (shape) {
+        case Qt::ArrowCursor: return QStringLiteral("arrow");
+        case Qt::IBeamCursor: return QStringLiteral("text");
+        case Qt::PointingHandCursor: return QStringLiteral("hand");
+        default: return QString::number(shape);
+        }
+    }
+    int lastShape = -1;
     quint64 lastKeyStamp = 0;
     int lastKey = 0;
     qint64 rageFirst = 0;
