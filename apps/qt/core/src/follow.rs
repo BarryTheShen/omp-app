@@ -140,10 +140,24 @@ pub async fn open(
             None => Ok(None),
         }
     };
-    let (opened, window) = tokio::join!(opening, reading);
+    // On a server that holds a chat's requests while its open is under way (`host.open-early`), the subscription and the
+    // dialogs' switches go with the open (polled after it, so they leave after it): live a round trip sooner. Their
+    // events wait in the channel until the window is in `state`, as when the subscription followed it.
+    let early = connection.has_capability("host.open-early");
+    let going = async {
+        if !early {
+            return None;
+        }
+        let events = connection.subscribe(&stream_key(thread_id), Some(0));
+        Some((events, follow_with_cards(connection, thread_id).await))
+    };
+    let (opened, window, went) = tokio::join!(opening, reading, going);
     let opened = match opened {
         Ok(opened) => opened,
         Err(error) => {
+            if early {
+                connection.unsubscribe(&stream_key(thread_id));
+            }
             // The file's messages still show, with why the chat could not open under them.
             if let Ok(Some((entries, has_older))) = window {
                 state.set_window(entries, has_older, false);
@@ -151,7 +165,8 @@ pub async fn open(
             return Err(error);
         }
     };
-    let thread_id = opened["threadId"].as_str().unwrap_or(thread_id).to_owned();
+    let asked = thread_id;
+    let thread_id = opened["threadId"].as_str().unwrap_or(asked).to_owned();
     let opened_file = opened["sessionFile"].as_str().map(str::to_owned);
     // Opened by its id alone, or moved to another file: the window is read from the file the open named.
     let window = match (window?, opened_file.as_deref()) {
@@ -162,8 +177,21 @@ pub async fn open(
     if let Some((entries, has_older)) = window {
         state.set_window(entries, has_older, false);
     }
-    let events = connection.subscribe(&stream_key(&thread_id), Some(0)).map_err(CallError::Ended)?;
-    follow_with_cards(connection, &thread_id).await?;
+    // What went with the open serves when the open kept the chat's id; a chat it found moved is followed under its new id.
+    let events = match went {
+        Some((events, cards)) if thread_id == asked => {
+            cards?;
+            events.map_err(CallError::Ended)?
+        }
+        went => {
+            if went.is_some() {
+                connection.unsubscribe(&stream_key(asked));
+            }
+            let events = connection.subscribe(&stream_key(&thread_id), Some(0)).map_err(CallError::Ended)?;
+            follow_with_cards(connection, &thread_id).await?;
+            events
+        }
+    };
     Ok(Followed { thread_id, session_file: opened_file.or_else(|| session_file.map(str::to_owned)), events })
 }
 

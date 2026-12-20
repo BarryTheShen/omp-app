@@ -2249,6 +2249,28 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
     shown.to_string()
 }
 
+/// What a chat's open asks for besides its window, each answer independent of the others: the dialogs still open, omp's
+/// state (where it continues, the model and thinking level), the goal, the subagents, the roles and plan mode.
+type Rest = (
+    Result<Vec<Value>, CallError>,
+    Result<Value, CallError>,
+    Result<Value, CallError>,
+    Result<(Vec<Value>, Vec<Value>), CallError>,
+    Result<Option<Value>, CallError>,
+    Result<Value, CallError>,
+);
+
+async fn read_rest(connection: &Connection, thread_id: &str, session_file: Option<&str>) -> Rest {
+    tokio::join!(
+        follow::open_requests(connection, thread_id),
+        models::chat_state(connection, thread_id),
+        models::request(connection, thread_id, "goal", json!({ "op": "get" })),
+        read_agents(connection, thread_id, session_file),
+        models::role_models(connection, thread_id),
+        models::plan_mode(connection, thread_id),
+    )
+}
+
 /// omp's roster of the chat's subagents with their progress followed, and the ones that ended before (their transcripts
 /// beside the chat's file record it; omp's roster forgets them when the chat's omp starts again), as the web's
 /// `#followAgents`.
@@ -2644,9 +2666,35 @@ fn follow_chat(
         let mut state = ChatState::new(now);
         let mut details = omp_core::details::Details::new(now);
         let mut btw = omp_core::btw::Btw::new(now);
-        let opened = match &existing {
-            Some((id, file)) => follow::open(&connection, id, file.as_deref(), &mut state).await,
-            None => follow::open_new(&connection, &folder).await,
+        // The copy this computer kept of the chat shows at once, before the server answers (seconds over a slow link); the
+        // server's window replaces it when it comes.
+        let kept_chats = omp_core::kept::state_file(omp_core::kept::CHATS);
+        if let (Some((id, _)), Some(dir)) = (&existing, &kept_chats) {
+            if let Some((entries, has_older)) = omp_core::kept::kept_chat(dir, id) {
+                state.set_window(entries, has_older, false);
+                let mut keys = HashMap::new();
+                apply_chat(
+                    &qt,
+                    &chats,
+                    mine,
+                    vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+                );
+                mark("kept_window_ms");
+            }
+        }
+        // On a server that holds a chat's requests while its open is under way (`host.open-early`), the rest of the chat
+        // is asked for beside the open: one round trip for all of it instead of three.
+        let early = connection.has_capability("host.open-early");
+        let (opened, early_rest) = match &existing {
+            Some((id, file)) if early => {
+                let (opened, rest) = tokio::join!(
+                    follow::open(&connection, id, file.as_deref(), &mut state),
+                    read_rest(&connection, id, file.as_deref()),
+                );
+                (opened, Some((id.clone(), rest)))
+            }
+            Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state).await, None),
+            None => (follow::open_new(&connection, &folder).await, None),
         };
         let Followed { thread_id, session_file, mut events } = match opened {
             Ok(followed) => followed,
@@ -2685,6 +2733,13 @@ fn follow_chat(
             );
         }
         mark("file_window_ms");
+        // The server's window is kept for the chat's next open (written off the chat's own task).
+        if let Some(dir) = kept_chats {
+            let (entries, has_older, id) = (state.window_entries().to_vec(), state.has_older(), thread_id.clone());
+            if !entries.is_empty() {
+                runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older));
+            }
+        }
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
@@ -2720,16 +2775,11 @@ fn follow_chat(
                 _ => {}
             }
         }
-        // The rest at once, each answer independent of the others: the dialogs still open, omp's state (where it
-        // continues, the model and thinking level), the goal, the subagents, the roles and plan mode.
-        let (listed, omp_state, goal, agents, roles, plan) = tokio::join!(
-            follow::open_requests(&connection, &thread_id),
-            models::chat_state(&connection, &thread_id),
-            models::request(&connection, &thread_id, "goal", json!({ "op": "get" })),
-            read_agents(&connection, &thread_id, session_file.as_deref()),
-            models::role_models(&connection, &thread_id),
-            models::plan_mode(&connection, &thread_id),
-        );
+        // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
+        let (listed, omp_state, goal, agents, roles, plan) = match early_rest {
+            Some((asked, rest)) if asked == thread_id => rest,
+            _ => read_rest(&connection, &thread_id, session_file.as_deref()).await,
+        };
         mark("state_ms");
         if let Ok(listed) = listed {
             asks.restore(&listed);

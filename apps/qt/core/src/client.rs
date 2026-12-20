@@ -406,6 +406,11 @@ impl Connection {
         Ok(receiver)
     }
 
+    /// Whether the server's welcome said `key` is available (an older server's does not list it: false).
+    pub fn has_capability(&self, key: &str) -> bool {
+        self.welcome.capabilities[key]["state"] == "available"
+    }
+
     pub fn unsubscribe(&self, stream: &str) {
         if self.shared.streams.lock().unwrap().remove(stream).is_some() {
             let _ = self.send(&ClientFrame::Unsubscribe { id: self.id(), stream: stream.into() });

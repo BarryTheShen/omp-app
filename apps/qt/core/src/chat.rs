@@ -302,6 +302,11 @@ impl ChatState {
         self.entries.first().and_then(|entry| str_of(entry, "id"))
     }
 
+    /// The entries shown, the file's window and what events added since: right after a window is set, that window.
+    pub fn window_entries(&self) -> &[Value] {
+        &self.entries
+    }
+
     pub fn has_older(&self) -> bool {
         self.has_older
     }

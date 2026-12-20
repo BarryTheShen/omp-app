@@ -278,6 +278,44 @@ pub fn keep_width(path: &Path, column: &str, px: Option<f64>) {
     write(path, &kept);
 }
 
+/// The chats kept on this computer (`chats/<id>.json`, newest first in `chats/order.json`): each one's last window as the
+/// server sent it, shown at once when the chat opens again, before the server answers (the phone's `chatCache.ts`, the
+/// web's browser copy). Over a slow link that answer takes seconds; the copy shows in milliseconds.
+pub const CHATS: &str = "chats";
+/// At most this many chats are kept; the one kept longest ago goes first.
+pub const KEPT_CHATS: usize = 24;
+
+/// A chat's file in `dir`; none for an id that is no plain file name (letters, digits, hyphens).
+fn chat_file(dir: &Path, thread_id: &str) -> Option<PathBuf> {
+    (!thread_id.is_empty() && thread_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))
+        .then(|| dir.join(format!("{thread_id}.json")))
+}
+
+/// The window kept for `thread_id` in `dir`: its entries and whether older ones are left; none when nothing is kept.
+pub fn kept_chat(dir: &Path, thread_id: &str) -> Option<(Vec<Value>, bool)> {
+    let kept = read(&chat_file(dir, thread_id)?);
+    let entries = kept["entries"].as_array()?.clone();
+    (!entries.is_empty()).then(|| (entries, kept["hasOlder"] == true))
+}
+
+/// Keeps `thread_id`'s window in `dir` as the newest, and lets the chats kept longest ago go past `KEPT_CHATS`.
+pub fn keep_chat(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool) {
+    let Some(file) = chat_file(dir, thread_id) else { return };
+    write(&file, &json!({ "entries": entries, "hasOlder": has_older }));
+    let order_file = dir.join("order.json");
+    let mut order: Vec<String> = read(&order_file)
+        .as_array()
+        .map(|ids| ids.iter().filter_map(|id| id.as_str()).filter(|id| *id != thread_id).map(str::to_owned).collect())
+        .unwrap_or_default();
+    order.insert(0, thread_id.to_owned());
+    for old in order.split_off(KEPT_CHATS.min(order.len())) {
+        if let Some(path) = chat_file(dir, &old) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    write(&order_file, &json!(order));
+}
+
 /// Where a file's unsaved edits are kept (the web keeps them in IndexedDB, `FileViewer.tsx`): one small file each under
 /// `unsaved/`, named for the file's place (FNV-1a, the same across builds).
 pub fn unsaved_file(folder: &str, path: &str) -> Option<PathBuf> {
@@ -311,6 +349,35 @@ pub fn forget_unsaved(file: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chats_window_is_kept_for_its_next_open_and_the_oldest_go_past_the_limit() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-chats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(kept_chat(&dir, "t-1"), None);
+        let entries = vec![json!({ "id": "e1", "type": "message" })];
+        keep_chat(&dir, "t-1", &entries, true);
+        assert_eq!(kept_chat(&dir, "t-1"), Some((entries.clone(), true)));
+        // Not a file name: nothing kept, nothing read.
+        keep_chat(&dir, "../escape", &entries, false);
+        assert_eq!(kept_chat(&dir, "../escape"), None);
+        assert!(!dir.join("../escape.json").exists());
+        for n in 2..=KEPT_CHATS + 2 {
+            keep_chat(&dir, &format!("t-{n}"), &entries, false);
+        }
+        // t-1 and t-2 were kept longest ago; t-3 is still kept, and t-1 kept again comes back as the newest.
+        assert_eq!(kept_chat(&dir, "t-1"), None);
+        assert_eq!(kept_chat(&dir, "t-2"), None);
+        assert!(kept_chat(&dir, "t-3").is_some());
+        let files = std::fs::read_dir(&dir).unwrap().filter(|entry| {
+            entry.as_ref().is_ok_and(|entry| entry.file_name() != "order.json")
+        });
+        assert_eq!(files.count(), KEPT_CHATS);
+        keep_chat(&dir, "t-1", &entries, false);
+        assert!(kept_chat(&dir, "t-1").is_some());
+        assert_eq!(kept_chat(&dir, "t-3"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_sidebar_folder_is_kept_until_forgotten_and_must_be_absolute() {
