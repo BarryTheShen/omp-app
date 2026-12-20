@@ -73,43 +73,49 @@ realTest.describe("new UI: sending over a slow link", () => {
     },
   );
 
-  realTest("a message the link loses on its way comes back to the box", async ({ realApp }) => {
-    realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
-    let losePrompt = false;
-    const page = await realApp.open({
-      path: "/",
-      beforeLoad: (opened) =>
-        opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
-          const server = socket.connectToServer();
-          socket.onMessage((frame) => {
-            // The link dies with the message on it: the server never gets it.
-            if (losePrompt && isPrompt(frame)) {
-              losePrompt = false;
-              void socket.close({ code: 1001, reason: "going away" });
-              return;
-            }
-            server.send(frame);
-          });
-          server.onMessage((frame) => socket.send(frame));
-        }),
-    });
-    await startNewChat(page);
-    const box = page.getByRole("textbox", { name: "Message" }).first();
-    const stop = page.getByRole("button", { name: "Stop", exact: true });
-    await box.fill("first over a good link");
-    await box.press("Enter");
-    await expect(
-      page.getByRole("region", { name: "Transcript" }).getByText("pong", { exact: true }),
-    ).toHaveCount(1, { timeout: 90_000 });
-    await expect(stop).toHaveCount(0, { timeout: 60_000 });
-    await box.fill("lost on its way");
-    losePrompt = true;
-    await box.press("Enter");
-    // Back in the box, out of the chat, with why.
-    await expect(box).toHaveValue("lost on its way", { timeout: 30_000 });
-    await expect(
-      page.getByRole("region", { name: "Transcript" }).getByText("lost on its way", { exact: true }),
-    ).toHaveCount(0);
-    await expect(page.getByText(/^Not sent:/)).toBeVisible();
-  });
+  realTest(
+    "a message the link loses on its way is sent again on the next link, and runs once",
+    async ({ realApp }) => {
+      realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
+      let losePrompt = false;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: (opened) =>
+          opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+            const server = socket.connectToServer();
+            socket.onMessage((frame) => {
+              // The link dies with the message on it: the server never gets it.
+              if (losePrompt && isPrompt(frame)) {
+                losePrompt = false;
+                void socket.close({ code: 1001, reason: "going away" });
+                return;
+              }
+              server.send(frame);
+            });
+            server.onMessage((frame) => socket.send(frame));
+          }),
+      });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" }).first();
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      await box.fill("first over a good link");
+      await box.press("Enter");
+      await expect(
+        page.getByRole("region", { name: "Transcript" }).getByText("pong", { exact: true }),
+      ).toHaveCount(1, { timeout: 90_000 });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await box.fill("lost on its way");
+      losePrompt = true;
+      await box.press("Enter");
+      // The same send goes again on the next link (`host.send-once`): it runs once, and nothing comes back to the box.
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      await expect(transcript.getByText("pong", { exact: true })).toHaveCount(2, {
+        timeout: 90_000,
+      });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await expect(transcript.getByText("lost on its way", { exact: true })).toHaveCount(1);
+      await expect(box).toHaveValue("");
+      await expect(page.getByText(/^Not sent:/)).toHaveCount(0);
+    },
+  );
 });
