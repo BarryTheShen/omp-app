@@ -227,7 +227,7 @@ export function Navigator({
   // waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
   const running = useRunningChats(client);
-  useInboxFeed(running, current?.threadId ?? null, banner.tell);
+  useInboxFeed(client, running, current?.threadId ?? null, banner.tell);
   // The chat shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChat);
   // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
