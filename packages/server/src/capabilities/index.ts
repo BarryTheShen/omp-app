@@ -67,6 +67,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-send-once",
   /** The status hub (`A0.status`): the app's and each chat's sections, sent only when they change. */
   "host.status",
+  /** `A0.threads.glance`: the widget's and watch's Workbench view in one small answer. */
+  "host.threads-glance",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

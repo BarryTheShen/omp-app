@@ -435,6 +435,21 @@ export const WorkThreadList = z.strictObject({
 });
 export type WorkThreadList = z.infer<typeof WorkThreadList>;
 
+/** How many threads with questions open a glance carries the questions of, newest first (the watch's and widget's). */
+export const GLANCE_READS = 8;
+
+/**
+ * What the iPhone's widget and watch show, in one small answer (`host.threads-glance`): the open threads (no closed
+ * ones, no briefing), and for the newest `GLANCE_READS` of those with questions open only their questions and what
+ * was sent of them. Read as `list` plus a `read` of each such thread it was 39 MB a day, uncompressed, over the owner's
+ * phone link from China (Dec 20).
+ */
+export const WorkThreadGlance = z.strictObject({
+  list: WorkThreadList,
+  reads: z.record(WorkThreadId, z.strictObject({ entries: z.array(WorkThreadEntry) })),
+});
+export type WorkThreadGlance = z.infer<typeof WorkThreadGlance>;
+
 /**
  * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads
  * and these, and the rest only when a view shows closed threads (303 closed threads were 208 KB of a 255 KB list).
@@ -469,6 +484,8 @@ export const WorkThreadsPort = definePort({
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
     },
+    /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
+    glance: { args: z.strictObject({}), result: WorkThreadGlance },
     /**
      * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
      * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is

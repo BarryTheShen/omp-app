@@ -1,6 +1,7 @@
 import type { FolderPath, WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
+  GLANCE_READS,
   RECENT_CLOSED_MS,
   type StreamKey,
   streamKey,
@@ -9,6 +10,7 @@ import {
   type WorkThreadAnswer,
   type WorkThreadAuthor,
   type WorkThreadEntry,
+  type WorkThreadGlance,
   WorkThreadHook,
   WorkThreadId,
   type WorkThreadKind,
@@ -423,6 +425,25 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     read: (args: unknown) => {
       const summary = found((args as { id: string }).id);
       return { summary, entries: [...(store.read(summary.id)?.entries ?? [])] };
+    },
+    glance: async (): Promise<WorkThreadGlance> => {
+      const { threads, mainChat, chats } = await handlers.list({ closed: "recent" });
+      const open = threads.filter((summary) => summary.state === "open");
+      const asking = open
+        .filter((summary) => summary.unanswered > 0)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, GLANCE_READS);
+      const reads: WorkThreadGlance["reads"] = {};
+      for (const summary of asking) {
+        const entries = store.read(summary.id)?.entries ?? [];
+        reads[summary.id] = {
+          entries: entries.filter((entry) => entry.type === "question" || entry.type === "sent"),
+        };
+      }
+      return {
+        list: { threads: open, mainChat, ...(chats === undefined ? {} : { chats }) },
+        reads,
+      };
     },
     readOpen: (args: unknown) => {
       const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };

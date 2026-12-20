@@ -122,6 +122,52 @@ describe("a page's start list (closed: recent)", () => {
   });
 });
 
+describe("the widget's and watch's glance", () => {
+  test("carries the open threads and only the questions of those asking: no closed thread, no timeline, no briefing", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const asking = await store.open(
+      { title: "Asking", kind: "task", text: "x".repeat(5_000), owner: CHAT },
+      person,
+    );
+    await store.post(asking.id, { type: "message", text: "y".repeat(5_000) }, person);
+    const { entry: ask } = await store.post(
+      asking.id,
+      {
+        type: "question",
+        questions: [
+          { id: "a", question: "A?", options: [], multi: false },
+          { id: "b", question: "B?", options: [], multi: false },
+        ],
+      },
+      { kind: "app" },
+    );
+    await call("answer", {
+      id: asking.id,
+      ask: ask.id,
+      questionId: "a",
+      answer: { picked: [], typed: "yes", skipped: false },
+    });
+    await call("sendAnswers", { id: asking.id, ask: ask.id });
+    await store.open({ title: "Quiet", kind: "task", text: "z", owner: CHAT }, person);
+    const done = await store.open({ title: "Done", kind: "task", text: "w", owner: CHAT }, person);
+    await store.post(done.id, { type: "state", state: "closed" }, person);
+
+    const glance = await call<{
+      list: { threads: { title: string }[]; briefing?: unknown; left?: unknown };
+      reads: Record<string, { entries: { type: string }[] }>;
+    }>("glance", {});
+    expect(glance.list.threads.map((one) => one.title).sort()).toEqual(["Asking", "Quiet"]);
+    expect(glance.list.briefing).toBeUndefined();
+    expect(glance.list.left).toBeUndefined();
+    expect(Object.keys(glance.reads)).toEqual([asking.id]);
+    expect(glance.reads[asking.id]?.entries.map((entry) => entry.type)).toEqual([
+      "question",
+      "sent",
+    ]);
+  });
+});
+
 describe("a chat's open threads read ahead (readOpen)", () => {
   test("sends that chat's open threads in full, leaving out those the page holds with the same count of entries", async () => {
     const { store, call } = await setup();
