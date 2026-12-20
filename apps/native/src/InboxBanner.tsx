@@ -5,7 +5,8 @@
  */
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { Icon } from "./chrome";
@@ -59,16 +60,14 @@ export function InboxBanner({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const drop = useRef(new Animated.Value(-160)).current;
+  // On Reanimated, as every other moving part of the app: with RN's own Animated (native driver), iOS kept reporting
+  // the told banner at its start, above the screen, so the simulator's checks never found it on screen (f18, Dec 18 on).
+  const drop = useSharedValue(-160);
+  const dropStyle = useAnimatedStyle(() => ({ transform: [{ translateY: drop.value }] }));
   const shown = useRef<News | null>(null);
   if (news !== null) shown.current = news;
   useEffect(() => {
-    Animated.spring(drop, {
-      toValue: news === null ? -160 : 0,
-      useNativeDriver: true,
-      damping: 20,
-      stiffness: 220,
-    }).start();
+    drop.value = withSpring(news === null ? -160 : 0, { damping: 20, stiffness: 220 });
   }, [news, drop]);
   const swipe = useRef(
     PanResponder.create({
@@ -83,7 +82,7 @@ export function InboxBanner({
   return (
     <Animated.View
       pointerEvents={news === null ? "none" : "box-none"}
-      style={[styles.wrap, { top: insets.top + 6, transform: [{ translateY: drop }] }]}
+      style={[styles.wrap, { top: insets.top + 6 }, dropStyle]}
       {...swipe.panHandlers}
     >
       <Pressable
