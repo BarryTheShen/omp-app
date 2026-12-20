@@ -5,6 +5,8 @@ import {
   AppPort,
   CallFrame,
   CancelFrame,
+  type CapabilityKey,
+  type CapabilityMap,
   DEVICE_KEY_SHAPE,
   type DeviceEvent,
   type EventFrame,
@@ -176,6 +178,8 @@ export interface AppClientSubscription<Payload> {
 export interface AppClient {
   readonly connectionState: ConnectionState;
   readonly instanceId: string | undefined;
+  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
+  hasCapability(key: CapabilityKey): boolean;
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
   onResync(listener: (event: ResyncEvent) => void): () => void;
   port<P extends Port>(port: P): PortClient<P>;
@@ -466,6 +470,8 @@ class AppClientImpl implements AppClient {
   private reconnectTimer: TimerHandle | undefined;
   private _connectionState: ConnectionState = "connecting";
   private _instanceId: string | undefined;
+  /** What the server said it can do in its last welcome; empty until one came. */
+  private capabilities: CapabilityMap = {};
   /** The link check that runs (`checkLink`): new calls wait until it settles. */
   private linkCheck: Promise<boolean> | undefined;
   /** The current try: when it started and when its socket opened; its time limit, and how long that is now. */
@@ -527,6 +533,11 @@ class AppClientImpl implements AppClient {
 
   get instanceId(): string | undefined {
     return this._instanceId;
+  }
+
+  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
+  hasCapability(key: CapabilityKey): boolean {
+    return this.capabilities[key]?.state === "available";
   }
 
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void {
@@ -1019,6 +1030,7 @@ class AppClientImpl implements AppClient {
     const instanceChanged =
       previousInstanceId !== undefined && previousInstanceId !== frame.instanceId;
     this._instanceId = frame.instanceId;
+    this.capabilities = frame.capabilities;
     this.welcomeReceived = true;
     this.everOpen = true;
     this.reconnectAttempt = 0;

@@ -39,6 +39,8 @@ function fakeLink(options: {
   continuing?: { id: string; continuesAt: number }[];
   /** What a file read answers (none: no entries). */
   windowEntries?: Record<string, unknown>[];
+  /** The server lets a chat's requests go beside its open (`host.open-early`). */
+  openEarly?: boolean;
   /** What `readEntryOutput` answers, by entry id. */
   wholeEntries?: Record<string, Record<string, unknown>>;
 }) {
@@ -49,6 +51,8 @@ function fakeLink(options: {
   const states = new Set<(event: ConnectionStateEvent) => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
   let opened = 0;
+  /** Each subscription to the chat's stream, in order: whether it was let go. */
+  const unsubscribed: boolean[] = [];
   const chatPort = {
     open: (args: Record<string, unknown>) => {
       calls.push({ what: "open", args });
@@ -123,8 +127,17 @@ function fakeLink(options: {
       }
       calls.push({ what: "subscribe", args: {} });
       deliver = subscribing?.onEvent ?? (() => {});
-      return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
+      unsubscribed.push(false);
+      const index = unsubscribed.length - 1;
+      return {
+        historyLost: false,
+        onEvent: () => () => {},
+        unsubscribe: async () => {
+          unsubscribed[index] = true;
+        },
+      };
     },
+    hasCapability: (key: string) => key === "host.open-early" && options.openEarly === true,
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
       states.add(listener);
       return () => states.delete(listener);
@@ -138,6 +151,7 @@ function fakeLink(options: {
     client,
     calls,
     count: (what: string) => calls.filter((call) => call.what === what).length,
+    unsubscribed,
     linkDrops: () => {
       for (const listener of [...states])
         listener({ state: "reconnecting" } as unknown as ConnectionStateEvent);
@@ -172,6 +186,88 @@ const opened = (threadId: string) => async () => ({
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
 describe("NativeChat", () => {
+  describe("on a server that takes a chat's requests beside its open (host.open-early)", () => {
+    test("a listed chat subscribes and asks omp's state before its open answers, and an event heard meanwhile waits for the window", async () => {
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const link = fakeLink({
+        opens: [() => new Promise((done) => (answer = done))],
+        openEarly: true,
+        windowEntries: [
+          {
+            type: "message",
+            id: "e1",
+            parentId: null,
+            timestamp: "2026-12-19T00:00:00.000Z",
+            message: {
+              role: "user",
+              content: [{ type: "text", text: "in the file" }],
+              timestamp: Date.parse("2026-12-19T00:00:00.000Z"),
+            },
+          },
+        ],
+      });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      const opening = chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(1);
+      expect(link.count("get_state")).toBe(1);
+      // A reply that ends before the window is read: shown after the window, not wiped by it.
+      link.event({
+        type: "message_end",
+        messageId: "m-early",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "said before the window" }],
+          timestamp: 1,
+        },
+      });
+      await settle();
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      // The file's window first, then what was heard while it was read: the order a subscription after it gave.
+      const shown = chat.store.getSnapshot().entries.map((entry) => JSON.stringify(entry));
+      expect(shown.findIndex((entry) => entry.includes("in the file"))).toBe(0);
+      expect(shown.findIndex((entry) => entry.includes("said before the window"))).toBe(1);
+      expect(chat.store.getSnapshot().phase).toBe("live");
+      expect(link.count("subscribe")).toBe(1);
+      expect(link.unsubscribed).toEqual([false]);
+    });
+
+    test("a chat its open finds moved lets the early subscription go and follows the chat's new id", async () => {
+      const link = fakeLink({ opens: [opened("t-2")], openEarly: true });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      await chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(2);
+      expect(link.unsubscribed).toEqual([true, false]);
+      expect(chat.threadId).toBe("t-2" as never);
+    });
+
+    test("an older server gets the subscription after the open, as before", async () => {
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      const opening = chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(0);
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      expect(link.count("subscribe")).toBe(1);
+    });
+  });
+
   test("a message sent while a new chat still opens waits for it, and goes to the chat it opened", async () => {
     let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
     const link = fakeLink({

@@ -554,6 +554,12 @@ function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
 export class ChatSessionPortRuntime {
   readonly #context: A0PortContext;
   readonly #entries = new Map<ThreadId, ChatEntry>();
+  /**
+   * The opens of chats by their id still under way: a page sends its chat's requests (the subscription's setup, omp's
+   * state) beside the open, one round trip instead of two (`host.open-early`), and each waits here until the chat is
+   * held. Ends, ok or failed, with its open.
+   */
+  readonly #opening = new Map<ThreadId, Promise<void>>();
   /** A chat's earlier ids, after a session switch moved it: each names the id it moved to. */
   readonly #aliases = new Map<ThreadId, ThreadId>();
   /** The connections a refused delete's chat is opening again for, until that open ends: `closed` once they close. */
@@ -999,7 +1005,32 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  async open(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
+  /**
+   * Opens a chat. An open by the chat's id is known at once (before its first wait), so the requests a page sends beside
+   * it in the same connection find it under way and wait for it (`#whenOpened`).
+   */
+  open(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
+    const opening = this.#openNow(args, call);
+    if (!("threadId" in args) || this.#opening.has(args.threadId)) return opening;
+    const threadId = args.threadId;
+    const settled = opening.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#opening.set(threadId, settled);
+    void settled.then(() => {
+      if (this.#opening.get(threadId) === settled) this.#opening.delete(threadId);
+    });
+    return opening;
+  }
+
+  /** A request for a chat whose open is still under way waits until the chat is held (or its open failed). */
+  async #whenOpened(threadId: ThreadId): Promise<void> {
+    const pending = this.#opening.get(threadId);
+    if (pending !== undefined && this.#entryOrUndefined(threadId) === undefined) await pending;
+  }
+
+  async #openNow(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
     const registry = this.#context.processRegistry;
     // A slow open says where its time went (#2768): when each step ended, from the open's start.
     const began = Date.now();
@@ -1354,6 +1385,7 @@ export class ChatSessionPortRuntime {
       });
       return { pausedAt: await this.#setPause(held, args.method) };
     }
+    await this.#whenOpened(args.threadId);
     // A chat no host here serves may still be open in another omp: the request is refused with the sentence that says so.
     if (this.#entryOrUndefined(args.threadId) === undefined) {
       await this.#refuseWhenHeldElsewhere(args.threadId, call.signal);
@@ -1480,6 +1512,7 @@ export class ChatSessionPortRuntime {
     args: SetEventOptionsArgs,
     call: PortHandlerContext,
   ): Promise<SetEventOptionsResult> {
+    await this.#whenOpened(args.threadId);
     const entry = this.#entry(args.threadId);
     await this.#ensureRunning(entry);
     entry.preferences.set(call.connectionId, {

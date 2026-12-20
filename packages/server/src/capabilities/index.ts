@@ -60,6 +60,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.file-search",
   "host.git-state",
   "host.metadata",
+  /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
+  "host.open-early",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

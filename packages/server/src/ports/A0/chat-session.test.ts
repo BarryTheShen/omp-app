@@ -627,6 +627,42 @@ describe("the chat session runtime: opening a chat", () => {
     expect(events).toEqual(["prompt_result", "session_settled"]);
   });
 
+  test("requests sent beside an open by the chat's id wait for it, so a page opens in one round trip (host.open-early)", async () => {
+    const created: FakeChatHost[] = [];
+    const base = context(created);
+    let resolve: () => void = () => undefined;
+    const resolving = new Promise<void>((done) => {
+      resolve = done;
+    });
+    // The open is held where it finds the chat's file, before it holds the chat.
+    const runtimeContext: A0PortContext = {
+      ...base,
+      resolveThread: async (threadId, signal) => {
+        await resolving;
+        return base.resolveThread(threadId, signal);
+      },
+    };
+    const handlers = handlersFor(runtimeContext);
+    const opening = getHandler(handlers, "open")(
+      { threadId: authorityThread },
+      call("one"),
+    ) as Promise<{ threadId: ThreadId }>;
+    const state = getHandler(handlers, "request")(
+      request(authorityThread, "get_state"),
+      call("one"),
+    ) as Promise<unknown>;
+    const options = getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "delta" },
+      call("one"),
+    ) as Promise<unknown>;
+    await ticks();
+    resolve();
+    expect((await opening).threadId).toBe(authorityThread);
+    expect(await state).toEqual(expect.objectContaining({}));
+    expect(await options).toEqual(expect.objectContaining({}));
+    expect(created).toHaveLength(1);
+  });
+
   test("an open of a chat the app already runs under another key is not refused, though its lease reads held", async () => {
     const created: FakeChatHost[] = [];
     const probed: string[] = [];

@@ -93,6 +93,18 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
  * what no card draws (2026-12-03).
  */
 export const OUTPUT_BYTES = 2 * 1024;
+/**
+ * A chat's subscription and setup on their way (`NativeChat.#goLive`): its events wait in `held` while that is a list,
+ * and are dropped once `dropped` is set.
+ */
+interface OpenLive {
+  readonly threadId: ThreadId;
+  readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
+  readonly setup: Promise<unknown>;
+  held: ChatSessionEvent[] | null;
+  dropped: boolean;
+}
+
 /** How long an open's times wait, once live, for the chat's rows to be on screen before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
 
@@ -164,6 +176,8 @@ export class NativeChat {
   #timesHeld: ReturnType<typeof setTimeout> | null = null;
   /** An open not live within 2 minutes is reported stuck (the slow-load alarm). */
   #openWatch: OpenWatch | null = null;
+  /** The subscription and setup sent beside the open (`host.open-early`), until the open takes them or lets them go. */
+  #early: OpenLive | null = null;
   readonly #marks: Record<string, number> = {};
 
   /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
@@ -247,6 +261,7 @@ export class NativeChat {
    */
   open(): Promise<void> {
     this.#opening = this.#open().catch(async (failure: unknown) => {
+      this.#dropEarly();
       const subscription = this.#subscription;
       this.#subscription = null;
       this.#live = false;
@@ -282,6 +297,10 @@ export class NativeChat {
       reading = this.#readWindow();
       reading.catch(() => undefined);
     }
+    // A chat opened by its id goes live in one round trip where the server lets the chat's requests go beside its open
+    // (`host.open-early`): the subscription and the setup go now; their events wait for the window (`held`).
+    if (this.target.kind === "existing" && this.client.hasCapability("host.open-early"))
+      this.#early = this.#goLive(this.target.threadId, true);
     const opened = await opening;
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
@@ -296,22 +315,21 @@ export class NativeChat {
     }
     this.#mark("file_window_ms");
     if (this.#disposed) return this.#release();
-    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
-      scope: opened.threadId,
-      afterSeq: 0,
-      onEvent: (payload) => this.#onEvent(payload),
-    });
-    const setup = Promise.all([
-      chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
-      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
-      this.#readState(),
-      this.#readPlanMode().catch(() => undefined),
-      // omp follows it with `goal_updated` from here on.
-      this.#readGoal().catch(() => undefined),
-    ]);
-    setup.catch(() => undefined);
+    // What went beside the open serves when the open kept the chat's id; a chat the open found moved goes live now, under
+    // its new id, and what went early is let go.
+    const pending = this.#early;
+    const kept = pending !== null && pending.threadId === opened.threadId;
+    if (pending !== null && !kept) this.#dropEarly();
+    const { subscribing, setup } = kept ? pending : this.#goLive(opened.threadId, false);
+    if (kept) {
+      // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
+      const held = pending.held ?? [];
+      pending.held = null;
+      for (const payload of held) this.#onEvent(payload);
+      this.#marks.early_events = held.length;
+    }
     this.#subscription = await subscribing;
+    this.#early = null;
     if (this.#disposed) {
       await this.#subscription.unsubscribe();
       return;
@@ -1146,6 +1164,7 @@ export class NativeChat {
     this.#disposed = true;
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
+    this.#dropEarly();
     this.draft.dispose();
     this.#stopLinkWatch();
     this.#stopResync();
@@ -1163,6 +1182,50 @@ export class NativeChat {
 
   #mark(step: string): void {
     this.#marks[step] = Math.round(performance.now() - this.#openedAt);
+  }
+
+  /**
+   * The chat's subscription and setup, sent together for `threadId` (the web app's `#goLive`). Events wait in `held`
+   * while it is a list (sent beside the open, before the window is in the store); a subscription let go hears nothing.
+   */
+  #goLive(threadId: ThreadId, hold: boolean): OpenLive {
+    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+      held: hold ? [] : null,
+      dropped: false,
+    };
+    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
+      scope: threadId,
+      afterSeq: 0,
+      onEvent: (payload) => {
+        if (heard.dropped) return;
+        if (heard.held === null) this.#onEvent(payload);
+        else heard.held.push(payload);
+      },
+    });
+    const setup = Promise.all([
+      this.#chat().setEventOptions({ threadId, messageUpdates: "delta" }),
+      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      this.#readState(),
+      this.#readPlanMode().catch(() => undefined),
+      // omp follows it with `goal_updated` from here on.
+      this.#readGoal().catch(() => undefined),
+    ]);
+    subscribing.catch(() => undefined);
+    setup.catch(() => undefined);
+    return Object.assign(heard, { threadId, subscribing, setup });
+  }
+
+  /** Lets go of what went beside an open that did not take it (the chat moved, or the open failed). */
+  #dropEarly(): void {
+    const early = this.#early;
+    this.#early = null;
+    if (early === null) return;
+    early.dropped = true;
+    void early.subscribing.then(
+      (subscription) => subscription.unsubscribe().catch(() => undefined),
+      () => undefined,
+    );
   }
 
   /**

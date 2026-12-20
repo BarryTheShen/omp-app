@@ -173,6 +173,18 @@ export type ChatTarget =
 const QUIET_MS = 20_000;
 /** How often the quiet check looks. */
 const QUIET_EVERY_MS = 5_000;
+/**
+ * A chat's subscription and setup on their way (`ChatController.#goLive`): its events wait in `held` while that is a
+ * list, and are dropped once `dropped` is set.
+ */
+interface OpenLive {
+  readonly threadId: ThreadId;
+  readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
+  readonly setup: Promise<unknown>;
+  held: ChatSessionEvent[] | null;
+  dropped: boolean;
+}
+
 /** How long an open's times wait, once live, for the chat's rows to paint before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
 
@@ -212,6 +224,8 @@ export class ChatController {
   #threadId: ThreadId | null;
   #sessionFile: SessionFilePath | null;
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
+  /** The subscription and setup sent beside the open (`host.open-early`), until the open takes them or lets them go. */
+  #early: OpenLive | null = null;
   #loadingOlder = false;
   #draft: ChatDraft;
   #disposed = false;
@@ -415,6 +429,7 @@ export class ChatController {
     try {
       await this.#open();
     } catch (failure) {
+      this.#dropEarly();
       if (this.#disposed) return;
       if (newChatIfGone && chatIsGone(failure)) {
         // What was typed in the chat just before its tab was left (this browser's copy is read first, as the box reads it)
@@ -486,6 +501,10 @@ export class ChatController {
         : { folderPath: this.target.folder, start: "new" },
     );
     opening.catch(() => undefined);
+    // A chat opened by its id goes live in one round trip where the server lets the chat's requests go beside its open
+    // (`host.open-early`): the subscription and the setup go now; their events wait for the window (`#early.held`).
+    if (this.target.kind === "existing" && this.client.hasCapability("host.open-early"))
+      this.#early = this.#goLive(this.target.threadId, true);
     if (this.#sessionFile !== null) {
       // A chat opened before shows what this browser kept of it at once; the file's window replaces it when it comes.
       const fromFile = this.#reloadWindow();
@@ -549,37 +568,21 @@ export class ChatController {
     // folder it runs in is asked of the server's list of running chats, for a new chat to start there if it is lost.
     if (this.target.kind === "existing" && this.store.getSnapshot().entries.length === 0)
       void this.#learnFolder(opened.threadId);
-    // The setup goes out with the subscription, not after its answer (#2768): none of it needs the subscription, so the
-    // chat is live a round trip sooner, and the store's marks judge a state read asked before the replay (`setState`).
-    // The answers come together: the chat is live after the slowest, not after their sum (#2760). omp's ask tool then
-    // sends all its questions in one request, with their checkboxes and typed answers; without the ask dialog, omp asks
-    // each question as a plain choice, which still works.
-    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
-      scope: opened.threadId,
-      afterSeq: 0,
-      onEvent: (payload) => this.#onEvent(payload),
-    });
-    const marked = <T>(mark: string, step: Promise<T>): Promise<T> =>
-      step.then((value) => {
-        this.#mark(mark);
-        return value;
-      });
-    const setup = Promise.all([
-      marked(
-        "event_options_ms",
-        chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
-      ),
-      marked(
-        "ask_dialog_ms",
-        this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      ),
-      // omp's question form as one card (omp 18.18.3); a host that predates it refuses, and omp asks field by field.
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
-      marked("state_ms", this.#refreshState()),
-    ]);
-    // Awaited after the subscription; a failure meanwhile is not left unhandled.
-    setup.catch(() => undefined);
+    // What went beside the open serves when the open kept the chat's id; a chat the open found moved goes live now, under
+    // its new id, and what went early is let go.
+    const early = this.#early;
+    const kept = early !== null && early.threadId === opened.threadId;
+    if (early !== null && !kept) this.#dropEarly();
+    const { subscribing, setup } = kept ? early : this.#goLive(opened.threadId, false);
+    if (kept) {
+      // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
+      const held = early.held ?? [];
+      early.held = null;
+      for (const payload of held) this.#onEvent(payload);
+      this.#marks.early_events = held.length;
+    }
     this.#subscription = await subscribing;
+    this.#early = null;
     if (this.#disposed) {
       await this.#subscription.unsubscribe();
       return;
@@ -819,6 +822,63 @@ export class ChatController {
     } catch (failure) {
       throw olderServer(failure, "keep a chat's budget");
     }
+  }
+
+  /**
+   * The chat's subscription and setup, sent together for `threadId`. The setup goes out with the subscription, not after
+   * its answer (#2768): none of it needs the subscription, so the chat is live a round trip sooner, and the store's marks
+   * judge a state read asked before the replay (`setState`). The answers come together: the chat is live after the
+   * slowest, not after their sum (#2760). omp's ask tool then sends all its questions in one request, with their
+   * checkboxes and typed answers; without the ask dialog, omp asks each question as a plain choice, which still works.
+   */
+  #goLive(threadId: ThreadId, hold: boolean): OpenLive {
+    const chat = this.client.port(ChatSessionPort);
+    // Events wait while `held` is a list (sent beside the open, before the window is in the store); a subscription let go
+    // (`dropped`) hears nothing more.
+    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+      held: hold ? [] : null,
+      dropped: false,
+    };
+    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
+      scope: threadId,
+      afterSeq: 0,
+      onEvent: (payload) => {
+        if (heard.dropped) return;
+        if (heard.held === null) this.#onEvent(payload);
+        else heard.held.push(payload);
+      },
+    });
+    const marked = <T>(mark: string, step: Promise<T>): Promise<T> =>
+      step.then((value) => {
+        this.#mark(mark);
+        return value;
+      });
+    const setup = Promise.all([
+      marked("event_options_ms", chat.setEventOptions({ threadId, messageUpdates: "delta" })),
+      marked(
+        "ask_dialog_ms",
+        this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      ),
+      // omp's question form as one card (omp 18.18.3); a host that predates it refuses, and omp asks field by field.
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      marked("state_ms", this.#refreshState()),
+    ]);
+    // Awaited after the subscription; a failure meanwhile is not left unhandled.
+    subscribing.catch(() => undefined);
+    setup.catch(() => undefined);
+    return Object.assign(heard, { threadId, subscribing, setup });
+  }
+
+  /** Lets go of what went beside an open that did not take it (the chat moved, or the open failed). */
+  #dropEarly(): void {
+    const early = this.#early;
+    this.#early = null;
+    if (early === null) return;
+    early.dropped = true;
+    void early.subscribing.then(
+      (subscription) => subscription.unsubscribe().catch(() => undefined),
+      () => undefined,
+    );
   }
 
   #mark(step: string): void {
@@ -2115,6 +2175,7 @@ export class ChatController {
     this.#disposed = true;
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld.timer);
+    this.#dropEarly();
     clearInterval(this.#quietTimer);
     this.#openFrames?.stop();
     this.#stopReopenWait?.();
