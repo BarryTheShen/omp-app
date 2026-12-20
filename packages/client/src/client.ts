@@ -688,7 +688,9 @@ class AppClientImpl implements AppClient {
       // Dropped as if it had closed: once it is not the current socket, its own late close is ignored.
       this.dropSocket(socket, 4000, "reconnect");
       this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
-      this.setConnectionState(this.everOpen ? "reconnecting" : "connecting");
+      // A spare welcomed already takes its place at once: the link is not shown dropping.
+      if (this.spare?.welcome === undefined)
+        this.setConnectionState(this.everOpen ? "reconnecting" : "connecting");
     }
     this.connectNow();
   }

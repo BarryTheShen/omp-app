@@ -1245,6 +1245,8 @@ describe("createAppClient", () => {
     const { client, fire, clock } = await openStallable(server);
     const reports: OutageReport[] = [];
     client.onOutage((report) => reports.push(report));
+    const states: string[] = [];
+    client.onConnectionState((event) => states.push(event.state));
     const first = server.connections[0];
     // The link dies without closing: nothing more comes on it, not even a beat.
     if (first !== undefined) server.silent.add(first);
@@ -1267,6 +1269,8 @@ describe("createAppClient", () => {
     expect(client.connectionState).toBe("open");
     await eventually(() => reports.length === 1);
     expect(reports[0]).toMatchObject({ cause: "no-answer", spare: true, tries: 1 });
+    // The spare was ready: the link is never shown dropping.
+    expect(states).not.toContain("reconnecting");
     client.dispose();
   });
 
