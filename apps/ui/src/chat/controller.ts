@@ -1930,6 +1930,18 @@ export class ChatController {
     this.store.setGoal(answer.goal);
   }
 
+  /** Resolves once the chat's open is through: live, or ended with the file's messages still shown. */
+  #openThrough(): Promise<void> {
+    if (this.store.getSnapshot().phase !== "connecting") return Promise.resolve();
+    return new Promise((resolve) => {
+      const stop = this.store.subscribe(() => {
+        if (this.store.getSnapshot().phase === "connecting" && !this.#disposed) return;
+        stop();
+        resolve();
+      });
+    });
+  }
+
   /**
    * Reads the next older window of the session file into the transcript. The transcript shows the read under way, and a
    * read that failed with Try again; one the link to the app's server dropped under is read again by the transcript once
@@ -1937,6 +1949,10 @@ export class ChatController {
    * rejects: the pane calls it from a scroll.
    */
   async loadOlder(): Promise<void> {
+    // While the chat opens, its own answers go first: the transcript asks for older entries as soon as the kept copy
+    // shows, and that window read beside the open held its answers up on a slow link (50 KB, live 2.7 s later, Dec 20).
+    await this.#openThrough();
+    if (this.#disposed) return;
     const sessionFile = this.#sessionFile;
     const before = this.store.oldestId;
     if (
