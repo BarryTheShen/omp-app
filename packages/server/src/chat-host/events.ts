@@ -36,7 +36,7 @@ export interface StreamTimer {
   clearTimeout(handle: unknown): void;
 }
 
-const REAL_TIMER: StreamTimer = {
+export const REAL_TIMER: StreamTimer = {
   now: () => Date.now(),
   setTimeout: (handler, ms) => setTimeout(handler, ms),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
