@@ -50,6 +50,69 @@ async fn read_first(connection: &Connection, session_file: &str) -> Result<(Vec<
     window(connection, session_file, None, None, budget).await
 }
 
+/// A read from the file's end: only the entries after the newest one shown (`since` found), or the whole window.
+enum EndRead {
+    After(Vec<Value>),
+    Whole(Vec<Value>, bool),
+}
+
+/// The newest window, or only what is after `since` when the server takes it (`host.window-since`): a chat reopened or
+/// read again after a turn then costs what is new, not its whole window (5-20 s over the owner's links from China).
+async fn read_end(connection: &Connection, session_file: &str, since: Option<&str>, budget: u64) -> Result<EndRead, CallError> {
+    let since = since.filter(|_| connection.has_capability("host.window-since"));
+    let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
+    if let Some(since) = since {
+        args["since"] = json!(since);
+    }
+    let window = connection.call(SESSION_FILES, "readEntryWindow", args).await?;
+    let entries = window["entries"].as_array().cloned().unwrap_or_default();
+    if since.is_some() && window["since"] == "found" {
+        return Ok(EndRead::After(entries));
+    }
+    Ok(EndRead::Whole(entries, window["hasOlder"].as_bool().unwrap_or(false)))
+}
+
+/// Reads the newest entries into `state`: only what is after the newest file entry it shows when it can, else the
+/// whole window (`budget`).
+async fn read_end_into(
+    connection: &Connection,
+    session_file: &str,
+    state: &mut ChatState,
+    budget: u64,
+    keep_live: bool,
+) -> Result<(), CallError> {
+    let since = state.newest_file_id();
+    match read_end(connection, session_file, since.as_deref(), budget).await? {
+        EndRead::After(entries) => {
+            if since.as_deref().is_some_and(|since| state.extend_window(since, entries)) {
+                return Ok(());
+            }
+            // What it was read after is no longer shown: the whole window.
+            let (entries, has_older) = window(connection, session_file, None, None, budget).await?;
+            state.set_window(entries, has_older, keep_live);
+        }
+        EndRead::Whole(entries, has_older) => state.set_window(entries, has_older, keep_live),
+    }
+    Ok(())
+}
+
+/// The newest window from where omp continues, into `state` (a turn ended, an Edit moved it): from the file's end only
+/// what is after the newest entry shown.
+pub async fn read_newest_into(
+    connection: &Connection,
+    session_file: &str,
+    leaf: &Leaf,
+    state: &mut ChatState,
+    keep_live: bool,
+) -> Result<(), CallError> {
+    if *leaf == Leaf::End {
+        return read_end_into(connection, session_file, state, window_bytes(connection), keep_live).await;
+    }
+    let (entries, has_older) = read_newest(connection, session_file, leaf).await?;
+    state.set_window(entries, has_older, keep_live);
+    Ok(())
+}
+
 fn window_bytes(connection: &Connection) -> u64 {
     if connection.slow() { SLOW_WINDOW_BYTES } else { WINDOW_BYTES }
 }
@@ -151,11 +214,11 @@ pub async fn open(
     shown: impl FnOnce(&ChatState),
 ) -> Result<Followed, CallError> {
     let opening = connection.call(CHAT, "open", json!({ "threadId": thread_id }));
-    // Whether the window was read (and is in `state`).
+    // Whether the window was read (and is in `state`): only what is after the kept copy shown already, when it can.
     let reading = async {
         let Some(file) = session_file else { return Ok(false) };
-        let (entries, has_older) = read_first(connection, file).await?;
-        state.set_window(entries, has_older, false);
+        let budget = if connection.slow() { FIRST_SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
+        read_end_into(connection, file, state, budget, false).await?;
         shown(state);
         Ok::<bool, CallError>(true)
     };

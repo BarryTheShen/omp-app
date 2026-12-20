@@ -2917,7 +2917,8 @@ fn follow_chat(
         mark("rows_after_open_ms");
         // The server's window is kept for the chat's next open (written off the chat's own task).
         if let Some(dir) = kept_chats {
-            let (entries, has_older, id) = (state.window_entries().to_vec(), state.has_older(), thread_id.clone());
+            let (entries, left_out) = omp_core::kept::kept_tail(&state.file_entries(), 1024 * 1024);
+            let (has_older, id) = (state.has_older() || left_out, thread_id.clone());
             if !entries.is_empty() {
                 runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older));
             }
@@ -3108,9 +3109,8 @@ fn follow_chat(
                         let moved = next != leaf;
                         leaf = next;
                         if let (true, true, Some(file)) = (moved, event.payload["event"]["type"] == "leaf_changed", &file) {
-                            if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
-                                state.set_window(entries, has_older, leaf == Leaf::End);
-                            }
+                            let keep_live = leaf == Leaf::End;
+                            let _ = follow::read_newest_into(&connection, file, &leaf, &mut state, keep_live).await;
                         }
                     }
                     if follow::ends_turn(&event.payload) {
@@ -3122,10 +3122,10 @@ fn follow_chat(
                                 .ok()
                                 .and_then(|opened| opened["sessionFile"].as_str().map(str::to_owned));
                         }
+                        // Only what the file has after the newest entry shown comes, not the whole window again.
                         if let Some(file) = &file {
-                            if let Ok((entries, has_older)) = follow::read_newest(&connection, file, &leaf).await {
-                                state.set_window(entries, has_older, leaf == Leaf::End);
-                            }
+                            let keep_live = leaf == Leaf::End;
+                            let _ = follow::read_newest_into(&connection, file, &leaf, &mut state, keep_live).await;
                         }
                     }
                 }

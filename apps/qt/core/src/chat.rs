@@ -311,6 +311,27 @@ impl ChatState {
         self.has_older
     }
 
+    /// The entries shown that came from the session file (not by events), oldest first.
+    pub fn file_entries(&self) -> Vec<&Value> {
+        self.entries.iter().filter(|entry| !str_of(entry, "id").is_some_and(|id| id.starts_with(LIVE_ID))).collect()
+    }
+
+    /// The newest entry shown from the file: a window read `since` it brings only what the file has after it.
+    pub fn newest_file_id(&self) -> Option<String> {
+        self.file_entries().last().and_then(|entry| str_of(entry, "id")).map(str::to_owned)
+    }
+
+    /// The file's entries after `after` (a window read `since` it), in place of what is shown after it, as `set_window`
+    /// with the whole window. False when `after` is no longer shown: read the whole window then.
+    pub fn extend_window(&mut self, after: &str, entries: Vec<Value>) -> bool {
+        let shown = self.file_entries();
+        let Some(at) = shown.iter().position(|entry| str_of(entry, "id") == Some(after)) else { return false };
+        let window: Vec<Value> = shown[..=at].iter().map(|entry| (*entry).clone()).chain(entries).collect();
+        let has_older = self.has_older;
+        self.set_window(window, has_older, true);
+        true
+    }
+
     /// Messages came by events since the window was set that it did not hold: the window is read again at a turn's end.
     pub fn beyond_window(&self) -> bool {
         self.beyond_window

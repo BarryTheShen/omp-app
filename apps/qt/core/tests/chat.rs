@@ -70,6 +70,42 @@ fn an_older_window_goes_in_front_without_repeating_what_is_shown() {
 }
 
 #[test]
+fn a_window_read_since_the_newest_entry_adds_only_what_is_new() {
+    let entry = |id: &str, time: i64| {
+        serde_json::json!({"type": "message", "id": id, "message": {"role": "user", "content": [], "timestamp": time}})
+    };
+    let ids = |state: &ChatState| -> Vec<String> {
+        state.snapshot().entries.iter().map(|entry| entry["id"].as_str().unwrap_or_default().to_owned()).collect()
+    };
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![entry("a", 1), entry("b", 2)], true, false);
+    assert_eq!(state.newest_file_id().as_deref(), Some("b"));
+    assert!(state.extend_window("b", vec![entry("c", 3)]));
+    assert_eq!(ids(&state), ["a", "b", "c"]);
+    assert!(state.has_older(), "what is above the window stays to be read");
+    assert!(state.extend_window("c", Vec::new()));
+    assert_eq!(ids(&state), ["a", "b", "c"]);
+    assert!(!state.extend_window("gone", Vec::new()), "an entry no longer shown is read whole");
+    assert_eq!(ids(&state), ["a", "b", "c"]);
+}
+
+#[test]
+fn the_kept_copy_is_the_newest_entries_that_fit() {
+    let entries: Vec<Value> = ["a", "b", "c"].iter().map(|id| serde_json::json!({ "id": id, "text": "x".repeat(100) })).collect();
+    let refs: Vec<&Value> = entries.iter().collect();
+    let size = entries[2].to_string().len();
+    let (kept, left_out) = omp_core::kept::kept_tail(&refs, size * 2 + 1);
+    assert_eq!(kept.iter().map(|entry| entry["id"].as_str().unwrap()).collect::<Vec<_>>(), ["b", "c"]);
+    assert!(left_out);
+    let (kept, left_out) = omp_core::kept::kept_tail(&refs, 10);
+    assert_eq!(kept.len(), 1, "the newest entry stays even alone over the budget");
+    assert!(left_out);
+    let (kept, left_out) = omp_core::kept::kept_tail(&refs, 1 << 20);
+    assert_eq!(kept.len(), 3);
+    assert!(!left_out);
+}
+
+#[test]
 fn a_sign_in_page_shows_until_the_sign_in_ends() {
     let mut state = ChatState::new(|| 0);
     assert_eq!(state.sign_in(), Value::Null);

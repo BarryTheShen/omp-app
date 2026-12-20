@@ -298,6 +298,22 @@ pub fn kept_chat(dir: &Path, thread_id: &str) -> Option<(Vec<Value>, bool)> {
     (!entries.is_empty()).then(|| (entries, kept["hasOlder"] == true))
 }
 
+/// The newest of `entries` that fit `bytes` (at least one), and whether any were left out: what is kept for a chat's next
+/// open, which grows with each window read after the last (`since`) and would otherwise hold all the chat ever showed.
+pub fn kept_tail(entries: &[&Value], bytes: usize) -> (Vec<Value>, bool) {
+    let mut used = 0;
+    let mut from = entries.len();
+    while from > 0 {
+        let size = entries[from - 1].to_string().len();
+        if from < entries.len() && used + size > bytes {
+            break;
+        }
+        used += size;
+        from -= 1;
+    }
+    (entries[from..].iter().map(|entry| (*entry).clone()).collect(), from > 0)
+}
+
 /// Keeps `thread_id`'s window in `dir` as the newest, and lets the chats kept longest ago go past `KEPT_CHATS`.
 pub fn keep_chat(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool) {
     let Some(file) = chat_file(dir, thread_id) else { return };
