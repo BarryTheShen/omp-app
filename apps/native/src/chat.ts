@@ -102,6 +102,8 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
  * what no card draws (2026-12-03).
  */
 export const OUTPUT_BYTES = 2 * 1024;
+/** A reply's thinking in a window comes cut to this many characters (`thinkingCut`); an opened block reads it whole. */
+const THINKING_BYTES = 256;
 /**
  * A chat's subscription and setup on their way (`NativeChat.#goLive`): its events wait in `held` while that is a list,
  * and are dropped once `dropped` is set.
@@ -177,6 +179,8 @@ export class NativeChat {
    * elsewhere has another oldest entry, and the read is left unused.
    */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
+  readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   #stopFirstAhead: (() => void) | undefined;
   readonly #gone = new Set<(unsent: string | null) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
@@ -819,9 +823,32 @@ export class NativeChat {
       sessionFile: sessionFile as SessionFilePath,
       before: before as EntryId,
       byteBudget,
-      outputBytes: OUTPUT_BYTES,
+      ...this.#cuts(),
       countOlder: true,
     });
+  }
+
+  /** What a window read asks to leave out until opened: tool outputs, and thinking where the server can. */
+  #cuts(): { readonly outputBytes: number; readonly thinkingBytes?: number } {
+    return this.client.hasCapability("host.window-thinking-cut")
+      ? { outputBytes: OUTPUT_BYTES, thinkingBytes: THINKING_BYTES }
+      : { outputBytes: OUTPUT_BYTES };
+  }
+
+  /** A saved entry as the file holds it, once per entry, for an opened part the window cut (a reply's thinking). */
+  wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
+    const known = this.#wholeEntries.get(entryId);
+    if (known !== undefined) return known;
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entryId as EntryId })
+      .then(({ entry }) => entry as Record<string, unknown>);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeEntries.delete(entryId));
+    this.#wholeEntries.set(entryId, read);
+    return read;
   }
 
   /**
@@ -1459,7 +1486,7 @@ export class NativeChat {
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: WINDOW_BYTES,
-        outputBytes: OUTPUT_BYTES,
+        ...this.#cuts(),
         prepareOlder: true,
         countOlder: true,
         ...(since === null ? {} : { since: since as EntryId }),

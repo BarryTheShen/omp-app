@@ -83,6 +83,11 @@ export const WholeResultContext = createContext<
   ((toolCallId: string) => Promise<ToolResultMessage | undefined>) | null
 >(null);
 
+/** A saved entry as the file holds it, for an opened part the window cut (a reply's thinking, `NativeChat.wholeEntry`). */
+export const WholeEntryContext = createContext<
+  ((entryId: string) => Promise<Record<string, unknown> | undefined>) | null
+>(null);
+
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
  * chat screen keeps the list where it is for it rather than following the end.
@@ -404,10 +409,46 @@ function CallLine({
   );
 }
 
-/** A thinking block as the web's (`ThinkingBlock`): a chevron and "thinking" in italics; a tap shows what it thought. */
-function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
+/**
+ * A thinking block as the web's (`ThinkingBlock`): a chevron and "thinking" in italics; a tap shows what it thought. One
+ * the window brought cut (`thinkingCut`) reads its whole entry when opened.
+ */
+function Thinking({
+  text,
+  redacted,
+  cutFrom,
+}: {
+  text: string;
+  redacted: boolean;
+  cutFrom?: { readonly entryId: string; readonly part: number };
+}) {
   const [open, setOpen] = useRecyclingState(false, [text]);
   const toggled = useContext(ReaderToggleContext);
+  const wholeOf = useContext(WholeEntryContext);
+  const [whole, setWhole] = useRecyclingState<string | null>(null, [text]);
+  const cutEntry = cutFrom?.entryId;
+  const cutPart = cutFrom?.part;
+  useEffect(() => {
+    if (
+      !open ||
+      cutEntry === undefined ||
+      cutPart === undefined ||
+      whole !== null ||
+      wholeOf === null
+    )
+      return;
+    let live = true;
+    wholeOf(cutEntry)
+      .then((entry) => {
+        const parts = (entry?.message as { content?: unknown } | undefined)?.content;
+        const part = Array.isArray(parts) ? (parts[cutPart] as { thinking?: unknown }) : undefined;
+        if (live && typeof part?.thinking === "string") setWhole(part.thinking);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, cutEntry, cutPart, whole, wholeOf, setWhole]);
   return (
     <Pressable
       onPress={() => {
@@ -422,7 +463,7 @@ function Thinking({ text, redacted }: { text: string; redacted: boolean }) {
         <Text style={styles.thinkWord}>thinking{redacted ? " · redacted" : ""}</Text>
       </View>
       {open ? (
-        <Text style={styles.thinking}>{redacted ? "(redacted by provider)" : text}</Text>
+        <Text style={styles.thinking}>{redacted ? "(redacted by provider)" : (whole ?? text)}</Text>
       ) : null}
     </Pressable>
   );
@@ -432,10 +473,13 @@ function Reply({
   message,
   results,
   streaming,
+  entryId,
 }: {
   message: AssistantMessage;
   results: ReadonlyMap<string, ToolResultMessage>;
   streaming: boolean;
+  /** The saved entry the reply is (none while it streams), for parts the window brought cut. */
+  entryId?: string;
 }) {
   const last = message.content.length - 1;
   const selectText = useContext(SelectTextContext);
@@ -459,7 +503,18 @@ function Reply({
               <Md key={key} text={block.text} streaming={streaming && index === last} />
             );
           case "thinking":
-            return <Thinking key={key} text={block.thinking} redacted={false} />;
+            return (
+              <Thinking
+                key={key}
+                text={block.thinking}
+                redacted={false}
+                cutFrom={
+                  entryId !== undefined && (block as { thinkingCut?: unknown }).thinkingCut === true
+                    ? { entryId, part: index }
+                    : undefined
+                }
+              />
+            );
           case "redactedThinking":
             return <Thinking key={key} text="" redacted />;
           case "toolCall": {
@@ -751,7 +806,12 @@ function Entry({
         );
       if (role === "assistant")
         return (
-          <Reply message={entry.message as AssistantMessage} results={results} streaming={false} />
+          <Reply
+            message={entry.message as AssistantMessage}
+            results={results}
+            streaming={false}
+            entryId={entry.id}
+          />
         );
       if (role === "custom") {
         const custom = entry.message as unknown as {
