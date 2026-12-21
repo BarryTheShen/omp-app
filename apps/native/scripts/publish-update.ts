@@ -15,7 +15,9 @@
  *   whole bundle is 3 MB compressed); a patch no smaller than the bundle's Brotli copy is not kept.
  * - The bytecode is laid out after the newest kept update, else the .ipa's own bundle (Hermes' delta optimizing mode,
  *   `OMP_HERMES_BASE_BYTECODE`, read by the patched `@expo/metro-config`): the patch from that base, the one phones most
- *   likely run, is about a fifth of the size (486 KB down to 100 KB, 2026-12-21).
+ *   likely run, is about a fifth of the size (486 KB down to 100 KB, 2026-12-21). `OMP_PUBLISH_LAYOUT_BASE=<published
+ *   folder>` lays it out after another kept update: the one a phone still runs when the newest never reached it (the
+ *   owner's phone on update 1 could not finish update 3's 445 KB patch on his link, 2026-12-21).
  * Nothing goes over the network: the server signs each manifest with its key when it serves it.
  */
 import { spawnSync } from "node:child_process";
@@ -193,13 +195,21 @@ const earlierFolders = readdirSync(join(updates, runtime))
   .sort((a, b) => Number(b) - Number(a))
   .map((name) => join(updates, runtime, name));
 const scratch = mkdtempSync(join(tmpdir(), "omp-publish-"));
+const chosenBase = process.env.OMP_PUBLISH_LAYOUT_BASE;
+if (chosenBase !== undefined && !earlierFolders.includes(join(updates, runtime, chosenBase))) {
+  console.error(
+    `No kept update ${chosenBase} for runtime ${runtime} to lay the bytecode out after.`,
+  );
+  process.exit(1);
+}
+const newest = chosenBase === undefined ? earlierFolders[0] : join(updates, runtime, chosenBase);
 const layoutBase =
-  earlierFolders[0] !== undefined
-    ? bundleOf(earlierFolders[0])
+  newest !== undefined
+    ? bundleOf(newest)
     : embedded === undefined
       ? undefined
       : join(scratch, "embedded.hbc");
-if (layoutBase !== undefined && embedded !== undefined && earlierFolders[0] === undefined)
+if (layoutBase !== undefined && embedded !== undefined && newest === undefined)
   writeFileSync(layoutBase, embedded.bundle);
 const staging = mkdtempSync(join(updates, runtime, ".publishing-"));
 try {
