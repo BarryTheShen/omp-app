@@ -438,6 +438,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly hadToken: boolean;
     /** The client asked for its frames deflated by the app (`FRAMES_DEFLATE`), its WebSocket having no compression. */
     readonly deflateFrames: boolean;
+    /** Its WebSocket offered `permessage-deflate`, which this server accepts: frames it is sent are compressed on the way. */
+    readonly wsDeflate: boolean;
     session?: DispatcherSession;
     /** A machine's access link (#20), not a page: it never reaches the dispatcher. */
     readonly accessLink?: true;
@@ -536,6 +538,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
                 hadKey: false,
                 hadToken: false,
                 deflateFrames: false,
+                wsDeflate: false,
                 accessLink: true,
               },
             }),
@@ -574,6 +577,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             url.searchParams.has("device"),
           hadToken: url.searchParams.has("token"),
           deflateFrames: url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE,
+          wsDeflate: (request.headers.get("sec-websocket-extensions") ?? "").includes(
+            "permessage-deflate",
+          ),
           ...("closeCode" in authorization
             ? { authFailure: authorization, deviceId: null }
             : { deviceId: authorization.deviceId }),
@@ -693,6 +699,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           client: socket.data.client,
           device: socket.data.deviceId?.slice(0, 8) ?? null,
           deflate: socket.data.deflateFrames,
+          wsDeflate: socket.data.wsDeflate,
         });
         if (link !== undefined) {
           socket.data.link = link;

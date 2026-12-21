@@ -5,7 +5,8 @@
  * state folder's `netlog/` (never sent anywhere); files older than {@link KEEP_DAYS} days are removed at start.
  *
  * Lines (`ev`):
- * - `open`: a page's link opened (`id`, `client`, `device`, `deflate`).
+ * - `open`: a page's link opened (`id`, `client`, `device`, `deflate`: the app deflates its frames, `wsDeflate`: its
+ *   WebSocket compresses them).
  * - `rtt`: one round trip of a WebSocket ping the server sent on the link (`ms`, `buffered`: bytes still queued for it).
  * - `rtt_miss`: a ping with no answer within {@link PING_LOST_MS}.
  * - `call`: one call (`kind`, `in`: request bytes, `out`/`sent`: answer bytes before and after the app's deflate,
@@ -153,7 +154,7 @@ export class NetLog {
   /** A link opened: its counters, for the frames it carries. */
   opened(
     id: string,
-    fields: { client: string; device: string | null; deflate: boolean },
+    fields: { client: string; device: string | null; deflate: boolean; wsDeflate: boolean },
   ): LinkStats {
     this.line({ ev: "open", id, ...fields });
     return new LinkStats(this, id, this.now());

@@ -29,7 +29,12 @@ function logOnClock() {
 describe("the network log", () => {
   test("a call is logged with its request and answer sizes and the server's time", async () => {
     const { log, lines, tick } = logOnClock();
-    const link = log.opened("abc", { client: "phone", device: "d1", deflate: true });
+    const link = log.opened("abc", {
+      client: "phone",
+      device: "d1",
+      deflate: true,
+      wsDeflate: false,
+    });
     link.received(
       JSON.stringify({
         type: "call",
@@ -53,7 +58,12 @@ describe("the network log", () => {
 
   test("round trips come from answered pings; an unanswered one is logged lost", async () => {
     const { log, lines, tick } = logOnClock();
-    const link = log.opened("abc", { client: "phone", device: null, deflate: false });
+    const link = log.opened("abc", {
+      client: "phone",
+      device: null,
+      deflate: false,
+      wsDeflate: false,
+    });
     const first = link.ping();
     tick(250);
     link.pong(first, 1_024);
@@ -69,7 +79,12 @@ describe("the network log", () => {
 
   test("a closed link says what it carried by kind, the biggest first, into the day's file", async () => {
     const { log, lines, written } = logOnClock();
-    const link = log.opened("abc", { client: "phone", device: null, deflate: false });
+    const link = log.opened("abc", {
+      client: "phone",
+      device: null,
+      deflate: false,
+      wsDeflate: false,
+    });
     link.sent(
       {
         type: "event",
