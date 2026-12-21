@@ -47,6 +47,7 @@ import { GoalDialog } from "./goal/GoalDialog";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
 import { watchLink } from "./linkCheck";
+import { whenLinkQuiet } from "./linkQuiet";
 import { watchStuckLink } from "./linkRescue";
 import { LinkEngine } from "./links/LinkEngine";
 import { embed } from "./lite/embed";
@@ -120,20 +121,15 @@ const dashboardPage = loadable(() =>
 );
 const DashboardPage = dashboardPage.Component;
 
-/** How long after the app is ready Settings and the dashboard load in the background, when the page is idle. */
-const PRELOAD_AFTER_MS = 2_000;
-/** They wait until the link has brought nothing for this long: the chats' opens come first. */
-const PRELOAD_QUIET_MS = 1_500;
-/** On a link never that quiet (a reply streaming), they load this long after the app is ready. */
-const PRELOAD_LATEST_MS = 30_000;
+/** How long the page may wait for an idle moment once the link is quiet. */
+const PRELOAD_IDLE_MS = 2_000;
 
 /**
  * Loads Settings, omp's settings (about 260 kB) and the dashboard in the background once the app has settled, so that
  * their first open draws at once instead of fetching them first (about 400 ms on a fast network, more over a slower
  * one, and again after every release, which renames the files) and then waiting out React's hold on content that was
- * loading (`loadable`). They wait for the link to go quiet: on a slow one the 140 kB they download went beside the
- * chat's open, and its answers took seconds longer (a reload over a link like the owner's from China, Dec 21). Returns
- * what cancels it.
+ * loading (`loadable`). They wait for the link to go quiet (`whenLinkQuiet`): on a slow one the 140 kB they download
+ * went beside the chat's open. Returns what cancels it.
  */
 function preloadPages(client: AppClient): () => void {
   const load = (): void => {
@@ -143,22 +139,13 @@ function preloadPages(client: AppClient): () => void {
     void dashboardBody.preload().catch(() => undefined);
   };
   let idle: number | undefined;
-  let timer: number | undefined;
-  const readyAt = performance.now();
-  const whenQuiet = (): void => {
-    const quiet = client.quietMs() ?? 0;
-    if (quiet < PRELOAD_QUIET_MS && performance.now() - readyAt < PRELOAD_LATEST_MS) {
-      timer = window.setTimeout(whenQuiet, 500);
-      return;
-    }
-    timer = undefined;
+  const stop = whenLinkQuiet(client, () => {
     if (typeof window.requestIdleCallback === "function")
-      idle = window.requestIdleCallback(load, { timeout: PRELOAD_AFTER_MS });
+      idle = window.requestIdleCallback(load, { timeout: PRELOAD_IDLE_MS });
     else load();
-  };
-  timer = window.setTimeout(whenQuiet, PRELOAD_AFTER_MS);
+  });
   return () => {
-    if (timer !== undefined) window.clearTimeout(timer);
+    stop();
     if (idle !== undefined) window.cancelIdleCallback(idle);
   };
 }
