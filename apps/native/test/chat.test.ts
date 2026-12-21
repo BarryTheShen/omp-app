@@ -381,7 +381,8 @@ describe("NativeChat", () => {
     answer();
     await opening;
     await older;
-    expect(before()).toHaveLength(1);
+    // The reader's read, and then the next window read ahead.
+    expect(before()).toHaveLength(2);
   });
 
   test("a listed chat whose open names another file reads that file's window", async () => {

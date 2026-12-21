@@ -77,6 +77,7 @@ import {
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
+import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedSend } from "../../ui/src/perf/sends";
 import { keepShareLink } from "../../ui/src/shares/link";
@@ -171,6 +172,12 @@ export class NativeChat {
   #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
+  /**
+   * The next older window, read ahead of the reader: for the entry it is read before. A window shown meanwhile from
+   * elsewhere has another oldest entry, and the read is left unused.
+   */
+  #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  #stopFirstAhead: (() => void) | undefined;
   readonly #gone = new Set<(unsent: string | null) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
   /**
@@ -356,6 +363,8 @@ export class NativeChat {
     this.#mark("live_ms");
     this.#openWatch?.live();
     this.#reportTimes();
+    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once.
+    this.#stopFirstAhead = whenLinkQuiet(this.client, () => this.#readAhead());
     this.#followContinue();
     this.#followUsagePause();
     this.#followShares();
@@ -767,13 +776,9 @@ export class NativeChat {
     this.store.setOlderLoad("loading");
     const asked = performance.now();
     try {
-      const window = await this.client.port(SessionFileStore).readEntryWindow({
-        sessionFile: this.#sessionFile,
-        before: before as EntryId,
-        byteBudget,
-        outputBytes: OUTPUT_BYTES,
-        countOlder: true,
-      });
+      const ahead = this.#ahead?.before === before ? this.#ahead.read : null;
+      this.#ahead = null;
+      const window = await (ahead ?? this.#readOlder(this.#sessionFile, before, byteBudget));
       if (this.#disposed) return;
       const read = performance.now();
       if (window.olderEntries !== undefined && window.oldestId !== null)
@@ -799,9 +804,48 @@ export class NativeChat {
           supported: ["older-load", "native", "react-native"],
         })
         .catch(() => undefined);
+      this.#readAhead();
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
     }
+  }
+
+  #readOlder(
+    sessionFile: string,
+    before: string,
+    byteBudget = WINDOW_BYTES,
+  ): Promise<SessionEntryWindow> {
+    return this.client.port(SessionFileStore).readEntryWindow({
+      sessionFile: sessionFile as SessionFilePath,
+      before: before as EntryId,
+      byteBudget,
+      outputBytes: OUTPUT_BYTES,
+      countOlder: true,
+    });
+  }
+
+  /**
+   * Reads the window before the oldest entry shown, ahead of the reader (`#ahead`): one at a time, the next once it is
+   * shown. None while an older read is under way or failed; a failed one is dropped, and the reader's scroll reads it.
+   */
+  #readAhead(): void {
+    const sessionFile = this.#sessionFile;
+    const before = this.store.oldestId;
+    const snapshot = this.store.getSnapshot();
+    if (
+      this.#disposed ||
+      sessionFile === null ||
+      before === null ||
+      this.#ahead?.before === before ||
+      !snapshot.hasOlder ||
+      snapshot.olderLoad !== "idle"
+    )
+      return;
+    const read = this.#readOlder(sessionFile, before);
+    read.catch(() => {
+      if (this.#ahead?.read === read) this.#ahead = null;
+    });
+    this.#ahead = { before, read };
   }
 
   /**
@@ -1174,6 +1218,8 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#stopFirstAhead?.();
+    this.#ahead = null;
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
     this.#dropEarly();
