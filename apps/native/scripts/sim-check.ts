@@ -27,6 +27,17 @@ if (udid === undefined || outArg === undefined) {
 const OUT = resolve(outArg);
 await mkdir(OUT, { recursive: true });
 
+// A fresh simulator shows iOS's one-time "slide to type" tip over the keyboard the first time it comes up, and the
+// letters a flow types then go nowhere: `queue` failed twice on 2026-12-21 with its message never in the box. The
+// markers that say the tip was shown already (the keys a CI fix for the same tip uses, manaflow-ai/cmux 2c900e1).
+for (const [domain, key] of [
+  ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"],
+  ["com.apple.keyboard.preferences", "DidShowGestureKeyboardIntroduction"],
+  ["com.apple.Preferences", "KeyboardDidShowProductivityTutorial"],
+] as const) {
+  spawnSync("xcrun", ["simctl", "spawn", udid, "defaults", "write", domain, key, "-bool", "true"]);
+}
+
 const log = (...parts: unknown[]) =>
   console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...parts);
 
