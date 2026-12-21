@@ -201,6 +201,17 @@ async function manifest(
     return json(400, { error: "Unsupported platform." });
   const runtime = request.headers.get("expo-runtime-version") ?? "";
   if (!NAME.test(runtime)) return json(400, { error: "No valid runtime version." });
+  // Each check and what it got: a phone that never downloads an update shows here whether it asks, for which build,
+  // and why it was told none (Dec 21: no download for 9 hours while five updates waited for its build).
+  const current = request.headers.get("expo-current-update-id") ?? "";
+  const answered = (answer: string, extra: Record<string, unknown> = {}): void =>
+    options.log?.("app-updates.check", {
+      platform,
+      runtime: runtime.slice(0, 12),
+      current: current.slice(0, 8),
+      answer,
+      ...extra,
+    });
 
   // The newest update that has not failed to launch on this app: one that crashed it is skipped, so the app is not
   // told an update is waiting that it will never run (its crash rollback keeps it on the one before).
@@ -213,13 +224,22 @@ async function manifest(
     chosen = { published, metadata, id };
     break;
   }
-  if (chosen === undefined) return directive(options.dir, request, "noUpdateAvailable");
+  if (chosen === undefined) {
+    answered("none", { why: failed.size > 0 ? "all-failed" : "none-published" });
+    return directive(options.dir, request, "noUpdateAvailable");
+  }
   const { published, metadata, id } = chosen;
   const folder = join(options.dir, runtime, published);
   const files = metadata.fileMetadata[platform];
-  if (files === undefined) return directive(options.dir, request, "noUpdateAvailable");
-  if (request.headers.get("expo-current-update-id") === id)
+  if (files === undefined) {
+    answered("none", { why: "no-platform" });
     return directive(options.dir, request, "noUpdateAvailable");
+  }
+  if (current === id) {
+    answered("none", { why: "has-newest" });
+    return directive(options.dir, request, "noUpdateAvailable");
+  }
+  answered("update", { update: id.slice(0, 8), published });
 
   const base = `${options.origin(request)}${ASSETS_PREFIX}${runtime}/${published}/`;
   const urlOf = (file: string): string =>
