@@ -529,6 +529,23 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
   );
 
   realTest(
+    "the next earlier messages are read ahead once the chat is open, before the reader scrolls, one window at a time",
+    async ({ realApp, browser }) => {
+      let reads = 0;
+      const { page, context } = await openLongChat(realApp, browser, (pass) => {
+        reads += 1;
+        pass();
+      });
+      // Nobody scrolls: the window before what is shown is read once the open's work is through, and only that one.
+      await expect.poll(() => reads, { timeout: 20_000 }).toBe(1);
+      await page.waitForTimeout(3_000);
+      expect(reads).toBe(1);
+      expect(realApp.problems).toEqual([]);
+      await context.close();
+    },
+  );
+
+  realTest(
     "an older window that could not be read says so, and Try again reads it",
     async ({ realApp, browser }) => {
       let failures = 1;

@@ -71,6 +71,7 @@ import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
 import { lastSeen } from "../lastSeen";
+import { whenLinkQuiet } from "../linkQuiet";
 import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
@@ -258,6 +259,13 @@ export class ChatController {
   #stopReopenWait: (() => void) | undefined;
   /** Stops waiting for the link to come back, for an older window whose read the link dropped under. */
   #stopOlderWait: (() => void) | undefined;
+  /**
+   * The next older window, read ahead of the reader: for the entry it is read before (the oldest shown then). A window
+   * shown in the meantime from elsewhere (the file read again, an edit's branch) has another oldest entry, and the read
+   * is left unused.
+   */
+  #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  #stopFirstAhead: (() => void) | undefined;
   /** Whole results read for opened cards whose output came cut, by call id (`wholeResult`). */
   readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   /**
@@ -617,6 +625,8 @@ export class ChatController {
     this.store.setPhase("live");
     this.#mark("live_ms");
     this.#reportTimes();
+    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once.
+    this.#stopFirstAhead = whenLinkQuiet(this.client, () => this.#readAhead());
     const unshown = (what: string) => (failure: unknown) => {
       if (this.#disposed) return;
       this.store.addNotice(
@@ -2011,22 +2021,55 @@ export class ChatController {
     this.#stopOlderWait = undefined;
     this.store.setOlderLoad("loading");
     try {
-      const window = await this.client.port(SessionFileStore).readEntryWindow({
-        sessionFile,
-        before: before as EntryId,
-        byteBudget:
-          smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
-        outputBytes: WINDOW_OUTPUT_BYTES,
-      });
+      const ahead = this.#ahead?.before === before ? this.#ahead.read : null;
+      this.#ahead = null;
+      const window = await (ahead ?? this.#readOlder(sessionFile, before));
       this.#loadingOlder = false;
-      if (!this.#disposed)
-        this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+      if (this.#disposed) return;
+      this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+      this.#readAhead();
     } catch (failure) {
       this.#loadingOlder = false;
       if (this.#disposed) return;
       this.store.setOlderLoad("failed");
       if (lostWithTheLink(failure)) this.#olderWhenRelinked();
     }
+  }
+
+  #readOlder(sessionFile: SessionFilePath, before: string): Promise<SessionEntryWindow> {
+    return this.client.port(SessionFileStore).readEntryWindow({
+      sessionFile,
+      before: before as EntryId,
+      byteBudget:
+        smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+      outputBytes: WINDOW_OUTPUT_BYTES,
+    });
+  }
+
+  /**
+   * Reads the window before the oldest entry shown, ahead of the reader (`#ahead`): one at a time, the next once it is
+   * shown. A failed one is dropped; the reader's own scroll then reads it, with its failure shown. None while an older
+   * read is under way or failed: a failed read waits for Try again or for the link to come back.
+   */
+  #readAhead(): void {
+    const sessionFile = this.#sessionFile;
+    const before = this.store.oldestId;
+    const snapshot = this.store.getSnapshot();
+    if (
+      this.#disposed ||
+      sessionFile === null ||
+      before === null ||
+      this.#loadingOlder ||
+      this.#ahead?.before === before ||
+      !snapshot.hasOlder ||
+      snapshot.olderLoad !== "idle"
+    )
+      return;
+    const read = this.#readOlder(sessionFile, before);
+    read.catch(() => {
+      if (this.#ahead?.read === read) this.#ahead = null;
+    });
+    this.#ahead = { before, read };
   }
 
   /**
@@ -2258,6 +2301,8 @@ export class ChatController {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#stopFirstAhead?.();
+    this.#ahead = null;
     this.#closeInPage();
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld.timer);
