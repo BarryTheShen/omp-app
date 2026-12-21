@@ -552,9 +552,16 @@ function withUserPlaceholders(entry: Record<string, unknown>): Record<string, un
   return shown === message ? entry : { ...entry, message: shown };
 }
 
+/**
+ * omp's own records (`custom` entries: a tool's start, a background job's result), which no client draws: the web, the
+ * iPhone app and the Qt app draw `custom_message` entries and `custom` messages, never these. They were an eighth of a
+ * long chat's windows (63 of 512 KB, Dec 21), and a window leaves them out.
+ */
+function undrawn(entry: Record<string, unknown>): boolean {
+  return entry.type === "custom";
+}
+
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
-  if (entry.type === "custom" && entry.customType === "job_result")
-    return leaveOutUnreadJobResult(entry);
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
     const { details: _details, preserveData: _preserveData, ...rest } = entry;
@@ -580,17 +587,6 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
     return details === undefined ? entry : { ...entry, message: { ...message, details } };
   }
   return entry;
-}
-
-/** A background job's result (`job_result`), its tool's unread `details` left out as in a tool result. */
-function leaveOutUnreadJobResult(entry: Record<string, unknown>): Record<string, unknown> {
-  const data = entry.data;
-  if (!isJsonObject(data) || typeof data.toolName !== "string" || !isJsonObject(data.result))
-    return entry;
-  const details = withoutUnreadDetails(data.toolName, data.result.details);
-  return details === undefined
-    ? entry
-    : { ...entry, data: { ...data, result: { ...data.result, details } } };
 }
 
 /**
@@ -727,6 +723,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         break;
       }
       nextParent = parsed.record.parentId;
+      if (undrawn(parsed.entry)) {
+        if (nextParent === null) break;
+        continue;
+      }
       const entry = await withImageBlobs(
         cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
         request.blobsDir,
@@ -792,15 +792,16 @@ async function readEntryWindowFromIndex(
     const chosen: Record<string, unknown>[] = [];
     let used = 0;
     let oldestId: EntryId | null = null;
+    /** Entries of the branch from `from` through the oldest one kept, those left out among them. */
+    let walked = 0;
     for (let next = from; next < path.length; next += 1) {
       const id = path[next];
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
+      const read = await readEntry(file, id, record);
+      if (undrawn(read)) continue;
       const entry = await withImageBlobs(
-        cutOutputs(
-          leaveOutUnread(withUserPlaceholders(await readEntry(file, id, record))),
-          request.outputBytes,
-        ),
+        cutOutputs(leaveOutUnread(withUserPlaceholders(read)), request.outputBytes),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -808,8 +809,9 @@ async function readEntryWindowFromIndex(
       chosen.push(entry);
       used += size;
       oldestId = id;
+      walked = next - from + 1;
     }
-    const olderEntries = path.length - (from + chosen.length);
+    const olderEntries = path.length - (from + walked);
     return {
       leafId,
       fileLastId: index.fileLastId,

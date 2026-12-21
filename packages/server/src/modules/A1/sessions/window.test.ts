@@ -337,7 +337,8 @@ describe("session entry windows", () => {
         expect(page.fileLastId).toBe(EntryId.parse("o5"));
         seen.unshift(...ids(page.entries));
       }
-      expect(seen).toEqual(["o1", "o2", "o3", "o4", "o5"]);
+      // o4, omp's own record, stays out of the windows (no client draws it); the walk still goes through it to o3.
+      expect(seen).toEqual(["o1", "o2", "o3", "o5"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -586,7 +587,7 @@ describe("session entry windows", () => {
             },
           },
         }),
-        // A background job's result carries its tool's details as a tool result does.
+        // A background job's result: omp's own record, which no client draws.
         JSON.stringify({
           type: "custom",
           customType: "job_result",
@@ -646,11 +647,7 @@ describe("session entry windows", () => {
       expect(Buffer.byteLength(card?.args.content ?? "", "utf8")).toBeLessThan(
         OUTPUT_CUT_BYTES + 200,
       );
-      expect(byId("j6").data).toEqual({
-        toolCallId: "c3",
-        toolName: "bash",
-        result: { content: [{ type: "text", text: "done" }], details: { cwd: "/work" } },
-      });
+      expect(page.entries.some((entry) => entry.id === "j6")).toBe(false);
       // Every heavy field gone: the rest of the window is a few hundred bytes, not the 180 KB the file holds.
       const others = page.entries.filter((entry) => entry.id !== "t8");
       expect(Buffer.byteLength(JSON.stringify(others), "utf8")).toBeLessThan(4096);
