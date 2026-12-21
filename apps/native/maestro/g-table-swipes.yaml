@@ -38,10 +38,12 @@ appId: app.ompapp.native
       - assertNotVisible: "Search chats"
       - assertNotVisible: "Workbench"
 - takeScreenshot: g-table-after
-# Outside the table (the reply's button row, right of Copy and Share) the chat list's swipe still works.
+# Outside the tables the chat list's swipe works again after those touches: from the reply's Copy button, never in a
+# table wherever the reply sits (with the keyboard up or down; both tables are wider than the chat).
 - swipe:
-    start: "45%,47%"
-    end: "95%,47%"
+    from:
+      text: "Copy reply"
+    direction: RIGHT
     duration: 300
 - extendedWaitUntil:
     visible: "Search chats"
