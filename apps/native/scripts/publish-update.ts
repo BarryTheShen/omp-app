@@ -13,6 +13,9 @@
  * - The new bundle gets a binary patch (`patches/<base update id>.bsdiff`) from each bundle a phone may be running: the
  *   one built into the .ipa and each kept update. The server sends a phone the patch from its own (300–700 KB, where the
  *   whole bundle is 3 MB compressed); a patch no smaller than the bundle's Brotli copy is not kept.
+ * - The bytecode is laid out after the newest kept update, else the .ipa's own bundle (Hermes' delta optimizing mode,
+ *   `OMP_HERMES_BASE_BYTECODE`, read by the patched `@expo/metro-config`): the patch from that base, the one phones most
+ *   likely run, is about a fifth of the size (486 KB down to 100 KB, 2026-12-21).
  * Nothing goes over the network: the server signs each manifest with its key when it serves it.
  */
 import { spawnSync } from "node:child_process";
@@ -28,7 +31,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { bsdiff } from "./bsdiff";
@@ -120,8 +123,18 @@ function flag(name: string): string | undefined {
   return at === -1 ? undefined : process.argv[at + 1];
 }
 
-function run(command: string, args: readonly string[], cwd = app): string {
-  const done = spawnSync(command, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+function run(
+  command: string,
+  args: readonly string[],
+  cwd = app,
+  env?: Readonly<Record<string, string>>,
+): string {
+  const done = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
+  });
   if (done.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} failed:\n${done.stderr || done.stdout}`);
   }
@@ -174,22 +187,37 @@ if (runtime !== installed) {
 }
 
 mkdirSync(join(updates, runtime), { recursive: true });
+const embedded = embeddedOf(ipa);
+const earlierFolders = readdirSync(join(updates, runtime))
+  .filter((name) => /^\d+$/.test(name))
+  .sort((a, b) => Number(b) - Number(a))
+  .map((name) => join(updates, runtime, name));
+const scratch = mkdtempSync(join(tmpdir(), "omp-publish-"));
+const layoutBase =
+  earlierFolders[0] !== undefined
+    ? bundleOf(earlierFolders[0])
+    : embedded === undefined
+      ? undefined
+      : join(scratch, "embedded.hbc");
+if (layoutBase !== undefined && embedded !== undefined && earlierFolders[0] === undefined)
+  writeFileSync(layoutBase, embedded.bundle);
 const staging = mkdtempSync(join(updates, runtime, ".publishing-"));
 try {
-  run("bun", ["x", "expo", "export", "--platform", "ios", "--output-dir", staging]);
+  run(
+    "bun",
+    ["x", "expo", "export", "--platform", "ios", "--output-dir", staging],
+    app,
+    layoutBase === undefined ? undefined : { OMP_HERMES_BASE_BYTECODE: layoutBase },
+  );
   writeFileSync(
     join(staging, "expoConfig.json"),
     run("bun", ["x", "expo", "config", "--type", "public", "--json"]),
   );
   writeBrotliCopies(staging);
-  const embedded = embeddedOf(ipa);
-  const earlier = readdirSync(join(updates, runtime))
-    .filter((name) => /^\d+$/.test(name))
-    .map((name) => join(updates, runtime, name))
-    .map((folder) => ({
-      id: updateIdOf(folder),
-      bundle: new Uint8Array(readFileSync(bundleOf(folder))),
-    }));
+  const earlier = earlierFolders.map((folder) => ({
+    id: updateIdOf(folder),
+    bundle: new Uint8Array(readFileSync(bundleOf(folder))),
+  }));
   const patches = writePatches(staging, [
     ...(embedded === undefined ? [] : [embedded]),
     ...earlier,
@@ -214,4 +242,6 @@ try {
 } catch (failure) {
   rmSync(staging, { recursive: true, force: true });
   throw failure;
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
 }
