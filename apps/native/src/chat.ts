@@ -828,11 +828,22 @@ export class NativeChat {
     });
   }
 
-  /** What a window read asks to leave out until opened: tool outputs, and thinking where the server can. */
-  #cuts(): { readonly outputBytes: number; readonly thinkingBytes?: number } {
-    return this.client.hasCapability("host.window-thinking-cut")
-      ? { outputBytes: OUTPUT_BYTES, thinkingBytes: THINKING_BYTES }
-      : { outputBytes: OUTPUT_BYTES };
+  /**
+   * What a window read asks to leave out until opened: tool outputs, and where the server can, thinking and the details
+   * only an opened card draws.
+   */
+  #cuts(): {
+    readonly outputBytes: number;
+    readonly thinkingBytes?: number;
+    readonly detailsCut?: true;
+  } {
+    return {
+      outputBytes: OUTPUT_BYTES,
+      ...(this.client.hasCapability("host.window-thinking-cut")
+        ? { thinkingBytes: THINKING_BYTES }
+        : {}),
+      ...(this.client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
+    };
   }
 
   /** A saved entry as the file holds it, once per entry, for an opened part the window cut (a reply's thinking). */

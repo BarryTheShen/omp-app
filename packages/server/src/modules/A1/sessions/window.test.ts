@@ -492,6 +492,65 @@ describe("session entry windows", () => {
     }
   });
 
+  test("leaves out the details only an opened card draws when asked, marks the result, and the whole entry keeps them", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "details.jsonl");
+      const phases = [{ name: "Build", tasks: [{ content: "ship it", status: "pending" }] }];
+      const result = (
+        id: string,
+        parentId: string,
+        toolName: string,
+        details: Record<string, unknown>,
+      ) =>
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: "2026-10-04T12:00:00.000Z",
+          message: {
+            role: "toolResult",
+            toolCallId: `call-${id}`,
+            toolName,
+            content: [{ type: "text", text: "ok" }],
+            details,
+            isError: false,
+            timestamp: 1,
+          },
+        });
+      await writeFile(
+        file,
+        `${[
+          header("details"),
+          message("u1", null, "go"),
+          result("r1", "u1", "todo", { phases }),
+          result("r2", "r1", "edit", { diff: "+a\n-b", perFileResults: [{ path: "x" }] }),
+          result("r3", "r2", "bash", { exitCode: 0 }),
+        ].join("\n")}\n`,
+        "utf8",
+      );
+      const byId = (entries: readonly Record<string, unknown>[], id: string) =>
+        entries.find((entry) => entry.id === id);
+
+      const cut = await readEntryWindow(file, { detailsCut: true });
+      expect(messageField(byId(cut.entries, "r1"), "details")).toEqual({});
+      expect(messageField(byId(cut.entries, "r1"), "detailsCut")).toBe(true);
+      // An edit's diff stays: its closed line counts the lines it added and removed.
+      expect(messageField(byId(cut.entries, "r2"), "details")).toEqual({ diff: "+a\n-b" });
+      expect(messageField(byId(cut.entries, "r2"), "detailsCut")).toBe(true);
+      expect(messageField(byId(cut.entries, "r3"), "details")).toEqual({ exitCode: 0 });
+      expect(messageField(byId(cut.entries, "r3"), "detailsCut")).toBeUndefined();
+
+      const whole = await readEntryWindow(file, {});
+      expect(messageField(byId(whole.entries, "r1"), "details")).toEqual({ phases });
+      expect(messageField(byId(whole.entries, "r1"), "detailsCut")).toBeUndefined();
+      const read = await readEntryOutput(file, EntryId.parse("r1"));
+      expect(messageField(read, "details")).toEqual({ phases });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("cuts outputs to the asked size, head and tail, and leaves them whole by default", async () => {
     const root = await makeTempRoot();
     try {

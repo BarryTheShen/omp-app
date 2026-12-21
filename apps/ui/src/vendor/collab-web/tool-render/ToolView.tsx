@@ -116,9 +116,9 @@ export function ToolView(props: ToolViewProps): ReactNode {
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
-	// omp-app: an opened card whose output came cut (`outputCut`) reads its whole result once, and shows it.
+	// omp-app: an opened card whose output or details came cut (`outputCut`, `detailsCut`) reads its whole result once.
 	const wholeOf = useContext(WholeResultContext);
-	const cut = props.result !== undefined && "outputCut" in props.result;
+	const cut = props.result !== undefined && ("outputCut" in props.result || "detailsCut" in props.result);
 	const [whole, setWhole] = useState<ToolResultLike | null>(null);
 	useEffect(() => {
 		if (!open || !cut || whole !== null || wholeOf === null || props.toolCallId === undefined) return;

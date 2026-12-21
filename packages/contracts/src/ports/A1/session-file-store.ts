@@ -174,6 +174,12 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   thinkingBytes: z.int().min(256).max(65_536).optional(),
   /**
+   * Leave out a tool result's `details` that only an opened card draws (a to-do call's whole list, an edit's per-file
+   * results), the result marked `detailsCut` (`host.window-details-cut`): an opened card reads the whole entry with
+   * `readEntryOutput`, as for `outputCut`.
+   */
+  detailsCut: z.boolean().optional(),
+  /**
    * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
    * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
    * gets a field it does not know.

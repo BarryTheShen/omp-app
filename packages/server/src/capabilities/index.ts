@@ -76,6 +76,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.window-since",
   /** A chat's window read with `thinkingBytes` brings replies' long thinking cut (`SessionEntryWindowArgs.thinkingBytes`). */
   "host.window-thinking-cut",
+  /** A chat's window read with `detailsCut` leaves out results' details only an opened card draws (`detailsCut`). */
+  "host.window-details-cut",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

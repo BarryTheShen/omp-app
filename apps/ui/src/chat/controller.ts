@@ -144,14 +144,22 @@ const WINDOW_OUTPUT_BYTES = 2 * 1024;
 /** A reply's thinking in a chat's windows comes cut to this many characters (`thinkingCut`); an opened block reads it. */
 const WINDOW_THINKING_BYTES = 256;
 
-/** What a chat's window read asks to leave out until opened: tool outputs, and thinking where the server can. */
+/**
+ * What a chat's window read asks to leave out until opened: tool outputs, and where the server can, thinking and the
+ * details only an opened card draws.
+ */
 export function windowCuts(client: Pick<AppClient, "hasCapability">): {
   readonly outputBytes: number;
   readonly thinkingBytes?: number;
+  readonly detailsCut?: true;
 } {
-  return client.hasCapability("host.window-thinking-cut")
-    ? { outputBytes: WINDOW_OUTPUT_BYTES, thinkingBytes: WINDOW_THINKING_BYTES }
-    : { outputBytes: WINDOW_OUTPUT_BYTES };
+  return {
+    outputBytes: WINDOW_OUTPUT_BYTES,
+    ...(client.hasCapability("host.window-thinking-cut")
+      ? { thinkingBytes: WINDOW_THINKING_BYTES }
+      : {}),
+    ...(client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
+  };
 }
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;

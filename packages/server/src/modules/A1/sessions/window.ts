@@ -78,6 +78,8 @@ export interface WindowRequest {
   readonly outputBytes?: number;
   /** A reply's thinking over this many characters is cut to its start (`thinkingCut`); none is cut without it. */
   readonly thinkingBytes?: number;
+  /** A tool result's `details` that only an opened card draws are left out (`detailsCut`); all kept without it. */
+  readonly detailsCut?: boolean;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
@@ -554,6 +556,52 @@ function withUserPlaceholders(entry: Record<string, unknown>): Record<string, un
   return shown === message ? entry : { ...entry, message: shown };
 }
 
+/** An entry as a window carries it: outputs, thinking and an opened card's details cut as the request asks. */
+function cutForWindow(
+  entry: Record<string, unknown>,
+  request: WindowRequest,
+): Record<string, unknown> {
+  return cutClosedDetails(
+    cutThinking(cutOutputs(entry, request.outputBytes), request.thinkingBytes),
+    request.detailsCut === true,
+  );
+}
+
+/**
+ * Per tool: the `details` fields only an opened card draws (each card's closed line reads none of them: the web's
+ * `Summary`, the iPhone app's `callSummary`). They were 44 % of a long chat's windows (Dec 21): a to-do call's `phases`
+ * (the whole list, 37 KB a call), an edit's `perFileResults` (15 KB). An edit's `diff` stays: its line gives +/− counts.
+ */
+const OPENED_CARD_DETAILS: Readonly<Record<string, readonly string[]>> = {
+  todo: ["phases"],
+  edit: ["perFileResults"],
+};
+
+/**
+ * A tool result without the `details` only an opened card draws, marked `detailsCut` (an opened card reads the whole
+ * result, as for `outputCut`); the same entry when the client did not ask or nothing is left out.
+ */
+export function cutClosedDetails(
+  entry: Record<string, unknown>,
+  enabled: boolean,
+): Record<string, unknown> {
+  if (!enabled) return entry;
+  const message = entry.message;
+  if (
+    !isJsonObject(message) ||
+    message.role !== "toolResult" ||
+    typeof message.toolName !== "string"
+  )
+    return entry;
+  const fields = OPENED_CARD_DETAILS[message.toolName];
+  const details = message.details;
+  if (fields === undefined || !isJsonObject(details) || !fields.some((field) => field in details))
+    return entry;
+  const kept = { ...details };
+  for (const field of fields) delete kept[field];
+  return { ...entry, message: { ...message, details: kept, detailsCut: true } };
+}
+
 /**
  * A reply's thinking parts over `limit` characters, cut to their start and marked `thinkingCut`: a closed thinking block
  * shows none of it (9 % of a long chat's windows, Dec 21), and an opened one reads the whole entry. Nothing is cut
@@ -758,10 +806,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         continue;
       }
       const entry = await withImageBlobs(
-        cutThinking(
-          cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
-          request.thinkingBytes,
-        ),
+        cutForWindow(leaveOutUnread(withUserPlaceholders(parsed.entry)), request),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -834,10 +879,7 @@ async function readEntryWindowFromIndex(
       const read = await readEntry(file, id, record);
       if (undrawn(read)) continue;
       const entry = await withImageBlobs(
-        cutThinking(
-          cutOutputs(leaveOutUnread(withUserPlaceholders(read)), request.outputBytes),
-          request.thinkingBytes,
-        ),
+        cutForWindow(leaveOutUnread(withUserPlaceholders(read)), request),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");

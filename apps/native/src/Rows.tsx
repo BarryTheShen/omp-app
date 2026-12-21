@@ -340,9 +340,10 @@ function CallLine({
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
   const look = styleLook(useLookPrefs().style);
-  // A window's outputs come cut to a few KB (`outputCut`); an opened card reads its whole result, once.
+  // A window's outputs come cut to a few KB (`outputCut`), and details only an opened card draws left out
+  // (`detailsCut`); an opened card reads its whole result, once.
   const wholeOf = useContext(WholeResultContext);
-  const cut = result !== undefined && "outputCut" in result;
+  const cut = result !== undefined && ("outputCut" in result || "detailsCut" in result);
   const [whole, setWhole] = useRecyclingState<ToolResultMessage | null>(null, [id]);
   useEffect(() => {
     if (!open || !cut || whole !== null || wholeOf === null) return;

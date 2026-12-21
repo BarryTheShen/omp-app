@@ -119,6 +119,51 @@ realTest.describe("new UI: a reply's thinking in a chat's windows", () => {
   );
 });
 
+realTest.describe("new UI: a to-do call's list in a chat's windows", () => {
+  realTest.use({
+    seedToolResults: {
+      results: [
+        {
+          toolName: "todo",
+          args: { ops: [{ op: "start", task: "Write the tests" }] },
+          result: {
+            content: [{ type: "text", text: "Started." }],
+            details: {
+              phases: [
+                {
+                  name: "Build",
+                  tasks: [
+                    { content: "Write the tests", status: "in_progress" },
+                    { content: "PHASE-ONLY-TASK", status: "pending" },
+                  ],
+                },
+              ],
+            },
+          },
+          isError: false,
+        },
+      ],
+    },
+  });
+
+  realTest(
+    "an opened to-do card shows the whole list, which the window left out",
+    async ({ realApp }) => {
+      realTest.setTimeout(180_000);
+      const page = await realApp.open({ path: "/" });
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^sample 0: todo/ })
+        .click();
+      await expect(transcript.getByText("end of sample 0")).toBeVisible({ timeout: 60_000 });
+      await transcript.locator(".tv-head").first().click();
+      await expect(transcript.getByText("PHASE-ONLY-TASK")).toBeVisible({ timeout: 30_000 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+});
+
 realTest.describe("new UI: tool outputs in a chat's windows", () => {
   realTest.use({
     seedToolResults: {
