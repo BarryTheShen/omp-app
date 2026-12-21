@@ -23,6 +23,8 @@ on:
       - apps/ui/src/vendor/collab-web/lib/**
       - apps/ui/src/vendor/collab-web/tool-render/util.ts
       - bun.lock
+      # A patch of a package is native code too (react-native-enriched-markdown's scroll view, expo-updates).
+      - patches/**
       - .github/workflows/native.yml
   workflow_dispatch:
 
