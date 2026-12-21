@@ -2229,8 +2229,10 @@ export class ChatController {
     if (this.#live && payload.event.type === "tool_cancel") {
       for (const listener of [...this.#toolCallListeners]) listener.cancel(payload.event.requestId);
     }
-    // A new turn is written on from the branch's end, which makes it the file's last entry again.
-    if (payload.event.type === "agent_start") this.#leaf = undefined;
+    // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
+    // history: where omp continues is what its state says at the open. A replayed turn's start moved the view back to the
+    // file's end after an Edit, and the reloaded window showed the messages the Edit took back (mxws39o4drx5fu).
+    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     // The server's replay at the open is history: the open reads the file's window before it, and omp's state, role and

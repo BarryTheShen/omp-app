@@ -1609,8 +1609,9 @@ export class NativeChat {
       return;
     }
     if (payload.kind !== "event") return;
-    // A new turn is written on from the branch's end, which makes it the file's last entry again.
-    if (payload.event.type === "agent_start") this.#leaf = undefined;
+    // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
+    // history: where omp continues is what its state says at the open (a replayed turn's start undid an Edit's view).
+    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     if (!this.#live) {
