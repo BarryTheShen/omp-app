@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
-import { lightAgentEnd } from "./agent-end";
+import { lightEvent } from "./agent-end";
 
 const big = "x".repeat(1_000_000);
 
@@ -31,7 +31,7 @@ function runEnd(last: Record<string, unknown>): ChatEvent {
 
 describe("a run's end as the pages and apps get it", () => {
   test("is small however big the run was, and still says how its last reply ended", () => {
-    const light = lightAgentEnd(runEnd({ stopReason: "stop" }));
+    const light = lightEvent(runEnd({ stopReason: "stop" }));
     expect(JSON.stringify(light).length).toBeLessThan(1_000);
     expect(light).toMatchObject({
       type: "agent_end",
@@ -41,19 +41,36 @@ describe("a run's end as the pages and apps get it", () => {
   });
 
   test("keeps a failed reply's error, which the inbox shows", () => {
-    const light = lightAgentEnd(runEnd({ stopReason: "error", errorMessage: "429 rate limited" }));
+    const light = lightEvent(runEnd({ stopReason: "error", errorMessage: "429 rate limited" }));
     expect(light).toMatchObject({
       messages: [{ role: "assistant", stopReason: "error", errorMessage: "429 rate limited" }],
     });
   });
 
   test("a run with no reply ends with none, and other events are left as they are", () => {
-    expect(
-      lightAgentEnd({ type: "agent_end", messages: [] } as unknown as ChatEvent),
-    ).toMatchObject({
+    expect(lightEvent({ type: "agent_end", messages: [] } as unknown as ChatEvent)).toMatchObject({
       messages: [],
     });
     const start = { type: "agent_start" } as unknown as ChatEvent;
-    expect(lightAgentEnd(start)).toBe(start);
+    expect(lightEvent(start)).toBe(start);
+  });
+
+  test("a compaction's end goes out without its result, and still says whether it was aborted or retries", () => {
+    const end = {
+      type: "auto_compaction_end",
+      action: "context-full",
+      result: { summary: big, firstKeptEntryId: "e1", tokensBefore: 900_000 },
+      aborted: false,
+      willRetry: true,
+    } as unknown as ChatEvent;
+    const light = lightEvent(end);
+    expect(JSON.stringify(light).length).toBeLessThan(1_000);
+    expect(light).toEqual({
+      type: "auto_compaction_end",
+      action: "context-full",
+      result: undefined,
+      aborted: false,
+      willRetry: true,
+    } as unknown as ChatEvent);
   });
 });

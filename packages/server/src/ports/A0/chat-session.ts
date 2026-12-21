@@ -99,7 +99,7 @@ import { newestCopy } from "../../modules/A1/sessions/continuation";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
-import { lightAgentEnd } from "./agent-end";
+import { lightEvent } from "./agent-end";
 import type { A0PortContext, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { startupReason } from "./startup-reason";
@@ -2201,8 +2201,8 @@ export class ChatSessionPortRuntime {
     if (payload.kind === "event") {
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       if (payload.event.type === "pause_changed") entry.pausedAt = payload.event.pausedAt;
-      // A run's end goes out without the run's messages, which can be megabytes (`lightAgentEnd`).
-      payload = { ...payload, event: lightAgentEnd(payload.event) };
+      // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
+      payload = { ...payload, event: lightEvent(payload.event) };
     }
     if (!entry.rekeyed) {
       entry.startupEvents.push(payload);
