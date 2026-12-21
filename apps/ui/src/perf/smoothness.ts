@@ -107,12 +107,17 @@ export function watchSmoothness(client: AppClient): void {
       noteDoing("click");
       const target = event.target instanceof Element ? event.target : null;
       const control = target?.closest(CONTROLS) ?? null;
-      smooth.click(
-        performance.now(),
-        event.clientX,
-        event.clientY,
-        control === null ? "text" : controlName(control),
-      );
+      // A double or triple click on text that selected it is how a word or paragraph is selected, not rage: the
+      // desktop's 30 "rage clicks on text" in a day were that (2026-12-21). Clicks that select nothing still count.
+      const selecting =
+        control === null && event.detail >= 2 && !(window.getSelection()?.isCollapsed ?? true);
+      if (!selecting)
+        smooth.click(
+          performance.now(),
+          event.clientX,
+          event.clientY,
+          control === null ? "text" : controlName(control),
+        );
       if (control === null || control.matches(":disabled, [aria-disabled=true]")) return;
       watchDeadClick(client, control);
     },
