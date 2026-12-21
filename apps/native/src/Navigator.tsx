@@ -67,6 +67,7 @@ import {
   useSideSwipeScrollState,
   useSwipeTrack,
 } from "./sideSwipeScroll";
+import { smoothScreen } from "./smoothness";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
@@ -438,7 +439,9 @@ export function Navigator({
               setDrawerOpen(drawerOpen);
               // The flight recorder's line: where the app is (a crash report says what it was doing last).
               const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
-              crumb(`screen ${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`);
+              const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
+              crumb(`screen ${shown}`);
+              smoothScreen(shown);
             }}
           >
             <Drawer.Navigator

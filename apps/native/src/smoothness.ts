@@ -15,6 +15,8 @@ const TICK_MS = 100;
 let current: AppClient | undefined;
 let smooth: Smoothness | undefined;
 let framing = false;
+/** The screen on show, for a rage tap's name: a bare "tap" left open where the finger kept trying (2026-12-21). */
+let screen = "";
 
 /** Starts counting (once), telling the client the app connected with last: a server switch makes a new one. */
 export function watchSmoothness(client: AppClient): void {
@@ -61,9 +63,14 @@ export function smoothKey(): void {
   wantFrames();
 }
 
+/** The screen now on show (the navigator's name for it, as the crash steps have it). */
+export function smoothScreen(name: string): void {
+  screen = name;
+}
+
 /** A finger went down at `x`, `y` (the root view's capture, which takes nothing from the touch). */
 export function smoothTap(x: number, y: number): void {
   if (smooth === undefined) return;
   noteDoing("click");
-  smooth.click(performance.now(), x, y, "tap");
+  smooth.click(performance.now(), x, y, screen === "" ? "tap" : `tap on ${screen}`);
 }
