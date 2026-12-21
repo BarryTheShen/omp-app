@@ -29,7 +29,7 @@ function hub(sections: StatusSection[]) {
   const time = handTimer();
   const runtime = createStatusRuntime({
     sections,
-    publish: (stream, payload) => replay.publish(stream, payload),
+    publish: (stream, payload, part) => replay.publish(stream, payload, part),
     latestSeq: (stream) => replay.latestSeq(stream),
     registerStreamActivity: (prefix, listener) => replay.registerStreamActivity(prefix, listener),
     timer: time.timer,
@@ -103,6 +103,30 @@ describe("the status hub", () => {
     if ("error" in resumed) throw new Error("no replay");
     expect(resumed.frames.map((frame) => frame.payload)).toEqual([
       { section: "stats", value: { value: 2 } },
+    ]);
+    page.stop();
+  });
+
+  test("a page subscribing from the start gets each section's newest value once, however often the stream was followed again", async () => {
+    let todos = ["a"];
+    const { replay, follow } = hub([
+      { name: "todos", scope: "app", read: async () => todos },
+      { name: "running", scope: "app", read: async () => ["chat"] },
+    ]);
+    // Each reload: the page's link goes, nobody follows, the next follows again and every section is published anew.
+    for (let load = 0; load < 3; load += 1) {
+      const page = follow("app");
+      await ticks();
+      page.stop();
+    }
+    todos = ["a", "b"];
+    const page = follow("app");
+    await ticks();
+    const replayed = replay.replay(streamKey(StatusPort.name, "changed", "app") as StreamKey, 0);
+    if ("error" in replayed) throw new Error("no replay");
+    expect(replayed.frames.map((frame) => frame.payload)).toEqual([
+      { section: "todos", value: ["a", "b"] },
+      { section: "running", value: ["chat"] },
     ]);
     page.stop();
   });

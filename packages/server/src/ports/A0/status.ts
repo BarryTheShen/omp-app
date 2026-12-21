@@ -14,7 +14,7 @@ import {
   streamKey,
 } from "@omp-app/contracts";
 import type { PortRegistration } from "../../registry/ports";
-import type { StreamActivityListener } from "../../replay";
+import type { ReplayPart, StreamActivityListener } from "../../replay";
 
 /** One section of a scope's status and where it comes from. */
 export interface StatusSection {
@@ -36,7 +36,8 @@ export interface StatusTimer {
 
 export interface StatusContext {
   readonly sections: readonly StatusSection[];
-  readonly publish: (stream: StreamKey, payload: StatusChange) => unknown;
+  /** Each section's change is a whole state: a replay carries only its newest (`latest`). */
+  readonly publish: (stream: StreamKey, payload: StatusChange, part: ReplayPart) => unknown;
   readonly latestSeq: (stream: StreamKey) => number;
   readonly registerStreamActivity: (prefix: string, listener: StreamActivityListener) => () => void;
   readonly timer?: StatusTimer;
@@ -92,7 +93,13 @@ export function createStatusRuntime(context: StatusContext): {
           if (json === state.json) continue;
           state.json = json;
           state.value = value;
-          context.publish(streamOf(scope), { section: section.name, value });
+          // A page subscribing from the stream's start got every value each section ever had: a stream followed again
+          // (each reload) publishes them all again, and 20 old ones came before a chat's open on a slow link (Dec 21).
+          context.publish(
+            streamOf(scope),
+            { section: section.name, value },
+            { key: section.name, latest: true },
+          );
         } catch (error) {
           context.failed?.(section.name, scope, error);
         }
