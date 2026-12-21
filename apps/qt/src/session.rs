@@ -3899,12 +3899,7 @@ impl qobject::Session {
         self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
-        // The box's model line from its first frame: what the chat last showed whole, until its state says otherwise.
-        if let Some(line) = kept::state_file(kept::MODEL_LINES).and_then(|path| kept::model_line(&path, &id)) {
-            self.as_mut().set_model(QString::from(line.model.as_str()));
-            self.as_mut().set_thinking(QString::from(line.thinking.as_str()));
-            self.as_mut().set_role(QString::from(line.role.as_str()));
-        }
+        self.as_mut().show_kept_model_line(&id);
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
         self.as_mut().chat_switched();
@@ -3955,6 +3950,7 @@ impl qobject::Session {
         self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
+        self.as_mut().show_kept_model_line(kept::NEW_CHAT);
         // What the box holds belongs to the chat it was for; with none open, it goes with the new chat's first message.
         if self.rust().shared.chat.lock().unwrap().is_some() {
             self.as_mut().drop_attachments();
@@ -3962,6 +3958,16 @@ impl qobject::Session {
         follow_chat(self.qt_thread(), shared, chats, None, None);
         self.as_mut().chat_switched();
         self.as_mut().switch_draft(None);
+    }
+
+    /// The box's model line from its first frame: what `thread` (`kept::NEW_CHAT` for a new chat) last showed whole,
+    /// until its state says otherwise.
+    fn show_kept_model_line(mut self: Pin<&mut Self>, thread: &str) {
+        if let Some(line) = kept::state_file(kept::MODEL_LINES).and_then(|path| kept::model_line(&path, thread)) {
+            self.as_mut().set_model(QString::from(line.model.as_str()));
+            self.as_mut().set_thinking(QString::from(line.thinking.as_str()));
+            self.as_mut().set_role(QString::from(line.role.as_str()));
+        }
     }
 
     /// The message box's controls before the next chat names its model, role and plan mode; its commands are read
@@ -7567,9 +7573,11 @@ async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine:
 /// Keeps the open chat's model line once its model and thinking level are both in (`kept::MODEL_LINES`).
 fn keep_model_line(session: &qobject::Session) {
     let (id, model, thinking) = (session.chat_id().to_string(), session.model().to_string(), session.thinking().to_string());
-    if id.is_empty() || model.is_empty() || thinking.is_empty() {
+    if model.is_empty() || thinking.is_empty() {
         return;
     }
+    // A new chat has no id until its first message: its line is the one a new chat shows next.
+    let id = if id.is_empty() { kept::NEW_CHAT.to_owned() } else { id };
     if let Some(path) = kept::state_file(kept::MODEL_LINES) {
         kept::keep_model_line(&path, &id, &kept::ModelLine { model, thinking, role: session.role().to_string() });
     }

@@ -31,6 +31,8 @@ pub fn write(path: &Path, value: &Value) {
 
 /// The box's model line as each chat last showed it whole: `{thread: {model, thinking, role}}`.
 pub const MODEL_LINES: &str = "model-lines.json";
+/// A new chat's model line (it has no thread id yet): the one a new chat showed last.
+pub const NEW_CHAT: &str = "*new";
 /// The most chats whose model line is kept: the oldest chats go first (thread ids sort by when the chat began).
 const MODEL_LINES_KEPT: usize = 300;
 
