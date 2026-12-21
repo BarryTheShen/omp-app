@@ -1,7 +1,7 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import { type SessionFilePath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
-import { firstWindowBytes } from "./controller";
+import { firstWindowBytes, WINDOW_OUTPUT_BYTES } from "./controller";
 import { isOpenInPage, keepWindow, keptNow, refreshWindow } from "./windowCache";
 
 /** A chat read ahead in the last half minute is not read again. */
@@ -25,7 +25,11 @@ export function prefetchWindow(
   readAt.set(threadId, now);
   client
     .port(SessionFileStore)
-    .readEntryWindow({ sessionFile, byteBudget: firstWindowBytes(client) })
+    .readEntryWindow({
+      sessionFile,
+      byteBudget: firstWindowBytes(client),
+      outputBytes: WINDOW_OUTPUT_BYTES,
+    })
     .then((window) =>
       keepWindow(threadId, {
         entries: window.entries as unknown as SessionEntry[],
@@ -51,9 +55,11 @@ export function refreshKeptWindow(
   refreshing = refreshing
     .then(async () => {
       if (isOpenInPage(threadId) || !(await keptNow(threadId))) return;
-      const window = await client
-        .port(SessionFileStore)
-        .readEntryWindow({ sessionFile, byteBudget: firstWindowBytes(client) });
+      const window = await client.port(SessionFileStore).readEntryWindow({
+        sessionFile,
+        byteBudget: firstWindowBytes(client),
+        outputBytes: WINDOW_OUTPUT_BYTES,
+      });
       await refreshWindow(threadId, {
         entries: window.entries as unknown as SessionEntry[],
         hasOlder: window.hasOlder,

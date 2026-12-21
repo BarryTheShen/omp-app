@@ -1190,6 +1190,8 @@ export interface RowActions {
   readonly onDontContinue: () => Promise<void>;
   readonly onSwitchModel: () => void;
   readonly onStopShell: () => Promise<void>;
+  /** A saved `!` run's whole output, for one whose output the window brought cut (a subagent's transcript is read whole). */
+  readonly onWholeShellOutput?: (entryId: string) => Promise<string>;
   readonly onDismissNotice: (id: number) => void;
   /** A shared service's link in the chat was followed (#2788). */
   readonly onShareOpened: (shareId: string) => void;
@@ -1283,7 +1285,11 @@ function RowView({
     case "shell":
       return (
         <Row kind="assistant" gutter="">
-          <ShellBlock run={row.run} onStop={actions.onStopShell} />
+          <ShellBlock
+            run={row.run}
+            onStop={actions.onStopShell}
+            onWhole={actions.onWholeShellOutput}
+          />
         </Row>
       );
     case "toolgroup":

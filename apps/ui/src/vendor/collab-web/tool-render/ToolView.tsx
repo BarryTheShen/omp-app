@@ -6,6 +6,7 @@ import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useState } from "react";
 import { FoldContext } from "../lib/fold";
+import { WholeResultContext } from "../lib/wholeResult";
 import { resolveToolRenderer } from "./registry";
 import type { ToolRenderHost, ToolRenderProps, ToolResultLike } from "./types";
 import { isRecord, replaceTabs, stripAnsi } from "./util";
@@ -24,6 +25,8 @@ export interface ToolViewProps {
 	defaultOpen?: boolean;
 	/** Host capabilities (sub-session drill-down, …). */
 	host?: ToolRenderHost;
+	/** omp-app: the call's id, by which an opened card reads its whole result (`WholeResultContext`). */
+	toolCallId?: string;
 }
 
 /** A call's arguments without the model's intent (`i`), and that intent. */
@@ -113,14 +116,31 @@ export function ToolView(props: ToolViewProps): ReactNode {
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
-	const xdev = executeXdevDispatch(props);
+	// omp-app: an opened card whose output came cut (`outputCut`) reads its whole result once, and shows it.
+	const wholeOf = useContext(WholeResultContext);
+	const cut = props.result !== undefined && "outputCut" in props.result;
+	const [whole, setWhole] = useState<ToolResultLike | null>(null);
+	useEffect(() => {
+		if (!open || !cut || whole !== null || wholeOf === null || props.toolCallId === undefined) return;
+		let live = true;
+		wholeOf(props.toolCallId)
+			.then(full => {
+				if (live && full !== undefined) setWhole(full as ToolResultLike);
+			})
+			.catch(() => undefined);
+		return () => {
+			live = false;
+		};
+	}, [open, cut, whole, wholeOf, props.toolCallId]);
+	const shownProps = whole !== null && cut ? { ...props, result: whole } : props;
+	const xdev = executeXdevDispatch(shownProps);
 	const { args, intent: argIntent } = normalizeArgs(props.args);
 	const intent = props.intent?.trim() || argIntent;
 	const label = intent ? toolIntentLabel(intent) : undefined;
 	const name = xdev?.tool ?? props.name;
 	const result = xdev
-		? { content: props.result!.content, details: xdev.inner, isError: props.result!.isError }
-		: props.result;
+		? { content: shownProps.result!.content, details: xdev.inner, isError: shownProps.result!.isError }
+		: shownProps.result;
 	const renderer = resolveToolRenderer(name);
 	const renderProps: ToolRenderProps = {
 		name,

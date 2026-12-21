@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import { noteDoing } from "@omp-app/client";
 import {
@@ -134,6 +134,12 @@ export function firstWindowBytes(
 
 /** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
 const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${threadId}`);
+/**
+ * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`), as the iPhone app's: a closed card
+ * shows none of it, and an opened one reads its whole result (`wholeResult`). Outputs were most of an older window
+ * (470-860 KB of 1 MB in a long chat, 35-70 s over a link from China, Dec 21).
+ */
+export const WINDOW_OUTPUT_BYTES = 2 * 1024;
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
@@ -252,6 +258,8 @@ export class ChatController {
   #stopReopenWait: (() => void) | undefined;
   /** Stops waiting for the link to come back, for an older window whose read the link dropped under. */
   #stopOlderWait: (() => void) | undefined;
+  /** Whole results read for opened cards whose output came cut, by call id (`wholeResult`). */
+  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   /**
    * Where the transcript's branch ends after an edit rewound the chat: an entry, or null for the chat's very start.
    * Undefined while the branch ends at the file's last entry, as it does again once omp writes the next turn.
@@ -1930,6 +1938,42 @@ export class ChatController {
     this.store.setGoal(answer.goal);
   }
 
+  /**
+   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
+   * file, once per call. Undefined while the call's result is not among the file's entries shown.
+   */
+  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
+    const known = this.#wholeResults.get(toolCallId);
+    if (known !== undefined) return known;
+    const entry = this.store.fileEntries.find(
+      (each) =>
+        each.type === "message" &&
+        each.message.role === "toolResult" &&
+        each.message.toolCallId === toolCallId,
+    );
+    const sessionFile = this.#sessionFile;
+    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
+      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeResults.delete(toolCallId));
+    this.#wholeResults.set(toolCallId, read);
+    return read;
+  }
+
+  /** A saved `!` run's whole output, read again from the file for one whose output the window brought cut. */
+  async wholeShellOutput(entryId: string): Promise<string> {
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) throw new Error("The chat has no file yet.");
+    const { entry } = await this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entryId as EntryId });
+    const output = (entry as { message?: { output?: unknown } }).message?.output;
+    return typeof output === "string" ? output : "";
+  }
+
   /** Resolves once the chat's open is through: live, or ended with the file's messages still shown. */
   #openThrough(): Promise<void> {
     if (this.store.getSnapshot().phase !== "connecting") return Promise.resolve();
@@ -1972,6 +2016,7 @@ export class ChatController {
         before: before as EntryId,
         byteBudget:
           smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+        outputBytes: WINDOW_OUTPUT_BYTES,
       });
       this.#loadingOlder = false;
       if (!this.#disposed)
@@ -2176,6 +2221,7 @@ export class ChatController {
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: firstWindowBytes(this.client),
+        outputBytes: WINDOW_OUTPUT_BYTES,
         // The reader may scroll up from here: the server gets the earlier windows ready meanwhile.
         prepareOlder: true,
         ...(since === null ? {} : { since: since as EntryId }),

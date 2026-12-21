@@ -19,6 +19,7 @@ import { PageShare } from "../panels/files/PageShare";
 import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
 import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
+import { type WholeResult, WholeResultContext } from "../vendor/collab-web/lib/wholeResult";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
@@ -68,6 +69,11 @@ export function ChatPane({
     return () => cancelAnimationFrame(frame);
   }, [rowsShown, controller]);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
+  // An opened tool card whose output came cut reads its whole result through the chat.
+  const wholeResult = useCallback<WholeResult>(
+    (toolCallId) => controller.wholeResult(toolCallId),
+    [controller],
+  );
   // Stable, so the role track's timer is not restarted by every render while omp streams.
   const hideRoleTrack = useCallback(
     (id: number) => controller.store.hideRoleTrack(id),
@@ -144,6 +150,7 @@ export function ChatPane({
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
       onStopShell: () => controller.stopShell(),
+      onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
       onDismissNotice: (id) => controller.store.dismissNotice(id),
       onShareOpened: (shareId) => controller.shareLinkUsed(shareId),
       onReopen: () => controller.reopen(),
@@ -273,15 +280,17 @@ export function ChatPane({
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <FoldContext value={folds}>
-        <TranscriptList
-          snapshot={snapshot}
-          onNearTop={loadOlder}
-          actions={actions}
-          welcome={welcome}
-          host={host}
-          edge
-          place={controller.threadId}
-        />
+        <WholeResultContext value={wholeResult}>
+          <TranscriptList
+            snapshot={snapshot}
+            onNearTop={loadOlder}
+            actions={actions}
+            welcome={welcome}
+            host={host}
+            edge
+            place={controller.threadId}
+          />
+        </WholeResultContext>
       </FoldContext>
       {/* omp's status line floats above what sits over the message box (omp's requests, the plan, the box itself) and
           never over them: an anchor of no height at their top, as wide and centred as the message box. */}

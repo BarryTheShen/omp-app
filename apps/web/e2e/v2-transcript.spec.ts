@@ -408,8 +408,10 @@ function toolSteps(count: number) {
     ];
   }).flat();
 }
-/** About twenty of a phone's older windows, each a screen or two tall. */
+/** About twenty windows read `TOOL_WINDOW_BYTES` at a time, each a screen or two tall. */
 const TOOL_CHAT = toolSteps(60);
+/** Three steps of cut tool output (2 KB each, with the question and the call) to a window. */
+const TOOL_WINDOW_BYTES = 8 * 1024;
 
 /** What the test does with one of the page's reads of an older window: pass it on, or answer it with a failure. */
 type OlderRead = (pass: () => void, fail: () => void) => void;
@@ -420,7 +422,8 @@ const IPHONE_SAFARI =
 
 /**
  * The app on a phone's screen with a seeded chat of `last` questions and answers open at its end; `olderRead` sees each
- * read of an older window. A `userAgent` makes the page another browser's.
+ * read of an older window. A `userAgent` makes the page another browser's. `windowBytes` reads each of the chat's
+ * windows (its first and the older ones) that small, so a chat of cut tool outputs (2 KB each) still comes in many.
  */
 async function openLongChat(
   realApp: RealApp,
@@ -428,6 +431,7 @@ async function openLongChat(
   olderRead: OlderRead,
   userAgent?: string,
   last = 120,
+  windowBytes?: number,
 ): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -442,12 +446,16 @@ async function openLongChat(
         () => true,
         (webSocket) => {
           const server = webSocket.connectToServer();
-          webSocket.onMessage((message) => {
-            const older =
-              typeof message === "string" &&
-              message.includes('"method":"readEntryWindow"') &&
-              message.includes('"before"');
-            if (!older) {
+          webSocket.onMessage((received) => {
+            if (typeof received !== "string" || !received.includes('"method":"readEntryWindow"')) {
+              server.send(received);
+              return;
+            }
+            const message =
+              windowBytes === undefined
+                ? received
+                : received.replace(/"byteBudget":\d+/, `"byteBudget":${windowBytes}`);
+            if (!message.includes('"before"')) {
               server.send(message);
               return;
             }
@@ -884,6 +892,7 @@ realTest.describe("new UI transcript: a chat of long tool output on an iPhone", 
         },
         IPHONE_SAFARI,
         60,
+        TOOL_WINDOW_BYTES,
       );
       const transcript = page.getByRole("region", { name: "Transcript" });
       await page.waitForTimeout(1_000);
