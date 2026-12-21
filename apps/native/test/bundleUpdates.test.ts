@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test, vi } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test, vi } from "bun:test";
 
 // The update look before the phone can reach the server (launch before Tailscale is up) is retried quietly and
 // reported only when it lasts; any other failure is reported at once.
@@ -56,6 +56,11 @@ beforeEach(() => {
   reported.length = 0;
   logEntries = [];
   vi.useFakeTimers();
+});
+// Bun runs every test file in one process: fake timers left on make the next file's `Bun.sleep` never wake (the
+// phone CI's test step hung an hour on paced.test.ts after this file, 2026-12-21).
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 test("a server not reached at launch is retried quietly until it answers", async () => {
