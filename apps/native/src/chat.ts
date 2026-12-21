@@ -367,8 +367,12 @@ export class NativeChat {
     this.#mark("live_ms");
     this.#openWatch?.live();
     this.#reportTimes();
-    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once.
-    this.#stopFirstAhead = whenLinkQuiet(this.client, () => this.#readAhead());
+    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
+    // what the file holds after the newest entry shown is read once more (`#catchUp`).
+    this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
+      this.#readAhead();
+      void this.#catchUp();
+    });
     this.#followContinue();
     this.#followUsagePause();
     this.#followShares();
@@ -1476,6 +1480,34 @@ export class NativeChat {
       oldestId,
       ...(olderEntries === undefined ? {} : { olderEntries }),
     });
+  }
+
+  /**
+   * Once a chat is live, what its file holds after the newest entry shown, read once more: nothing on a sound open (a
+   * few bytes), the missing messages when the open showed the chat without them. The owner saw a chat "loaded" without
+   * the message he had just sent and its reply (Dec 21): the open's replay leaves out turns that ended a while ago, which
+   * the file read has only if it was read after they ended. Each time it brings rows the reader did not have, an
+   * `open-catchup` trace says how many.
+   */
+  async #catchUp(): Promise<void> {
+    if (this.#disposed || this.store.getSnapshot().working) return;
+    if (this.#leaf !== undefined || !this.client.hasCapability("host.window-since")) return;
+    const before = this.store.getSnapshot().entries.length;
+    try {
+      await this.#readWindow();
+    } catch {
+      return;
+    }
+    const added = this.store.getSnapshot().entries.length - before;
+    if (added <= 0 || this.#disposed) return;
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: { added, since_open_ms: Math.round(performance.now() - this.#openedAt) },
+        gaps: [],
+        supported: ["open-catchup", "native", "react-native"],
+      })
+      .catch(() => undefined);
   }
 
   async #readWindow(): Promise<void> {
