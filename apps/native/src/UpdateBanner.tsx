@@ -8,8 +8,7 @@ import * as Updates from "expo-updates";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { downloadBundleUpdate } from "./bundleUpdates";
-import { restarting } from "./diagnostics";
+import { downloadBundleUpdate, restartIntoUpdate } from "./bundleUpdates";
 import { colors } from "./theme";
 import { type PutOff, updateBannerState } from "./updateBannerState";
 
@@ -21,6 +20,7 @@ export function UpdateBanner() {
   const { isUpdateAvailable, isDownloading, downloadProgress, isUpdatePending } =
     Updates.useUpdates();
   const [putOff, setPutOff] = useState<PutOff>(null);
+  const [restartTapped, setRestartTapped] = useState(false);
   const state = updateBannerState(
     {
       enabled: Updates.isEnabled,
@@ -77,13 +77,17 @@ export function UpdateBanner() {
                   downloadBundleUpdate();
                   return;
                 }
-                restarting("update");
-                void Updates.reloadAsync();
+                setRestartTapped(true);
+                restartIntoUpdate();
               }}
               style={({ pressed }) => [styles.restart, pressed && styles.pressed]}
             >
               <Text style={styles.restartWords}>
-                {state.kind === "available" ? "Download" : "Restart"}
+                {state.kind === "available"
+                  ? "Download"
+                  : restartTapped
+                    ? "Restarting…"
+                    : "Restart"}
               </Text>
             </Pressable>
           </>

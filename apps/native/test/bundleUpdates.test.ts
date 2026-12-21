@@ -10,6 +10,9 @@ const checks: Array<() => Promise<{ isAvailable: boolean }>> = [];
 let checkCalls = 0;
 let logEntries: Array<{ timestamp: number; level: string; code: string; message: string }> = [];
 const reported: string[] = [];
+let reloads = 0;
+/** Each reload's outcome in turn; by default it never settles, as a reload under way ends this run. */
+const reloadAnswers: Array<() => Promise<void>> = [];
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = false;
 mock.module("expo-updates", () => ({
@@ -20,13 +23,18 @@ mock.module("expo-updates", () => ({
   },
   fetchUpdateAsync: async () => undefined,
   readLogEntriesAsync: async () => logEntries,
+  reloadAsync: () => {
+    reloads += 1;
+    return (reloadAnswers.shift() ?? (() => new Promise<void>(() => undefined)))();
+  },
 }));
 mock.module("../src/diagnostics", () => ({
   reportProblem: (message: string) => reported.push(message),
+  restarting: () => undefined,
 }));
 mock.module("../src/updatePrefs", () => ({ autoDownloadUpdates: () => false }));
 
-const { lookForBundleUpdate } = await import("../src/bundleUpdates");
+const { lookForBundleUpdate, restartIntoUpdate } = await import("../src/bundleUpdates");
 
 const failing = (message: string) => async () => {
   throw new Error(message);
@@ -110,4 +118,17 @@ test("Expo's own log reports other errors but not an unreached server", async ()
   await settle();
   expect(reported).toEqual(["expo-updates error UpdateFailedToLoad: asset hash mismatch"]);
   vi.useRealTimers();
+});
+
+// Five taps on Restart in five seconds started five reloads; the overlap crashed the app and expo-updates marked the
+// update as failed, never offering it again (2026-12-21).
+test("Restart reloads once however often it is tapped, and again only after a reload that failed", async () => {
+  reloadAnswers.push(failing("reload refused"));
+  restartIntoUpdate();
+  restartIntoUpdate();
+  expect(reloads).toBe(1);
+  await settle();
+  expect(reported).toEqual(["The app would not restart into the update: reload refused"]);
+  for (let i = 0; i < 5; i++) restartIntoUpdate();
+  expect(reloads).toBe(2);
 });

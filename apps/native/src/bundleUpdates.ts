@@ -12,7 +12,7 @@
  * tried again quietly every 20 s, and reported only when it still cannot reach it after two minutes.
  */
 import * as Updates from "expo-updates";
-import { reportProblem } from "./diagnostics";
+import { reportProblem, restarting } from "./diagnostics";
 import { againWhileBrokenOff } from "./downloadRetry";
 import { autoDownloadUpdates } from "./updatePrefs";
 
@@ -62,6 +62,24 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
       nextLook = Date.now() + RETRY_MS;
       reportProblem(`An update would not download: ${say(failure)}`);
     });
+}
+
+let restartingNow = false;
+
+/**
+ * Runs the downloaded update now (Restart), once. A reload takes seconds with nothing to see, and each further tap
+ * started another: the overlapping reloads crashed the app ("[Reanimated] … reloaded while a previous reload is still
+ * in progress"), and expo-updates then took the update for a broken one and never offered it again (2026-12-21: five
+ * taps in five seconds). A reload that fails lets the next tap try again.
+ */
+export function restartIntoUpdate(): void {
+  if (restartingNow) return;
+  restartingNow = true;
+  restarting("update");
+  Updates.reloadAsync().catch((failure: unknown) => {
+    restartingNow = false;
+    reportProblem(`The app would not restart into the update: ${say(failure)}`);
+  });
 }
 
 /** The offered update, downloaded on the person's word (the banner's Download). */
