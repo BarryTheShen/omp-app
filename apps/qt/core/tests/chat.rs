@@ -165,3 +165,31 @@ fn restores_the_last_plan_proposal_until_a_user_message() {
     state.set_window(vec![assistant, result, user], false, false);
     assert_eq!(state.waiting_proposal(), None);
 }
+
+#[test]
+fn an_opened_cards_cut_result_is_found_by_its_call_and_put_back_whole() {
+    let result = |cut: bool| {
+        let mut message = serde_json::json!({
+            "role": "toolResult", "toolCallId": "call-1", "toolName": "todo",
+            "content": [{"type": "text", "text": "ok"}], "details": {}, "isError": false, "timestamp": 2
+        });
+        if cut {
+            message["detailsCut"] = serde_json::json!(true);
+        } else {
+            message["details"] = serde_json::json!({"phases": [{"name": "Build", "tasks": []}]});
+        }
+        serde_json::json!({"type": "message", "id": "r1", "message": message})
+    };
+    let user = serde_json::json!({"type": "message", "id": "u1", "message": {"role": "user", "content": [], "timestamp": 1}});
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![user, result(true)], false, false);
+    assert_eq!(state.cut_result_entry("call-1").as_deref(), Some("r1"));
+    assert_eq!(state.cut_result_entry("call-2"), None);
+    assert!(state.replace_entry(result(false)));
+    // Whole now: nothing more to read, and the rows carry its details.
+    assert_eq!(state.cut_result_entry("call-1"), None);
+    let shown = state.snapshot().entries;
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[1]["message"]["details"]["phases"][0]["name"], "Build");
+    assert!(!state.replace_entry(serde_json::json!({"type": "message", "id": "gone", "message": {}})));
+}

@@ -67,6 +67,8 @@ pub struct CallResult {
     pub running: bool,
     pub partial: String,
     pub intent: Option<String>,
+    /// The window brought it cut (`outputCut`, `detailsCut`): an opened card reads it whole (`readWhole`).
+    pub cut: bool,
 }
 
 /// A result's content as a row carries it.
@@ -132,6 +134,7 @@ pub fn call_results(entries: &[Value], running: &[ActiveTool]) -> HashMap<String
                 running: false,
                 partial: String::new(),
                 intent: None,
+                cut: message.get("outputCut").is_some() || message.get("detailsCut").is_some(),
             };
             Some((str_of(message, "toolCallId")?.to_owned(), result))
         })
@@ -144,6 +147,7 @@ pub fn call_results(entries: &[Value], running: &[ActiveTool]) -> HashMap<String
             running: true,
             partial: tool.partial.clone(),
             intent: tool.intent.clone(),
+            cut: false,
         });
     }
     results
@@ -176,7 +180,7 @@ fn call_view(id: &str, name: &str, args: &Value, pending: bool, results: &Result
     let partial = result.filter(|result| result.running).map_or("", |result| result.partial.as_str());
     let result = result
         .filter(|result| !result.running)
-        .map(|result| json!({ "content": result.content, "details": result.details, "isError": result.failed }));
+        .map(|result| json!({ "content": result.content, "details": result.details, "isError": result.failed, "cut": result.cut }));
     json!({ "id": id, "name": name, "args": shown, "intent": intent, "state": state, "result": result, "partial": partial })
 }
 
@@ -385,7 +389,10 @@ mod tests {
         );
         let failed = call_view("c1", "read", &json!({}), false, &results, None);
         assert_eq!(failed["state"], "failed");
-        assert_eq!(failed["result"], json!({"content": [{"type": "text", "text": "no such file"}], "details": {"exitCode": 2}, "isError": true}));
+        assert_eq!(
+            failed["result"],
+            json!({"content": [{"type": "text", "text": "no such file"}], "details": {"exitCode": 2}, "isError": true, "cut": false})
+        );
         let done = call_view("c2", "read", &json!({}), true, &results, None);
         assert_eq!(done["state"], "done", "a result ends the call, whatever omp still reports");
         let content = done["result"]["content"].as_array().unwrap();

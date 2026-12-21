@@ -313,6 +313,11 @@ pub mod qobject {
         #[cxx_name = "loadOlder"]
         fn load_older(self: Pin<&mut Session>);
 
+        /// Reads whole the result of a call (its id) whose card opened while the window brought it cut.
+        #[qinvokable]
+        #[cxx_name = "readWhole"]
+        fn read_whole(self: Pin<&mut Session>, call_id: &QString);
+
         /// Opens again the chat that could not open (its Try again).
         #[qinvokable]
         fn reopen(self: Pin<&mut Session>);
@@ -1590,6 +1595,8 @@ struct OpenChat {
 enum Command {
     /// The next older window of the file.
     Older,
+    /// A call's card opened while its result came cut (its call id): its entry is read whole.
+    Whole(String),
     /// A dialog was answered here: its card goes.
     Answered(String),
     /// Edit one of your messages; `current` is what the message box holds.
@@ -3246,6 +3253,14 @@ fn follow_chat(
                             }
                             continue;
                         }
+                        Command::Whole(call_id) => {
+                            if let (Some(file), Some(entry_id)) = (&file, state.cut_result_entry(&call_id)) {
+                                if let Ok(whole) = follow::read_entry(&connection, file, &entry_id).await {
+                                    dirty |= state.replace_entry(whole);
+                                }
+                            }
+                            continue;
+                        }
                         Command::BtwRead => {
                             match models::request(&connection, &thread_id, "get_btw_history", json!({})).await {
                                 Ok(answer) => {
@@ -4092,6 +4107,12 @@ impl qobject::Session {
                 Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not stop: {error}"))]),
             }
         });
+    }
+
+    pub fn read_whole(self: Pin<&mut Self>, call_id: &QString) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::Whole(call_id.to_string()));
+        }
     }
 
     pub fn edit(self: Pin<&mut Self>, entry_id: &QString, current: &QString) {

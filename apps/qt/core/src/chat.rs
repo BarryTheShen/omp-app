@@ -297,6 +297,32 @@ impl ChatState {
         None
     }
 
+    /// The file entry of a call's result that the window brought cut (`outputCut`, `detailsCut`): an opened card reads
+    /// it whole. None once it is whole, or for a call without a saved result.
+    pub fn cut_result_entry(&self, call_id: &str) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|entry| {
+                let message = &entry["message"];
+                message["role"] == "toolResult"
+                    && message["toolCallId"] == call_id
+                    && (message.get("outputCut").is_some() || message.get("detailsCut").is_some())
+            })
+            .and_then(|entry| entry["id"].as_str().map(str::to_owned))
+    }
+
+    /// Puts a file entry read whole in place of the one with its id the window brought; false when none is shown.
+    pub fn replace_entry(&mut self, whole: Value) -> bool {
+        let Some(id) = whole["id"].as_str() else { return false };
+        match self.entries.iter_mut().find(|entry| entry["id"] == id) {
+            Some(entry) => {
+                *entry = whole;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The oldest entry shown, to read the next older window from.
     pub fn oldest_id(&self) -> Option<&str> {
         self.entries.first().and_then(|entry| str_of(entry, "id"))

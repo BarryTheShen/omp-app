@@ -31,7 +31,16 @@ ColumnLayout {
         }
     }
     onHasPartialChanged: syncPartial()
-    Component.onCompleted: syncPartial()
+    // Open while its result came cut (an output's head and tail, details only an opened card draws): read it whole.
+    function readWholeIfCut() {
+        if (open && call && call.result && call.result.cut === true && holder && holder.session)
+            holder.session.readWhole(call.id)
+    }
+    onOpenChanged: readWholeIfCut()
+    Component.onCompleted: {
+        syncPartial()
+        readWholeIfCut()
+    }
     Layout.fillWidth: true
     spacing: 8
 

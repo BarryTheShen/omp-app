@@ -19,7 +19,7 @@ const SLOW_WINDOW_BYTES: u64 = 128 * 1024;
 /// after the chat is live (`session.rs`). On the owner's laptop link from China (about 6 KB/s, Dec 20) a 128 KB first
 /// window was 24-86 KB compressed and the chat showed nothing for 9-16 s; 32 KB of his chats is 5-14 KB compressed.
 const FIRST_SLOW_WINDOW_BYTES: u64 = 32 * 1024;
-/// A closed tool card shows none of its output; an opened one reads its whole entry. 2 KB as the web and the iPhone app
+/// A closed tool card shows none of its output; an opened one reads its whole entry (`read_entry`). 2 KB as the web and the iPhone app
 /// ask: outputs were most of a long chat's older windows (Dec 21).
 const OUTPUT_BYTES: u64 = 2 * 1024;
 const SESSION_FILES: &str = "A1.sessionFileStore";
@@ -61,7 +61,7 @@ enum EndRead {
 /// read again after a turn then costs what is new, not its whole window (5-20 s over the owner's links from China).
 async fn read_end(connection: &Connection, session_file: &str, since: Option<&str>, budget: u64) -> Result<EndRead, CallError> {
     let since = since.filter(|_| connection.has_capability("host.window-since"));
-    let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
+    let mut args = window_args(connection, session_file, budget);
     if let Some(since) = since {
         args["since"] = json!(since);
     }
@@ -125,7 +125,7 @@ async fn window(
     leaf: Option<&str>,
     budget: u64,
 ) -> Result<(Vec<Value>, bool), CallError> {
-    let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
+    let mut args = window_args(connection, session_file, budget);
     if let Some(before) = before {
         args["before"] = json!(before);
     }
@@ -135,6 +135,25 @@ async fn window(
     let window = connection.call(SESSION_FILES, "readEntryWindow", args).await?;
     let entries = window["entries"].as_array().cloned().unwrap_or_default();
     Ok((entries, window["hasOlder"].as_bool().unwrap_or(false)))
+}
+
+/// A window read's arguments: outputs cut, and where the server can, the details only an opened card draws
+/// (`host.window-details-cut`). Both come whole when a card opens (`read_entry`). Thinking is asked whole: a thinking
+/// row does not know its entry.
+fn window_args(connection: &Connection, session_file: &str, budget: u64) -> Value {
+    let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
+    if connection.has_capability("host.window-details-cut") {
+        args["detailsCut"] = json!(true);
+    }
+    args
+}
+
+/// A file entry read whole (`readEntryOutput`), for an opened card whose result the window brought cut.
+pub async fn read_entry(connection: &Connection, session_file: &str, entry_id: &str) -> Result<Value, CallError> {
+    let answer = connection
+        .call(SESSION_FILES, "readEntryOutput", json!({ "sessionFile": session_file, "entryId": entry_id }))
+        .await?;
+    Ok(answer["entry"].clone())
 }
 
 /// Where omp continues in a chat, as the web app's controller follows it (`#leaf`): the file's end, an entry an Edit
