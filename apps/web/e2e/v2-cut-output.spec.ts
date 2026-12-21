@@ -60,6 +60,65 @@ realTest.describe("new UI: a saved `!` run in a chat's windows", () => {
   );
 });
 
+realTest.describe("new UI: a reply's thinking in a chat's windows", () => {
+  const thinking = `${"I weigh the options. ".repeat(40)}THINK-MARK${" and then decide.".repeat(20)}`;
+  realTest.use({
+    seedEntries: {
+      entries: [
+        {
+          type: "message",
+          message: {
+            role: "user",
+            content: [{ type: "text", text: "Think it over" }],
+            timestamp: 1,
+          },
+        },
+        {
+          type: "message",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking },
+              { type: "text", text: "Here is my answer." },
+            ],
+            api: "openai-completions",
+            provider: "fake",
+            model: "fake-model",
+            usage: {
+              input: 1,
+              output: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 2,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "stop",
+            timestamp: 2,
+          },
+        },
+      ],
+    },
+  });
+
+  realTest(
+    "an opened thinking block shows all of it, which the window brought cut",
+    async ({ realApp }) => {
+      realTest.setTimeout(180_000);
+      const page = await realApp.open({ path: "/" });
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^Think it over/ })
+        .click();
+      await expect(transcript.getByText("Here is my answer.")).toBeVisible({ timeout: 60_000 });
+      await transcript.getByRole("button", { name: "thinking" }).click();
+      await expect(transcript.getByText(/THINK-MARK/)).toBeVisible({ timeout: 30_000 });
+      await expect(transcript.getByText(/and then decide\.$/)).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+});
+
 realTest.describe("new UI: tool outputs in a chat's windows", () => {
   realTest.use({
     seedToolResults: {

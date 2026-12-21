@@ -140,7 +140,19 @@ const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${thre
  * shows none of it, and an opened one reads its whole result (`wholeResult`). Outputs were most of an older window
  * (470-860 KB of 1 MB in a long chat, 35-70 s over a link from China, Dec 21).
  */
-export const WINDOW_OUTPUT_BYTES = 2 * 1024;
+const WINDOW_OUTPUT_BYTES = 2 * 1024;
+/** A reply's thinking in a chat's windows comes cut to this many characters (`thinkingCut`); an opened block reads it. */
+const WINDOW_THINKING_BYTES = 256;
+
+/** What a chat's window read asks to leave out until opened: tool outputs, and thinking where the server can. */
+export function windowCuts(client: Pick<AppClient, "hasCapability">): {
+  readonly outputBytes: number;
+  readonly thinkingBytes?: number;
+} {
+  return client.hasCapability("host.window-thinking-cut")
+    ? { outputBytes: WINDOW_OUTPUT_BYTES, thinkingBytes: WINDOW_THINKING_BYTES }
+    : { outputBytes: WINDOW_OUTPUT_BYTES };
+}
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
@@ -268,6 +280,8 @@ export class ChatController {
   #stopFirstAhead: (() => void) | undefined;
   /** Whole results read for opened cards whose output came cut, by call id (`wholeResult`). */
   readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
+  /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
+  readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   /**
    * Where the transcript's branch ends after an edit rewound the chat: an entry, or null for the chat's very start.
    * Undefined while the branch ends at the file's last entry, as it does again once omp writes the next turn.
@@ -1973,6 +1987,22 @@ export class ChatController {
     return read;
   }
 
+  /** A saved entry as the file holds it, once per entry, for a part the window brought cut (a reply's thinking). */
+  wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
+    const known = this.#wholeEntries.get(entryId);
+    if (known !== undefined) return known;
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entryId as EntryId })
+      .then(({ entry }) => entry as Record<string, unknown>);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeEntries.delete(entryId));
+    this.#wholeEntries.set(entryId, read);
+    return read;
+  }
+
   /** A saved `!` run's whole output, read again from the file for one whose output the window brought cut. */
   async wholeShellOutput(entryId: string): Promise<string> {
     const sessionFile = this.#sessionFile;
@@ -2042,7 +2072,7 @@ export class ChatController {
       before: before as EntryId,
       byteBudget:
         smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
-      outputBytes: WINDOW_OUTPUT_BYTES,
+      ...windowCuts(this.client),
     });
   }
 
@@ -2264,7 +2294,7 @@ export class ChatController {
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: firstWindowBytes(this.client),
-        outputBytes: WINDOW_OUTPUT_BYTES,
+        ...windowCuts(this.client),
         // The reader may scroll up from here: the server gets the earlier windows ready meanwhile.
         prepareOlder: true,
         ...(since === null ? {} : { since: since as EntryId }),

@@ -168,6 +168,12 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   outputBytes: z.int().min(1024).max(65_536).optional(),
   /**
+   * A reply's thinking over this many characters comes cut to its start, its part marked `thinkingCut`
+   * (`host.window-thinking-cut`): a closed thinking block shows none of it, and an opened one reads the whole entry with
+   * `readEntryOutput`.
+   */
+  thinkingBytes: z.int().min(256).max(65_536).optional(),
+  /**
    * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
    * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
    * gets a field it does not know.

@@ -76,6 +76,8 @@ export interface WindowRequest {
   readonly byteBudget?: number;
   /** A tool or bash output over this many bytes is cut to its head and tail: `OUTPUT_CUT_BYTES` by default. */
   readonly outputBytes?: number;
+  /** A reply's thinking over this many characters is cut to its start (`thinkingCut`); none is cut without it. */
+  readonly thinkingBytes?: number;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
@@ -553,6 +555,34 @@ function withUserPlaceholders(entry: Record<string, unknown>): Record<string, un
 }
 
 /**
+ * A reply's thinking parts over `limit` characters, cut to their start and marked `thinkingCut`: a closed thinking block
+ * shows none of it (9 % of a long chat's windows, Dec 21), and an opened one reads the whole entry. Nothing is cut
+ * without a limit: a client that cannot read the whole entry back does not ask.
+ */
+export function cutThinking(
+  entry: Record<string, unknown>,
+  limit: number | undefined,
+): Record<string, unknown> {
+  if (limit === undefined) return entry;
+  const message = entry.message;
+  if (!isJsonObject(message) || message.role !== "assistant" || !Array.isArray(message.content))
+    return entry;
+  let changed = false;
+  const content = message.content.map((part) => {
+    if (
+      !isJsonObject(part) ||
+      part.type !== "thinking" ||
+      typeof part.thinking !== "string" ||
+      part.thinking.length <= limit
+    )
+      return part;
+    changed = true;
+    return { ...part, thinking: part.thinking.slice(0, limit), thinkingCut: true };
+  });
+  return changed ? { ...entry, message: { ...message, content } } : entry;
+}
+
+/**
  * omp's own records (`custom` entries: a tool's start, a background job's result), which no client draws: the web, the
  * iPhone app and the Qt app draw `custom_message` entries and `custom` messages, never these. They were an eighth of a
  * long chat's windows (63 of 512 KB, Dec 21), and a window leaves them out.
@@ -728,7 +758,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         continue;
       }
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
+        cutThinking(
+          cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
+          request.thinkingBytes,
+        ),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -801,7 +834,10 @@ async function readEntryWindowFromIndex(
       const read = await readEntry(file, id, record);
       if (undrawn(read)) continue;
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(withUserPlaceholders(read)), request.outputBytes),
+        cutThinking(
+          cutOutputs(leaveOutUnread(withUserPlaceholders(read)), request.outputBytes),
+          request.thinkingBytes,
+        ),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");

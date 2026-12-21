@@ -9,3 +9,11 @@ import { createContext } from "react";
 export type WholeResult = (toolCallId: string) => Promise<ToolResultMessage | undefined>;
 
 export const WholeResultContext = createContext<WholeResult | null>(null);
+
+/**
+ * omp-app's addition: a saved entry as the file holds it, for a part a window brought cut (a reply's thinking,
+ * `thinkingCut`); undefined when the chat cannot read it. Null outside a chat.
+ */
+export type WholeEntry = (entryId: string) => Promise<Record<string, unknown> | undefined>;
+
+export const WholeEntryContext = createContext<WholeEntry | null>(null);

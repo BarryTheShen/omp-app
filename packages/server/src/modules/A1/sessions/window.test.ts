@@ -446,6 +446,52 @@ describe("session entry windows", () => {
     }
   });
 
+  test("cuts a reply's long thinking to its start when asked, keeps short thinking and replies whole, and the whole entry stays readable", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "thinking.jsonl");
+      const long = `START-${"t".repeat(5_000)}-END`;
+      const reply = (id: string, parentId: string, thinking: string) =>
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: "2026-10-04T12:00:00.000Z",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking },
+              { type: "text", text: "the answer" },
+            ],
+          },
+        });
+      await writeFile(
+        file,
+        `${[header("thinking"), message("u1", null, "why?"), reply("a1", "u1", long), reply("a2", "a1", "short")].join("\n")}\n`,
+        "utf8",
+      );
+      const parts = (entries: readonly Record<string, unknown>[], id: string) =>
+        messageField(
+          entries.find((entry) => entry.id === id),
+          "content",
+        ) as Record<string, unknown>[];
+
+      const cut = await readEntryWindow(file, { thinkingBytes: 256 });
+      expect(parts(cut.entries, "a1")).toEqual([
+        { type: "thinking", thinking: long.slice(0, 256), thinkingCut: true },
+        { type: "text", text: "the answer" },
+      ]);
+      expect(parts(cut.entries, "a2")[0]).toEqual({ type: "thinking", thinking: "short" });
+
+      const whole = await readEntryWindow(file, {});
+      expect(parts(whole.entries, "a1")[0]).toEqual({ type: "thinking", thinking: long });
+      const read = await readEntryOutput(file, EntryId.parse("a1"));
+      expect(parts([read], "a1")[0]).toEqual({ type: "thinking", thinking: long });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("cuts outputs to the asked size, head and tail, and leaves them whole by default", async () => {
     const root = await makeTempRoot();
     try {

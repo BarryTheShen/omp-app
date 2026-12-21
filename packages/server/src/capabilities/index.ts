@@ -74,6 +74,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.open-early",
   /** A chat's window read with `since` brings only the entries after that one (`SessionEntryWindowArgs.since`). */
   "host.window-since",
+  /** A chat's window read with `thinkingBytes` brings replies' long thinking cut (`SessionEntryWindowArgs.thinkingBytes`). */
+  "host.window-thinking-cut",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

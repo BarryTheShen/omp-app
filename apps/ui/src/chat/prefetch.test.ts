@@ -24,6 +24,7 @@ function fakeClient(entries: readonly SessionEntry[]) {
     roundTripMs: () => undefined,
     welcomeMs: () => undefined,
     kbPerSecond: () => undefined,
+    hasCapability: () => true,
     port: () => ({ readEntryWindow }),
   } as unknown as AppClient;
   return { client, readEntryWindow };
