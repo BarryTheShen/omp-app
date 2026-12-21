@@ -934,15 +934,9 @@ export function Composer({
               onRoles={onRoles}
             />
             <View style={styles.grow} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
-              onPress={() => togglePanel("quick")}
-              hitSlop={8}
-              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
-            >
-              <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
-            </Pressable>
+            {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): ⚡ and Send/Stop
+                always at the end; Pause and the mic in places of their own to their left, left empty when not
+                offered, so neither moves the others when a reply starts or voice input's settings arrive. */}
             {working || pausedAt !== null ? (
               <Pressable
                 accessibilityRole="button"
@@ -957,10 +951,10 @@ export function Composer({
                   color={colors.text}
                 />
               </Pressable>
-            ) : null}
-            {/* One key at the end, as the web's phone box: the mic for an empty box, else Send; while omp works
-                  with an empty box, the mic beside Stop, so a message can be spoken while the reply runs. */}
-            {voiceOn && !typed ? (
+            ) : (
+              <View style={styles.button} />
+            )}
+            {voiceOn ? (
               <MicButton
                 client={client}
                 owner="chat"
@@ -974,37 +968,46 @@ export function Composer({
                 }}
                 onText={spoken}
               />
-            ) : null}
-            {typed || !voiceOn || working ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                disabled={!action.enabled}
-                onPress={action.run}
-                onLongPress={stopping ? undefined : queueLater}
-                accessibilityHint={
-                  stopping
-                    ? undefined
-                    : working
-                      ? "Touch and hold to send it after this reply, or later"
-                      : "Touch and hold to queue it for later"
+            ) : (
+              <View style={styles.button} />
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+              onPress={() => togglePanel("quick")}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+            >
+              <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              disabled={!action.enabled}
+              onPress={action.run}
+              onLongPress={stopping ? undefined : queueLater}
+              accessibilityHint={
+                stopping
+                  ? undefined
+                  : working
+                    ? "Touch and hold to send it after this reply, or later"
+                    : "Touch and hold to queue it for later"
+              }
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.button,
+                stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Icon
+                name={stopping ? "stop.fill" : "arrow.up"}
+                size={stopping ? 13 : 16}
+                color={
+                  stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
                 }
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.button,
-                  stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Icon
-                  name={stopping ? "stop.fill" : "arrow.up"}
-                  size={stopping ? 13 : 16}
-                  color={
-                    stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                  }
-                />
-              </Pressable>
-            ) : null}
+              />
+            </Pressable>
           </View>
         )}
       </Animated.View>

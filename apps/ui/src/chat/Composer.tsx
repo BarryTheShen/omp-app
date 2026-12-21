@@ -12,16 +12,7 @@ import type {
   GoalAnswer,
   PlanModeStatus,
 } from "@omp-app/contracts/chat-host";
-import {
-  ArrowUp,
-  FileText,
-  KeyRound,
-  LoaderCircle,
-  Mic,
-  Paperclip,
-  Square,
-  X,
-} from "lucide-react";
+import { ArrowUp, FileText, KeyRound, LoaderCircle, Mic, Paperclip, Square, X } from "lucide-react";
 import {
   type KeyboardEvent,
   memo,
@@ -1453,6 +1444,11 @@ export const Composer = memo(function Composer({
                 />
               </div>
               {phone && tall && <span aria-hidden className="flex-1" />}
+              {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): the mic in a place
+                of its own, then ⚡ and Send/Stop always at the end, so nothing moves when a reply starts, text is
+                typed or voice input turns out to be on. */}
+              {phone &&
+                (micButton ?? <span aria-hidden className={`${PHONE_BOX_KEY} invisible`} />)}
               {phone && (
                 <QuickPromptsKey
                   open={panel}
@@ -1468,19 +1464,7 @@ export const Composer = memo(function Composer({
                   }}
                 />
               )}
-              {/* One key while idle (the mic for an empty box, else Send); while omp works with an empty box, the mic
-                beside Stop, so a message can be spoken while the reply runs (it queues, as a typed one does). */}
-              {phone &&
-                (typed || micButton === null ? (
-                  sendOrStop
-                ) : working ? (
-                  <>
-                    {micButton}
-                    {sendOrStop}
-                  </>
-                ) : (
-                  micButton
-                ))}
+              {phone && sendOrStop}
             </div>
             {!phone && (
               // One row at any width, Send at its end (#2845's narrow side panels): the row is a container, so when it
@@ -1503,6 +1487,7 @@ export const Composer = memo(function Composer({
                 >
                   {error === null ? status : null}
                 </span>
+                {/* Queue for later shows while something is typed, left of the keys that always keep their place. */}
                 {canQueue && (
                   <QueueLater phone={false} disabled={closed || sending} onQueue={queueLater} />
                 )}

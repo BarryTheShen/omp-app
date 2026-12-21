@@ -40,13 +40,23 @@ export function ModelChip({
   const inUse = rolesInUse(roles, model, thinking);
   // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`view-jump`).
   const jumps = useViewJumps(chat.client, "model-chip");
-  const words = [
+  const live = [
     inUse[0]?.role,
     model?.name ?? "…",
     thinking === null || thinking === "off" ? undefined : thinking,
   ]
     .filter((part) => part !== undefined)
     .join(" · ");
+  // Until the chat's model and thinking level are in, the line the chat last showed whole: it came in two or three
+  // steps ("…", the model, the role and level), and the box changed under the owner's eyes each time (282 chip jumps,
+  // 45 to 210 px wide, Dec 21).
+  const whole = model !== null && thinking !== null;
+  const thread = chat.threadId;
+  const kept = modelCache(serverOrigin()).chip(thread);
+  useEffect(() => {
+    if (whole && live !== kept) modelCache(serverOrigin()).keepChip(thread, live);
+  }, [whole, live, kept, thread]);
+  const words = whole ? live : (kept ?? live);
   return (
     <>
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>

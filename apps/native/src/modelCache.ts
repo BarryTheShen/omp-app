@@ -22,7 +22,13 @@ interface KeptServer {
   readonly hub?: ModelHub;
   /** By model (`provider/id`), and under `LAST` the levels read last, whatever the model. */
   readonly levels?: Readonly<Record<string, readonly string[]>>;
+  /** The box's model line as each chat last showed it whole (by thread id, `NEW` for a new chat), oldest first. */
+  readonly chips?: Readonly<Record<string, string>>;
 }
+
+/** The most chats whose model line is kept: the oldest goes first. */
+const CHIPS_KEPT = 300;
+const NEW = "*new";
 
 const file = () => new File(Paths.document, "model-cache.json");
 const LAST = "*";
@@ -70,6 +76,19 @@ export function modelCache(server: string) {
         { levels: { ...all()[server]?.levels, [model]: levels, [LAST]: levels } },
         false,
       ),
+    /** The model line `thread` (null: a new chat) last showed whole, for its box's first frame. */
+    chip: (thread: string | null): string | null => all()[server]?.chips?.[thread ?? NEW] ?? null,
+    keepChip: (thread: string | null, line: string): void => {
+      const key = thread ?? NEW;
+      const { [key]: _old, ...others } = all()[server]?.chips ?? {};
+      const names = Object.keys(others);
+      const kept = Object.fromEntries(
+        names
+          .slice(Math.max(0, names.length - (CHIPS_KEPT - 1)))
+          .map((name) => [name, others[name]]),
+      );
+      keep(server, { chips: { ...kept, [key]: line } }, false);
+    },
     /** Whether the server's roles and menu were read within `ms` (never read: false). */
     freshWithin: (ms: number): boolean => {
       const at = all()[server]?.readAt;

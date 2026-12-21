@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -29,6 +30,7 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
 import { HostRequests } from "./HostRequests";
+import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -73,6 +75,13 @@ export function ChatPane({
     const frame = requestAnimationFrame(() => controller.noteDrawn());
     return () => cancelAnimationFrame(frame);
   }, [rowsShown, controller]);
+  // The box's model line from its first frame: what the chat last showed whole until its state says otherwise.
+  const { model, role, thinkingLevel } = snapshot;
+  useEffect(() => {
+    if (model !== null && thinkingLevel !== null)
+      keepModelLine(controller.threadId, { model, role, thinkingLevel });
+  }, [controller.threadId, model, role, thinkingLevel]);
+  const kept = model !== null && thinkingLevel !== null ? null : keptModelLine(controller.threadId);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
   // An opened tool card whose output came cut reads its whole result through the chat.
   const wholeResult = useCallback<WholeResult>(
@@ -328,12 +337,12 @@ export function ChatPane({
         held={snapshot.held}
         disabled={snapshot.phase !== "live"}
         closed={snapshot.phase === "ended"}
-        model={snapshot.model}
-        role={snapshot.role}
+        model={model ?? kept?.model ?? null}
+        role={model !== null ? role : (kept?.role ?? role)}
         roles={snapshot.roles}
         roleTrack={snapshot.roleTrack}
         onRoleTrackDone={hideRoleTrack}
-        thinkingLevel={snapshot.thinkingLevel}
+        thinkingLevel={thinkingLevel ?? kept?.thinkingLevel ?? null}
         queue={snapshot.queue}
         activity={snapshot.activity}
         modelPickerOpen={modelPickerOpen}
