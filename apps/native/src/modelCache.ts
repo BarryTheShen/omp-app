@@ -83,9 +83,10 @@ export function modelCache(server: string) {
       const { [key]: _old, ...others } = all()[server]?.chips ?? {};
       const names = Object.keys(others);
       const kept = Object.fromEntries(
-        names
-          .slice(Math.max(0, names.length - (CHIPS_KEPT - 1)))
-          .map((name) => [name, others[name]]),
+        names.slice(Math.max(0, names.length - (CHIPS_KEPT - 1))).flatMap((name) => {
+          const line = others[name];
+          return line === undefined ? [] : [[name, line] as const];
+        }),
       );
       keep(server, { chips: { ...kept, [key]: line } }, false);
     },

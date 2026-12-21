@@ -53,6 +53,7 @@ import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { lastChat, rememberChat } from "./lastChat";
 import { PairPrompt } from "./PairPrompt";
+import { paced } from "./paced";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
@@ -75,6 +76,9 @@ import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
 import { WorkbenchScreen } from "./WorkbenchScreen";
+
+/** How often the widget and watch read Workbench again while it changes (each read is a connection of their own). */
+const GLANCE_EVERY_MS = 2 * 60_000;
 
 // The threads a chat read ahead are kept on the phone between launches (`preloadOpenThreads`).
 setThreadKeep(phoneThreadKeep);
@@ -309,11 +313,16 @@ export function Navigator({
     const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
     return () => watch.remove();
   }, []);
-  // The widget and the watch follow Workbench while the app is open (their native side reads it from the server).
-  useEffect(
-    () => follow(client.subscribe(WorkThreadsPort, "changed"), () => Glance.refresh()),
-    [client],
-  );
+  // The widget and the watch follow Workbench while the app is open (their native side reads it from the server, over
+  // a connection of its own): at most once every 2 minutes, so a busy Workbench does not fill a thin link (`paced`).
+  useEffect(() => {
+    const glance = paced(() => Glance.refresh(), GLANCE_EVERY_MS);
+    const stop = follow(client.subscribe(WorkThreadsPort, "changed"), glance.poke);
+    return () => {
+      stop();
+      glance.stop();
+    };
+  }, [client]);
 
   // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
   // row until its first reply ends), else the newest chat, or a new one in a folder with none.
