@@ -3049,6 +3049,10 @@ fn follow_chat(
         let mut btw_dirty = false;
         let mut btw_problem: Option<String> = None;
         let mut commands_open = true;
+        // The next older window, read ahead of the reader once the one before is shown: for the entry it is read
+        // before, so scrolling up shows it without waiting on the link (the owner, Dec 21: older messages "should be in
+        // milliseconds"). A window shown meanwhile from elsewhere has another oldest entry, and the read goes unused.
+        let mut ahead: Option<(String, tokio::task::JoinHandle<Result<(Vec<Value>, bool), CallError>>)> = None;
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
         // What each run settles with, for omp's notifications while the window is in the background.
         let mut attention = AttentionTracker::default();
@@ -3307,9 +3311,30 @@ fn follow_chat(
                         continue;
                     }
                     apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(true)]);
-                    match follow::read_window(&connection, file, Some(&oldest)).await {
+                    let read = match ahead.take() {
+                        Some((before, handle)) if before == oldest => match handle.await {
+                            Ok(read) => read,
+                            Err(_) => follow::read_window(&connection, file, Some(&oldest)).await,
+                        },
+                        stale => {
+                            if let Some((_, handle)) = stale {
+                                handle.abort();
+                            }
+                            follow::read_window(&connection, file, Some(&oldest)).await
+                        }
+                    };
+                    match read {
                         Ok((entries, has_older)) => {
                             state.prepend_window(entries, has_older);
+                            if let Some(next) = state.oldest_id().filter(|_| state.has_older()).map(str::to_owned) {
+                                let (connection, file, before) = (Arc::clone(&connection), file.clone(), next.clone());
+                                ahead = Some((
+                                    next,
+                                    runtime().spawn(async move {
+                                        follow::read_window(&connection, &file, Some(&before)).await
+                                    }),
+                                ));
+                            }
                             // Kept with what is shown above: a reopened chat fills the view without reading them again
                             // (two windows, 284 KB, on a 64 kbit test link before, Dec 20).
                             keep_shown(kept_chats.as_deref(), &thread_id, &state);

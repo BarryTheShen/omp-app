@@ -19,8 +19,9 @@ const SLOW_WINDOW_BYTES: u64 = 128 * 1024;
 /// after the chat is live (`session.rs`). On the owner's laptop link from China (about 6 KB/s, Dec 20) a 128 KB first
 /// window was 24-86 KB compressed and the chat showed nothing for 9-16 s; 32 KB of his chats is 5-14 KB compressed.
 const FIRST_SLOW_WINDOW_BYTES: u64 = 32 * 1024;
-/// A closed tool card shows none of its output; an opened one reads its whole entry.
-const OUTPUT_BYTES: u64 = 16 * 1024;
+/// A closed tool card shows none of its output; an opened one reads its whole entry. 2 KB as the web and the iPhone app
+/// ask: outputs were most of a long chat's older windows (Dec 21).
+const OUTPUT_BYTES: u64 = 2 * 1024;
 const SESSION_FILES: &str = "A1.sessionFileStore";
 const CHAT: &str = "A0.chatSession";
 
