@@ -2281,10 +2281,12 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Model(model, thinking) => {
                     session.as_mut().set_model(QString::from(model.as_str()));
                     session.as_mut().set_thinking(QString::from(thinking.as_str()));
+                    keep_model_line(&session);
                 }
                 ChatChange::Roles(role, roles) => {
                     session.as_mut().set_role(QString::from(role.as_str()));
                     session.as_mut().set_roles(QString::from(roles.as_str()));
+                    keep_model_line(&session);
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
                 ChatChange::Proposal(proposal) => session.as_mut().set_proposal(QString::from(proposal.as_str())),
@@ -3897,6 +3899,12 @@ impl qobject::Session {
         self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
+        // The box's model line from its first frame: what the chat last showed whole, until its state says otherwise.
+        if let Some(line) = kept::state_file(kept::MODEL_LINES).and_then(|path| kept::model_line(&path, &id)) {
+            self.as_mut().set_model(QString::from(line.model.as_str()));
+            self.as_mut().set_thinking(QString::from(line.thinking.as_str()));
+            self.as_mut().set_role(QString::from(line.role.as_str()));
+        }
         let (shared, chats) = self.handles();
         follow_chat(self.qt_thread(), shared, chats, Some((id.clone(), (!file.is_empty()).then_some(file))), None);
         self.as_mut().chat_switched();
@@ -7554,6 +7562,17 @@ async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine:
     workbench.shown = Some(thread.clone());
     drop(workbench);
     apply(qt, generation, mine, vec![Change::Thread(thread.to_string())]);
+}
+
+/// Keeps the open chat's model line once its model and thinking level are both in (`kept::MODEL_LINES`).
+fn keep_model_line(session: &qobject::Session) {
+    let (id, model, thinking) = (session.chat_id().to_string(), session.model().to_string(), session.thinking().to_string());
+    if id.is_empty() || model.is_empty() || thinking.is_empty() {
+        return;
+    }
+    if let Some(path) = kept::state_file(kept::MODEL_LINES) {
+        kept::keep_model_line(&path, &id, &kept::ModelLine { model, thinking, role: session.role().to_string() });
+    }
 }
 
 /// The chat's model and thinking level from omp's state (`get_state`).

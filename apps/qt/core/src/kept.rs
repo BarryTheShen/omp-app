@@ -29,6 +29,49 @@ pub fn write(path: &Path, value: &Value) {
         .and_then(|()| std::fs::rename(&partial, path));
 }
 
+/// The box's model line as each chat last showed it whole: `{thread: {model, thinking, role}}`.
+pub const MODEL_LINES: &str = "model-lines.json";
+/// The most chats whose model line is kept: the oldest chats go first (thread ids sort by when the chat began).
+const MODEL_LINES_KEPT: usize = 300;
+
+/// A chat's model line as the box shows it: the model (its JSON), the thinking level and the role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelLine {
+    pub model: String,
+    pub thinking: String,
+    pub role: String,
+}
+
+/// The model line `thread` last showed whole, for its box's first frame (the owner saw the box change as the chat's
+/// state came in, Dec 21); none for a chat not shown on this computer.
+pub fn model_line(path: &Path, thread: &str) -> Option<ModelLine> {
+    let kept = read(path);
+    let line = kept.get(thread)?;
+    Some(ModelLine {
+        model: line["model"].as_str()?.to_owned(),
+        thinking: line["thinking"].as_str()?.to_owned(),
+        role: line["role"].as_str().unwrap_or_default().to_owned(),
+    })
+}
+
+/// Keeps `line` as `thread`'s; the file is not written when it holds that line already.
+pub fn keep_model_line(path: &Path, thread: &str, line: &ModelLine) {
+    let kept = read(path);
+    let mut all = kept.as_object().cloned().unwrap_or_default();
+    let entry = json!({ "model": line.model, "thinking": line.thinking, "role": line.role });
+    if all.get(thread) == Some(&entry) {
+        return;
+    }
+    all.remove(thread);
+    let over = (all.len() + 1).saturating_sub(MODEL_LINES_KEPT);
+    let names: Vec<String> = all.keys().take(over).cloned().collect();
+    for name in names {
+        all.remove(&name);
+    }
+    all.insert(thread.to_owned(), entry);
+    write(path, &Value::Object(all));
+}
+
 /// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n}`.
 pub const FILES: &str = "files-panel.json";
 
@@ -498,6 +541,29 @@ mod tests {
         keep_look(&path, "global", None);
         assert_eq!(look_scope(&path), "global");
         assert_eq!(device_look(&path), Some(own));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chats_model_line_is_kept_whole_and_the_oldest_chats_go_past_the_cap() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-model-lines-{}", std::process::id()));
+        let path = dir.join(MODEL_LINES);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(model_line(&path, "t1"), None);
+        let line = |name: &str| ModelLine { model: format!("{{\"name\":\"{name}\"}}"), thinking: "high".into(), role: "slow".into() };
+        keep_model_line(&path, "t1", &line("Opus"));
+        assert_eq!(model_line(&path, "t1"), Some(line("Opus")));
+        keep_model_line(&path, "t1", &line("Sonnet"));
+        assert_eq!(model_line(&path, "t1"), Some(line("Sonnet")));
+        for at in 0..MODEL_LINES_KEPT {
+            keep_model_line(&path, &format!("u{at:04}"), &line("Opus"));
+        }
+        let kept = read(&path);
+        assert_eq!(kept.as_object().map(|all| all.len()), Some(MODEL_LINES_KEPT));
+        // Thread ids sort by when their chat began: the oldest ("t1") went, the newer ones are kept.
+        assert_eq!(model_line(&path, "t1"), None);
+        assert_eq!(model_line(&path, "u0000"), Some(line("Opus")));
+        assert_eq!(model_line(&path, &format!("u{:04}", MODEL_LINES_KEPT - 1)), Some(line("Opus")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
