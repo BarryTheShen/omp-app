@@ -17,34 +17,31 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 90000
-- hideKeyboard
 - takeScreenshot: g-table-before
 - repeat:
     times: 4
     commands:
       - swipe:
           from:
-            # The scroll view's own bar: the table is the one with more than a page to scroll (Markdown text is not
-            # readable by the flow).
-            text: "Horizontal scroll bar, [0-9.]+ pages"
+            # The address row of the second table, wider than the chat (the keyboard stays up below it).
+            text: "Row 2: https://example.com/.*"
           direction: LEFT
           duration: 250
       - assertNotVisible: "Search chats"
       - assertNotVisible: "Workbench"
       - swipe:
           from:
-            # The scroll view's own bar: the table is the one with more than a page to scroll (Markdown text is not
-            # readable by the flow).
-            text: "Horizontal scroll bar, [0-9.]+ pages"
+            # The address row of the second table, wider than the chat (the keyboard stays up below it).
+            text: "Row 2: https://example.com/.*"
           direction: RIGHT
           duration: 150
       - assertNotVisible: "Search chats"
       - assertNotVisible: "Workbench"
 - takeScreenshot: g-table-after
-# Outside the table the chat list's swipe still works.
+# Outside the table (the reply's button row, right of Copy and Share) the chat list's swipe still works.
 - swipe:
-    start: "45%,30%"
-    end: "95%,30%"
+    start: "45%,47%"
+    end: "95%,47%"
     duration: 300
 - extendedWaitUntil:
     visible: "Search chats"
