@@ -1,0 +1,51 @@
+# Gestures on a table wider than the chat: a sideways swipe that starts on it, either way, is the table's alone. Neither
+# the chat list (swipe right) nor the panel on the right (swipe left) opens, however fast the swipe (the owner, Dec 21:
+# "Side way scroll opens the side panel or just doesn't scroll at all sometimes").
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- eraseText: 200
+- inputText: "table_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 90000
+- hideKeyboard
+- takeScreenshot: g-table-before
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          from:
+            # The scroll view's own bar: the table is the one with more than a page to scroll (Markdown text is not
+            # readable by the flow).
+            text: "Horizontal scroll bar, [0-9.]+ pages"
+          direction: LEFT
+          duration: 250
+      - assertNotVisible: "Search chats"
+      - assertNotVisible: "Workbench"
+      - swipe:
+          from:
+            # The scroll view's own bar: the table is the one with more than a page to scroll (Markdown text is not
+            # readable by the flow).
+            text: "Horizontal scroll bar, [0-9.]+ pages"
+          direction: RIGHT
+          duration: 150
+      - assertNotVisible: "Search chats"
+      - assertNotVisible: "Workbench"
+- takeScreenshot: g-table-after
+# Outside the table the chat list's swipe still works.
+- swipe:
+    start: "45%,30%"
+    end: "95%,30%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Search chats"
+    timeout: 10000

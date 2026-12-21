@@ -557,6 +557,11 @@ await step(
 );
 
 await step(
+  "gestures: a sideways swipe that starts on a wide table is the table's; neither the chat list nor the panel opens",
+  async () => flow("g-table-swipes"),
+);
+
+await step(
   "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens the model row)",
   async () => flow("f5-failure"),
 );
