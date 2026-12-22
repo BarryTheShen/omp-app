@@ -60,6 +60,7 @@ function fakeServer(count: number) {
   };
   const client = {
     quietMs: () => 60_000,
+    callsWaiting: 0,
     hasCapability: (key: string) => key === "host.window-since",
     onConnectionState: () => () => {},
     onResync: () => () => {},

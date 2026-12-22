@@ -206,6 +206,7 @@ describe("the list this device keeps", () => {
       hasCapability: (key: string) => key === "host.threads-since",
       welcomeMs: far ? 1_200 : 40,
       quietMs: () => 5_000,
+      callsWaiting: 0,
       port: () => ({
         list: (args: unknown) => {
           asked.push(structuredClone(args));
