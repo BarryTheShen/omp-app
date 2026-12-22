@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
+import { useLate } from "../late";
 import { SavedSecrets } from "../secrets/SavedSecrets";
 import { AppPage } from "./AppPage";
 import { shortVersion, useAppVersions } from "./AppVersionSection";
@@ -528,6 +529,15 @@ function marked(text: string, needle: string): ReactNode {
   );
 }
 
+/** Says that a change is still on its way, once it takes long: the control shows it from the press on. */
+function SavingLate(): ReactNode {
+  return (
+    <span role="status" className="text-xs text-t3">
+      {useLate() && "Saving…"}
+    </span>
+  );
+}
+
 function SettingRow({
   def,
   config,
@@ -540,6 +550,8 @@ function SettingRow({
   readonly needle: string;
 }): ReactNode {
   const [problem, setProblem] = useState<string | null>(null);
+  /** The changes of it on their way. */
+  const [saving, setSaving] = useState(0);
   const entries: Entries = config.entries;
   const entry = entries.get(def.key);
   const changed = changedHere(entry, layer);
@@ -547,9 +559,11 @@ function SettingRow({
   const variable = entry?.source === "env" ? (entry.overriddenBy ?? "a variable") : null;
   const write = (value: ConfigWriteValue | "unset"): void => {
     setProblem(null);
+    setSaving((count) => count + 1);
     config
       .write(def.key, value)
-      .catch((failure: unknown) => setProblem(`Could not save it: ${words(failure)}`));
+      .catch((failure: unknown) => setProblem(`Could not save it: ${words(failure)}`))
+      .finally(() => setSaving((count) => count - 1));
   };
   const control = (
     <SettingControl
@@ -582,6 +596,7 @@ function SettingRow({
                 </TooltipContent>
               </Tooltip>
             )}
+            {saving > 0 && <SavingLate />}
           </div>
           {/* Under 80 characters a line: 54ch, as this font's "0" (what ch measures) is wider than most letters. */}
           <p className="mt-0.5 max-w-[54ch] text-xs leading-relaxed text-pretty text-t3">
