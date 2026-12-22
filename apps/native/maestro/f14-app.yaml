@@ -25,6 +25,11 @@ appId: app.ompapp.native
 - tapOn:
     id: "quick-prompts"
 - inputText: "\nRun the tests"
+# A drag puts the keyboard away: where the page stood a little lower, Save was under it and the tap hit a key.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 32%
+    duration: 500
 - tapOn: "Save quick prompts"
 - extendedWaitUntil:
     visible: "Your chats run on omp .*|This server found no omp to run."
