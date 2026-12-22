@@ -1,5 +1,4 @@
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
 
 /** A chat not live this long after its open began is reported stuck (the slow-load alarm tells of it). */
 export const OPEN_STUCK_MS = 120_000;
@@ -41,14 +40,11 @@ export function watchOpen(
     // A timer that ran late (the device slept) or a page out of sight (a background pane) is no stuck open.
     if (Date.now() - started > OPEN_STUCK_MS + 30_000) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    void client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: { ...marks(), waited_ms: OPEN_STUCK_MS, offline_ms: offlineMs() },
-        gaps: [],
-        supported: ["chat-open-stuck", ...tags],
-      })
-      .catch(() => undefined);
+    client.noteTrace({
+      marks: { ...marks(), waited_ms: OPEN_STUCK_MS, offline_ms: offlineMs() },
+      gaps: [],
+      supported: ["chat-open-stuck", ...tags],
+    });
   }, OPEN_STUCK_MS);
   const stop = (): void => {
     if (ended !== null) return;

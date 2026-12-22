@@ -18,7 +18,7 @@ import { styleLook } from "../../styleLook";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { lookChangeAsked } from "../../useThemeSync";
-import { failureWords, Line } from "./kit";
+import { failureWords, Line, Segments } from "./kit";
 
 const MODES = [
   { value: "system", label: "iPhone" },
@@ -110,23 +110,13 @@ export function LookPart({ client }: { client: AppClient }) {
       </View>
 
       <Text style={styles.label}>Light or dark</Text>
-      <View style={styles.segments} accessibilityRole="radiogroup">
-        {MODES.map((each) => {
-          const on = each.value === mode;
-          return (
-            <Pressable
-              key={each.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: on, disabled: !ready }}
-              disabled={!ready}
-              onPress={() => void change({ themeMode: each.value })}
-              style={[styles.segment, on && styles.segmentOn]}
-            >
-              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{each.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Segments
+        label="Light or dark"
+        choices={MODES}
+        chosen={mode}
+        disabled={!ready}
+        onPick={(themeMode) => void change({ themeMode })}
+      />
 
       <Text style={styles.label}>Style</Text>
       <View style={styles.grid}>
@@ -276,23 +266,6 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   label: { color: colors.muted, fontSize: 13, fontWeight: "600", marginTop: 14, marginBottom: 6 },
-  segments: {
-    flexDirection: "row",
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-    padding: 3,
-    gap: 3,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 8,
-  },
-  segmentOn: { backgroundColor: colors.background },
-  segmentText: { color: colors.muted, fontSize: 14 },
-  segmentTextOn: { color: colors.text, fontWeight: "600" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   styleCard: {
     width: "47%",

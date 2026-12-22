@@ -1,8 +1,9 @@
 /** omp's saved secrets as a page reads them, shared by the web and iPhone apps: no DOM. */
 import type { AppClient } from "@omp-app/client";
-import { SecretStore, type SecretsChanged, type SecretsList } from "@omp-app/contracts";
+import { SecretStore, type SecretsChanged, SecretsList } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { follow } from "../follow";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -21,13 +22,16 @@ export function wasSavedHere(name: string): boolean {
   return at !== undefined && Date.now() - at < OWN_MS;
 }
 
+/** The secrets by name, as this device listed them last: their values never leave the server with the list. */
+const kept = lastSeen("secrets", checkedBy(SecretsList));
+
 /** omp's saved secrets (`A1.secretStore`): read once, then every change from anywhere. */
 export function useSecrets(client: AppClient): {
   readonly list: SecretsList | null;
   readonly problem: string | null;
   readonly read: () => Promise<void>;
 } {
-  const [list, setList] = useState<SecretsList | null>(null);
+  const [list, setList] = useLastSeen(kept);
   const [problem, setProblem] = useState<string | null>(null);
   const read = useCallback(async (): Promise<void> => {
     try {
@@ -36,13 +40,13 @@ export function useSecrets(client: AppClient): {
     } catch (failure) {
       setProblem(`omp's secrets could not be read: ${words(failure)}`);
     }
-  }, [client]);
+  }, [client, setList]);
   useEffect(() => {
     void read();
     return follow(client.subscribe(SecretStore, "changed"), (changed: SecretsChanged) => {
       setList(changed.list);
       setProblem(null);
     });
-  }, [client, read]);
+  }, [client, read, setList]);
   return { list, problem, read };
 }

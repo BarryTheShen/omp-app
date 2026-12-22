@@ -17,7 +17,7 @@ const caret = (page: Page) =>
 async function newChat(realApp: RealApp): Promise<Page> {
   const page = await realApp.open({ path: "/" });
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   return page;
 }
 

@@ -9,7 +9,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -343,16 +343,33 @@ function lastStepWords(name: string): string | null {
   return shot === null ? null : `Take screenshot ${shot[1]}`;
 }
 
+/** A flow's time limit: five minutes, and one more for each time it starts the app again (`break-hard`: four times). */
+function flowLimitMs(name: string): number {
+  const starts = readFileSync(join(FLOWS, `${name}.yaml`), "utf8").match(/^- launchApp/gm) ?? [];
+  return 300_000 + 60_000 * Math.max(0, starts.length - 1);
+}
+
+/** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
+const SWAMPED_LOAD = 100;
+/** Waits until the Mac is no longer swamped, two minutes at most. */
+function calmDown(): void {
+  const until = Date.now() + 120_000;
+  while ((loadavg()[0] ?? 0) > SWAMPED_LOAD && Date.now() < until) spawnSync("sleep", ["5"]);
+}
+
 /** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
  * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more, as does
- * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02); either stays in the report. One
- * that hangs after its last step completed, none failed (Maestro not exiting, seen in run 46826536840), passed. */
+ * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02), and one that failed on a swamped Mac
+ * (2026-12-22: a long press that opened nothing at load 277, a chat that took 81 s to start at 331), once it calmed down:
+ * a fault of the app's own fails again. Each stays in the report. One that hangs after its last step completed, none
+ * failed (Maestro not exiting, seen in run 46826536840), passed. */
 function flow(name: string, env: Record<string, string> = {}): string {
+  const limit = flowLimitMs(name);
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
   let hung = "";
   for (let attempt = 1; ; attempt++) {
-    const run = spawnSync("maestro", args, { cwd: OUT, encoding: "utf8", timeout: 300_000 });
+    const run = spawnSync("maestro", args, { cwd: OUT, encoding: "utf8", timeout: limit });
     const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
     void appendFile(join(OUT, "maestro.log"), `---- ${name} (attempt ${attempt})\n${output}\n`);
     const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
@@ -367,13 +384,20 @@ function flow(name: string, env: Record<string, string> = {}): string {
     )
       return `${hung}Maestro did not exit after flow ${name} ended; its every step completed. `;
     if (timedOut && attempt === 1) {
-      hung = `flow ${name} hung for 300 s at: ${lastLine}; retried. `;
+      hung = `flow ${name} hung for ${limit / 1000} s at: ${lastLine}; retried. `;
       continue;
     }
     const crashed =
       run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
     if (crashed && attempt === 1) {
       hung = `Maestro crashed in flow ${name}; retried. `;
+      continue;
+    }
+    const load = loadavg()[0] ?? 0;
+    if (run.status !== 0 && attempt === 1 && load > SWAMPED_LOAD) {
+      const failed = output.split("\n").find((line) => line.includes("... FAILED")) ?? lastLine;
+      hung = `flow ${name} failed at load ${Math.round(load)} (${failed.trim()}); retried. `;
+      calmDown();
       continue;
     }
     if (run.status !== 0) throw new Error(`${hung}flow ${name} failed:\n${output.slice(-2000)}`);
@@ -690,11 +714,33 @@ await step("the app killed mid-reply reopens into the chat still answering; Stop
   recorded("kill", async () => flow("break-kill")),
 );
 
-await step("a reply that ends while the app is in the background is there in full on return", () =>
+await step("left mid-reply the app stays connected, and the reply is there in full on return", () =>
   recorded("background", async () => {
     const hung = flow("break-bg-1");
+    // Past one stretch of the silence that keeps the app going (`stayConnected.ts`): it goes on into the next.
     await sleep(70_000);
-    return `${hung}${flow("break-bg-2")}`;
+    const back = flow("break-bg-2");
+    // A simulator freezes no app, so this says that the silence played on and that the link is still the one it left
+    // with; that an iPhone lets the app go on for it, each return on a real one says in its server's log.
+    let since: string[] = [];
+    let stay: string | undefined;
+    // The app sends its reports once a minute.
+    for (const until = Date.now() + 90_000; stay === undefined && Date.now() < until; ) {
+      await sleep(2_000);
+      const lines = (await readFile(join(dirs.logs, "omp-app.log"), "utf8")).split("\n");
+      since = lines.slice(
+        lines.findLastIndex((line) => / connection\.rest .*resting=true/.test(line)),
+      );
+      stay = since.find((line) => /supported=\S*app-stay/.test(line));
+    }
+    if (stay === undefined || !/mark_went_on=1/.test(stay))
+      throw new Error(
+        `the app did not go on while it was left: ${stay ?? "no report of its return"}`,
+      );
+    const link = / id=(\w+)/.exec(since[0] ?? "")?.[1];
+    if (since.some((line) => line.includes(" connection.close ") && line.includes(` id=${link}`)))
+      throw new Error("its link closed while it was left");
+    return `${hung}${back}${/mark_away_s=\d+/.exec(stay)?.[0] ?? ""}, on the same link`;
   }),
 );
 

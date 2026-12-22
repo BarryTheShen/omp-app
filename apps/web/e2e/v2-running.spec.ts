@@ -44,7 +44,7 @@ realTest.describe("new UI chats running in other folders", () => {
       const page = await realApp.open({ path: "/" });
       const home = basename(realApp.folder);
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("stream_steady");
       await box(page).press("Enter");
       await expect(
@@ -111,7 +111,7 @@ realTest.describe("new UI chats running in other folders", () => {
       const page = await realApp.open({ path: "/" });
       const home = basename(realApp.folder);
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // A reply held until the spec lets it go: the turn runs as long as the test needs.
       await box(page).fill("stream_held");
       await box(page).press("Enter");
@@ -130,7 +130,7 @@ realTest.describe("new UI chats running in other folders", () => {
       await chats(other)
         .getByRole("button", { name: /^Seeded chat 1/ })
         .click();
-      await expect(box(other)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(other)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await chooseStop(page, "Seeded chat 1");
       const ask = page.getByRole("alertdialog", { name: "Stop this chat?" });
       await expect(ask).toContainText("“Seeded chat 1” is in the middle of a turn");
@@ -153,7 +153,7 @@ realTest.describe("new UI chats running in other folders", () => {
       const listed = chats(page).getByRole("button", { name: /^Seeded chat 1/ });
       await expect(listed).toHaveAccessibleName("Seeded chat 1", { timeout: 30_000 });
       await listed.click();
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       expect(realApp.problems).toEqual([]);
     },
   );

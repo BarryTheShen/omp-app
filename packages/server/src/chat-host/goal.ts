@@ -9,6 +9,7 @@
  * The app's chats ran as omp's RPC host, so continuation follows the `rpc` entry of omp's `goal.continuationModes`
  * setting, as it did there.
  */
+import { renderGuidedGoalInterview } from "@oh-my-pi/pi-coding-agent/goals/guided-interview";
 import { cfgGoalContinuationModes, cfgGoalEnabled } from "@oh-my-pi/pi-coding-agent/goals/settings";
 import {
   type GoalModeState,
@@ -17,6 +18,14 @@ import {
 } from "@oh-my-pi/pi-coding-agent/goals/state";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
+import {
+  formatGoalDetails,
+  GOAL_ALREADY_ACTIVE,
+  GOAL_RESUME_FIRST,
+  parseGoalBudget,
+  parseGoalSubcommand,
+} from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/goal";
+import type { GoalCommandResult } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import type { GoalAnswer, GoalParams } from "@omp-app/contracts/chat-host";
 
 /** The `goal.continuationModes` entry that turns automatic continuation on for the app's chats (omp's RPC hosts'). */
@@ -181,6 +190,85 @@ export class GoalController {
   }
 
   /**
+   * `/goal` typed in the message box: omp's built-in command hands its text here (`runGoalCommand`), as omp 19.8.9's RPC
+   * host does (`modes/rpc/rpc-goal.ts` `runCommand`): show, create (`set` replaces an active one), pause, resume, drop
+   * or re-budget the goal. Creating returns the objective as the prompt of the goal's first turn, which omp's command
+   * then submits; continuation follows from that turn's end. Refusals throw, and omp shows them as the command's answer.
+   * `queued`: the typed prompt may wait behind a running turn (it came with a streamingBehavior).
+   */
+  async runCommand(
+    args: string,
+    options: { readonly queued: boolean },
+  ): Promise<GoalCommandResult> {
+    await this.settled();
+    this.#assertCanEnter();
+    const { sub, rest } = parseGoalSubcommand(args);
+    const current = this.#session.getGoalModeState();
+    const active = current?.enabled === true;
+    const paused = !active && current?.goal.status === "paused";
+    switch (sub) {
+      case undefined:
+        if (!rest) {
+          if (current) return { message: formatGoalDetails(current) };
+          throw new Error(
+            "Usage: /goal <objective> | set <objective> | show | pause | resume | drop | budget <N|off>",
+          );
+        }
+        if (active) throw new Error(GOAL_ALREADY_ACTIVE);
+        if (paused) throw new Error(GOAL_RESUME_FIRST);
+        this.#assertNotExiting(current);
+        this.#assertCanSubmit(options);
+        return await this.#startFromCommand(rest);
+      case "set":
+        if (!rest) throw new Error("Usage: /goal set <objective>");
+        if (paused) throw new Error(GOAL_RESUME_FIRST);
+        this.#assertNotExiting(current);
+        this.#assertCanSubmit(options);
+        return active ? await this.#replace(rest) : await this.#startFromCommand(rest);
+      case "show":
+        return { message: current ? formatGoalDetails(current) : "No goal set." };
+      case "pause":
+        if (!active) throw new Error("No active goal to pause.");
+        await this.#session.goalRuntime.pauseGoal();
+        await this.#exit();
+        return { message: "Goal paused." };
+      case "resume":
+        if (!paused) throw new Error("No paused goal to resume.");
+        await this.#resume();
+        return { message: "Goal mode resumed." };
+      case "drop":
+        if (!current) throw new Error("No goal to drop.");
+        // The runtime's `goal_updated(dropped)` queues the exit.
+        await this.#session.goalRuntime.dropGoal();
+        await this.#exitTask;
+        return { message: "Goal dropped." };
+      case "budget":
+        return await this.#budget(current, rest);
+    }
+  }
+
+  /**
+   * `/guided-goal` typed in the message box (`startGuidedGoal`, omp 19.8.9's `startGuided`): the goal tool joins the
+   * chat's tools so the interview can end with `goal create`, and the kickoff prompt goes back for omp to submit. The
+   * tool stays until a goal it starts ends, as when the agent creates a goal itself.
+   */
+  async startGuided(initial: string, options: { readonly queued: boolean }): Promise<string> {
+    await this.settled();
+    this.#assertCanEnter();
+    const current = this.#session.getGoalModeState();
+    if (current?.enabled) throw new Error(GOAL_ALREADY_ACTIVE);
+    if (current?.goal.status === "paused") throw new Error(GOAL_RESUME_FIRST);
+    this.#assertNotExiting(current);
+    this.#assertCanSubmit(options);
+    const enabled = this.#session.getEnabledToolNames();
+    if (!enabled.includes("goal")) {
+      this.#previousTools ??= enabled;
+      await this.#session.setActiveToolsByName([...enabled, "goal"]);
+    }
+    return renderGuidedGoalInterview(initial);
+  }
+
+  /**
    * Leaves the previous session's goal and restores one journaled in the current session (at start, and after a
    * change that switched it), as omp's terminal reattaches. `preserveActiveGoal` keeps an active goal active (a change
    * within the process); without it an active goal is paused (start).
@@ -273,7 +361,64 @@ export class GoalController {
     return this.#answer;
   }
 
-  async #enter(start: () => Promise<GoalModeState>): Promise<void> {
+  /** A goal whose first turn omp's `/goal` submits: no continuation is scheduled ahead of that turn. */
+  async #startFromCommand(objective: string): Promise<GoalCommandResult> {
+    await this.#enter(() => this.#session.goalRuntime.createGoal({ objective }), {
+      scheduleContinuation: false,
+    });
+    return { prompt: objective };
+  }
+
+  /** `/goal set` while a goal runs: the runtime installs the new goal; a running turn learns it by steer. */
+  async #replace(objective: string): Promise<GoalCommandResult> {
+    // The new goal's first turn is the returned prompt: a continuation still waiting from the old goal is void.
+    this.#continuationScheduled = false;
+    this.#continuationGeneration++;
+    await this.#session.goalRuntime.replaceGoal({ objective });
+    this.#resetContinuation();
+    if (this.#session.isStreaming) await this.#session.sendGoalModeContext({ deliverAs: "steer" });
+    return { prompt: objective };
+  }
+
+  /** `/goal budget <N|off>`: a raised budget may reactivate a goal its budget stopped. */
+  async #budget(current: GoalModeState | undefined, raw: string): Promise<GoalCommandResult> {
+    if (!current?.enabled) {
+      throw new Error(
+        current?.goal.status === "paused"
+          ? "Resume the goal before adjusting the budget."
+          : "No active goal.",
+      );
+    }
+    if (current.goal.status === "complete") throw new Error("Goal is already complete.");
+    if (!raw) throw new Error("Usage: /goal budget <N|off>");
+    const budget = parseGoalBudget(raw);
+    if (typeof budget === "object") throw new Error(budget.error);
+    await this.#session.goalRuntime.onBudgetMutated(budget);
+    this.#resetContinuation();
+    this.#scheduleContinuation();
+    return {
+      message: budget === undefined ? "Goal budget cleared." : `Goal budget set to ${budget}.`,
+    };
+  }
+
+  /** The previous goal's completion is journaled and its tools restored at the running turn's end: not yet. */
+  #assertNotExiting(current: GoalModeState | undefined): void {
+    if (current?.mode === "exiting")
+      throw new Error(
+        "The previous goal is still finishing. Try again when the current turn ends.",
+      );
+  }
+
+  /** A busy chat refuses a typed command's prompt that may not wait behind the running turn: before any change. */
+  #assertCanSubmit(options: { readonly queued: boolean }): void {
+    if (this.#session.isStreaming && !options.queued)
+      throw new Error("The agent is busy. Send the command again when the current turn ends.");
+  }
+
+  async #enter(
+    start: () => Promise<GoalModeState>,
+    options?: { readonly scheduleContinuation?: boolean },
+  ): Promise<void> {
     // The tool set before the goal, kept once; a `goal` tool the host enabled before stays afterwards.
     const previousTools = this.#previousTools ?? this.#session.getEnabledToolNames();
     const state = await start();
@@ -285,7 +430,7 @@ export class GoalController {
       await this.#session.sendGoalModeContext({ deliverAs: "steer" });
       return;
     }
-    this.#scheduleContinuation();
+    if (options?.scheduleContinuation !== false) this.#scheduleContinuation();
   }
 
   /** Restores the tool set from before the goal. */

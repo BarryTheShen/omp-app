@@ -19,7 +19,7 @@ const KEY = `sk-tinyfish-${TAIL}`;
 
 async function openWebSearch(page: Page): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   await box(page).press("Alt+m");
   await expect(hub(page)).toBeVisible();
   await hub(page)
@@ -157,7 +157,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
   realTest("Settings' Providers tab opens the Web search page", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Settings" });
     await sheet

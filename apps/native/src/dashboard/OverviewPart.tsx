@@ -5,15 +5,11 @@
  * day as columns, and the models by cost.
  */
 import type { AppClient } from "@omp-app/client";
-import {
-  type RunningChat,
-  StatsPort,
-  type StatsRange,
-  type StatsSummary,
-} from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import type { RunningChat, StatsRange } from "@omp-app/contracts";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { problemWords } from "../../../ui/src/dashboard/problems";
+import { useLimits } from "../../../ui/src/dashboard/limits";
+import { useStats } from "../../../ui/src/dashboard/stats";
 import {
   bucketWords,
   compact,
@@ -26,49 +22,8 @@ import {
 } from "../../../ui/src/dashboard/words";
 import { combinedShare, limitTone, resetsInWords } from "../../../ui/src/panels/usage/usage-words";
 import { colors } from "../theme";
-import { Bar, useLimits } from "../UsageTab";
+import { Bar } from "../UsageTab";
 import { Dot, Heading, kit, STATE_COLOR, seriesColor } from "./kit";
-
-const LATER = "omp's statistics in brief come with the next server update.";
-
-/**
- * omp's statistics for `range`, read when shown (the first read can take omp a minute). Another range keeps the last
- * numbers on screen, as `reading`, until its own arrive: emptied meanwhile, the page grew shorter under the reader and
- * jumped (owner's phone, 2026-12-04). `of` is the range the numbers shown are for.
- */
-function useStats(
-  client: AppClient,
-  range: StatsRange,
-): {
-  summary: StatsSummary | null;
-  of: StatsRange | null;
-  reading: boolean;
-  problem: string | null;
-} {
-  const [read, setRead] = useState<{ summary: StatsSummary; of: StatsRange } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    setProblem(null);
-    client
-      .port(StatsPort)
-      .summary({ range })
-      .then(
-        (summary) => active && setRead({ summary, of: range }),
-        (failure: unknown) =>
-          active && setProblem(problemWords(failure, LATER, "read omp's statistics")),
-      );
-    return () => {
-      active = false;
-    };
-  }, [client, range]);
-  return {
-    summary: read?.summary ?? null,
-    of: read?.of ?? null,
-    reading: problem === null && read?.of !== range,
-    problem,
-  };
-}
 
 export function OverviewPart({
   client,
@@ -79,7 +34,7 @@ export function OverviewPart({
 }) {
   const today = useStats(client, "24h").summary;
   const week = useStats(client, "7d").summary;
-  const { result: limits, now } = useLimits(client);
+  const { result: limits, now } = useLimits(client, "dashboard");
   const failed = today?.totals.errorRate ?? 0;
   const byState = (state: RunningChat["state"]) =>
     running.filter((chat) => chat.state === state).length;

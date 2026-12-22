@@ -10,6 +10,9 @@ import {
   LINK_BEAT_EVERY_MS,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
+  LINK_SILENCE_LIMIT_SECONDS,
+  PING_PATH,
+  REST_BEAT_EVERY_MS,
   ServerFrame,
   serializeFrame,
   streamKey,
@@ -19,7 +22,7 @@ import { z } from "zod";
 
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { launchTokenDigest } from "./launch-history";
-import { LINK_BEAT_LOOK_MS } from "./link-beat";
+import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
 import {
   createPortRegistry,
   type PortHandlerContext,
@@ -549,6 +552,22 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
+  test("a ping beside an app's link is answered with nothing, and kept by nobody on the way", async () => {
+    const app = createAppServer({
+      port: 0,
+      uiRoot: `${import.meta.dir}/test-fixtures/ui`,
+      origins: ["http://allowed.test"],
+    });
+    try {
+      const answer = await fetch(`${app.url}${PING_PATH}`);
+      expect(answer.status).toBe(204);
+      expect(answer.headers.get("cache-control")).toBe("no-store");
+      expect(await answer.text()).toBe("");
+    } finally {
+      await app.stop();
+    }
+  });
+
   test("refuses a page path that leaves the UI's folder, by either separator (Windows takes a backslash for one)", async () => {
     const app = createAppServer({
       port: 0,
@@ -794,6 +813,16 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   }, 15_000);
+  test("a link whose app rests behind others is left alone for longer than a beat's time, and gets its beats again once it is back", () => {
+    const beat = new LinkBeat();
+    const at = 1_000_000;
+    expect(beat.due(at + LINK_BEAT_EVERY_MS, at, REST_BEAT_EVERY_MS)).toBeNull();
+    expect(beat.due(at + REST_BEAT_EVERY_MS, at, REST_BEAT_EVERY_MS)).not.toBeNull();
+    expect(beat.due(at + LINK_BEAT_EVERY_MS, at)).not.toBeNull();
+    // Within what a client takes for a dead link while it looks (`LINK_SILENCE_LIMIT_SECONDS`).
+    expect(REST_BEAT_EVERY_MS).toBeLessThan(LINK_SILENCE_LIMIT_SECONDS * 1_000);
+  });
+
   test("a large frame is announced first by a beat that says its size", async () => {
     // A welcome past the size the server announces.
     const serverVersion = `0.0.0-${"long".repeat(17_000)}`;
@@ -931,7 +960,10 @@ describe("A0.6 upgrade and static serving", () => {
               ]),
             );
           }
-          if (got.length === 0) return;
+          // The link's first ping (opcode 9, under 126 bytes) goes ahead of the welcome.
+          while (got.length > 1 && ((got[0] ?? 0) & 0x0f) === 9)
+            got = got.subarray(2 + (got[1] ?? 0));
+          if (got.length < 2) return;
           socket.destroy();
           resolve({ head, welcomeFirstByte: got[0] ?? 0 });
         });
@@ -939,6 +971,8 @@ describe("A0.6 upgrade and static serving", () => {
       });
       expect(head).toStartWith("HTTP/1.1 101");
       expect(head.toLowerCase()).toContain("sec-websocket-extensions: permessage-deflate");
+      // What one update took from the ones before it is what makes a chat's small updates small.
+      expect(head.toLowerCase()).not.toContain("server_no_context_takeover");
       // RSV1 set: the welcome went out deflated, not only offered.
       expect(welcomeFirstByte & 0x40).toBe(0x40);
     } finally {

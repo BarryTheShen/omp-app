@@ -12,6 +12,8 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../../chat/controller";
 import { useSavedTitle } from "../../chat/savedTitles";
+import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
 import { ThisComputer } from "./ThisComputer";
 import { clock, timeLeft } from "./time";
 
@@ -28,6 +30,12 @@ const failureText = (failure: unknown): string =>
 const isOff = (failure: unknown): boolean =>
   failure instanceof AppFailure &&
   (failure.appError.code === "not_found" || failure.appError.code === "invalid_args");
+
+/** The computers as this device saw them last: they show at once, and the server's answer replaces them. */
+const KEPT = lastSeen<{ readonly machines: readonly AccessMachine[] }>(
+  "access",
+  checkedBy(DeviceAccessPort.methods.list.result),
+);
 
 /** The most recent things that ran, as the panel keeps them while open. */
 const FEED_KEPT = 200;
@@ -138,7 +146,8 @@ export function AccessPanel({
   readonly current: ThreadId | null;
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const [machines, setMachines] = useState<readonly AccessMachine[] | null>(null);
+  const [listed, setListed] = useLastSeen(KEPT);
+  const machines = listed?.machines ?? null;
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
     null,
@@ -153,7 +162,7 @@ export function AccessPanel({
 
   const read = useCallback(async () => {
     try {
-      setMachines((await client.port(DeviceAccessPort).list({})).machines);
+      setListed(await client.port(DeviceAccessPort).list({}));
       setProblem(null);
     } catch (failure) {
       setProblem(
@@ -162,7 +171,9 @@ export function AccessPanel({
           : `The computers could not be listed: ${failureText(failure)}`,
       );
     }
-  }, [client]);
+  }, [client, setListed]);
+  useWaitProbe(client, "agent access", machines === null && problem === null, "access");
+  const [, setMinutes] = useState(0);
 
   useEffect(() => {
     void read();
@@ -174,7 +185,7 @@ export function AccessPanel({
     };
     client
       .subscribe(DeviceAccessPort, "changed", {
-        onEvent: (payload) => setMachines((payload as { machines: AccessMachine[] }).machines),
+        onEvent: (payload) => setListed(payload as { machines: AccessMachine[] }),
       })
       .then((subscription) => keep(() => void subscription.unsubscribe()))
       .catch(() => undefined);
@@ -198,13 +209,13 @@ export function AccessPanel({
       .then((subscription) => keep(() => void subscription.unsubscribe()))
       .catch(() => undefined);
     // The minutes left count down without a change from the server.
-    const tick = setInterval(() => setMachines((was) => (was === null ? was : [...was])), 30_000);
+    const tick = setInterval(() => setMinutes((was) => was + 1), 30_000);
     return () => {
       live = false;
       clearInterval(tick);
       for (const stop of stops) stop();
     };
-  }, [client, read]);
+  }, [client, read, setListed]);
 
   const toggle = (machineId: string): void => {
     if (open === machineId) {
@@ -240,8 +251,8 @@ export function AccessPanel({
       .port(DeviceAccessPort)
       .remove({ machineId: machine.id })
       .then(
-        ({ machines: left }) => {
-          setMachines(left);
+        (left) => {
+          setListed(left);
           if (open === machine.id) setOpen(null);
           setSaid({
             text: `${machine.alias} was removed from this server; its keys no longer work.`,
@@ -252,21 +263,20 @@ export function AccessPanel({
       );
   };
 
-  if (problem !== null)
-    return (
-      <p data-tour="access-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        {problem}
-      </p>
-    );
   if (machines === null)
     return (
       <p data-tour="access-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        Loading computers…
+        {problem ?? "Loading computers…"}
       </p>
     );
   const aliasOf = (machineId: string) => machines.find((each) => each.id === machineId)?.alias;
   return (
     <div data-tour="access-panel" className="flex flex-col">
+      {problem !== null && (
+        <p role="alert" className="px-4 pt-3 text-xs text-bad-ink">
+          {problem}
+        </p>
+      )}
       <p className="px-4 pt-3 pb-2 text-xs text-t3">
         Agents can reach a computer only while agent access is on. Access can be turned on only at
         the computer itself, in this panel of its desktop app or with <code>omp-app-device on</code>

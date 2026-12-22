@@ -24,7 +24,7 @@ import {
 import Animated from "react-native-reanimated";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
-import { useKeptText } from "../../ui/src/panels/workbench/kept";
+import { useKeptPictures, useKeptText } from "../../ui/src/panels/workbench/kept";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { useBoxJumps } from "./boxJumps";
@@ -42,7 +42,7 @@ import { keptEdit, snappedSelection } from "./wholePointers";
 const MOST_IMAGES = 8;
 const MOST_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-/** How soon after a send a change to the field is the keyboard's own autocorrection on its way down (`sentText`). */
+/** How soon after a send a change to the field is the keyboard's own autocorrection on its way down (`emptiedAt`). */
 const KEYBOARD_COMMIT_MS = 500;
 
 const say = (failure: unknown): string =>
@@ -70,14 +70,17 @@ export function ThreadBox({
   sendLabel: string;
   /** Where its text is kept: `compose:<chat>` for the Workbench's box, `reply:<thread>` for a thread's. */
   kept: WorkDraftKey;
-  /** Sends the words and pictures; the box empties once it resolves. */
-  onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<void>;
+  /**
+   * Sends the words and pictures; the box is empty meanwhile, and gets them back when it fails. What it answers with is
+   * done only if nothing else was typed, sent or opened since.
+   */
+  onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<(() => void) | undefined>;
   /** The chat whose files and extensions `@` offers; none: no menu. */
   chat?: NativeChat | null;
   /** The box's test id, for the simulator checks. */
   testID?: string;
 }) {
-  const [text, setText] = useKeptText(client, kept);
+  const [text, setText, giveBack] = useKeptText(client, kept);
   const field = useRef<TextInputInstance>(null);
   // How far the field's text has scrolled, for the chips behind it (`BoxMarks`).
   const [fieldScroll, setFieldScroll] = useState(0);
@@ -89,8 +92,23 @@ export function ThreadBox({
   textNow.current = text;
   const caretNow = useRef(caret);
   caretNow.current = caret;
-  const [pictures, setPictures] = useState<readonly PickedImage[]>([]);
-  const [sending, setSending] = useState(false);
+  const [pictures, setPictures] = useKeptPictures<PickedImage>(kept);
+  const picturesNow = useRef(pictures);
+  picturesNow.current = pictures;
+  /** The sends under way: the box is yours again meanwhile, for the next message too. */
+  const underWay = useRef(0);
+  const [sending, setSending] = useState(0);
+  const countSends = (by: 1 | -1) => {
+    underWay.current += by;
+    setSending(underWay.current);
+  };
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
   const empty = text.trim() === "" && pictures.length === 0;
   /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
@@ -117,18 +135,19 @@ export function ThreadBox({
   latestText.current = text;
   const lastCaret = useRef<number | null>(null);
   /**
-   * What a send took, as the box shows it: dropping the keyboard on a send makes iOS apply its pending autocorrection
-   * to the field ("doen" became "down" after "snaps doen" went out), and the box kept the whole sent text because it no
-   * longer matched (2026-12-10). A change within `KEYBOARD_COMMIT_MS` of the send, with the keyboard down, is that
-   * commit, not the reader typing: it becomes the sent text.
+   * When the last send emptied the box: dropping the keyboard on a send makes iOS apply its pending autocorrection to
+   * the field ("doen" became "down" after "snaps doen" went out), which puts the sent text back into it (2026-12-10). A
+   * change within `KEYBOARD_COMMIT_MS` of the send, with the keyboard down, is that commit, not the reader typing: the
+   * box stays empty.
    */
-  const sentText = useRef<{ typed: string; at: number } | null>(null);
+  const emptiedAt = useRef(0);
 
   const add = () => {
     setProblem(null);
     pickImages("library").then(
       (picked) => {
-        const taken = [...pictures];
+        const before = picturesNow.current;
+        const taken = [...before];
         for (const one of picked) {
           const bytes = taken.reduce((sum, each) => sum + bytesOf(each.image.data), 0);
           if (
@@ -143,12 +162,14 @@ export function ThreadBox({
           }
           taken.push(one);
         }
-        setPictures(taken);
-        const added = taken.slice(pictures.length);
+        setPictures(() => taken);
+        const added = taken.slice(before.length);
         if (added.length === 0) return;
-        const at = Math.min(caret, text.length);
-        const inserted = markersFor(text.slice(0, at), pictures.length + 1, added);
-        setText(text.slice(0, at) + inserted + text.slice(at));
+        // The box as it is once they are picked: a send may have emptied it meanwhile.
+        const now = textNow.current;
+        const at = Math.min(caretNow.current, now.length);
+        const inserted = markersFor(now.slice(0, at), before.length + 1, added);
+        setText(now.slice(0, at) + inserted + now.slice(at));
         setCaret(at + inserted.length);
         setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
       },
@@ -158,21 +179,27 @@ export function ThreadBox({
 
   /** Takes a picture out, with its marker; the later ones move up a number. */
   const remove = (place: number) => {
-    setPictures(pictures.filter((_, index) => index !== place));
+    setPictures((now) => now.filter((_, index) => index !== place));
     const gone = place + 1;
     setText(renumberImageMarkers(text, (n) => (n === gone ? null : n > gone ? n - 1 : n)));
   };
 
   const send = (submittedText = text) => {
-    if ((submittedText.trim() === "" && pictures.length === 0) || sending) return;
-    setSending(true);
+    if (submittedText.trim() === "" && pictures.length === 0) return;
+    countSends(1);
     setProblem(null);
     jumps.tag("send");
     // A phone's keyboard goes down on a send, as the web's box does: a box left focused got the keyboard back when the
     // reader swiped back to it from the thread it opened, and the thread jumped up for it mid-swipe.
     field.current?.blur();
     const typed = submittedText;
-    sentText.current = { typed, at: Date.now() };
+    const held = pictures;
+    // What is sent leaves the box at once, as the chat's box does; one that fails comes back in front of what was typed
+    // since.
+    emptiedAt.current = Date.now();
+    latestText.current = "";
+    setText("");
+    setPictures(() => []);
     const compacted = compactImageMarkers(typed, pictures.length);
     const words = expandMentions(compacted.text, taken);
     const images = compacted.keep.flatMap((place) => {
@@ -188,17 +215,19 @@ export function ThreadBox({
     });
     onSend(words, images)
       .then(
-        () => {
-          // Only what was sent leaves the box (as the keyboard finished it).
-          if (textNow.current === (sentText.current?.typed ?? typed)) setText("");
-          setPictures([]);
+        (then) => {
+          // Seconds after the send, on a slow link, the thread it opened took the box away from under the next message
+          // being typed (Dec 22): only when nothing else was done since.
+          const free = textNow.current.trim() === "" && picturesNow.current.length === 0;
+          if (here.current && underWay.current === 1 && free) then?.();
         },
-        (failure: unknown) => setProblem(`Not sent: ${say(failure)}`),
+        (failure: unknown) => {
+          giveBack(typed, held.length);
+          setPictures((now) => [...held, ...now]);
+          setProblem(`Not sent: ${say(failure)}`);
+        },
       )
-      .finally(() => {
-        sentText.current = null;
-        setSending(false);
-      });
+      .finally(() => countSends(-1));
   };
 
   // What voice input heard, at the caret; Send now sends it at once, through this render's `send` (the recording keeps
@@ -283,14 +312,12 @@ export function ThreadBox({
                 value={text}
                 onScroll={({ nativeEvent }) => setFieldScroll(nativeEvent.contentOffset.y)}
                 onChangeText={(next) => {
-                  const kept = keptEdit(latestText.current, next, taken.keys());
-                  const sent = sentText.current;
                   if (
-                    sent !== null &&
-                    sent.typed === latestText.current &&
-                    Date.now() - sent.at < KEYBOARD_COMMIT_MS
+                    latestText.current === "" &&
+                    Date.now() - emptiedAt.current < KEYBOARD_COMMIT_MS
                   )
-                    sent.typed = kept?.text ?? next;
+                    return;
+                  const kept = keptEdit(latestText.current, next, taken.keys());
                   if (kept === null) {
                     latestText.current = next;
                     setText(next);
@@ -316,7 +343,7 @@ export function ThreadBox({
                   if (snapped.start !== start || snapped.end !== end) setPlaceCaret(snapped);
                   else if (placeCaret !== null) setPlaceCaret(null);
                 }}
-                placeholder={placeholder}
+                placeholder={sending === 0 ? placeholder : "Sending… you can type the next one"}
                 placeholderTextColor={colors.muted}
                 multiline
                 accessibilityLabel={label}
@@ -346,10 +373,10 @@ export function ThreadBox({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={sendLabel}
-                  disabled={empty || sending}
+                  disabled={empty}
                   onPress={() => send()}
                   hitSlop={8}
-                  style={[styles.send, (empty || sending) && styles.off]}
+                  style={[styles.send, empty && styles.off]}
                 >
                   <Icon name="arrow.up" size={15} color={colors.onAccent} />
                 </Pressable>

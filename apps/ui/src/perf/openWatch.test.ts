@@ -13,12 +13,9 @@ function fakeClient(state: ConnectionState) {
       listener({ state });
       return () => listeners.delete(listener);
     },
-    port: () => ({
-      reportClientTrace: async (report: ClientTraceReport) => {
-        traces.push(report);
-        return null;
-      },
-    }),
+    noteTrace: (report: ClientTraceReport) => {
+      traces.push(report);
+    },
   } as unknown as AppClient;
   return {
     client,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { AppFailure } from "@omp-app/contracts";
+import { AppFailure, EntryId, SessionFilePath } from "@omp-app/contracts";
 import { collectSubagentTranscripts, SessionFileStore } from "./index";
 import { SUBAGENT_ENTRY_MAX_BYTES, SUBAGENT_PAGE_BYTES } from "./subagent-read";
 
@@ -352,6 +352,52 @@ describe("reading a worker transcript from a byte cursor", () => {
       const second = await store.readSubagent({ sessionFile: file, fromByte: first.nextByte });
       expect(second.entries).toEqual([{ type: "custom", id: "late" }]);
       expect(second.nextByte).toBe(Buffer.byteLength(`${complete}${partial}}\n`));
+    }));
+
+  test("light, a page brings the rows as they show closed, at the same bytes, and an opened step reads its whole entry", () =>
+    withFixture(async (fixture) => {
+      const file = path.join(workerDir(fixture), "Light.jsonl");
+      const output = `OUTPUT ${"o".repeat(5_000)}`;
+      await writeWorker(file, [
+        init("task"),
+        assistant("stop"),
+        {
+          type: "message",
+          id: "ran",
+          parentId: null,
+          timestamp: AT,
+          message: {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "bash",
+            content: [{ type: "text", text: output }],
+            isError: false,
+            timestamp: 1,
+          },
+        },
+      ]);
+      const store = storeFor(fixture);
+      const whole = await store.readSubagent({ sessionFile: file, maxBytes: 64 * 1024 });
+      const light = await store.readSubagent({
+        sessionFile: file,
+        maxBytes: 64 * 1024,
+        light: true,
+      });
+      expect([light.fromByte, light.nextByte]).toEqual([whole.fromByte, whole.nextByte]);
+      expect(light.entries.map((entry) => entry.type)).toEqual(["message", "message"]);
+      expect(JSON.stringify(light.entries)).not.toContain("OUTPUT");
+      const opened = await store.readEntryOutput({
+        sessionFile: SessionFilePath.parse(file),
+        entryId: EntryId.parse("ran"),
+      });
+      expect(JSON.stringify(opened)).toContain(output);
+      // Only a chat's or a subagent's file: another path says it is not listed, as before.
+      await expect(
+        store.readEntryOutput({
+          sessionFile: SessionFilePath.parse(path.join(fixture.root, "else.jsonl")),
+          entryId: EntryId.parse("ran"),
+        }),
+      ).rejects.toMatchObject({ appError: { code: "not_found" } });
     }));
 
   test("a cursor past the end starts again from 0, and says so", () =>

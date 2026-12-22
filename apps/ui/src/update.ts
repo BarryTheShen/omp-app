@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { useEffect, useState } from "react";
-import { onPageChanged, pageChanged } from "./pageChanged";
+import { bringServedBuild, onPageChanged, pageChanged } from "./pageChanged";
 
 /** How often an open page asks whether the app it runs is still the one served. */
 const CHECK_EVERY_MS = 10 * 60_000;
@@ -36,7 +36,7 @@ async function servedUpdate(mine: string): Promise<AppUpdate> {
  * Whether the app was updated since this page loaded (#2787). A release or a UI deploy serves another build, while an
  * open page keeps running its own until it reloads, and the server's answers can stop fitting it ("Server returned an
  * invalid result"). Checked when the connection opens again (a release restarts the server), when the page is shown
- * or focused again (a UI deploy restarts nothing), and every 10 minutes.
+ * or focused again (a UI deploy restarts nothing), and every 10 minutes; told once the other build's files are here.
  */
 export function useAppUpdated(client: AppClient): AppUpdate {
   const [update, setUpdate] = useState<AppUpdate>(() => (pageChanged() ? SERVED : NONE));
@@ -51,7 +51,9 @@ export function useAppUpdated(client: AppClient): AppUpdate {
       if (!alive || checking) return;
       checking = true;
       servedUpdate(mine)
-        .then((found) => {
+        .then(async (found) => {
+          // Its files first: a reload offered before them would show this build again, or an empty page.
+          if (found === SERVED) await bringServedBuild();
           // Each look's answer stands.
           if (alive) setUpdate(found);
         })

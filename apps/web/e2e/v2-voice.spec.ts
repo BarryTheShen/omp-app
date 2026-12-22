@@ -121,7 +121,7 @@ realTest.describe("new UI voice input", () => {
         const page = await realApp.open({ path: "/", context });
         await turnOn(page, asr.url);
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).fill("Before:");
         await page.getByRole("button", { name: "Voice input" }).click();
         await expect(bar(page)).toBeVisible();
@@ -167,7 +167,7 @@ realTest.describe("new UI voice input", () => {
         const page = await realApp.open({ path: "/", context });
         await turnOn(page, asr.url);
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await page.getByRole("button", { name: "Voice input" }).click();
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
         await page.waitForTimeout(2_500);
@@ -205,7 +205,7 @@ realTest.describe("new UI voice input", () => {
         const page = await realApp.open({ path: "/", context });
         await turnOn(page, asr.url);
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         asr.set(true);
         await page.getByRole("button", { name: "Voice input" }).click();
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
@@ -233,7 +233,7 @@ realTest.describe("new UI voice input", () => {
         const page = await realApp.open({ path: "/", context });
         await turnOn(page, asr.url);
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await page.getByRole("button", { name: "Voice input" }).click();
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
         // The piece in the making is saved on the device every 5 s.
@@ -268,7 +268,7 @@ realTest.describe("new UI voice input", () => {
         await turnOn(desk, asr.url);
         const page = await realApp.open({ path: "/", context: phone });
         // A phone opens on a new chat.
-        await expect(box(page)).toHaveAttribute("placeholder", /Fake Model/, { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         // Send is there on an empty box too, off until something is typed: no key moves as text comes and goes.
         const send = page.getByRole("button", { name: "Send" });
         await expect(send).toBeDisabled();
@@ -318,7 +318,7 @@ realTest.describe("new UI voice input", () => {
         const desk = await realApp.open({ path: "/", context });
         await turnOn(desk, asr.url);
         const page = await realApp.open({ path: "/", context: phone });
-        await expect(box(page)).toHaveAttribute("placeholder", /Fake Model/, { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).fill("stream_held");
         await page.getByRole("button", { name: "Send" }).tap();
         const stop = page.getByRole("button", { name: "Stop" });

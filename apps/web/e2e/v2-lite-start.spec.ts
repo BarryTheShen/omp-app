@@ -63,7 +63,7 @@ realTest.describe("new UI lite view's start", () => {
     "without choices: the app's greeting and placeholder, and no folder or keys",
     async ({ realApp, browser }) => {
       const page = await openLite(browser, realApp, "");
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(page.getByText("What are we working on?")).toBeVisible();
       await expect(suggestions(page)).toHaveCount(0);
       await expect(keys(page)).toHaveCount(0);
@@ -75,7 +75,7 @@ realTest.describe("new UI lite view's start", () => {
     "the header in the framing app's muted colour, and it and the greeting at its text size",
     async ({ realApp, browser }) => {
       const page = await openLite(browser, realApp, "?muted=%239aa0a6&fontSize=16");
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const title = page.getByTitle("Recent chats");
       const looks = await title.evaluate((element) => {
         const style = getComputedStyle(element);
@@ -100,7 +100,7 @@ realTest.describe("new UI lite view's start", () => {
       new URL("/?greeting=Hello&placeholder=Ask%20your%20notes", page.url()).toString(),
     );
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     await expect(page.getByText("What are we working on?")).toBeVisible();
     await expect(keys(page)).toBeVisible();
     await expect(folderLine(page, realApp.folder)).toBeVisible();

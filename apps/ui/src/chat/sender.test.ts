@@ -1,0 +1,276 @@
+import { type AppClient, LinkLost } from "@omp-app/client";
+import { AppFailure, type FolderPath, type ThreadId } from "@omp-app/contracts";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { keepDraftsIn } from "./drafts";
+import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
+import { ChatStore } from "./store";
+import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
+
+const chatId = "chat-1" as ThreadId;
+const failure = (code: "agent_busy" | "not_found" | "omp_error") =>
+  new AppFailure({ code, message: code, retryable: false });
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+interface Asked {
+  readonly text: string;
+  readonly sendId: string;
+  readonly streamingBehavior?: string;
+  readonly answer: (resultFollows?: boolean) => void;
+  readonly fail: (failure: unknown) => void;
+}
+
+/** A chat whose server answers when the test says so. */
+function chatOf(over: Partial<SendingChat> = {}) {
+  const store = new ChatStore();
+  const asked: Asked[] = [];
+  const chat = {
+    client: { noteSend: () => undefined, noteTrace: () => undefined } as unknown as AppClient,
+    store,
+    folder: "/work" as FolderPath,
+    home: threadHome(chatId) as UnsentHome,
+    disposed: false,
+    whenTaken: async () => undefined,
+    prompt: (
+      { text, streamingBehavior }: { text: string; streamingBehavior?: string },
+      sendId: string,
+    ) =>
+      new Promise<{ resultFollows: boolean }>((resolve, reject) => {
+        asked.push({
+          text,
+          sendId,
+          ...(streamingBehavior === undefined ? {} : { streamingBehavior }),
+          answer: (resultFollows = true) => resolve({ resultFollows }),
+          fail: reject,
+        });
+      }),
+    bringBack: async () => false,
+    ...over,
+  };
+  const shown = () =>
+    store
+      .getSnapshot()
+      .entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content);
+  const last = (): Asked => {
+    const newest = asked.at(-1);
+    if (newest === undefined) throw new Error("nothing was sent");
+    return newest;
+  };
+  return { chat, store, asked, last, shown, sender: new MessageSender(chat) };
+}
+const keptIn = async (home: UnsentHome) => (await unsentMessages.of(home)).map(({ text }) => text);
+
+describe("stopping a chat's reply", () => {
+  /** A server that answers a Stop when the test says so. */
+  function setUp() {
+    const store = new ChatStore();
+    store.markWorking();
+    const asked: {
+      sendId?: string;
+      signal: AbortSignal;
+      answer(): void;
+      fail(why: unknown): void;
+    }[] = [];
+    const client = {
+      hasCapability: () => true,
+      port: () => ({
+        request: (args: { sendId?: string }, { signal }: { signal: AbortSignal }) =>
+          new Promise((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(failure("omp_error")));
+            asked.push({
+              ...(args.sendId === undefined ? {} : { sendId: args.sendId }),
+              signal,
+              answer: () => resolve({ steering: [{ text: "queued" }], followUp: [] }),
+              fail: reject,
+            });
+          }),
+      }),
+    } as unknown as AppClient;
+    const label = () => store.getSnapshot().activity?.label;
+    return { store, asked, label, stopped: stopReply(client, store, chatId) };
+  }
+
+  test("the chat says so from the press on; a lost answer is asked for again as the same Stop", async () => {
+    const { store, asked, label, stopped } = setUp();
+    expect(label()).toBe("Stopping");
+    expect(store.getSnapshot().stopping).toBe(true);
+    asked[0]?.fail(new LinkLost("closed"));
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.sendId).toBe(asked[0]?.sendId);
+    asked[1]?.answer();
+    expect((await stopped).map(({ text }) => text)).toEqual(["queued"]);
+    // It says so until the reply's end comes.
+    expect(label()).toBe("Stopping");
+    store.apply({ kind: "event", event: { type: "agent_end", messages: [] } } as never);
+    expect(label()).toBeUndefined();
+  });
+
+  test("a Stop that does not get through for a minute is given up: it would stop a later reply", async () => {
+    vi.useFakeTimers();
+    try {
+      const { label, stopped } = setUp();
+      const given = expect(stopped).rejects.toThrow("The app's server did not answer.");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await given;
+      expect(label()).toBe("Working");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("sending a chat's messages", () => {
+  beforeEach(() => {
+    const kept = new Map<string, string>();
+    keepDraftsIn({
+      get: async (key) => kept.get(key),
+      set: async (key, text) => void kept.set(key, text),
+      del: async (key) => void kept.delete(key),
+    });
+  });
+
+  test("a message shows from the press on, before its chat takes any, and is kept until the server has it", async () => {
+    let taken: () => void = () => undefined;
+    const { sender, asked, last, shown } = chatOf({
+      whenTaken: () => new Promise((resolve) => (taken = resolve)),
+    });
+    const sent = sender.send("hello", "auto", []);
+    expect(shown()).toEqual(["hello"]);
+    expect(asked).toHaveLength(0);
+    expect(await keptIn(threadHome(chatId))).toEqual(["hello"]);
+    taken();
+    await settle();
+    last().answer();
+    await sent;
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
+    expect(shown()).toEqual(["hello"]);
+  });
+
+  test("what was on its way when the page ended is shown and sent by the next one, as the same message", async () => {
+    const before = chatOf();
+    before.sender.send("hello", "auto", []).catch(() => undefined);
+    await settle();
+    const after = chatOf();
+    after.sender.resume();
+    await settle();
+    await settle();
+    expect(after.shown()).toEqual(["hello"]);
+    expect(after.last().sendId).toBe(before.last().sendId);
+    after.last().answer();
+    await after.sender.whenSent();
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
+  });
+
+  test("a chat that opens again leaves the message to the next go at it, still shown; nobody is told it failed", async () => {
+    const { sender, shown } = chatOf({
+      home: newChatHome("pane"),
+      whenTaken: async () => {
+        throw new OpensAgain();
+      },
+    });
+    let left = 0;
+    const stop = unsentMessages.onLeft(() => (left += 1));
+    await sender.send("hello", "auto", []);
+    stop();
+    expect(left).toBe(1);
+    expect(shown()).toEqual(["hello"]);
+    expect(await keptIn(newChatHome("pane"))).toEqual(["hello"]);
+  });
+
+  test("one the server refuses leaves the chat and is its sender's to put back; it is not sent again later", async () => {
+    const { sender, last, shown } = chatOf();
+    const sent = sender.send("hello", "auto", []);
+    await settle();
+    last().fail(failure("omp_error"));
+    await expect(sent).rejects.toThrow("omp_error");
+    expect(shown()).toEqual([]);
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
+  });
+
+  test("one kept from before that is refused goes to the box when there is one, and else stays kept", async () => {
+    const before = chatOf();
+    before.sender.send("hello", "auto", []).catch(() => undefined);
+    await settle();
+    for (const boxes of [0, 1]) {
+      const { sender, store, last } = chatOf();
+      const back: string[] = [];
+      if (boxes > 0) store.onSendDropped(({ text }) => back.push(text));
+      sender.resume();
+      await settle();
+      await settle();
+      last().fail(failure("omp_error"));
+      await sender.whenSent();
+      await settle();
+      expect(back).toEqual(boxes > 0 ? ["hello"] : []);
+      expect(await keptIn(threadHome(chatId))).toEqual(boxes > 0 ? [] : ["hello"]);
+    }
+  });
+
+  test("into a running reply it is a steer, in the queue from the press on; behind the reply, a follow-up", async () => {
+    const { sender, store, asked } = chatOf();
+    store.markWorking();
+    const steer = sender.send("also", "auto", []);
+    const later = sender.send("then", "followUp", []);
+    expect(store.getSnapshot().going.map(({ text, queue }) => `${queue}: ${text}`)).toEqual([
+      "steering: also",
+      "followUp: then",
+    ]);
+    await settle();
+    expect(asked.map(({ text, streamingBehavior }) => `${streamingBehavior}: ${text}`)).toEqual([
+      "steer: also",
+      "followUp: then",
+    ]);
+    for (const each of asked) each.answer();
+    await Promise.all([steer, later]);
+  });
+
+  test("a reply this page did not know of takes it in: the message moves to the queue, sent as the same one", async () => {
+    const { sender, store, asked, last, shown } = chatOf();
+    const sent = sender.send("hello", "auto", []);
+    await settle();
+    last().fail(failure("agent_busy"));
+    await settle();
+    await settle();
+    expect(shown()).toEqual([]);
+    expect(store.getSnapshot().going.map(({ text }) => text)).toEqual(["hello"]);
+    expect(last().streamingBehavior).toBe("steer");
+    expect(asked[0]?.sendId).toBe(last().sendId);
+    last().answer();
+    await sent;
+  });
+
+  test("a chat gone from the server is opened again and gets the message, which stays on the screen", async () => {
+    const { sender, asked, last, shown } = chatOf({ bringBack: async () => true });
+    const sent = sender.send("hello", "auto", []);
+    await settle();
+    last().fail(failure("not_found"));
+    await settle();
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(shown()).toEqual(["hello"]);
+    last().answer();
+    await sent;
+  });
+
+  test("a chat found paused holds it; a command shows only once a reply follows it", async () => {
+    const { sender, store, last, shown } = chatOf();
+    const sent = sender.send("hello", "auto", []);
+    await settle();
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, pausedAt: 1 } as never,
+      store.activityMark,
+    );
+    last().answer();
+    await sent;
+    expect(shown()).toEqual([]);
+    expect(store.getSnapshot().held).toEqual(["hello"]);
+
+    const other = chatOf();
+    const command = other.sender.send("/compact", "auto", []);
+    expect(other.shown()).toEqual([]);
+    await settle();
+    other.last().answer(false);
+    await command;
+    expect(other.shown()).toEqual([]);
+  });
+});

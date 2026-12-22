@@ -36,6 +36,7 @@ import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { follow } from "../../ui/src/follow";
 import { baseName } from "../../ui/src/panels/files/names";
 import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
@@ -228,6 +229,7 @@ export function Navigator({
     [drawerOpen, side, drawerTrack],
   );
   const [current, setCurrent] = useState<Current | null>(null);
+  useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
   // The inbox follows every running chat; the one on screen is the one being looked at. Another chat that starts
   // waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
@@ -548,7 +550,7 @@ export function Navigator({
                               if (text === "") drafts.delete(current.key);
                               else drafts.set(current.key, text);
                             }}
-                            onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
+                            onGone={() => startNew(drafts.get(current.key) ?? "")}
                             onDetails={setDetailsOpen}
                           />
                         )

@@ -216,8 +216,10 @@ export class TodoStore {
     });
   }
 
+  /** Removing one that is gone changes nothing: a page asks again when the link was lost before its answer. */
   remove(id: string, author: TodoAuthor): Promise<void> {
     return this.#change(author, (items) => {
+      if (!items.some((item) => item.id === id)) return { unchanged: undefined };
       const before = items[indexOf(items, id)] as TodoItem;
       return {
         items: items.filter((item) => item.id !== id),

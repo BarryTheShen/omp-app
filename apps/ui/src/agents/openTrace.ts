@@ -1,4 +1,3 @@
-import { AppPort } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
 import type { ChatController } from "../chat/controller";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
@@ -45,18 +44,15 @@ export function useAgentOpenTrace(
       watch.current = null;
       const stats = at.frames.stop();
       sent += 1;
-      void controller.client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            ...frameMarks(stats),
-            shown_ms: Math.round(shownMs),
-            entries: facts.current.shownEntries ?? 0,
-          },
-          gaps: [],
-          supported: ["agent-open", facts.current.running ? "running" : "ended", ...clientTags()],
-        })
-        .catch(() => undefined);
+      controller.client.noteTrace({
+        marks: {
+          ...frameMarks(stats),
+          shown_ms: Math.round(shownMs),
+          entries: facts.current.shownEntries ?? 0,
+        },
+        gaps: [],
+        supported: ["agent-open", facts.current.running ? "running" : "ended", ...clientTags()],
+      });
     }, AFTER_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [controller, shown]);

@@ -57,6 +57,11 @@ export const ConfigListArgs = z.strictObject({
   prefix: ConfigKey.optional(),
   /** `null` means list global/app layers without a project folder. */
   folder: FolderPath.nullable(),
+  /**
+   * Leaves out every setting that is as omp has it (its default, nothing over it) and `availableKeys`: a client that
+   * knows omp's defaults needs only what differs, a few KB of the 125 (`host.config-changed-only`).
+   */
+  changedOnly: z.boolean().optional(),
 });
 export type ConfigListArgs = z.infer<typeof ConfigListArgs>;
 

@@ -31,7 +31,6 @@ import type { ChatTarget } from "../chat/controller";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
 import { DashboardWorkbench } from "../panels/workbench/DashboardWorkbench";
-import { useWaitProbe } from "../perf/waits";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
@@ -90,7 +89,6 @@ function Section({
 /** Each window's pace from the server's readings of the last hour, read again with every usage read. */
 function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
   const { pace, problem } = usePace(client);
-  useWaitProbe(client, "dashboard: pace", pace === null && problem === null, "dashboard");
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (pace === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   if (pace.windows.length === 0)
@@ -478,7 +476,6 @@ function RulesSection({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
-  useWaitProbe(client, "dashboard: usage rules", rules === null && problem === null, "dashboard");
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (rules === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   return (
@@ -596,7 +593,6 @@ function QueueSection({
         setFailure(problemWords(caught, QUEUE_LATER, "change the queue")),
       );
   };
-  useWaitProbe(client, "dashboard: usage queue", queue === null && problem === null, "dashboard");
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (queue === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   if (queue.chats.length === 0)

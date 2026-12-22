@@ -4,7 +4,7 @@ import { expect, realTest } from "./real-omp";
 /**
  * The app's page from the device (`public/sw.js`): a load after the first is answered by the service worker with the page
  * it kept, which saved a connection and a round trip on a slow link. When the server's page names another build (an
- * update), a page that has just loaded reloads into it once, and the worker keeps the server's page.
+ * update), a page that has just loaded reloads into it once its files are here, and the worker keeps the server's page.
  */
 const PAGES = "omp-app-pages-v1";
 
@@ -57,18 +57,24 @@ realTest.describe("new UI page kept on the device", () => {
       expect(loads()).toBe(1);
 
       // The kept page names another build, as after an update: the load shows it, then reloads into the server's once.
+      // An older build's files are still in the browser (without them the worker asks the server for the page at once),
+      // so it names one more file of this build, fetched before: a part the page loads only when it is needed.
       await page.evaluate(async (name) => {
         const cache = await caches.open(name);
         const key = new URL("/", location.origin).href;
         const kept = await cache.match(key);
         if (kept === undefined) throw new Error("no kept page");
+        const html = await kept.text();
+        const script = /\/assets\/index-[\w-]+\.js/.exec(html)?.[0];
+        if (script === undefined) throw new Error("the page names no script");
+        const parts = (await (await fetch(script)).text()).match(/assets\/[\w-]+\.js/g) ?? [];
+        const part = parts.find((each) => !html.includes(each));
+        if (part === undefined) throw new Error("the build has no part of its own");
+        await (await fetch(`/${part}`)).arrayBuffer();
         const headers = new Headers(kept.headers);
         headers.delete("content-encoding");
         headers.delete("content-length");
-        const older = (await kept.text()).replace(
-          "<head>",
-          "<head><!-- /assets/index-OLDBUILD.js -->",
-        );
+        const older = html.replace("<head>", `<head><!-- OLDBUILD /${part} -->`);
         await cache.put(key, new Response(older, { headers }));
       }, PAGES);
       const reloads = countLoads(page);

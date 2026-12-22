@@ -141,7 +141,8 @@ export const Composer = memo(function Composer({
   working,
   pausedAt,
   held,
-  disabled,
+  starting,
+  live,
   closed,
   model,
   role,
@@ -150,6 +151,8 @@ export const Composer = memo(function Composer({
   onRoleTrackDone,
   thinkingLevel,
   queue,
+  going,
+  stopping,
   activity,
   modelPickerOpen,
   onModelPickerOpenChange,
@@ -171,7 +174,10 @@ export const Composer = memo(function Composer({
   readonly pausedAt: number | null;
   /** Messages sent while the chat is paused, which omp shows once it goes on. */
   readonly held: readonly string[];
-  readonly disabled: boolean;
+  /** The chat takes nothing but plain messages yet: a new one whose omp still starts (`takesEarly`). */
+  readonly starting: boolean;
+  /** The chat's events come in. Only said on the box (`data-live`): a box that changed with it moved under the hand. */
+  readonly live: boolean;
   /** The chat could not be opened: the box says so, and nothing typed waits to be sent. */
   readonly closed: boolean;
   readonly model: ChatModel | null;
@@ -184,6 +190,8 @@ export const Composer = memo(function Composer({
   readonly onRoleTrackDone: (id: number) => void;
   readonly thinkingLevel: string | null;
   readonly queue: ChatQueue;
+  readonly going: ChatSnapshot["going"];
+  readonly stopping: boolean;
   readonly activity: ChatActivity | null;
   readonly modelPickerOpen: boolean;
   readonly onModelPickerOpenChange: (open: boolean) => void;
@@ -235,7 +243,12 @@ export const Composer = memo(function Composer({
   const picker = useRef<HTMLInputElement | null>(null);
   /** The row's controls under the box: sideways in a side bar too narrow for them, Send staying at the end. */
   const controlsRow = useSidewaysRow(null);
-  const [sending, setSending] = useState(false);
+  /** The messages of this box still on their way; the box itself is yours again, for the next one too. */
+  const [onTheirWay, setOnTheirWay] = useState(0);
+  const countSends = (by: 1 | -1): void => setOnTheirWay((count) => count + by);
+  const sending = onTheirWay > 0;
+  /** A side question on its way: its words stay in the box until it is taken. */
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<readonly Attachment[]>([]);
   const attachmentsRef = useRef(attachments);
@@ -459,17 +472,22 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     let active = true;
     let stop: (() => void) | undefined;
-    void draft.load().then((kept) => {
+    const take = (before: string, next: string): void => {
+      if (textRef.current !== before || next === before) return;
+      textRef.current = next;
+      setText(next);
+    };
+    // This device's copy at once, then the app's in its place once it answers, if that is another one.
+    let shown = "";
+    const show = (next: string): void => {
       if (!active) return;
-      if (kept !== "" && textRef.current === "") {
-        textRef.current = kept;
-        setText(kept);
-      }
-      stop = draft.follow((before, next) => {
-        if (textRef.current !== before) return;
-        textRef.current = next;
-        setText(next);
-      });
+      take(shown, next);
+      shown = next;
+    };
+    void draft.load(show).then((kept) => {
+      if (!active) return;
+      show(kept);
+      stop = draft.follow(take);
     });
     return () => {
       active = false;
@@ -532,7 +550,7 @@ export const Composer = memo(function Composer({
     boxRef.current?.focus();
   }, [restore]);
 
-  /** Enter pressed before the chat was ready: it is sent once the chat is (a new chat takes typing at once). */
+  /** Enter pressed on something that waits: a command or a run for the chat's start, a message for its files. */
   const [waitingToSend, setWaitingToSend] = useState<"auto" | "followUp" | null>(null);
   /**
    * Just queued while omp works: for a moment the button stays Queue (unpressable, the box being empty), so a second
@@ -566,10 +584,11 @@ export const Composer = memo(function Composer({
     const value = compacted.text;
     const images = compacted.keep.map((place) => held[place] as Attachment);
     const attachedFiles = filesRef.current;
-    if ((value.length === 0 && images.length === 0 && attachedFiles.length === 0) || sending)
-      return;
-    // A chat still opening, or a file still uploading: the message goes once they are done.
-    if (disabled || attachedFiles.some((file) => file.progress !== null)) {
+    if (value.length === 0 && images.length === 0 && attachedFiles.length === 0) return;
+    // A message goes at once, also into a chat that still starts (`ChatController.send`); what omp or the app takes as a
+    // command, and a message with a file still uploading, wait in the box.
+    const plain = !value.startsWith("/") && shellRun(value) === null;
+    if (closed || (starting && !plain) || attachedFiles.some((file) => file.progress !== null)) {
       if (!closed) setWaitingToSend(mode);
       return;
     }
@@ -585,7 +604,8 @@ export const Composer = memo(function Composer({
         showPanel("btw");
         return;
       }
-      setSending(true);
+      if (asking) return;
+      setAsking(true);
       setError(null);
       controller
         .askBtw(aside)
@@ -599,7 +619,7 @@ export const Composer = memo(function Composer({
           showPanel("btw");
         })
         .catch((failure: unknown) => setError(`Not asked: ${errorText(failure)}`))
-        .finally(() => setSending(false));
+        .finally(() => setAsking(false));
       return;
     }
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
@@ -610,7 +630,7 @@ export const Composer = memo(function Composer({
     }
     const run = shellRun(value);
     if (run !== null && run.input === "") return;
-    setSending(true);
+    countSends(1);
     setError(null);
     // The files go as a paragraph after the text that names each by its `local://` address (#2830).
     const message = withAttached(value, attachedFiles);
@@ -632,10 +652,6 @@ export const Composer = memo(function Composer({
         )
       : controller.runShell(run)
     )
-      .then(() => {
-        // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
-        if (run === null && pausedAt !== null) controller.store.holdMessage(message);
-      })
       .catch((failure: unknown) => {
         // Pictures attached since follow the sent ones, so the markers typed since move along with them.
         const later = attachmentsRef.current.filter((attachment) => !gone.has(attachment.id));
@@ -655,7 +671,7 @@ export const Composer = memo(function Composer({
         }
         setError(`Not sent: ${errorText(failure)}`);
       })
-      .finally(() => setSending(false));
+      .finally(() => countSends(-1));
   };
   /** Queue for later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
   const queueLater = async (when: TaskWhen): Promise<void> => {
@@ -683,8 +699,8 @@ export const Composer = memo(function Composer({
   const uploading = files.some((file) => file.progress !== null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the chat is ready and the files are up
   useEffect(() => {
-    if (!disabled && !uploading && waitingToSend !== null) send(waitingToSend);
-  }, [disabled, uploading]);
+    if (!starting && !uploading && waitingToSend !== null) send(waitingToSend);
+  }, [starting, uploading]);
 
   // Only the Stop button stops a reply: Esc no longer does, as a stray Esc (in a side panel's box, say) stopped chats.
   const stop = (): void => {
@@ -889,7 +905,7 @@ export const Composer = memo(function Composer({
         model={model}
         role={role}
         roles={roles}
-        disabled={disabled}
+        disabled={starting}
         open={modelPickerOpen}
         onOpenChange={onModelPickerOpenChange}
         onError={(failure) => setError(`Could not change it: ${errorText(failure)}`)}
@@ -898,14 +914,14 @@ export const Composer = memo(function Composer({
         <ThinkingMenu
           controller={controller}
           level={thinkingLevel}
-          disabled={disabled}
+          disabled={starting}
           onError={(failure) => setError(`Could not change it: ${errorText(failure)}`)}
         />
       )}
       <PlanChip
         controller={controller}
         status={planMode}
-        disabled={disabled}
+        disabled={starting}
         onError={(failure) => setError(`Plan mode: ${errorText(failure)}`)}
         onlyWhileOn={!phone}
       />
@@ -916,7 +932,7 @@ export const Composer = memo(function Composer({
     error ??
     (waitingToSend === null
       ? null
-      : disabled
+      : starting
         ? "Sends once the chat is open"
         : uploading
           ? "Sends once the files are uploaded"
@@ -1057,8 +1073,10 @@ export const Composer = memo(function Composer({
     attachments.length === 0 &&
     files.length === 0 &&
     controller.threadId !== null;
+  /** A message is on its way and the box is empty: the button says so. With the next one typed it sends that one. */
+  const waiting = sending && !typed;
   /** Queue, not Send: omp works, and no message of this box is still on its way (the chat works for it already). */
-  const queueing = working && !sending;
+  const queueing = working && !waiting;
   /**
    * The button beside the text, a full-size target on a phone. Send while omp is idle. While omp works: Stop for an
    * empty box, and Queue once something is typed, which hands the message to omp as Enter does (omp takes it in at once
@@ -1082,9 +1100,13 @@ export const Composer = memo(function Composer({
             />
           }
         >
-          <Square className="fill-current" />
+          {stopping ? (
+            <LoaderCircle className="animate-spin" />
+          ) : (
+            <Square className="fill-current" />
+          )}
         </TooltipTrigger>
-        <TooltipContent>Stop (Esc)</TooltipContent>
+        <TooltipContent>{stopping ? "Stopping…" : "Stop"}</TooltipContent>
       </Tooltip>
     ) : (
       <Tooltip>
@@ -1097,17 +1119,15 @@ export const Composer = memo(function Composer({
               className={`${phone ? PHONE_BOX_KEY : "tablet:size-11"}${queueing ? " text-accent-ink" : ""}`}
               aria-label={queueing ? "Queue" : "Send"}
               data-tour="send-button"
-              // While the chat opens, Send waits for it ("Sends once the chat is open"), as Enter does: a phone has
-              // only this button to send with.
-              disabled={closed || sending || !typed}
+              disabled={closed || !typed}
             />
           }
         >
           {/* A send still on its way (a slow link): the box is empty already, and the button says it goes. */}
-          {sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+          {waiting ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
         </TooltipTrigger>
         <TooltipContent>
-          {sending
+          {waiting
             ? "Sending…"
             : queueing
               ? "Queue (Enter): omp takes it in without stopping"
@@ -1125,13 +1145,13 @@ export const Composer = memo(function Composer({
 
   /** A quick prompt from the phone's panel, sent at once: a steer while omp works, the next message when it is idle. */
   const sendPrompt = (prompt: string): void => {
-    if (disabled || sending) return;
-    setSending(true);
+    if (closed) return;
+    countSends(1);
     setError(null);
     controller
       .send(prompt, "auto", [])
       .catch((failure: unknown) => setError(`Not sent: ${errorText(failure)}`))
-      .finally(() => setSending(false));
+      .finally(() => countSends(-1));
   };
 
   /** The text's face, size, padding and line height: the box's, and the same for the chips behind it. */
@@ -1159,7 +1179,7 @@ export const Composer = memo(function Composer({
           !phone && <WorkingRowSpace />
         )}
         {roleTrack !== null && <RoleTrack track={roleTrack} onDone={onRoleTrackDone} />}
-        <QueuedMessages queue={queue} onTakeBack={takeBack} />
+        <QueuedMessages queue={queue} going={going} onTakeBack={takeBack} />
         {hasPills && !phone && (
           <div className="flex min-w-0 items-center gap-1.5 px-1 pb-2">{pills}</div>
         )}
@@ -1325,7 +1345,7 @@ export const Composer = memo(function Composer({
                     canQueue ? (
                       <QueueLater
                         phone
-                        disabled={closed || sending}
+                        disabled={closed}
                         onQueue={async (when) => {
                           await queueLater(when);
                           // The message left the box: the ＋ sheet it was queued from closes with its own.
@@ -1370,13 +1390,8 @@ export const Composer = memo(function Composer({
                   // `::placeholder`, so a long name wrapped and was cut by the box; it takes `placeholder-shown` instead.
                   className={`relative block w-full resize-none bg-transparent text-t1 outline-none [field-sizing:content] placeholder:text-t3 ${boxText} ${phone ? "max-h-[calc(6lh_+_22px)] min-h-[1lh] min-w-0 placeholder:truncate placeholder-shown:truncate" : "max-h-[min(calc(12lh_+_1rem),35dvh)] min-h-[2lh]"}`}
                   aria-label="Message"
-                  placeholder={
-                    closed
-                      ? "This chat could not be opened"
-                      : disabled
-                        ? "Opening the chat…"
-                        : readyPlaceholder
-                  }
+                  data-live={live}
+                  placeholder={closed ? "This chat could not be opened" : readyPlaceholder}
                   value={text}
                   rows={phone ? 1 : 2}
                   // The keyboard takes the quick panel's place.
@@ -1488,9 +1503,7 @@ export const Composer = memo(function Composer({
                   {error === null ? status : null}
                 </span>
                 {/* Queue for later shows while something is typed, left of the keys that always keep their place. */}
-                {canQueue && (
-                  <QueueLater phone={false} disabled={closed || sending} onQueue={queueLater} />
-                )}
+                {canQueue && <QueueLater phone={false} disabled={closed} onQueue={queueLater} />}
                 {/* Voice input sits just left of Send: the two ways to say something, side by side. */}
                 {micButton}
                 {sendOrStop}
@@ -1511,7 +1524,7 @@ export const Composer = memo(function Composer({
         {phone && panel && (
           <QuickPanel
             history={history}
-            disabled={disabled || sending}
+            disabled={closed}
             onSend={sendPrompt}
             onPut={(prompt) => {
               boxRef.current?.focus({ preventScroll: true });

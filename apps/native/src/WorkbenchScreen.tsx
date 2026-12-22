@@ -27,7 +27,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { postOnce } from "../../ui/src/chat/sendOnce";
+import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   emptyQuery,
   hasFilter,
@@ -44,6 +44,7 @@ import {
   leftOf,
   litOf,
   nested,
+  outboxOf,
   sinceText,
   subsOf,
   tabName,
@@ -60,7 +61,8 @@ import {
   tagsInUse,
   titleOf,
 } from "../../ui/src/panels/workbench/words";
-import { timedSend } from "../../ui/src/perf/sends";
+import { useDrawn } from "../../ui/src/perf/drawn";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -98,6 +100,8 @@ export function WorkbenchScreen({
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
   const { list, missing } = useWorkThreadList(client);
+  useDrawn("Workbench");
+  useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
@@ -204,26 +208,20 @@ export function WorkbenchScreen({
     words: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
-    if (chatId === null) return;
+    if (chatId === null) return undefined;
     const made = threadFromMessage(words);
     const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
-    const summary = await timedSend(
-      client,
-      "workbench thread",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).open({
-          title,
-          kind: "new",
-          // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
-          fromMessage: true,
-          text: made?.text ?? words.trim(),
-          to: { kind: "chat", threadId: chatId },
-          ...(images.length === 0 ? {} : { images }),
-          ...once,
-        }),
-      ),
-    );
-    onOpen(summary);
+    const pressed = Date.now();
+    const summary = await outboxOf(client).send({
+      kind: "thread",
+      chat: chatId,
+      title,
+      text: made?.text ?? words.trim(),
+      images,
+      box: `compose:${chatId}`,
+    });
+    // It is in the list since the press; opening by itself seconds later it would come as a surprise.
+    return Date.now() - pressed < OPENS_WITHIN_MS ? () => onOpen(summary) : undefined;
   };
 
   /** A row's change through the server; the list follows what the server kept, and a refusal is said. */
@@ -491,7 +489,9 @@ export function WorkbenchScreen({
                     {thread.pinnedAt === undefined ? null : (
                       <Icon name="pin.fill" size={11} color={colors.muted} />
                     )}
-                    <Text style={styles.when}>{sinceText(thread.updatedAt, now)}</Text>
+                    <Text style={styles.when}>
+                      {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
+                    </Text>
                   </View>
                   {waiting || thread.progress !== null ? (
                     <View style={styles.line}>

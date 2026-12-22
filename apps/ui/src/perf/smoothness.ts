@@ -1,15 +1,23 @@
-import { type AppClient, HITCH_MS, noteDoing, Smoothness } from "@omp-app/client";
+import { type AppClient, noteStep, Smoothness } from "@omp-app/client";
+import { NOTICED } from "@omp-app/contracts";
+import { waitsInFront } from "./waits";
 
 /**
  * How smooth the page is for its person (every page: browser, Zen panel, desktop page, lite), counted by the client's
- * `Smoothness` from the page's own events and frames: lag spikes and freezes with what was going on and, in Chromium,
- * the script that held the page (long animation frames); scrolls; typing; rage clicks; and dead clicks, a click on a
- * button, link or tab after which nothing on the page changed within a second. A control is named by its label, never
- * by what a message says.
+ * `Smoothness` from the page's own events and frames: lag spikes and freezes with, in Chromium, the script that held the
+ * page (long animation frames); the scrolls their hand makes; typing; rage clicks; and dead clicks, a click on a button,
+ * link or tab after which nothing on the page changed within a second. A control is named by its label, never by what a
+ * message says. What the person does goes into the page's recording too (`recorder.ts`), and how long they use the page:
+ * visible, with some input in the last two minutes.
  */
 
 const TICK_MS = 100;
 const DEAD_WAIT_MS = 1_000;
+/** No input this long: nobody is at the page, though it shows. */
+const LEFT_ALONE_MS = 120_000;
+/** A scroll this long after the hand's last move is the page's own (a reply followed to its end), not a fling's rest. */
+const HAND_MS = 2_500;
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
 /** A control's name as its person sees it: its label, else what kind of control it is. Never a message's own text. */
 export function controlName(element: Element): string {
@@ -47,7 +55,7 @@ let watching = false;
 export function watchSmoothness(client: AppClient): void {
   if (watching || typeof window === "undefined" || typeof document === "undefined") return;
   watching = true;
-  const smooth = new Smoothness((event) => client.noteEvent(event));
+  const smooth = new Smoothness((event, from) => client.noteEvent(event, from));
   // The browser's own account of long frames (Chromium): the script that held the page, for the spike that follows.
   let lastLong: { readonly end: number; readonly where: string } | undefined;
   if (PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) {
@@ -59,17 +67,30 @@ export function watchSmoothness(client: AppClient): void {
     }).observe({ type: "long-animation-frame", buffered: false });
   }
   let last = performance.now();
+  let input = last;
   window.setInterval(() => {
     const now = performance.now();
     const waited = now - last;
     last = now;
     // A page out of sight has its timers slowed by the browser: no spike.
     if (document.visibilityState !== "visible") return;
+    if (now - input < LEFT_ALONE_MS) client.noteUse(Math.min(waited, 1_000));
     const where =
       lastLong !== undefined && now - lastLong.end < waited + 500 ? lastLong.where : undefined;
-    if (waited >= HITCH_MS) lastLong = undefined;
+    if (waited >= NOTICED.hitchMs) lastLong = undefined;
     smooth.tick(now, waited, where);
   }, TICK_MS);
+  document.addEventListener("visibilitychange", () => {
+    const inFront = document.visibilityState === "visible";
+    if (inFront) {
+      last = performance.now();
+      client.noteInFront(true);
+      waitsInFront(true);
+    } else {
+      waitsInFront(false);
+      client.noteInFront(false);
+    }
+  });
   let framing = false;
   // The time the frame's work runs, not the frame's start (`requestAnimationFrame`'s argument): a key handled within a
   // frame came after its start, and key to frame read as less than nothing (-1 ms, Chromium).
@@ -83,19 +104,46 @@ export function watchSmoothness(client: AppClient): void {
     framing = true;
     requestAnimationFrame(frame);
   };
+  let hand = Number.NEGATIVE_INFINITY;
+  const handed = (): void => {
+    hand = performance.now();
+    input = hand;
+  };
   const scrolled = (): void => {
-    noteDoing("scroll");
-    smooth.scroll(performance.now());
+    const now = performance.now();
+    if (now - hand > HAND_MS) return;
+    noteStep("scrolls");
+    smooth.scroll(now);
     wantFrames();
   };
-  document.addEventListener("wheel", scrolled, { capture: true, passive: true });
-  document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+  const quietly = { capture: true, passive: true };
+  document.addEventListener(
+    "wheel",
+    () => {
+      handed();
+      scrolled();
+    },
+    quietly,
+  );
+  document.addEventListener("touchmove", handed, quietly);
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      // A scroll bar dragged, a selection drawn past the edge.
+      if (event.buttons !== 0) handed();
+      else input = performance.now();
+    },
+    quietly,
+  );
+  document.addEventListener("scroll", scrolled, quietly);
   document.addEventListener(
     "keydown",
     (event) => {
+      input = performance.now();
+      if (SCROLL_KEYS.has(event.key)) hand = input;
       if (event.repeat || ["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(event.key))
         return;
-      noteDoing("typing");
+      noteStep("types");
       smooth.key(event.timeStamp);
       wantFrames();
     },
@@ -104,9 +152,10 @@ export function watchSmoothness(client: AppClient): void {
   document.addEventListener(
     "click",
     (event) => {
-      noteDoing("click");
+      input = performance.now();
       const target = event.target instanceof Element ? event.target : null;
       const control = target?.closest(CONTROLS) ?? null;
+      noteStep(`click ${control === null ? "text" : controlName(control)}`);
       // A double or triple click on text that selected it is how a word or paragraph is selected, not rage: the
       // desktop's 30 "rage clicks on text" in a day were that (2026-12-21). Clicks that select nothing still count.
       const selecting =

@@ -11,13 +11,19 @@ import {
   type WelcomeFrame as WelcomeFrameSchema,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import type { AnswersAfter } from "./answer-order";
 import type { Logger } from "./logging";
 import type { PortHandlerContext, PortRegistration, PortRegistry } from "./registry/ports";
 import type { EventReplayHub, ReplayEventFrame } from "./replay";
 
 export interface DispatcherSocket {
   readonly id: string;
-  send(frame: ServerFrame): void;
+  /** Sends a frame when its turn comes; with `after`, not before what waits of that stream. */
+  send(frame: ServerFrame, after?: StreamKey): void;
+  /** The client follows a stream from now on: it is owed every event after `seq`. */
+  readonly follows?: (stream: StreamKey, seq: number) => void;
+  /** What waits of a stream its client no longer follows need not go. */
+  readonly drop?: (stream: StreamKey) => void;
   close(code: number, reason: string): void;
   /** Whether the connection is still open (see `Dispatcher.sweep`); a socket that cannot tell (a test's) counts as open. */
   readonly isOpen?: () => boolean;
@@ -36,6 +42,8 @@ export interface DispatcherOptions {
    * slow-load alarm.
    */
   readonly timed?: (kind: string, ms: number) => void;
+  /** Which answers keep their place behind a chat's events over a full link; without it every answer may go first. */
+  readonly answersAfter?: AnswersAfter;
 }
 
 interface PendingCall {
@@ -136,7 +144,12 @@ export class DispatcherSession {
   readonly #timed: DispatcherOptions["timed"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
+  readonly #answersAfter: AnswersAfter | undefined;
   #greeted = false;
+  /** The name its client said hello with. */
+  #client: string | undefined;
+  /** The lighter forms its client asked for in its hello. */
+  #wants: ReadonlySet<string> = new Set();
   #closed = false;
 
   constructor(socket: DispatcherSocket, options: DispatcherOptions, onClose?: () => void) {
@@ -147,6 +160,7 @@ export class DispatcherSession {
     this.#onClose = onClose;
     this.#logger = options.logger;
     this.#timed = options.timed;
+    this.#answersAfter = options.answersAfter;
   }
 
   receive(text: string | ArrayBuffer | Uint8Array): void {
@@ -174,6 +188,8 @@ export class DispatcherSession {
         return;
       }
       this.#greeted = true;
+      this.#client = frame.client.name;
+      this.#wants = new Set(frame.wants);
       this.#send({
         type: "welcome",
         protocol: APP_PROTOCOL,
@@ -247,10 +263,10 @@ export class DispatcherSession {
     this.close();
   }
 
-  #send(frame: ServerFrame): boolean {
+  #send(frame: ServerFrame, after?: StreamKey): boolean {
     if (this.#closed) return false;
     try {
-      this.#socket.send(frame);
+      this.#socket.send(frame, after);
       return true;
     } catch {
       this.close();
@@ -258,11 +274,12 @@ export class DispatcherSession {
     }
   }
 
-  #sendResult(id: RequestId, value: unknown): void {
+  /** Answers a call; with `after`, behind what is on its way of that stream, which the answer belongs to. */
+  #sendResult(id: RequestId, value: unknown, after?: StreamKey): void {
     // A handler with no result (omp's response without data, a void method) still sends `value`:
     // JSON drops undefined keys, and the client's ResultFrame requires the field.
     const frame = ResultFrameSchema.parse({ type: "result", id, ok: true, value: value ?? null });
-    this.#send(frame);
+    this.#send(frame, after);
   }
 
   #sendError(id: RequestId | undefined, error: AppError): void {
@@ -306,19 +323,18 @@ export class DispatcherSession {
     }
     const controller = new AbortController();
     this.#pending.set(frame.id, { controller });
-    const label = `${frame.port}.${frame.method}`;
-    void this.#runCall(frame.id, label, registration, method, handler, parsedArgs.data, controller);
+    void this.#runCall(frame, registration, method, handler, parsedArgs.data, controller);
   }
 
   async #runCall(
-    id: RequestId,
-    label: string,
+    { id, port, method: name }: Extract<ClientFrame, { type: "call" }>,
     registration: PortRegistration,
     method: { args: z.ZodType; result: z.ZodType },
     handler: (args: unknown, context: PortHandlerContext) => unknown | Promise<unknown>,
     args: unknown,
     controller: AbortController,
   ): Promise<void> {
+    const label = `${port}.${name}`;
     const startedAt = performance.now();
     const rssBeforeMb = Math.round(process.memoryUsage().rss / 1_048_576);
     const lagStartedAt = Date.now();
@@ -330,6 +346,7 @@ export class DispatcherSession {
       const result = await handler(args, {
         signal: controller.signal,
         connectionId: this.#socket.id,
+        ...(this.#client === undefined ? {} : { client: this.#client }),
         requestId: id,
         portContext: registration.context,
       });
@@ -343,7 +360,8 @@ export class DispatcherSession {
         this.#sendError(id, INTERNAL_ERROR);
         return;
       }
-      this.#sendResult(id, parsedResult.data);
+      const after = this.#answersAfter?.({ port, method: name, args }, this.#subscriptions);
+      this.#sendResult(id, parsedResult.data, after);
     } catch (error) {
       if (!this.#pending.has(id)) return;
       this.#pending.delete(id);
@@ -419,18 +437,24 @@ export class DispatcherSession {
       shape === undefined
         ? (event: ReplayEventFrame) => this.#send(event)
         : (event: ReplayEventFrame) => {
-            const payload = shape(connectionId, event.stream, event.payload);
+            const payload = shape(connectionId, event.stream, event.payload, this.#wants);
             this.#send(payload === event.payload ? event : { ...event, payload });
           };
     const dispose = this.#replay.subscribe(frame.stream, send);
     this.#subscriptions.set(frame.stream, dispose);
+    // A replay from the start leaves out what the page reads elsewhere: only what is said from now on is owed.
+    this.#socket.follows?.(
+      frame.stream,
+      frame.afterSeq ? frame.afterSeq : this.#replay.latestSeq(frame.stream),
+    );
     for (const event of replay.frames) send(event);
-    this.#sendResult(frame.id, { stream: frame.stream });
+    this.#sendResult(frame.id, { stream: frame.stream }, frame.stream);
   }
 
   #unsubscribe(frame: Extract<ClientFrame, { type: "unsubscribe" }>): void {
     this.#subscriptions.get(frame.stream)?.();
     this.#subscriptions.delete(frame.stream);
+    this.#socket.drop?.(frame.stream);
     this.#sendResult(frame.id, null);
   }
 }

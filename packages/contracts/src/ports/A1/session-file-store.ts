@@ -125,17 +125,21 @@ export type SessionSubagentsResult = z.infer<typeof SessionSubagentsResult>;
 /**
  * Arguments of `readSubagent`: one transcript the session's listing names. Either forward from a byte cursor (the next
  * page, or what was written since), or backward: the complete lines in the `maxBytes` before `before`, or before the
- * end of the last complete line when `before` is left out (the newest part first, as a long log opens).
+ * end of the last complete line when `before` is left out (the newest part first, as a long log opens). `light` brings the
+ * entries as their closed rows show them, as a chat's window does (`SessionEntryWindowArgs.light`); the bytes still count
+ * the file's own lines.
  */
 export const SubagentReadArgs = z.union([
   z.strictObject({
     sessionFile: SessionFilePath,
     fromByte: z.int().nonnegative().optional(),
+    light: z.boolean().optional(),
   }),
   z.strictObject({
     sessionFile: SessionFilePath,
     before: z.int().nonnegative().optional(),
     maxBytes: z.int().positive(),
+    light: z.boolean().optional(),
   }),
 ]);
 export type SubagentReadArgs = z.infer<typeof SubagentReadArgs>;
@@ -180,6 +184,14 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   detailsCut: z.boolean().optional(),
   /**
+   * Bring the entries as their closed rows show them (`host.window-light`): of a tool step only its line (long
+   * arguments cut, the call marked `argsCut`; no output and only the details its line reads, the result marked
+   * `outputCut`), no thinking (`thinkingCut`), long notices cut to their start (`contentCut`), and no entry or field that
+   * no row draws. What was cut is read when it is opened, with `readEntryOutput`. `thinkingBytes` and `detailsCut` say
+   * nothing more beside it.
+   */
+  light: z.boolean().optional(),
+  /**
    * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
    * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
    * gets a field it does not know.
@@ -216,13 +228,34 @@ export const SessionEntryWindow = z.strictObject({
 });
 export type SessionEntryWindow = z.infer<typeof SessionEntryWindow>;
 
-export const SessionEntryOutputArgs = z.strictObject({
-  sessionFile: SessionFilePath,
-  entryId: EntryId,
+/**
+ * Several chats' windows in one read (`host.windows-batch`), as a device keeps the chats it is not showing current: one
+ * by one each cost a round trip, a third to a whole second from far away. The answers together stay about `maxBytes`
+ * (256 KB by default), so they do not hold up what the reader waits for on the same link.
+ */
+export const SessionEntryWindowsArgs = z.strictObject({
+  windows: z.array(SessionEntryWindowArgs).min(1).max(24),
+  maxBytes: z.int().min(1024).max(8_388_608).optional(),
 });
+export type SessionEntryWindowsArgs = z.infer<typeof SessionEntryWindowsArgs>;
+
+/** Each window asked for, in its place; null for one left out: past `maxBytes`, or its file could not be read. */
+export const SessionEntryWindows = z.strictObject({
+  windows: z.array(SessionEntryWindow.nullable()),
+});
+export type SessionEntryWindows = z.infer<typeof SessionEntryWindows>;
+
+export const SessionEntryOutputArgs = z.union([
+  z.strictObject({ sessionFile: SessionFilePath, entryId: EntryId }),
+  /** The result of the call `toolCallId`: a page following a turn that still runs knows a result by its call only. */
+  z.strictObject({ sessionFile: SessionFilePath, toolCallId: z.string().min(1).max(200) }),
+]);
 export type SessionEntryOutputArgs = z.infer<typeof SessionEntryOutputArgs>;
 
-/** The whole entry as omp wrote it, with no output cut: what "Load full output" shows. */
+/**
+ * The whole entry as omp wrote it, with no output cut and its saved pictures loaded: what "Load full output" and an opened
+ * step show. `sessionFile` is a chat's or one of its subagents'.
+ */
 export const SessionEntryOutputResult = z.strictObject({
   entry: z.record(z.string(), z.unknown()),
 });
@@ -403,6 +436,11 @@ export const SessionFileStore = definePort({
     readEntryWindow: {
       args: SessionEntryWindowArgs,
       result: SessionEntryWindow,
+      capability: "host.session-files",
+    },
+    readEntryWindows: {
+      args: SessionEntryWindowsArgs,
+      result: SessionEntryWindows,
       capability: "host.session-files",
     },
     readEntryOutput: {

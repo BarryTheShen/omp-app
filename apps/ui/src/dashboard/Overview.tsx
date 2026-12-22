@@ -1,59 +1,13 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type RunningChat,
-  StatsPort,
-  type StatsRange,
-  type StatsSummary,
-  UsageLimitStore,
-  type UsageLimitsResult,
-} from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import type { RunningChat } from "@omp-app/contracts";
+import type { ReactNode } from "react";
 import { PolarAngleAxis, RadialBar, RadialBarChart } from "recharts";
 import { ChartContainer } from "@/components/ui/chart";
-import { follow } from "../follow";
 import { combinedShare, limitTone, resetsInWords } from "../panels/usage/usage-words";
+import { useLimits } from "./limits";
 import { STATE_DOT, toneColor } from "./palette";
+import { useStats } from "./stats";
 import { compact, costWords, percent, requestWords, whole } from "./words";
-
-/** omp's statistics for `range`, read once the dashboard shows (its first read can take omp a minute). */
-function useStats(client: AppClient, range: StatsRange): StatsSummary | null {
-  const [summary, setSummary] = useState<StatsSummary | null>(null);
-  useEffect(() => {
-    let alive = true;
-    client
-      .port(StatsPort)
-      .summary({ range })
-      .then(
-        (read) => alive && setSummary(read),
-        () => undefined,
-      );
-    return () => {
-      alive = false;
-    };
-  }, [client, range]);
-  return summary;
-}
-
-/** The accounts' windows, read once and again at each fresh read the server sends. */
-function useLimits(client: AppClient): UsageLimitsResult | null {
-  const [limits, setLimits] = useState<UsageLimitsResult | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const show = (read: UsageLimitsResult): void => {
-      if (alive) setLimits(read);
-    };
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), show);
-    client
-      .port(UsageLimitStore)
-      .read({})
-      .then(show, () => undefined);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
-  return limits;
-}
 
 type Tone = "accent" | "warn" | "bad" | "plain";
 const TONE_TEXT: Record<Tone, string> = {
@@ -152,10 +106,9 @@ export function Overview({
   readonly client: AppClient;
   readonly running: readonly RunningChat[];
 }): ReactNode {
-  const today = useStats(client, "24h");
-  const week = useStats(client, "7d");
-  const limits = useLimits(client);
-  const now = new Date();
+  const today = useStats(client, "24h").summary;
+  const week = useStats(client, "7d").summary;
+  const { result: limits, now } = useLimits(client, "dashboard");
   const counts = {
     working: running.filter((chat) => chat.state === "working").length,
     waiting: running.filter((chat) => chat.state === "waiting").length,

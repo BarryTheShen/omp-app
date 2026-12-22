@@ -3,24 +3,29 @@ import {
   type AppError,
   AppFailure,
   AppPort,
+  askedAgain,
   CallFrame,
   CancelFrame,
   type CapabilityKey,
   type CapabilityMap,
+  type ClientTraceReport,
   DEVICE_KEY_SHAPE,
   type DeviceEvent,
   type EventFrame,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  goneIsDone,
   HelloFrame,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
+  type LightWant,
   linkBeatComing,
   linkSilentTooLongMs,
   type Port,
   type PortCallOptions,
   type PortClient,
   parseServerFrame,
+  REST_BEAT_EVERY_MS,
   RequestId,
   type ResultFrame,
   SOCKET_DEVICE_PROTOCOL_PREFIX,
@@ -34,6 +39,8 @@ import {
   type WelcomeFrame,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { Pings } from "./pings";
+import { noteStep, recorded } from "./recorder";
 import { CallTimes } from "./times";
 
 const CLIENT_NAME = "@omp-app/client";
@@ -158,11 +165,26 @@ export interface CreateAppClientOptions {
   readonly clock?: () => number;
   readonly clientName?: string;
   readonly clientVersion?: string;
+  /** The lighter forms this app takes of what the server sends, asked for in its hello (`LIGHT_WANTS`). */
+  readonly wants?: readonly LightWant[];
   /**
    * Which kind of device this is (`browser-gecko`, `iphone`): with it, every call is timed and the times go to the
    * server's slow-load alarm (`A0.app.reportTimes`), as do the sends `noteSend` is told of.
    */
   readonly timesDevice?: string;
+  /** The app's version and its update's, for the same reports: whether a change helped shows by it. */
+  readonly timesApp?: string;
+  /**
+   * What the server could do at its last welcome, as this device kept it (`AppClient.capabilityKeys`): `hasCapability`
+   * goes by it until this link is welcomed. An app that shows what it kept before its link is up decides then how it
+   * asks for things; knowing nothing, it asked the way the oldest servers take it, whole windows included.
+   */
+  readonly knownCapabilities?: readonly CapabilityKey[];
+  /**
+   * Asks the server something tiny beside the link (`PING_PATH`), settling once it answered: timed while a call waits,
+   * to tell a slow network from an app in its own way (`Pings`). It goes out only while the app is used (`noteUse`).
+   */
+  readonly ping?: (signal: AbortSignal) => Promise<unknown>;
   /**
    * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
    * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
@@ -187,8 +209,13 @@ export interface AppClientSubscription<Payload> {
 export interface AppClient {
   readonly connectionState: ConnectionState;
   readonly instanceId: string | undefined;
-  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
+  /**
+   * Whether the server's last welcome said `key` is available (an older server's does not list it: false). Before the
+   * link's first welcome: what the app kept from the one before it (`knownCapabilities`), else false.
+   */
   hasCapability(key: CapabilityKey): boolean;
+  /** All of them, for the app to keep for its next start. */
+  readonly capabilityKeys: readonly CapabilityKey[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
   onResync(listener: (event: ResyncEvent) => void): () => void;
   port<P extends Port>(port: P): PortClient<P>;
@@ -222,15 +249,33 @@ export interface AppClient {
   /** Called after each outage of a link that worked, once the new link's streams are resumed. */
   onOutage(listener: (report: OutageReport) => void): () => void;
   /**
-   * A send the page watched: how long from the press until it showed (null: it never did within the page's wait), for
+   * A send the page watched: how long from the press until it showed, or until the page gave it up (`showed` false), for
    * the server's slow-load and lost-send alarm. Nothing without `timesDevice`.
    */
-  noteSend(kind: string, ms: number | null): void;
+  noteSend(kind: string, ms: number, showed?: boolean): void;
   /**
-   * A smoothness event the page or app saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash), for
-   * the server's 2-hour report (`A0.app.reportEvents`). Nothing without `timesDevice`.
+   * A smoothness event the page or app saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash,
+   * something that moved by itself), for the server's report (`A0.app.reportEvents`), with what the app did around it
+   * when a person could notice it (`recorder.ts`). `from`: when it began, by `performance.now()`; its `ms` ago without
+   * it. Nothing without `timesDevice`.
    */
-  noteEvent(event: DeviceEvent): void;
+  noteEvent(event: DeviceEvent, from?: number): void;
+  /** The person used the app for `ms` more (the app's tick while it is in front). Nothing without `timesDevice`. */
+  noteUse(ms: number): void;
+  /**
+   * The app left the front (another app, a hidden page) or came back. What is kept for the reports goes at once as it
+   * leaves, since it may be ended there without a word; calls and waits that spanned the time away are not timed.
+   */
+  noteInFront(inFront: boolean): void;
+  /**
+   * The app goes on behind others with its link kept open (`resting`), or is back in front. A server that knows of it
+   * (`host.link-rest`) then counts nobody as looking at the chats open here, so they are pushed about, and beats the link
+   * only now and then; the link's silence is judged by that, and a lost one is tried again less often. Holds over
+   * reconnects.
+   */
+  rest(resting: boolean): void;
+  /** A trace for the server's log: sent with the next report where the server takes them so, else at once. */
+  noteTrace(report: ClientTraceReport): void;
   /**
    * Checks that the open link still answers before anything else goes on it, as when a phone wakes: a link can die
    * without closing, and what is sent into it is lost. Calls made while the check runs wait. An answer lets them go on
@@ -314,6 +359,9 @@ interface PendingRequest {
   readonly socket: WebSocketLike;
   /** When its frame went out, for the link's speed (`kbPerSecond`). */
   readonly sentAt: number;
+  /** What it asked, and when by `performance.now()`, for the recording. */
+  readonly kind: string;
+  readonly askedAt: number;
   readonly signal?: PortCallOptions["signal"];
   abortListener?: () => void;
   settled: boolean;
@@ -373,6 +421,13 @@ function appFailure(
   return new AppFailure({ code, message, retryable, ...(capability ? { capability } : {}) });
 }
 
+/** The link went before a call's answer came: the server may have done what it asked, or never heard of it. */
+export class LinkLost extends AppFailure {
+  constructor(message: string) {
+    super({ code: "unavailable", message, retryable: true });
+  }
+}
+
 function asAppFailure(error: unknown, fallback: AppFailure): AppFailure {
   return error instanceof AppFailure ? error : fallback;
 }
@@ -389,6 +444,38 @@ function withParam(url: string, name: string, value: string): string {
     : "?";
   return `${beforeHash}${separator}${name}=${encodeURIComponent(value)}${hash}`;
 }
+/** A call without its answer this long is told with a moment: it may be what the person waits on. */
+const WAITING_TOLD_MS = 300;
+
+/** The calls that carry the reports themselves: they are no part of what the app did. */
+const REPORTS: ReadonlySet<string> = new Set([
+  "A0.app.reportTimes",
+  "A0.app.reportEvents",
+  "A0.app.reportClientTrace",
+  "A0.app.reportClientError",
+]);
+const isReport = (kind: string): boolean => REPORTS.has(kind);
+
+/** What a request asks, as the reports name it: `A0.threads.list`, `A0.chatSession.request:get_state`. */
+function callKind(frame: RequestFrame): string {
+  if (frame.type !== "call") return `${frame.type} ${streamKind(frame.stream)}`;
+  const inner = (frame.args as { readonly method?: unknown } | null)?.method;
+  return `${frame.port}.${frame.method}${typeof inner === "string" ? `:${inner}` : ""}`;
+}
+
+/** What an event tells, as the recording names it: its port and event, and a chat event's own type. */
+function newsKind(frame: z.output<typeof EventFrame>): string {
+  const payload = frame.payload as {
+    readonly event?: { readonly type?: unknown };
+    readonly kind?: unknown;
+  } | null;
+  const inner = payload?.event?.type ?? payload?.kind;
+  return `${streamKind(frame.stream)}${typeof inner === "string" ? `:${inner}` : ""}`;
+}
+
+/** A stream's port and event, without its scope: that names the chat. */
+const streamKind = (stream: string): string => stream.split("/").slice(0, 2).join(".");
+
 function isTextReader(value: unknown): value is { text(): Promise<unknown> } {
   if (typeof value !== "object" || value === null || !("text" in value)) return false;
   return typeof value.text === "function";
@@ -415,6 +502,15 @@ function isConflict(error: unknown): error is AppFailure {
   return error instanceof AppFailure && error.appError.code === "conflict";
 }
 
+const isNotFound = (error: unknown): boolean =>
+  error instanceof AppFailure && error.appError.code === "not_found";
+
+/** How often, and for how long, a call goes again after a link lost before its answer (`askedAgain`). */
+const AGAIN_TRIES = 100;
+const AGAIN_WITHIN_MS = 30 * 60_000;
+/** A send can fail before its socket's end is heard: asked again at once, it would only fail again. */
+const LOSS_HEARD_MS = 50;
+
 function closeReason(event: unknown): string | undefined {
   if (typeof event !== "object" || event === null || !("reason" in event)) return undefined;
   const value = event.reason;
@@ -438,6 +534,10 @@ const SPARE_AFTER_MS = 1_500;
 const SPARE_KEPT_MS = 30_000;
 /** How often a link of a server that beats is looked at for silence (`LINK_BEAT_EVERY_MS`). */
 const SILENCE_LOOK_MS = 1_000;
+/** The same while the app goes on behind others (`rest`): each look wakes its phone. */
+const REST_LOOK_MS = 15_000;
+/** The longest wait between two tries while the app goes on behind others: nobody waits for the link, a return tries at once. */
+const REST_RETRY_MS = 60_000;
 /** A silent link gets a spare this long before it is taken for dead, so the spare is ready by then. */
 const SPARE_BEFORE_DEAD_MS = 4_000;
 /**
@@ -468,6 +568,14 @@ const ROUND_TRIP_SAMPLES = 9;
 
 function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
+}
+
+/** What a welcome says is available. */
+function availableIn(capabilities: CapabilityMap): ReadonlySet<CapabilityKey> {
+  const available = new Set<CapabilityKey>();
+  for (const [key, status] of Object.entries(capabilities))
+    if (status?.state === "available") available.add(key as CapabilityKey);
+  return available;
 }
 
 /** A second link opened beside the current one or its try; the first of them the server welcomes is kept. */
@@ -520,14 +628,15 @@ class AppClientImpl implements AppClient {
   private requestCounter = 0;
   private readonly timers: TimerScheduler;
   private readonly times: CallTimes | undefined;
+  private readonly pings: Pings | undefined;
   private reconnectAttempt = 0;
   /** Whether the link was ever open: every try after that is a reconnect, also one whose own socket never opened. */
   private everOpen = false;
   private reconnectTimer: TimerHandle | undefined;
   private _connectionState: ConnectionState = "connecting";
   private _instanceId: string | undefined;
-  /** What the server said it can do in its last welcome; empty until one came. */
-  private capabilities: CapabilityMap = {};
+  /** What the server said it can do in its last welcome; until one came, what the app kept (`knownCapabilities`). */
+  private capabilities: ReadonlySet<CapabilityKey>;
   /** The link check that runs (`checkLink`): new calls wait until it settles. */
   private linkCheck: Promise<boolean> | undefined;
   /** The current try: when it started and when its socket opened; its time limit, and how long that is now. */
@@ -542,6 +651,8 @@ class AppClientImpl implements AppClient {
   private silenceTimer: TimerHandle | undefined;
   private silenceLookAt: number | undefined;
   private silenceFrom: number | undefined;
+  /** The app goes on behind others (`rest`). */
+  private resting = false;
   /** The outage of a link that worked, from its loss until the next link's streams are resumed. */
   private outage: Outage | undefined;
   /** When the current socket's last frame came (`clock()`), for the outage report's `quietMs`. */
@@ -564,6 +675,7 @@ class AppClientImpl implements AppClient {
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
+    this.capabilities = new Set(options.knownCapabilities);
     this.reconnect = {
       baseDelayMs: Math.max(0, options.reconnect?.baseDelayMs ?? 100),
       maxDelayMs: Math.max(0, options.reconnect?.maxDelayMs ?? 5000),
@@ -585,17 +697,78 @@ class AppClientImpl implements AppClient {
               clearTimeout: (handle) => this.timers.clearTimeout?.(handle as TimerHandle),
             },
             this.clock,
-            (report) => this.callPort(AppPort, "reportEvents", report),
+            {
+              app: options.timesApp,
+              send: (report) => this.callPort(AppPort, "reportEvents", report),
+              takesMoments: async () => {
+                await this.waitForOpen();
+                return this.hasCapability("host.moments");
+              },
+            },
           );
+    this.pings =
+      options.ping === undefined ? undefined : new Pings(options.ping, () => this.waits());
     this.connectNow();
   }
 
-  noteSend(kind: string, ms: number | null): void {
-    this.times?.send(kind, ms);
+  /** How long each call without its answer has waited, in ms. */
+  private *waits(): Iterable<number> {
+    const now = performance.now();
+    for (const pending of this.pending.values()) yield now - pending.askedAt;
   }
 
-  noteEvent(event: DeviceEvent): void {
-    this.times?.event(event);
+  noteSend(kind: string, ms: number, showed = true): void {
+    this.times?.send(kind, showed ? ms : null);
+    // The person waits on a send as on anything else: a slow or lost one is told with what the app did meanwhile.
+    this.noteEvent({ type: "wait", name: `send: ${kind}${showed ? "" : " (never showed)"}`, ms });
+  }
+
+  noteEvent(event: DeviceEvent, from = performance.now() - (event.ms ?? 0)): void {
+    if (this.times === undefined) return;
+    // Calls still without an answer are told too: a wait that has not ended shows what it is stuck on.
+    const now = performance.now();
+    const waiting: { what: string; at: number; call?: string }[] = [...this.pending].flatMap(
+      ([call, one]) =>
+        now - one.askedAt >= WAITING_TOLD_MS && !isReport(one.kind)
+          ? [{ what: one.kind, at: one.askedAt, call }]
+          : [],
+    );
+    // So is a ping still out: that it has not come back yet says the network is slow, too.
+    const ping = this.pings?.outSince;
+    if (ping !== undefined) waiting.push({ what: "ping", at: ping });
+    this.times.event(recorded(event, from, waiting));
+  }
+
+  noteUse(ms: number): void {
+    this.times?.used(ms);
+    this.pings?.tick(performance.now());
+  }
+
+  noteInFront(inFront: boolean): void {
+    noteStep(inFront ? "app back in front" : "app left the front");
+    this.times?.inFront(inFront);
+  }
+
+  rest(resting: boolean): void {
+    if (this.resting === resting) return;
+    this.resting = resting;
+    if (this._connectionState !== "open" || !this.welcomeReceived) return;
+    this.tellRest();
+    // Its beats now come at another pace: the silence counts from here.
+    this.watchSilence();
+  }
+
+  private tellRest(): void {
+    if (!this.hasCapability("host.link-rest")) return;
+    this.callPort(AppPort, "restLink", { resting: this.resting }).catch(() => undefined);
+  }
+
+  noteTrace(report: ClientTraceReport): void {
+    const send = () => {
+      this.callPort(AppPort, "reportClientTrace", report).catch(() => undefined);
+    };
+    if (this.times === undefined || !this.hasCapability("host.moments")) send();
+    else this.times.trace(report);
   }
 
   get connectionState(): ConnectionState {
@@ -606,9 +779,12 @@ class AppClientImpl implements AppClient {
     return this._instanceId;
   }
 
-  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
   hasCapability(key: CapabilityKey): boolean {
-    return this.capabilities[key]?.state === "available";
+    return this.capabilities.has(key);
+  }
+
+  get capabilityKeys(): readonly CapabilityKey[] {
+    return [...this.capabilities];
   }
 
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void {
@@ -677,20 +853,28 @@ class AppClientImpl implements AppClient {
     );
     const own = this.addHolder(record, listener);
     this.subscriptions.set(stream, record);
-    try {
-      await this.waitForOpen(options.signal);
-      await this.subscribeRecord(
-        record,
-        record.hasCursor ? record.lastSeq : undefined,
-        options.signal,
-      );
-      return this.handleFor(record, own) as AppClientSubscription<PortEventValue<P, E>>;
-    } catch (error) {
-      // Only this subscribe's own record leaves the map; a later subscribe may have made another for the stream.
-      if (this.subscriptions.get(stream) === record) this.subscriptions.delete(stream);
-      record.active = false;
-      record.holders.clear();
-      throw error;
+    for (;;) {
+      try {
+        await this.waitForOpen(options.signal);
+        await this.subscribeRecord(
+          record,
+          record.hasCursor ? record.lastSeq : undefined,
+          options.signal,
+        );
+        return this.handleFor(record, own) as AppClientSubscription<PortEventValue<P, E>>;
+      } catch (error) {
+        // The link was lost before the answer: it subscribes over the next one. Given up here (until 2026-12-22), what
+        // had begun to follow a stream as the link dropped never heard of a change again, and nothing said so.
+        if (error instanceof LinkLost && record.active && !this.disposed) {
+          await this.lossHeard();
+          continue;
+        }
+        // Only this subscribe's own record leaves the map; a later subscribe may have made another for the stream.
+        if (this.subscriptions.get(stream) === record) this.subscriptions.delete(stream);
+        record.active = false;
+        record.holders.clear();
+        throw error;
+      }
     }
   }
 
@@ -714,7 +898,7 @@ class AppClientImpl implements AppClient {
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       // Dropped as if it had closed: once it is not the current socket, its own late close is ignored.
       this.dropSocket(socket, 4000, "reconnect");
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
       // A spare welcomed already takes its place at once: the link is not shown dropping.
       if (this.spare?.welcome === undefined)
         this.setConnectionState(this.everOpen ? "reconnecting" : "connecting");
@@ -834,7 +1018,7 @@ class AppClientImpl implements AppClient {
     this.tryLimitMs = Math.min(LONGEST_TRY_MS, this.tryLimitMs * 2);
     if (this.outage !== undefined) this.outage.stalledTries += 1;
     this.dropSocket(socket, 4001, "slow to open");
-    this.rejectPending(appFailure("unavailable", "Connection to the app server timed out", true));
+    this.rejectPending(new LinkLost("Connection to the app server timed out"));
     this.scheduleReconnect(true);
   }
 
@@ -908,6 +1092,7 @@ class AppClientImpl implements AppClient {
         name: this.options.clientName ?? CLIENT_NAME,
         version: this.options.clientVersion ?? CLIENT_VERSION,
       },
+      ...(this.options.wants === undefined ? {} : { wants: [...this.options.wants] }),
     });
     socket.send(serializeFrame(hello));
   }
@@ -1020,7 +1205,7 @@ class AppClientImpl implements AppClient {
       if (welcomed) this.startOutage("closed", code, closeReason(event), this.lostLink(socket));
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       this.stopSilenceWatch();
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
       if (this.disposed) return;
       // A spare on its way takes the link's place at once; no wait for the next try.
       if (this.spare !== undefined) {
@@ -1119,7 +1304,7 @@ class AppClientImpl implements AppClient {
         this.startOutage("no-answer", undefined, undefined, this.lostLink(old));
       else if (this.outage !== undefined) this.outage.stalledTries += 1;
       this.dropSocket(old, 4001, "replaced");
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
     }
     if (this.outage !== undefined) this.outage.spare = true;
     this.useSocket(spare.socket, spare.startedAt, spare.openedAt);
@@ -1142,23 +1327,28 @@ class AppClientImpl implements AppClient {
     const now = this.clock();
     this.silenceLookAt = now;
     this.silenceFrom = now;
+    const resting = this.resting && this.hasCapability("host.link-rest");
+    const lookEvery = resting ? REST_LOOK_MS : SILENCE_LOOK_MS;
     const look = (): void => {
       this.silenceTimer = undefined;
       if (this.disposed || this.socket === undefined || !this.welcomeReceived) return;
       const at = this.clock();
-      if (at - (this.silenceLookAt ?? at) > 3 * SILENCE_LOOK_MS) this.silenceFrom = at;
+      if (at - (this.silenceLookAt ?? at) > 3 * lookEvery) this.silenceFrom = at;
       this.silenceLookAt = at;
       const quiet = at - Math.max(this.lastFrameAt ?? 0, this.silenceFrom ?? 0, this.busyUntil);
-      const limit = linkSilentTooLongMs(this.usualRoundTripMs);
+      const limit = linkSilentTooLongMs(
+        this.usualRoundTripMs,
+        resting ? REST_BEAT_EVERY_MS : undefined,
+      );
       const spareReady = this.spare?.welcome !== undefined;
       if (quiet >= limit * SILENT_KEPT_TIMES || (quiet >= limit && spareReady)) {
         this.reconnectNow("no-answer");
         return;
       }
       if (quiet >= limit - SPARE_BEFORE_DEAD_MS) this.startSpare();
-      this.silenceTimer = this.timers.setTimeout?.(look, SILENCE_LOOK_MS);
+      this.silenceTimer = this.timers.setTimeout?.(look, lookEvery);
     };
-    this.silenceTimer = this.timers.setTimeout(look, SILENCE_LOOK_MS);
+    this.silenceTimer = this.timers.setTimeout(look, lookEvery);
   }
 
   /**
@@ -1289,6 +1479,7 @@ class AppClientImpl implements AppClient {
   }
 
   private async receiveMessage(data: unknown): Promise<void> {
+    const began = performance.now();
     const text = await this.frameText(data);
     // An announced message that came: once the last of them has, the link's silence counts from it again.
     if (text.length >= LINK_COMING_MIN_BYTES && this.comingLeft > 0) {
@@ -1305,9 +1496,27 @@ class AppClientImpl implements AppClient {
       this.handleWelcome(frame);
     } else if (frame.type === "result") {
       this.noteAnswer(frame.id, text.length);
+      const asked = this.pending.get(frame.id);
       this.handleResult(frame);
+      if (asked !== undefined && !isReport(asked.kind))
+        noteStep(
+          `answer ${asked.kind}`,
+          {
+            took: began - asked.askedAt,
+            ms: performance.now() - began,
+            kb: text.length / 1024,
+            call: frame.id,
+          },
+          asked.askedAt,
+        );
     } else {
       this.handleEvent(frame);
+      if (frame.stream !== LINK_BEAT_STREAM)
+        noteStep(
+          `news ${newsKind(frame)}`,
+          { ms: performance.now() - began, kb: text.length / 1024 },
+          began,
+        );
     }
   }
 
@@ -1335,7 +1544,7 @@ class AppClientImpl implements AppClient {
     const instanceChanged =
       previousInstanceId !== undefined && previousInstanceId !== frame.instanceId;
     this._instanceId = frame.instanceId;
-    this.capabilities = frame.capabilities;
+    this.capabilities = availableIn(frame.capabilities);
     this.welcomeReceived = true;
     this.everOpen = true;
     this.reconnectAttempt = 0;
@@ -1347,6 +1556,7 @@ class AppClientImpl implements AppClient {
     this.dropSpare();
     this.setConnectionState("open");
     this.resolveOpenWaiters();
+    if (this.resting) this.tellRest();
     this.watchSilence();
     if (instanceChanged) {
       for (const record of this.subscriptions.values()) {
@@ -1670,34 +1880,71 @@ class AppClientImpl implements AppClient {
     const parsedArgs = method.args.safeParse(args);
     if (!parsedArgs.success)
       return Promise.reject(appFailure("invalid_args", "Invalid port arguments", false));
-    return this.waitForOpen(options?.signal).then(() => {
-      const id = this.nextRequestId();
-      const frame = CallFrame.parse({
-        type: "call",
-        id,
-        port: port.name,
-        method: methodName,
-        args: parsedArgs.data,
-      });
-      const answer = this.request(frame, method.result, options);
-      const times = this.times;
-      if (
-        times === undefined ||
-        (port.name === AppPort.name &&
-          (methodName === "reportTimes" || methodName === "reportEvents"))
-      )
-        return answer;
-      // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
-      const started = this.clock();
-      const inner = parsedArgs.data as { method?: unknown } | null;
-      const kind =
-        typeof inner === "object" && inner !== null && typeof inner.method === "string"
-          ? `${port.name}.${methodName}:${inner.method}`
-          : `${port.name}.${methodName}`;
-      const done = () => times.call(kind, this.clock() - started);
-      answer.then(done, done);
-      return answer;
+    const ask = (): Promise<unknown> =>
+      this.waitForOpen(options?.signal).then(() =>
+        this.askOpen(port.name, methodName, method.result, parsedArgs.data, options),
+      );
+    return askedAgain(port.name, methodName, parsedArgs.data)
+      ? this.untilAnswered(ask, goneIsDone(port.name, methodName))
+      : ask();
+  }
+
+  /**
+   * Makes a call until its answer comes: again, once the link is back, when the link was lost before it. A list that
+   * was loading then shows as it comes; it is no failure of the list. For what may be asked twice (`askedAgain`).
+   */
+  private async untilAnswered(ask: () => Promise<unknown>, goneIsDone: boolean): Promise<unknown> {
+    const started = this.clock();
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await ask();
+      } catch (failure) {
+        if (tries > 1 && goneIsDone && isNotFound(failure)) return null;
+        const over = tries >= AGAIN_TRIES || this.clock() - started >= AGAIN_WITHIN_MS;
+        if (!(failure instanceof LinkLost) || this.disposed || over) throw failure;
+        await this.lossHeard();
+      }
+    }
+  }
+
+  /** Waits until the link that failed a send says that it is gone, so that the next try waits for the one after it. */
+  private lossHeard(): Promise<void> {
+    if (this._connectionState !== "open" || this.timers.setTimeout === undefined)
+      return Promise.resolve();
+    return new Promise((resolve) => {
+      this.timers.setTimeout?.(resolve, LOSS_HEARD_MS);
     });
+  }
+
+  /** Sends a call over the open link; its time counts from there. */
+  private askOpen(
+    portName: Port["name"],
+    methodName: string,
+    result: z.ZodType,
+    args: unknown,
+    options: PortCallOptions | undefined,
+  ): Promise<unknown> {
+    const id = this.nextRequestId();
+    const frame = CallFrame.parse({
+      type: "call",
+      id,
+      port: portName,
+      method: methodName,
+      args,
+    });
+    const answer = this.request(frame, result, options);
+    const times = this.times;
+    const kind = callKind(frame);
+    if (
+      times === undefined ||
+      (portName === AppPort.name && (methodName === "reportTimes" || methodName === "reportEvents"))
+    )
+      return answer;
+    // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
+    const started = this.clock();
+    const done = () => times.call(kind, this.clock() - started);
+    answer.then(done, done);
+    return answer;
   }
 
   private request<ResultSchema extends z.ZodType>(
@@ -1708,7 +1955,7 @@ class AppClientImpl implements AppClient {
     if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
     const socket = this.socket;
     if (!socket || !this.welcomeReceived) {
-      return Promise.reject(appFailure("unavailable", "Not connected to the app server", true));
+      return Promise.reject(new LinkLost("Not connected to the app server"));
     }
     if (options.signal?.aborted)
       return Promise.reject(appFailure("cancelled", "Call cancelled", false));
@@ -1718,6 +1965,8 @@ class AppClientImpl implements AppClient {
       result,
       socket,
       sentAt: this.clock(),
+      kind: callKind(frame),
+      askedAt: performance.now(),
       signal: options.signal,
       settled: false,
     };
@@ -1737,7 +1986,7 @@ class AppClientImpl implements AppClient {
       this.pending.delete(id);
       pending.settled = true;
       this.removeAbortListener(pending);
-      pending.deferred.reject(appFailure("unavailable", "Sending to the app server failed", true));
+      pending.deferred.reject(new LinkLost("Sending to the app server failed"));
     }
     return pending.deferred.promise as Promise<z.output<ResultSchema>>;
   }
@@ -1820,6 +2069,7 @@ class AppClientImpl implements AppClient {
   ): void {
     if (this._connectionState === state && error === undefined && state !== "connecting") return;
     this._connectionState = state;
+    noteStep(`link ${state}`);
     const event = {
       state,
       attempt: this.reconnectAttempt,
@@ -1878,7 +2128,12 @@ class AppClientImpl implements AppClient {
     const exponent = Math.max(0, nextAttempt - 1);
     const delay = immediate
       ? 0
-      : Math.min(this.reconnect.maxDelayMs, this.reconnect.baseDelayMs * 2 ** exponent);
+      : Math.min(
+          this.resting
+            ? Math.max(REST_RETRY_MS, this.reconnect.maxDelayMs)
+            : this.reconnect.maxDelayMs,
+          this.reconnect.baseDelayMs * 2 ** exponent,
+        );
     if (!this.timers.setTimeout) {
       this.connectNow();
       return;

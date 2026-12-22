@@ -25,10 +25,21 @@ appId: app.ompapp.native
 - tapOn:
     id: "quick-prompts"
 - inputText: "\nRun the tests"
+# A drag puts the keyboard away: where the page stood a little lower, Save was under it and the tap hit a key.
+- swipe:
+    start: 50%, 40%
+    end: 50%, 32%
+    duration: 500
 - tapOn: "Save quick prompts"
-- extendedWaitUntil:
-    visible: "Your chats run on omp .*|This server found no omp to run."
-    timeout: 20000
+# A drag from under the box: one from the middle of the screen, where scrollUntilVisible's start, moves the box's own text.
+- swipe:
+    start: 50%, 88%
+    end: 50%, 30%
+    duration: 600
+- scrollUntilVisible:
+    element: "Your chats run on omp .*|This server found no omp to run."
+    direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: "Pair a new device"
     direction: DOWN

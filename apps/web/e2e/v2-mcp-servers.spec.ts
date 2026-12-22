@@ -23,8 +23,8 @@ const readMcp = (path: string): McpFile => {
 async function openTools(page: Page): Promise<void> {
   await startNewChat(page);
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-    "placeholder",
-    "Message omp",
+    "data-live",
+    "true",
     { timeout: 120_000 },
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();

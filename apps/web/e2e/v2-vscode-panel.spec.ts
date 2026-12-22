@@ -11,7 +11,6 @@ import { APP_ROOT, expect, realTest } from "./real-omp";
  * once; its chat is an ordinary chat in the app's folder on the server, with omp's own tools and the panel's tools by
  * name; the open file goes with each message.
  */
-const ready = /^(Fake Model|Message omp)/;
 const port = 41_000 + Math.floor(Math.random() * 20_000);
 const WEBVIEW = `http://localhost:${port}`;
 
@@ -109,7 +108,7 @@ realTest.describe("new UI lite view in VS Code's panel", () => {
 
         // Paired: the extension keeps the key, and the panel shows the chat with the open file.
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         expect(
           await vscode.evaluate(() => localStorage.getItem("key")?.length ?? 0),
         ).toBeGreaterThan(20);
@@ -171,7 +170,7 @@ realTest.describe("new UI lite view in VS Code's panel", () => {
 
         // Next time VS Code opens the panel: signed in with the kept key, no pairing.
         await vscode.reload();
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await expect(pairing).toHaveCount(0);
       } finally {
         await context.close();

@@ -5,7 +5,7 @@
  * the phone has one chat open, so the server's running list tells it about the others.
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort, type RunningChat, type ThreadId } from "@omp-app/contracts";
+import type { RunningChat, ThreadId } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
 import { type Inbox, type InboxChat, inbox } from "../../ui/src/inbox/inbox";
 
@@ -102,21 +102,18 @@ function traceChanges(
     while (traced.length > 0 && at - (traced[0] ?? 0) >= 60_000) traced.shift();
     if (traced.length >= MOST_TRACED_PER_MINUTE) return;
     traced.push(at);
-    void client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: { listed: now.size },
-        gaps: [],
-        supported: [
-          "inbox-feed",
-          "native",
-          `from-${was}`,
-          `to-${state}`,
-          id === currentId ? "on-screen" : "elsewhere",
-          banner.has(id) ? "banner-told" : "banner-quiet",
-          ...(before === null ? ["first-list"] : []),
-        ],
-      })
-      .catch(() => undefined);
+    client.noteTrace({
+      marks: { listed: now.size },
+      gaps: [],
+      supported: [
+        "inbox-feed",
+        "native",
+        `from-${was}`,
+        `to-${state}`,
+        id === currentId ? "on-screen" : "elsewhere",
+        banner.has(id) ? "banner-told" : "banner-quiet",
+        ...(before === null ? ["first-list"] : []),
+      ],
+    });
   }
 }

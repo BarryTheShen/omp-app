@@ -24,7 +24,7 @@ import {
   newDraft,
   SERVERS_MAX,
 } from "../voice/serverDrafts";
-import { useVoiceSettings } from "../voice/useVoice";
+import { useVoiceSettings } from "../voice/settings";
 
 function Choice<T extends string>({
   label,

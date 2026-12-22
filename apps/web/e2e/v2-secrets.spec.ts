@@ -22,19 +22,19 @@ const readText = (path: string): string => {
   }
 };
 
-/** A new chat, ready: its message box and its placeholder ("Message omp" once the chat has opened). */
+/** A new chat, ready: its message box, once the chat has opened. */
 async function openChat(page: Page) {
   await startNewChat(page);
   const composer = page.getByRole("textbox", { name: "Message" });
-  await expect(composer).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(composer).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   return composer;
 }
 
 async function openProviders(page: Page): Promise<void> {
   await startNewChat(page);
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-    "placeholder",
-    "Message omp",
+    "data-live",
+    "true",
     { timeout: 120_000 },
   );
   await page.getByRole("button", { name: "Settings", exact: true }).click();

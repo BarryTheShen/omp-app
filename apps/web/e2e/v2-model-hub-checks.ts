@@ -18,7 +18,7 @@ const status = (page: Page) => hub(page).getByRole("status");
 
 async function newChat(page: Page): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 }
 
 export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
@@ -68,7 +68,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(hub(page)).toBeHidden();
         await expect(chip(page)).toHaveAccessibleName("Model: Fake Model");
         await page.reload();
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).press("Alt+m");
         await expect(smol).toHaveAccessibleName("SMOL Fast: fake/claude-fable-5 · high", {
           timeout: 30_000,
@@ -142,7 +142,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await page.keyboard.press("Escape");
         await expect(hub(page)).toBeHidden();
         await page.reload();
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).press("Alt+m");
         await defaultRole.click();
         await expect(rows).toHaveText([/Claude Fable 5/, /Claude Haiku 3/], { timeout: 30_000 });

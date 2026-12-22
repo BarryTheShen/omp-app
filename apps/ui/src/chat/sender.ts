@@ -1,0 +1,268 @@
+/**
+ * Sending a chat's messages, the same in every app that shows the chat (the web page's `ChatController`, the phone's
+ * `NativeChat`): a message shows from the press on, in a chat still opening and on a dead link too, is kept on the
+ * device until the server has it (`unsent.ts`), and is taken once however often it goes out (`sendOnce`).
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  AppFailure,
+  type ChatSessionClient,
+  ChatSessionPort,
+  type FolderPath,
+  type ThreadId,
+} from "@omp-app/contracts";
+import type { ChatHostImage, ChatHostMethodMap, QueuedMessage } from "@omp-app/contracts/chat-host";
+import { timedSend } from "../perf/sends";
+import { newSendId, sendOnce } from "./sendOnce";
+import type { ChatStore } from "./store";
+import { UNSENT_FOR_MS, type UnsentHome, type UnsentMessage, unsentMessages } from "./unsent";
+
+type Prompt = ChatHostMethodMap["prompt"]["params"];
+
+/** "began": a reply follows the message; "joined": it went into the running one; "none": omp handled it where it stood. */
+export type SendOutcome = "began" | "joined" | "none";
+
+/**
+ * The chat opens again by itself (the link went down under its open), or another takes its place: what it had on its way
+ * stays kept, and goes from there.
+ */
+export class OpensAgain extends Error {}
+
+/** What a chat gives its sender. */
+export interface SendingChat {
+  readonly client: AppClient;
+  readonly store: ChatStore;
+  readonly folder: FolderPath | null;
+  /** Where what it has on its way is kept: under its id, or its pane while it has none. */
+  readonly home: UnsentHome;
+  readonly disposed: boolean;
+  /** Waits until the server takes the chat's messages; `OpensAgain` when this open of it never will. */
+  whenTaken(): Promise<void>;
+  prompt(message: Prompt, sendId: string): Promise<{ readonly resultFollows: boolean }>;
+  /** The server no longer has the chat: opens it again; true once the message can go to it. */
+  bringBack(failure: AppFailure): Promise<boolean>;
+  /** The message as omp gets it, from the words as they were typed. */
+  dress?(text: string): Pick<Prompt, "text" | "host">;
+  /** A message may begin a reply now; what is called once it does not after all. */
+  begins?(): () => void;
+}
+
+/** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
+const STOP_WITHIN_MS = 60_000;
+
+/**
+ * Stops the chat's reply, which says so from the press on, and returns the messages omp took out of its queue. A Stop
+ * whose answer the link lost goes again as the same one (`sendOnce`): the answer holds those messages.
+ */
+export async function stopReply(
+  client: AppClient,
+  store: ChatStore,
+  threadId: ThreadId,
+): Promise<readonly QueuedMessage[]> {
+  store.setStopping(true);
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), STOP_WITHIN_MS);
+  const chat = client.port(ChatSessionPort) as ChatSessionClient;
+  try {
+    const restored = await sendOnce(client, (sendId) =>
+      chat.request(
+        {
+          threadId,
+          method: "abort_and_restore_queue",
+          params: {},
+          ...(sendId === undefined ? {} : { sendId }),
+        },
+        { signal: giveUp.signal },
+      ),
+    );
+    return [...restored.steering, ...restored.followUp];
+  } catch (failure) {
+    store.setStopping(false);
+    throw giveUp.signal.aborted ? new Error("The app's server did not answer.") : failure;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const errorText = (failure: unknown): string =>
+  failure instanceof Error ? failure.message : String(failure);
+
+export class MessageSender {
+  readonly #chat: SendingChat;
+  /** The sends under way here, by id: one kept from before is not begun again beside its own. */
+  readonly #onTheWay = new Map<string, Promise<void>>();
+  #resuming: Promise<void> | null = null;
+  readonly #stopAttending: () => void;
+
+  constructor(chat: SendingChat) {
+    this.#chat = chat;
+    this.#stopAttending = unsentMessages.attend(() => chat.home);
+  }
+
+  /**
+   * Sends a message: a new prompt, or while omp works, a steer (`followUp` queues it behind the turn). A prompt omp
+   * refuses as busy (a turn this page did not see start, as when the chat was opened in the middle of one) is sent
+   * again as a steer. One the server refuses because the chat is gone from it goes to the chat opened again
+   * (`bringBack`). Settles once the server has it; a failure is the caller's, whose box gets the words back.
+   */
+  async send(
+    text: string,
+    mode: "auto" | "followUp",
+    images: readonly ChatHostImage[],
+  ): Promise<void> {
+    const { home, folder } = this.#chat;
+    const message = { sendId: newSendId(), at: Date.now(), text, mode, images, folder };
+    unsentMessages.keep(home, message);
+    await this.#deliver(message);
+  }
+
+  /** Sends what the chat had on its way when the page, or its last try to open, ended: the server takes each once. */
+  resume(): void {
+    this.#resuming = this.#resume();
+  }
+
+  /** Once nothing of the chat is on its way any more. */
+  async whenSent(): Promise<void> {
+    await this.#resuming;
+    await Promise.allSettled(this.#onTheWay.values());
+  }
+
+  dispose(): void {
+    this.#stopAttending();
+  }
+
+  async #resume(): Promise<void> {
+    for (const message of await unsentMessages.of(this.#chat.home)) {
+      if (this.#chat.disposed) return;
+      if (this.#onTheWay.has(message.sendId)) continue;
+      if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
+      else
+        this.#deliver(message).catch((failure: unknown) =>
+          this.#giveBack(message, errorText(failure)),
+        );
+    }
+  }
+
+  /** A message of an earlier try that does not go: its words are the box's again, or stay kept until a box is there. */
+  #giveBack(message: UnsentMessage, why: string): void {
+    if (this.#chat.store.giveBack({ text: message.text, images: message.images }, why))
+      unsentMessages.drop(message.sendId);
+    else unsentMessages.keep(this.#chat.home, message);
+  }
+
+  #deliver(message: UnsentMessage): Promise<void> {
+    const { sendId } = message;
+    // From the press until omp took it (or it failed, or never came back): the lost-send alarm.
+    const sent = timedSend(this.#chat.client, "chat message", this.#go(message))
+      .then(
+        () => unsentMessages.drop(sendId),
+        (failure: unknown) => {
+          // Another go at this chat, or the page itself, sends it: it stays kept.
+          if (failure instanceof OpensAgain || this.#chat.disposed) {
+            unsentMessages.leave();
+            return;
+          }
+          unsentMessages.drop(sendId);
+          throw failure;
+        },
+      )
+      .finally(() => this.#onTheWay.delete(sendId));
+    this.#onTheWay.set(sendId, sent);
+    return sent;
+  }
+
+  async #go(message: UnsentMessage): Promise<void> {
+    const { working, continuing, pausedAt } = this.#chat.store.getSnapshot();
+    // One sent into a running reply (omp waiting to run it again included) or a paused chat begins none.
+    let letGo = working || continuing || pausedAt !== null ? undefined : this.#chat.begins?.();
+    const release = (): void => {
+      letGo?.();
+      letGo = undefined;
+    };
+    let outcome: SendOutcome = "none";
+    try {
+      outcome = await this.#sendNow(message, release);
+    } finally {
+      if (outcome !== "began") release();
+    }
+  }
+
+  async #sendNow(
+    { sendId, at, text, mode, images }: UnsentMessage,
+    joining: () => void,
+  ): Promise<SendOutcome> {
+    const chat = this.#chat;
+    const { store } = chat;
+    const dressed = chat.dress?.(text) ?? { text };
+    const message: Prompt = {
+      ...dressed,
+      ...(images.length > 0 ? { images: [...images] } : {}),
+    };
+    /** Sends it into the reply that runs: the queue shows it from here on. */
+    const join = async (): Promise<SendOutcome> => {
+      const queue = mode === "followUp" ? "followUp" : "steering";
+      store.addGoing({ sendId, text: dressed.text, images, queue });
+      try {
+        await chat.whenTaken();
+        await chat.prompt(
+          { ...message, streamingBehavior: mode === "followUp" ? "followUp" : "steer" },
+          sendId,
+        );
+      } catch (failure) {
+        if (!(failure instanceof OpensAgain)) store.goingAnswered(sendId, true);
+        throw failure;
+      }
+      store.goingAnswered(sendId);
+      if (store.getSnapshot().pausedAt !== null) store.holdMessage(dressed.text);
+      return "joined";
+    };
+    if (store.getSnapshot().working) return join();
+    // It shows at once, with the chat working: omp may take seconds to start its turn (its first turn recalls memories,
+    // #2828), and on a slow link the server's answer alone can take that long, so waiting for it left nothing of the
+    // message on the screen. It goes again if it started no reply or was not sent. A paused chat holds it instead (the
+    // box's paused row), and a `/` command shows only once omp says a reply follows.
+    const early = store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
+    if (early) store.sendStarted(dressed.text, images, { at });
+    const takeBack = (): void => {
+      if (early) store.takeBackSent();
+    };
+    // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in the
+    // chat (omp starts later turns at once).
+    const asked = store.activityMark.turn;
+    const ask = (): ReturnType<SendingChat["prompt"]> =>
+      chat.whenTaken().then(() => chat.prompt(message, sendId));
+    let answer: Awaited<ReturnType<typeof ask>>;
+    try {
+      answer = await ask().catch(async (failure: unknown) => {
+        const gone =
+          failure instanceof AppFailure &&
+          (failure.appError.code === "not_found" || failure.appError.code === "omp_exited");
+        if (!gone || !(await chat.bringBack(failure))) throw failure;
+        return ask();
+      });
+    } catch (failure) {
+      // In a chat about to open again it stays where it is, on its way.
+      if (failure instanceof OpensAgain) throw failure;
+      takeBack();
+      if (!(failure instanceof AppFailure) || failure.appError.code !== "agent_busy") throw failure;
+      // A reply this page did not see start runs: the message joins it, and holds nothing in it.
+      joining();
+      store.markWorking();
+      return join();
+    }
+    if (early) {
+      store.sentTaken();
+      if (!answer.resultFollows) takeBack();
+      else if (store.getSnapshot().pausedAt !== null) {
+        // Sent before this page knew that the chat is paused: it waits, as one sent since does.
+        takeBack();
+        store.holdMessage(dressed.text);
+      }
+    } else if (answer.resultFollows) {
+      if (store.getSnapshot().pausedAt !== null) store.holdMessage(dressed.text);
+      else if (store.activityMark.turn === asked)
+        store.sendStarted(dressed.text, images, { taken: true });
+    }
+    return answer.resultFollows ? "began" : "none";
+  }
+}

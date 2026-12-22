@@ -14,6 +14,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { setGroupTools, useGroupTools } from "../chat/groupTools";
 import { currentSubscription, enablePush, needsHomeScreen, pushSupported } from "../push/push";
 import { loadSettingsData, type SettingDef } from "../settings/data";
+import type { Entries } from "../settings/model";
 import { useConfig } from "../settings/useConfig";
 import { setStyle, useStyle } from "../theme/style";
 import { setThemeMode, type ThemeMode, useThemeMode } from "../theme/theme";
@@ -57,6 +58,18 @@ const VALUE_WORDS: Readonly<Record<string, string>> = {
   off: "off",
   default: "omp's default",
 };
+
+/** A setting's value in force: what has no entry is as omp has it. A secret's is never sent. */
+function valueNow(
+  key: string,
+  defs: readonly SettingDef[],
+  entries: Entries,
+): SettingValue | undefined {
+  const entry = entries.get(key);
+  if (entry?.secret === true) return undefined;
+  const value = entry?.value ?? defs.find((def) => def.key === key)?.default;
+  return value as SettingValue | undefined;
+}
 
 function words(setting: string, value: SettingValue): string {
   if (value === null) return setting === "closeAfter" ? "never" : "not set";
@@ -134,14 +147,15 @@ export function SetupDialog({
       omp: new Map(
         OMP_KEYS.flatMap((key) => {
           const entry = config.entries.get(key);
-          return entry === undefined || entry.secret
+          const value = valueNow(key, defs, config.entries);
+          return value === undefined
             ? []
-            : [[key, { value: entry.value as SettingValue, theirs: entry.source !== "default" }]];
+            : [[key, { value, theirs: entry !== undefined && entry.source !== "default" }]];
         }),
       ),
       notifying,
     }),
-    [themeMode, style, groupTools, closeAfter, config.entries, notifying],
+    [themeMode, style, groupTools, closeAfter, defs, config.entries, notifying],
   );
   /** A chat's proposal as changes from the values in force; what it named wrongly, left out with why. */
   const proposed = useMemo(() => {
@@ -149,7 +163,7 @@ export function SetupDialog({
     const read = readProposal(proposal, defs);
     const changes: Change[] = read.proposed.flatMap((each) => {
       const entry = config.entries.get(each.key);
-      const from = entry === undefined || entry.secret ? null : (entry.value as SettingValue);
+      const from = valueNow(each.key, defs, config.entries) ?? null;
       return from === each.value
         ? []
         : [

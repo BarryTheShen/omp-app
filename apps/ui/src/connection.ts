@@ -1,6 +1,8 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
+import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
+import { keepServerCan, keptServerCan } from "./serverCan";
 
 /** Where the tab keeps the launch token. */
 const TOKEN_KEY = "omp-app.websocket-token";
@@ -46,9 +48,15 @@ export function connect(token: string | null, device: string | null = null): App
     ...(token === null ? {} : { token }),
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
-    // Every call timed for the server's slow-load alarm, named by kind of page: `browser-gecko`, `desktop-webkit`.
+    knownCapabilities: keptServerCan(),
+    wants: LIGHT_WANTS,
+    // What the person waits for and notices, for the server's report, named by kind of page (`browser-gecko`,
+    // `desktop-webkit`) and by the build that runs: a page kept open is older than its server.
     timesDevice: clientTags().join("-"),
+    timesApp: import.meta.url.split("/").pop()?.split("?")[0] ?? "",
+    ping: (signal) => fetch(PING_PATH, { cache: "no-store", signal }),
   });
+  keepServerCan(client);
   // How smooth the page is, for the same alarm's report: lag spikes and their cause, scrolls, typing, clicks.
   watchSmoothness(client);
   return client;

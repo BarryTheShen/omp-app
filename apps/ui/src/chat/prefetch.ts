@@ -1,12 +1,51 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
-import { type SessionFilePath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
-import { firstWindowBytes, windowCuts } from "./controller";
-import { isOpenInPage, keepWindow, keptNow, refreshWindow } from "./windowCache";
+import {
+  type EntryId,
+  type SessionFilePath,
+  SessionFileStore,
+  type ThreadId,
+} from "@omp-app/contracts";
+import { firstWindowBytes } from "./controller";
+import { keptTail } from "./store";
+import {
+  type CachedWindow,
+  cachedWindow,
+  isOpenInPage,
+  keepWindow,
+  keptNow,
+  refreshWindow,
+} from "./windowCache";
+import { windowCuts } from "./windowCuts";
 
 /** A chat read ahead in the last half minute is not read again. */
 const FRESH_MS = 30_000;
 const readAt = new Map<ThreadId, number>();
+
+/**
+ * A chat's newest window for the copy this browser keeps: only what came after that copy crosses the link, where the
+ * server can say (`host.window-since`), and joins it.
+ */
+async function readNewest(
+  client: AppClient,
+  threadId: ThreadId,
+  sessionFile: SessionFilePath,
+): Promise<CachedWindow> {
+  const kept = await cachedWindow(threadId);
+  const newest = client.hasCapability("host.window-since") ? kept?.entries.at(-1)?.id : undefined;
+  const byteBudget = firstWindowBytes(client);
+  const window = await client.port(SessionFileStore).readEntryWindow({
+    sessionFile,
+    byteBudget,
+    ...windowCuts(client),
+    ...(newest === undefined ? {} : { since: newest as EntryId }),
+  });
+  const entries = window.entries as unknown as SessionEntry[];
+  if (kept === undefined || window.since !== "found") return { entries, hasOlder: window.hasOlder };
+  const all = [...kept.entries, ...entries];
+  const shown = keptTail(all, byteBudget);
+  return { entries: shown, hasOlder: kept.hasOlder || shown.length < all.length };
+}
 
 /**
  * Reads a chat's newest window ahead (the pointer rests on it in the list) and keeps it, so opening the chat shows it at
@@ -23,19 +62,8 @@ export function prefetchWindow(
   const now = Date.now();
   if ((readAt.get(threadId) ?? 0) > now - FRESH_MS) return;
   readAt.set(threadId, now);
-  client
-    .port(SessionFileStore)
-    .readEntryWindow({
-      sessionFile,
-      byteBudget: firstWindowBytes(client),
-      ...windowCuts(client),
-    })
-    .then((window) =>
-      keepWindow(threadId, {
-        entries: window.entries as unknown as SessionEntry[],
-        hasOlder: window.hasOlder,
-      }),
-    )
+  readNewest(client, threadId, sessionFile)
+    .then((window) => keepWindow(threadId, window))
     .catch(() => readAt.delete(threadId));
 }
 
@@ -55,15 +83,7 @@ export function refreshKeptWindow(
   refreshing = refreshing
     .then(async () => {
       if (isOpenInPage(threadId) || !(await keptNow(threadId))) return;
-      const window = await client.port(SessionFileStore).readEntryWindow({
-        sessionFile,
-        byteBudget: firstWindowBytes(client),
-        ...windowCuts(client),
-      });
-      await refreshWindow(threadId, {
-        entries: window.entries as unknown as SessionEntry[],
-        hasOlder: window.hasOlder,
-      });
+      await refreshWindow(threadId, await readNewest(client, threadId, sessionFile));
     })
     .catch(() => undefined);
   return refreshing;

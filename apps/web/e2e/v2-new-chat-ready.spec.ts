@@ -17,7 +17,7 @@ realTest.describe("a new chat always ready", () => {
   async function newChat(page: Page): Promise<number> {
     const started = Date.now();
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     return Date.now() - started;
   }
 

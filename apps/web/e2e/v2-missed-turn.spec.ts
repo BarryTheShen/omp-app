@@ -27,7 +27,7 @@ realTest.describe("new UI: a turn the page missed", () => {
       });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("count_reply first");
       await box.press("Enter");
       await expect(page.getByText("count-1 first")).toBeVisible({ timeout: 60_000 });

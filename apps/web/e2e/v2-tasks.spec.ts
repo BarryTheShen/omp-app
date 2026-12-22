@@ -20,7 +20,7 @@ realTest.describe("new UI: queued tasks", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("hello");
       await box.press("Enter");
       await expect(transcript(page).getByText("pong", { exact: true })).toHaveCount(1, {
@@ -84,7 +84,7 @@ realTest.describe("new UI: queued tasks", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("at a time I pick");
       await page.getByRole("button", { name: "Queue for later" }).click();
       const later = page.getByRole("dialog", { name: "Queue for later" });
@@ -135,8 +135,8 @@ realTest.describe("new UI: queued tasks", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();

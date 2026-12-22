@@ -15,6 +15,7 @@ import {
   type WorkThreadProgress,
   type WorkThreadQuestion,
   type WorkThreadSummary,
+  workThreadImageName,
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { writeFileAtomic } from "../modules/A1/fs";
@@ -24,12 +25,6 @@ const FOLDER = "threads";
 const SUFFIX = ".jsonl";
 /** A thread's images: a folder beside its file (`<id>.files`), never read as a thread. */
 const FILES = ".files";
-const EXTENSIONS: Readonly<Record<WorkThreadImageUpload["mimeType"], string>> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-};
 /** "1 image", "3 images": a message of images only, on the list's row. */
 const imagesWord = (count: number): string => (count === 1 ? "1 image" : `${count} images`);
 /** The main chat, beside the threads' files (not a `.jsonl`, so never read as a thread). */
@@ -629,7 +624,7 @@ export class WorkThreadStore {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const images: WorkThreadImage[] = [];
     for (const [index, { upload, bytes }] of decoded.entries()) {
-      const name = `${entryId}-${index + 1}.${EXTENSIONS[upload.mimeType]}`;
+      const name = workThreadImageName(entryId, index, upload.mimeType);
       await writeFile(join(folder, name), bytes, { mode: 0o600 });
       images.push({ name, mimeType: upload.mimeType, bytes: bytes.length });
     }

@@ -17,7 +17,7 @@ realTest.describe("new UI role models", () => {
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   }
 
   realTest(
@@ -129,8 +129,8 @@ realTest.describe("new UI role models", () => {
       const chipIn = (pane: typeof left) => pane.getByRole("button", { name: /^Model: / });
       const thinkingIn = (pane: typeof left) => pane.getByRole("button", { name: /^Thinking: / });
       await expect(right.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
 
@@ -148,6 +148,40 @@ realTest.describe("new UI role models", () => {
       await expect(chipIn(left)).toHaveAccessibleName("Model: Claude Fable 5 (slow)");
 
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "the chat's model stands first in the menu, and a model with several roles keeps its whole name",
+    async ({ realApp }) => {
+      // Its roles and id took the room of the name: the model in use read "Claude …" (the owner, 2026-12-22).
+      await appendFile(
+        join(realApp.agentDir, "config.yml"),
+        [
+          "",
+          "modelRoles:",
+          "  default: fake/claude-fable-5",
+          "  smol: fake/claude-fable-5",
+          "  slow: fake/claude-fable-5",
+          "",
+        ].join("\n"),
+      );
+      const page = await realApp.open({ path: "/" });
+      await newChat(page);
+      const inUse = /^Model: ([^(]+?)(?: \(|$)/.exec(
+        (await chip(page).getAttribute("aria-label")) ?? "",
+      )?.[1];
+      await chip(page).click();
+      await expect(
+        page.getByRole("group", { name: "In use", exact: true }).getByRole("option"),
+      ).toHaveText([inUse ?? "the chip names no model"], { timeout: 30_000 });
+      const fable = page
+        .getByRole("group", { name: "fake", exact: true })
+        .getByRole("option", { name: /^Claude Fable 5\b/ });
+      await fable.scrollIntoViewIfNeeded();
+      await expect(fable).toHaveText(/^Claude Fable 5\s*(default|smol|slow)/);
+      const name = fable.getByText("Claude Fable 5", { exact: true });
+      expect(await name.evaluate((each) => each.scrollWidth - each.clientWidth)).toBe(0);
     },
   );
 

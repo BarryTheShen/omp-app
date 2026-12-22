@@ -54,7 +54,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
       const box = page.getByRole("textbox", { name: "Message" });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible({ timeout: 60_000 });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 60_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await chats(page).getByRole("button", { name: "Seeded chat 2" }).click();
       await expect(transcript(page).getByText("Seeded chat 2")).toBeVisible({ timeout: 60_000 });
 
@@ -67,7 +67,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
       expect(readsBefore).toBe(1);
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible({ timeout: 1_500 });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 1_500 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 1_500 });
       // The page kept it open: its file is not read again to show it.
       await page.waitForTimeout(500);
       expect(fileReads(server, chatOne)).toBe(readsBefore);
@@ -114,7 +114,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
   );
 
   realTest(
-    "a new chat takes a message typed before it is ready and sends it once it is",
+    "messages sent into a new chat before it is ready show at once, leave the box free, and go in order once it is",
     async ({ realApp }) => {
       let server!: SlowServer;
       const page = await realApp.open({
@@ -128,16 +128,30 @@ realTest.describe("new UI reopening and typing ahead", () => {
       server.slow = opening;
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Opening the chat…");
       await expect.poll(() => server.sent.some((frame) => opening.test(frame))).toBe(true);
+      const words = await box.getAttribute("placeholder");
       await box.fill("hello");
       await box.press("Enter");
-      await expect(page.getByText("Sends once the chat is open")).toBeVisible();
-      await expect(box).toHaveValue("hello");
+      await expect(box).toHaveValue("", { timeout: 1_000 });
+      await expect(transcript(page).getByText("hello", { exact: true })).toBeVisible({
+        timeout: 1_000,
+      });
+      // The box is free, and what is sent after it follows it.
+      await box.fill("count_reply after");
+      await box.press("Enter");
+      await expect(box).toHaveValue("", { timeout: 1_000 });
+      await expect(
+        page.getByRole("list", { name: "Queued messages" }).getByText("count_reply after"),
+      ).toBeVisible({ timeout: 1_000 });
+      await expect(box).toHaveAttribute("data-live", "false");
 
-      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 60_000 });
-      await expect(box).toHaveValue("");
-      await expect(page.getByText("Sends once the chat is open")).toHaveCount(0);
+      // omp takes the second into the turn the first one starts, or right after it.
+      await expect(transcript(page).getByText(/count-\d+ after/)).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("list", { name: "Queued messages" })).toHaveCount(0);
+      const said = transcript(page).getByText(/^(hello|count_reply after)$/);
+      await expect(said).toHaveText(["hello", "count_reply after"]);
+      // The box said the same all along.
+      await expect(box).toHaveAttribute("placeholder", words ?? "");
 
       expect(realApp.problems).toEqual([]);
     },
@@ -161,7 +175,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
         .getByRole("option", { name: /Fake Model/ });
       const findModel = page.getByPlaceholder("Find a model");
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 60_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await page.getByRole("button", { name: /^Model: / }).click();
       await findModel.fill("fake model");
       await expect(fakeModel).toBeVisible({ timeout: 30_000 });
@@ -174,7 +188,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
         timeout: 1_500,
       });
       await chats(page).getByRole("button", { name: "Seeded chat 2" }).click();
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 60_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await page.getByRole("button", { name: /^Model: / }).click();
       await findModel.fill("fake model");
       await expect(fakeModel).toBeVisible({ timeout: 1_500 });
@@ -192,7 +206,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
     const page = await realApp.open({ path: "/" });
     await startNewChat(page);
     const box = page.getByRole("textbox", { name: "Message" });
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     for (const word of words) {
       await box.fill(`count_reply ${word}`);
       await box.press("Enter");
@@ -219,8 +233,8 @@ realTest.describe("new UI reopening and typing ahead", () => {
         .first()
         .click();
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         {
           timeout: 60_000,
         },
@@ -265,8 +279,8 @@ realTest.describe("new UI reopening and typing ahead", () => {
       });
 
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         {
           timeout: 60_000,
         },
@@ -306,8 +320,8 @@ realTest.describe("new UI reopening and typing ahead", () => {
       });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 60_000 },
       );
 

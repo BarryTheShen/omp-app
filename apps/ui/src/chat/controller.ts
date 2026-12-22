@@ -1,9 +1,8 @@
-import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
-import { noteDoing } from "@omp-app/client";
+import { notePlace, noteStep } from "@omp-app/client";
 import {
   AppFailure,
-  AppPort,
   type ChatSessionClient,
   type ChatSessionEvent,
   ChatSessionPort,
@@ -17,11 +16,11 @@ import {
   type McpCommandServerSummary,
   McpCommandsPort,
   RunningChatsPort,
+  type SessionEntryOutputArgs,
   type SessionEntryWindow,
-  SessionFilePath,
+  type SessionFilePath,
   SessionFileStore,
   SharesPort,
-  type SubagentReadResult,
   TasksPort,
   type TaskWhen,
   type ThreadId,
@@ -70,7 +69,7 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
-import { lastSeen } from "../lastSeen";
+import { ownLastSeenOf } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
 import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
@@ -81,9 +80,11 @@ import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { type OpenWatch, watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
+import { timedWait } from "../perf/waits";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { keepShareLink } from "../shares/link";
+import { slowLink } from "../slowLink";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
 import {
@@ -93,10 +94,22 @@ import {
   openFailureAction,
   openFailureText,
 } from "./openFailure";
+import { MessageSender, OpensAgain, stopReply } from "./sender";
 import { sendOnce } from "./sendOnce";
-import { type ChatModel, ChatStore, keptTail, type PlanProposal, toChatModel } from "./store";
+import { ShownSaid } from "./shownReport";
+import {
+  type ChatModel,
+  type ChatSnapshot,
+  ChatStore,
+  keptTail,
+  type PlanProposal,
+  toChatModel,
+} from "./store";
 import type { ShellRun } from "./triggers";
+import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
+import { readStep } from "./wholeStep";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
+import { windowCuts } from "./windowCuts";
 
 /** The first window read from a session file: enough for the newest screens, small enough to parse at once. */
 const FIRST_WINDOW_BYTES = 512 * 1024;
@@ -111,58 +124,29 @@ const PHONE_FIRST_WINDOW_BYTES = 128 * 1024;
 const smallWindows = (): boolean => isPhone() || isLiteView();
 
 /**
- * A link where a large window takes seconds (a relay across a border, a plane's Wi-Fi): checks answered in over 400 ms,
- * tries that took over 1.5 s to be welcomed, or large answers arriving under 2 MB a second (as text). Its windows are
- * read small too: 512 KB took 13 to 31 s from China, and a 1 MB older window held a desktop page's open for a minute
- * on a link whose delay looked fast (Dec 19).
+ * Below this measured speed nothing is read ahead at a chat's open: a 128 KB read ahead takes 60 ms at 2 MB/s, but over
+ * the phone's 3.5 KB/s link (2026-12-22) it held the next open half a minute. The phone app draws the same line.
  */
-export function slowLink(
-  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
-): boolean {
-  return (
-    (client.roundTripMs ?? 0) > 400 ||
-    (client.welcomeMs ?? 0) > 1_500 ||
-    (client.kbPerSecond ?? Number.POSITIVE_INFINITY) < 2_048
-  );
-}
+const READ_AHEAD_LEAST_KB_PER_S = 30;
 
-/** How much of a chat's file its first window reads on this device and link. */
+/**
+ * How much of a chat's file its first window reads on this device and link. A light window (`windowCuts`) holds several
+ * times the rows of one that is not, so a computer's is as small as a phone's.
+ */
 export function firstWindowBytes(
-  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
+  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond" | "hasCapability">,
 ): number {
-  return smallWindows() || slowLink(client) ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
+  return client.hasCapability("host.window-light") || smallWindows() || slowLink(client)
+    ? PHONE_FIRST_WINDOW_BYTES
+    : FIRST_WINDOW_BYTES;
 }
 
-/** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
-const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${threadId}`);
-/**
- * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`), as the iPhone app's: a closed card
- * shows none of it, and an opened one reads its whole result (`wholeResult`). Outputs were most of an older window
- * (470-860 KB of 1 MB in a long chat, 35-70 s over a link from China, Dec 21).
- */
-const WINDOW_OUTPUT_BYTES = 2 * 1024;
-/** A reply's thinking in a chat's windows comes cut to this many characters (`thinkingCut`); an opened block reads it. */
-const WINDOW_THINKING_BYTES = 256;
-
-/**
- * What a chat's window read asks to leave out until opened: tool outputs, and where the server can, thinking and the
- * details only an opened card draws.
- */
-export function windowCuts(client: Pick<AppClient, "hasCapability">): {
-  readonly outputBytes: number;
-  readonly thinkingBytes?: number;
-  readonly detailsCut?: true;
-} {
-  return {
-    outputBytes: WINDOW_OUTPUT_BYTES,
-    ...(client.hasCapability("host.window-thinking-cut")
-      ? { thinkingBytes: WINDOW_THINKING_BYTES }
-      : {}),
-    ...(client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
-  };
-}
+/** A chat's side questions as the panel showed them last: shown at once while omp's are read (#2785). */
+const keptBtw = ownLastSeenOf<readonly BtwRecord[]>("btw", 20);
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
+/** The same as light (`windowCuts`): a few hundred entries, as many as 1 MB held before. */
+const LIGHT_OLDER_WINDOW_BYTES = 256 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
 
 /** A chat's usage for the side panel: omp's session statistics (its `/session` numbers) and the last reply's speed. */
@@ -182,9 +166,6 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 export type PaneAsk =
   | { readonly kind: "reopen"; readonly by: "person" | "link" }
   | { readonly kind: "new-chat"; readonly draft?: string };
-
-/** What a sent message did: began a reply, went into the reply running, or was handled where it stood (`send`). */
-type SendOutcome = "began" | "joined" | "none";
 
 export type ChatTarget =
   | {
@@ -215,6 +196,9 @@ interface OpenLive {
 
 /** How long an open's times wait, once live, for the chat's rows to paint before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
+
+/** How long the models' names are kept for those that only look one up (`models`): a new model is a rare thing. */
+const MODELS_KEPT_MS = 10 * 60_000;
 
 /** Whether the page's frames run: an animation frame comes within a second (a page whose frames stopped draws nothing). */
 function framesRun(): Promise<boolean> {
@@ -266,6 +250,8 @@ export class ChatController {
   #openStartedAt: number | null = null;
   /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */
   readonly #marks: Record<string, number> = {};
+  /** What started the window read the store is taking in now, named in a `rows-dropped` trace. */
+  #windowCause = "open";
   /** The open's times, live, waiting a while for the chat's rows to paint (`drawn_ms`) before they are sent. */
   #timesHeld: { readonly timer: ReturnType<typeof setTimeout>; readonly send: () => void } | null =
     null;
@@ -286,8 +272,6 @@ export class ChatController {
    */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
   #stopFirstAhead: (() => void) | undefined;
-  /** Whole results read for opened cards whose output came cut, by call id (`wholeResult`). */
-  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   /**
@@ -362,18 +346,34 @@ export class ChatController {
   #localFolder: { readonly threadId: ThreadId; readonly folder: Promise<FolderPath> } | null = null;
   /** The app's client: the pane opens a page the chat wrote through its shares (#2836). */
   readonly client: AppClient;
-  private readonly target: ChatTarget;
+  readonly target: ChatTarget;
   /** The folder the chat works in: `@` mentions search it, and a new chat's welcome names it. */
   readonly folder: FolderPath;
 
   /** An open not live within 2 minutes of its start is reported stuck, with the steps it reached (the slow-load alarm). */
   #openWatch: OpenWatch | null = null;
+  /** The models' names as last read (`models`), and when. */
+  #models: { readonly at: number; readonly read: Promise<readonly ChatModel[]> } | null = null;
   /** Ends this chat's place among the page's open chats (`openInPage`), at `dispose`. */
   readonly #closeInPage: () => void;
+
+  /** The pane's name for the chat: what a new one has on its way is kept under it until it has an id. */
+  readonly #paneChat: string;
+  readonly #sender: MessageSender;
+  /** The open's answer, for what waits for it (`#whenTaken`). */
+  #openTaken = (): void => undefined;
+  #openFailed: (failure: unknown) => void = () => undefined;
+  readonly #openAnswer = new Promise<void>((resolve, reject) => {
+    this.#openTaken = resolve;
+    this.#openFailed = reject;
+  });
 
   /** `paneChat` names the pane's chat: a new chat's unsent text is kept under it until the chat has an id. */
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
     this.client = client;
+    this.#paneChat = paneChat;
+    this.#openAnswer.catch(() => undefined);
+    this.#sender = this.#newSender();
     this.target = target;
     this.folder = folder;
     this.#threadId = target.kind === "existing" ? target.threadId : null;
@@ -383,6 +383,22 @@ export class ChatController {
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
         : ChatDraft.forNewChat(client, paneChat);
+    // A window that takes the newest rows off the screen says so, with what read it (the phone's newest messages vanished
+    // after it came back, 2026-12-22; the web reads windows the same way).
+    this.store.onTailLost = (lost) =>
+      this.client.noteTrace({
+        marks: {
+          lost: lost.lost,
+          before: lost.before,
+          after: lost.after,
+          window: lost.window,
+          live_kept: lost.liveKept,
+          working: this.store.getSnapshot().working ? 1 : 0,
+        },
+        gaps: [],
+        supported: ["rows-dropped", this.#windowCause, ...clientTags()],
+      });
+    this.store.onSentFound = () => void this.#refreshState().catch(() => undefined);
     // A gap in the event stream: the file holds what was missed, and omp's state says whether a turn started or ended.
     // A server that restarted without the chat's omp (its omp ended with the old server) no longer has the chat open:
     // the pane opens it afresh from its file, as after an open the link dropped under, so no reply shows as still going;
@@ -390,30 +406,65 @@ export class ChatController {
     // omp outlived the old server) is joined again (`#holdAcrossLinks`). The subagents are read again too: a subagent
     // whose end was sent while the link was down showed as running until the page was reloaded.
     this.#stopResync = client.onResync((event) => {
-      if (event.stream !== this.#subscription?.stream) return;
-      this.#catchUpLive();
-      this.#refreshWindow();
-      this.#refreshState().then(
-        async () => {
-          if (event.reason === "instance-changed") await this.#holdAgain();
-          const threadId = this.#threadId;
-          if (threadId !== null && !this.#disposed)
-            await this.#followAgents(threadId).catch(() => undefined);
-        },
-        async (failure: unknown) => {
-          if (this.#disposed || !notOpenOnServer(failure)) return;
-          this.#viewTaken = false;
-          this.#held = false;
-          if (await this.#renewEmpty().catch(() => false)) return;
-          if (this.#disposed) return;
-          // Ended here, so the pane's fresh open makes a new controller instead of taking this one back from its cache.
-          this.store.setPhase("ended");
-          this.#askPane({ kind: "reopen", by: "link" });
-        },
-      );
+      if (event.stream === this.#subscription?.stream)
+        this.#readAgain(event.reason === "instance-changed");
+    });
+    this.shown = new ShownSaid({
+      client,
+      device: clientTags().join("-"),
+      now: () =>
+        this.#threadId === null || !this.#live || this.#subscription === null
+          ? null
+          : { threadId: this.#threadId, arrived: this.#subscription.lastSeq },
+      drawn: () =>
+        this.#drawn === this.store.getSnapshot() && this.store.pendingDraw.frameMs === null,
+      catchUp: (where) => {
+        if (this.#disposed) return;
+        if (where === "not-drawn") this.store.redraw();
+        else if (where === "lost") this.#readAgain(false);
+        else this.#openAfresh();
+      },
     });
     this.#stopRelink = this.#holdAcrossLinks();
   }
+
+  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  #readAgain(instanceChanged: boolean): void {
+    this.#catchUpLive();
+    this.#refreshWindow("resync");
+    this.#refreshState().then(
+      async () => {
+        if (instanceChanged) await this.#holdAgain();
+        const threadId = this.#threadId;
+        if (threadId !== null && !this.#disposed)
+          await this.#followAgents(threadId).catch(() => undefined);
+      },
+      async (failure: unknown) => {
+        if (this.#disposed || !notOpenOnServer(failure)) return;
+        this.#viewTaken = false;
+        this.#held = false;
+        if (await this.#renewEmpty().catch(() => false)) return;
+        if (this.#disposed) return;
+        this.#openAfresh();
+      },
+    );
+  }
+
+  #openAfresh(): void {
+    // Ended here, so the pane's fresh open makes a new controller instead of taking this one back from its cache.
+    this.store.setPhase("ended");
+    this.#askPane({ kind: "reopen", by: "link" });
+  }
+
+  /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
+  #drawn: ChatSnapshot | null = null;
+  readonly shown: ShownSaid;
+
+  /** The view has `snapshot` on the screen. */
+  readonly noteShown = (snapshot: ChatSnapshot): void => {
+    this.#drawn = snapshot;
+    this.shown.note();
+  };
 
   /** The chat's unsent text. A new chat's is kept from the start, under its pane, and under its id once it has one. */
   get draft(): ChatDraft {
@@ -468,10 +519,12 @@ export class ChatController {
    * said and the pane is asked for a new chat in its place; any other failure is said as above.
    */
   async open({ newChatIfGone = false }: { readonly newChatIfGone?: boolean } = {}): Promise<void> {
+    this.#sender.resume();
     try {
       await this.#open();
     } catch (failure) {
       this.#dropEarly();
+      this.#openFailed(lostWithTheLink(failure) ? new OpensAgain() : failure);
       if (this.#disposed) return;
       if (newChatIfGone && chatIsGone(failure)) {
         // What was typed in the chat just before its tab was left (this browser's copy is read first, as the box reads it)
@@ -525,7 +578,8 @@ export class ChatController {
   }
 
   async #open(): Promise<void> {
-    noteDoing("chat-open");
+    noteStep("opens chat");
+    notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#openStartedAt === null) {
       this.#openStartedAt = performance.now();
       this.#openWatch = watchOpen(this.client, clientTags(), () => this.#marks);
@@ -584,8 +638,13 @@ export class ChatController {
     // Kept by the page before its open answered: it holds no view while no pane shows it.
     if (this.#parked) void this.#releaseView(opened.threadId);
     this.#threadId = opened.threadId;
-    if (this.target.kind === "new") this.#draft.keepFor(opened.threadId);
+    notePlace({ chat: opened.threadId });
+    if (this.target.kind === "new") {
+      this.#draft.keepFor(opened.threadId);
+      unsentMessages.move(newChatHome(this.#paneChat), threadHome(opened.threadId));
+    }
     this.#sessionFile = opened.sessionFile;
+    this.#openTaken();
     if (!this.#parked) this.#tellHeld();
     // Opened by its id alone (a chat from the list of what runs in every folder, a link on the dashboard): the open named
     // the file, whose window is read now, before the subscription, as when the file was known at the start. Without it a
@@ -641,7 +700,7 @@ export class ChatController {
     // (a reply that ended just then) came neither in the window nor in a replay, so the window is read once more too.
     if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
-      this.#refreshWindow();
+      this.#refreshWindow("history-lost");
     await setup;
     if (this.#disposed) return;
     this.store.setPhase("live");
@@ -650,7 +709,10 @@ export class ChatController {
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
     this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
-      this.#readAhead();
+      // Not on a link measured slow (`READ_AHEAD_LEAST_KB_PER_S`): a chat opened and left made the next open wait behind
+      // its read ahead. Scrolling up still reads ahead (`loadOlder`).
+      if ((this.client.kbPerSecond ?? Number.POSITIVE_INFINITY) >= READ_AHEAD_LEAST_KB_PER_S)
+        this.#readAhead();
       void this.#catchUp();
     });
     const unshown = (what: string) => (failure: unknown) => {
@@ -983,14 +1045,11 @@ export class ChatController {
       hidden: this.#hiddenDuringOpen ? 1 : 0,
       offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
     };
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks,
-        gaps: [...(frames?.longGaps ?? [])],
-        supported: ["chat-open", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks,
+      gaps: [...(frames?.longGaps ?? [])],
+      supported: ["chat-open", ...clientTags()],
+    });
   }
 
   /**
@@ -1019,27 +1078,24 @@ export class ChatController {
         this.#lastEventAt = Date.now();
         return;
       }
-      void this.client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            quiet_ms: quietMs,
-            live_events: this.#liveEvents,
-            live_turns: this.#liveTurns,
-            frame_waiting_ms: drawn.frameMs ?? -1,
-            sending: drawn.sending ? 1 : 0,
-            frames_run: frames ? 1 : 0,
-            store_working: drawn.working ? 1 : 0,
-            hidden: document.visibilityState === "hidden" ? 1 : 0,
-            focused: document.hasFocus() ? 1 : 0,
-            framed: window.self === window.top ? 0 : 1,
-          },
-          gaps: [],
-          supported: ["stalled", `last-${this.#lastEventKind}`, ...clientTags()],
-        })
-        .catch(() => undefined);
+      this.client.noteTrace({
+        marks: {
+          quiet_ms: quietMs,
+          live_events: this.#liveEvents,
+          live_turns: this.#liveTurns,
+          frame_waiting_ms: drawn.frameMs ?? -1,
+          sending: drawn.sending ? 1 : 0,
+          frames_run: frames ? 1 : 0,
+          store_working: drawn.working ? 1 : 0,
+          hidden: document.visibilityState === "hidden" ? 1 : 0,
+          focused: document.hasFocus() ? 1 : 0,
+          framed: window.self === window.top ? 0 : 1,
+        },
+        gaps: [],
+        supported: ["stalled", `last-${this.#lastEventKind}`, ...clientTags()],
+      });
       this.store.setState(state, this.store.activityMark);
-      this.#refreshWindow();
+      this.#refreshWindow("stalled");
       this.#lastEventAt = Date.now();
     } finally {
       this.#checkingQuiet = false;
@@ -1096,10 +1152,27 @@ export class ChatController {
   }
 
   /**
-   * Sends a message: a new prompt, or while omp works, a steer (`followUp` queues it behind the turn). A prompt omp
-   * refuses as busy (a turn this page did not see start, as when the chat was opened in the middle of one) is sent
-   * again the same way. One the server refuses because the chat is gone from it (`#bringBack`) goes to the chat opened
-   * again, or to the new chat started in its place.
+   * Whether the chat takes messages and its menus' requests from the first moment: the server lets a saved chat's wait
+   * for its open (`host.open-early`). A new chat has no id to ask with before its open answered.
+   */
+  get takesEarly(): boolean {
+    return this.#threadId !== null && this.client.hasCapability("host.open-early");
+  }
+
+  /** Waits until the server takes this chat's requests (`takesEarly`), or its open has answered. */
+  async #whenTaken(): Promise<void> {
+    if (!this.takesEarly) await this.#openAnswer;
+  }
+
+  /** Where what this chat has on its way is kept. */
+  get #home(): UnsentHome {
+    return this.#threadId === null ? newChatHome(this.#paneChat) : threadHome(this.#threadId);
+  }
+
+  /**
+   * Sends a message (`MessageSender`): it shows from the press on, in a chat still opening too, and is kept on this
+   * device until the server has it: a reload, or this chat opened again by itself after the link dropped under its
+   * open, sends it on.
    */
   async send(
     text: string,
@@ -1107,105 +1180,57 @@ export class ChatController {
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
     this.#sentAt = Date.now();
-    await this.#planSwitch;
-    // In another app's side panel whose tools act on what is in front there (a browser's tab), a message sent while no
-    // reply runs begins one, which holds them on what is in front now (`began`, `lite/embed.ts`). One sent into a running
-    // reply moves nothing (omp waiting to run it again included), and a paused chat's message waits, so the reply it
-    // starts later holds nothing.
-    const { working, continuing, pausedAt } = this.store.getSnapshot();
-    let holds = !working && !continuing && pausedAt === null;
-    if (holds) embed?.began(this);
-    /** The message begins no reply of its own after all: what it held goes at once. */
-    const letGo = (): void => {
-      if (!holds) return;
-      holds = false;
-      embed?.letGo(this);
-    };
-    let outcome: SendOutcome = "none";
-    try {
-      // From the press until omp took it (or it failed, or never came back): the lost-send alarm.
-      outcome = await timedSend(
-        this.client,
-        "chat message",
-        this.#sendNow(text, mode, images, letGo),
-      );
-    } finally {
-      if (outcome !== "began") letGo();
-    }
+    await this.#sender.send(text, mode, images);
   }
 
-  /**
-   * Sends the message: "began" when a reply follows it (omp's `resultFollows`), "joined" when it went into the reply
-   * running, "none" when omp handled it where it stood. `joining`: omp turned it down as busy with a reply this page did
-   * not see start, which it then joins.
-   */
-  async #sendNow(
-    text: string,
-    mode: "auto" | "followUp",
-    images: readonly ChatHostImage[],
-    joining: () => void,
-  ): Promise<SendOutcome> {
-    // Named as the server names it: what was typed, or the files' names when only files were sent (#2830).
-    const named = (): void => {
-      if (this.target.kind === "new" && this.#threadId !== null)
-        noteFirstPrompt(this.#threadId, firstPromptTextOf(text));
-    };
-    named();
-    // From another app's side panel, the message names that app, for its extensions (`host`, the lite view's), and
-    // carries what is open there, unless you took it off (`lite/embed.ts`); a `/` command goes as typed.
-    const host = embed?.getSnapshot().host ?? pageHost;
-    const added = text.trimStart().startsWith("/") ? null : (embed?.contextForMessage() ?? null);
-    const sent = added === null ? text : withHostContext(text, added.host, added.context);
-    const message = {
-      text: sent,
-      ...(images.length > 0 ? { images: [...images] } : {}),
-      ...(host !== null ? { host } : {}),
-    };
-    const behind = { streamingBehavior: mode === "followUp" ? "followUp" : "steer" } as const;
-    if (this.store.getSnapshot().working) {
-      await this.#request("prompt", { ...message, ...behind });
-      return "joined";
-    }
-    const prompt = async (): Promise<SendOutcome> => {
-      // A message shows at once, with the chat working: omp may take seconds to start its turn (its first turn recalls
-      // memories, #2828), and on a slow link the server's answer alone can take that long, so waiting for it left the
-      // message in the box as if nothing was sent. It goes again if it started no reply or was not sent. A paused chat
-      // holds it instead (the box's paused row), and a `/` command shows only once omp says a reply follows.
-      const early = this.store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
-      if (early) this.store.sendStarted(sent, images);
-      // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in
-      // the chat (omp starts later turns at once).
-      const asked = this.store.activityMark.turn;
-      const answer = await this.#request("prompt", message).catch((failure: unknown) => {
-        if (early) this.store.takeBackSent();
-        throw failure;
-      });
-      if (early) {
-        if (!answer.resultFollows) this.store.takeBackSent();
-      } else if (
-        answer.resultFollows &&
-        this.store.activityMark.turn === asked &&
-        this.store.getSnapshot().pausedAt === null
-      )
-        this.store.sendStarted(sent, images);
-      return answer.resultFollows ? "began" : "none";
-    };
-    try {
-      return await prompt();
-    } catch (failure) {
-      if (!(failure instanceof AppFailure)) throw failure;
-      if (failure.appError.code === "agent_busy") {
-        // A reply this page did not see start runs: the message joins it, and holds nothing in it.
-        joining();
-        this.store.markWorking();
-        await this.#request("prompt", { ...message, ...behind });
-        return "joined";
-      }
-      const gone = failure.appError.code === "not_found" || failure.appError.code === "omp_exited";
-      if (!gone || !(await this.#bringBack(failure).catch(() => false))) throw failure;
-      named();
-      return await prompt();
-    }
+  /** Once nothing of this chat is on its way any more. */
+  whenSent(): Promise<void> {
+    return this.#sender.whenSent();
+  }
+
+  #newSender(): MessageSender {
+    const controller = this;
+    return new MessageSender({
+      client: this.client,
+      store: this.store,
+      folder: this.folder,
+      get home() {
+        return controller.#home;
+      },
+      get disposed() {
+        return controller.#disposed;
+      },
+      whenTaken: async () => {
+        await this.#planSwitch;
+        await this.#whenTaken();
+      },
+      prompt: (message, sendId) => {
+        // Named as the server names it: what was typed, or the files' names when only files were sent (#2830).
+        if (this.target.kind === "new" && this.#threadId !== null)
+          noteFirstPrompt(this.#threadId, firstPromptTextOf(message.text));
+        return this.#request("prompt", message, sendId);
+      },
+      bringBack: (failure) => this.#bringBack(failure).catch(() => false),
+      // From another app's side panel, the message names that app, for its extensions (`host`, the lite view's), and
+      // carries what is open there, unless you took it off (`lite/embed.ts`); a `/` command goes as typed.
+      dress: (text) => {
+        const host = embed?.getSnapshot().host ?? pageHost;
+        const added = text.trimStart().startsWith("/")
+          ? null
+          : (embed?.contextForMessage() ?? null);
+        return {
+          text: added === null ? text : withHostContext(text, added.host, added.context),
+          ...(host !== null ? { host } : {}),
+        };
+      },
+      // In another app's side panel whose tools act on what is in front there (a browser's tab), a message that begins a
+      // reply holds them on what is in front now (`began`, `lite/embed.ts`). One sent into a running reply moves
+      // nothing, and a paused chat's message waits, so the reply it starts later holds nothing.
+      begins: () => {
+        embed?.began(this);
+        return () => embed?.letGo(this);
+      },
+    });
   }
 
   /**
@@ -1221,7 +1246,7 @@ export class ChatController {
     // The host's `leaf_changed` may have come first and read the window from there already.
     if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
-      await this.#reloadWindow();
+      await this.#reloadWindow("rewind");
     }
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
@@ -1237,22 +1262,18 @@ export class ChatController {
    */
   async stop(): Promise<readonly QueuedMessage[]> {
     if (this.#threadId === null) return [];
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          since_send_ms: this.#sentAt === 0 ? -1 : Date.now() - this.#sentAt,
-          focused: document.hasFocus() ? 1 : 0,
-          hidden: document.visibilityState === "hidden" ? 1 : 0,
-          framed: window.self === window.top ? 0 : 1,
-        },
-        gaps: [],
-        supported: ["stop", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: {
+        since_send_ms: this.#sentAt === 0 ? -1 : Date.now() - this.#sentAt,
+        focused: document.hasFocus() ? 1 : 0,
+        hidden: document.visibilityState === "hidden" ? 1 : 0,
+        framed: window.self === window.top ? 0 : 1,
+      },
+      gaps: [],
+      supported: ["stop", ...clientTags()],
+    });
     embed?.letGo(this);
-    const restored = await this.#request("abort_and_restore_queue", {});
-    return [...restored.steering, ...restored.followUp];
+    return stopReply(this.client, this.store, this.#threadId);
   }
 
   /**
@@ -1362,9 +1383,20 @@ export class ChatController {
     );
   }
 
-  async models(): Promise<readonly ChatModel[]> {
-    const { models } = await this.#request("get_available_models", {});
-    return models.map(toChatModel);
+  /**
+   * The names of omp's models, for the command palette and an agent's row: one read for all that ask, kept
+   * `MODELS_KEPT_MS`. Each row of the agents used to read omp's whole catalog for its one name, 1.5 MB a time: seven
+   * agents held a slow link for minutes (2026-12-22).
+   */
+  models(): Promise<readonly ChatModel[]> {
+    const kept = this.#models;
+    if (kept !== null && Date.now() - kept.at < MODELS_KEPT_MS) return kept.read;
+    const list = { at: Date.now(), read: this.modelMenu().then(({ models }) => models) };
+    this.#models = list;
+    list.read.catch(() => {
+      if (this.#models === list) this.#models = null;
+    });
+    return list.read;
   }
 
   /**
@@ -1388,7 +1420,8 @@ export class ChatController {
     } catch (failure) {
       if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
         throw failure;
-      return { models: await this.models(), recent: [] };
+      const { models } = await this.#request("get_available_models", {});
+      return { models: models.map(toChatModel), recent: [] };
     }
   }
 
@@ -1898,20 +1931,6 @@ export class ChatController {
     await this.#request("abort_bash", {});
   }
 
-  /**
-   * One page of a subagent's transcript, running or ended: its whole lines from `fromByte` on (at most 4 MiB a page), or
-   * read backward, the lines in `maxBytes` before `before` (before its end when left out: the newest part, as a long log
-   * opens). The server reads it beside the chat's file, so it needs no roster that still knows the subagent.
-   */
-  agentTranscript(
-    sessionFile: string,
-    read: { readonly fromByte: number } | { readonly before?: number; readonly maxBytes: number },
-  ): Promise<SubagentReadResult> {
-    return this.client
-      .port(SessionFileStore)
-      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), ...read });
-  }
-
   /** omp's hard kill of a running subagent; false when it was no longer running. */
   async cancelSubagent(subagentId: string): Promise<boolean> {
     return (await this.#request("cancel_subagent", { subagentId })).cancelled;
@@ -1974,45 +1993,41 @@ export class ChatController {
     this.store.setGoal(answer.goal);
   }
 
-  /**
-   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
-   * file, once per call. Undefined while the call's result is not among the file's entries shown.
-   */
-  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
-    const known = this.#wholeResults.get(toolCallId);
-    if (known !== undefined) return known;
-    const entry = this.store.fileEntries.find(
-      (each) =>
-        each.type === "message" &&
-        each.message.role === "toolResult" &&
-        each.message.toolCallId === toolCallId,
-    );
-    const sessionFile = this.#sessionFile;
-    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
-    const read = this.client
-      .port(SessionFileStore)
-      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
-      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
-    // A failed read is not kept: the next open asks again.
-    read.catch(() => this.#wholeResults.delete(toolCallId));
-    this.#wholeResults.set(toolCallId, read);
-    return read;
-  }
+  /** A step's call and result as the file holds them, for an opened card the window brought cut. */
+  readonly wholeStep = readStep(
+    () => this.store.fileEntries,
+    (entryId) => this.wholeEntry(entryId),
+    (toolCallId) => this.#wholeResult(toolCallId),
+  );
 
-  /** A saved entry as the file holds it, once per entry, for a part the window brought cut (a reply's thinking). */
+  /** A saved entry as the file holds it, once per entry, for a part the window brought cut. */
   wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
     const known = this.#wholeEntries.get(entryId);
     if (known !== undefined) return known;
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return Promise.resolve(undefined);
+    return this.#readWhole(entryId, { sessionFile, entryId: entryId as EntryId });
+  }
+
+  /** The result of the call `toolCallId`, once per call: of a turn still running, whose results came light. */
+  #wholeResult(toolCallId: string): Promise<Record<string, unknown> | undefined> {
+    const known = this.#wholeEntries.get(toolCallId);
+    if (known !== undefined) return known;
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null || !this.store.hasResult(toolCallId))
+      return Promise.resolve(undefined);
+    return this.#readWhole(toolCallId, { sessionFile, toolCallId });
+  }
+
+  #readWhole(key: string, which: SessionEntryOutputArgs): Promise<Record<string, unknown>> {
     const read = this.client
       .port(SessionFileStore)
-      .readEntryOutput({ sessionFile, entryId: entryId as EntryId })
+      .readEntryOutput(which)
       .then(({ entry }) => entry as Record<string, unknown>);
     // A failed read is not kept: the next open asks again.
-    read.catch(() => this.#wholeEntries.delete(entryId));
-    this.#wholeEntries.set(entryId, read);
-    return read;
+    read.catch(() => this.#wholeEntries.delete(key));
+    this.#wholeEntries.set(key, read);
+    return timedWait(this.client, "chat: an opened step", read, "chat");
   }
 
   /** A saved `!` run's whole output, read again from the file for one whose output the window brought cut. */
@@ -2083,7 +2098,11 @@ export class ChatController {
       sessionFile,
       before: before as EntryId,
       byteBudget:
-        smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+        smallWindows() || slowLink(this.client)
+          ? PHONE_OLDER_WINDOW_BYTES
+          : this.client.hasCapability("host.window-light")
+            ? LIGHT_OLDER_WINDOW_BYTES
+            : OLDER_WINDOW_BYTES,
       ...windowCuts(this.client),
     });
   }
@@ -2141,6 +2160,7 @@ export class ChatController {
   #request<M extends ChatHostMethod>(
     method: M,
     params: ChatHostMethodMap[M]["params"],
+    sendId?: string,
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
@@ -2148,8 +2168,13 @@ export class ChatController {
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     if (method !== "prompt") return chat.request({ threadId, method, params });
     // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(this.client, (sendId) =>
-      chat.request({ threadId, method, params, ...(sendId === undefined ? {} : { sendId }) }),
+    return sendOnce(
+      this.client,
+      (once) =>
+        chat.request({ threadId, method, params, ...(once === undefined ? {} : { sendId: once }) }),
+      Date.now,
+      "host.send-once",
+      sendId,
     );
   }
 
@@ -2188,11 +2213,10 @@ export class ChatController {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
-    this.#refreshWindow();
+    this.#refreshWindow("leaf");
   }
 
   #onEvent(payload: ChatSessionEvent): void {
-    noteDoing("chat-update");
     if (!this.#live) {
       this.#replayEvents += 1;
       this.#replayBytes += JSON.stringify(payload).length;
@@ -2202,6 +2226,8 @@ export class ChatController {
       this.#lastEventKind = payload.kind === "event" ? payload.event.type : payload.kind;
     }
     if (payload.kind === "moved") {
+      if (this.#threadId !== null)
+        unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.#sessionFile = payload.sessionFile;
       if (this.target.kind === "new") this.#draft.keepFor(payload.threadId);
@@ -2245,7 +2271,7 @@ export class ChatController {
     if (payload.event.type === "agent_start" || payload.event.type === "agent_end")
       this.#liveTurns += 1;
     // A finished turn is read back from the file, so every entry shows with omp's own id.
-    if (payload.event.type === "agent_end") this.#refreshWindow();
+    if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);
@@ -2273,8 +2299,8 @@ export class ChatController {
    * Reads the newest window again after omp wrote to the file; a new chat's file waits for omp's first reply. A read the
    * link dropped under (a phone asleep, a server restart) is made again on the new link, which it waits for.
    */
-  #refreshWindow(retried = false): void {
-    this.#reloadWindow().catch((error: unknown) => {
+  #refreshWindow(cause: string, retried = false): void {
+    this.#reloadWindow(cause).catch((error: unknown) => {
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
       if (
         !retried &&
@@ -2282,7 +2308,7 @@ export class ChatController {
         error instanceof AppFailure &&
         error.appError.code === "unavailable"
       ) {
-        this.#refreshWindow(true);
+        this.#refreshWindow(`${cause}-retry`, true);
         return;
       }
       throw error;
@@ -2301,30 +2327,28 @@ export class ChatController {
     if (this.#leaf !== undefined || !this.client.hasCapability("host.window-since")) return;
     const before = this.store.getSnapshot().entries.length;
     try {
-      await this.#reloadWindow();
+      await this.#reloadWindow("catch-up");
     } catch {
       return;
     }
     const added = this.store.getSnapshot().entries.length - before;
     if (added <= 0 || this.#disposed) return;
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          added,
-          since_open_ms:
-            this.#openStartedAt === null ? -1 : Math.round(performance.now() - this.#openStartedAt),
-        },
-        gaps: [],
-        supported: ["open-catchup", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: {
+        added,
+        since_open_ms:
+          this.#openStartedAt === null ? -1 : Math.round(performance.now() - this.#openStartedAt),
+      },
+      gaps: [],
+      supported: ["open-catchup", ...clientTags()],
+    });
   }
 
-  async #reloadWindow(): Promise<void> {
+  async #reloadWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
     if (this.#leaf === null) {
+      this.#windowCause = cause;
       this.store.setWindow([], false);
       return;
     }
@@ -2352,6 +2376,7 @@ export class ChatController {
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
       if (this.#disposed) return;
       // Nothing written yet: what came by events stays.
+      this.#windowCause = `${cause}-not-found`;
       this.store.setWindow([], false, true);
       this.#windowRead = true;
       this.#windowFile = sessionFile;
@@ -2359,6 +2384,7 @@ export class ChatController {
     }
     if (this.#disposed) return;
     const entries = window.entries as unknown as SessionEntry[];
+    this.#windowCause = cause;
     const extended =
       since !== null && window.since === "found" && this.store.extendWindow(since, entries);
     // The file's end: what came by events after it stays until the file holds it too.
@@ -2380,6 +2406,9 @@ export class ChatController {
     this.#stopFirstAhead?.();
     this.#ahead = null;
     this.#closeInPage();
+    this.#sender.dispose();
+    // A new chat let go of while it still started: what waits for it stays kept (`deliverUnsent`).
+    this.#openFailed(new OpensAgain());
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld.timer);
     this.#dropEarly();
@@ -2522,8 +2551,7 @@ export class ChatController {
     // rewound it to its start (its messages are in the file, past the leaf): such a chat is never replaced.
     if (this.target.kind !== "new" && !this.#windowRead) return false;
     if (this.#leaf !== undefined) return false;
-    const now = this.store.getSnapshot();
-    if (now.stream !== null || now.entries.some((entry) => entry.type === "message")) return false;
+    if (this.store.getSnapshot().stream !== null || this.store.hasMessages) return false;
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     // In the folder the chat runs in, which is not always the folder of the pane that shows it.
     const folderPath = this.#chatFolder ?? this.folder;
@@ -2541,6 +2569,7 @@ export class ChatController {
     this.#viewTaken = true;
     this.#viewInstance = this.client.instanceId;
     this.#draft.keepFor(opened.threadId);
+    unsentMessages.move(threadHome(old), threadHome(opened.threadId));
     this.#live = false;
     this.#subscription = await this.client.subscribe(ChatSessionPort, "event", {
       scope: opened.threadId,

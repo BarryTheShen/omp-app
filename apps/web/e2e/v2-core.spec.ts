@@ -20,7 +20,7 @@ realTest.describe("new UI core", () => {
 
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("stream_code please");
       await box.press("Enter");
       await expect(transcript.getByText("stream_code please")).toBeVisible({ timeout: 30_000 });

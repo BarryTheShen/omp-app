@@ -3,6 +3,7 @@ import {
   type SubagentTranscript as ContractSubagentTranscript,
   SessionContinueChanged,
   SessionDeleteResult,
+  type SessionEntryWindow,
   SessionFile,
   SessionFileChanged,
   SessionFilePath,
@@ -20,6 +21,9 @@ import type {
 import { sessionDisplayTitle } from "../sessions/title-card";
 import type { A1PortContext } from "./context";
 import { type A1EventBinding, assertNotAborted, createA1PortRegistration } from "./helper";
+
+/** What several windows read at once bring together, in bytes, unless asked otherwise (`SessionEntryWindowsArgs`). */
+const WINDOWS_BYTES = 256 * 1024;
 
 function mapSubagent(transcript: InternalSubagentTranscript): ContractSubagentTranscript {
   return {
@@ -312,6 +316,21 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
       readEntryWindow: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
         return context.sessionFileStore.readEntryWindow(args);
+      },
+      readEntryWindows: async (args, handlerContext) => {
+        const windows: (SessionEntryWindow | null)[] = [];
+        let left = args.maxBytes ?? WINDOWS_BYTES;
+        for (const each of args.windows) {
+          assertNotAborted(handlerContext);
+          // A file gone or damaged leaves out its own window, not the other chats'.
+          const window =
+            left <= 0
+              ? null
+              : await context.sessionFileStore.readEntryWindow(each).catch(() => null);
+          if (window !== null) left -= JSON.stringify(window.entries).length;
+          windows.push(window);
+        }
+        return { windows };
       },
       readEntryOutput: async (args, handlerContext) => {
         assertNotAborted(handlerContext);

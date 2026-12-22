@@ -29,6 +29,7 @@ import {
   FolderPath,
   firstPromptTextOf,
   isUiStateEvent,
+  lightEntry,
   type ModelChoice,
   type OpenHostRequests,
   type OpenThreadArgs,
@@ -99,8 +100,8 @@ import { newestCopy } from "../../modules/A1/sessions/continuation";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
-import { lightEvent } from "./agent-end";
 import type { A0PortContext, ThreadBootstrap } from "./context";
+import { lightEvent } from "./light-event";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { startupReason } from "./startup-reason";
 import type { TaskDelivery } from "./tasks";
@@ -562,6 +563,28 @@ function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
   } as ChatSessionEvent;
   deltaForms.set(payload, slim);
   return slim;
+}
+
+/** The light forms already made, one per finished tool result: every connection that asked for them shares it. */
+const lightResults = new WeakMap<object, ChatSessionEvent>();
+
+/**
+ * A finished tool result as its closed row shows it (`lightEntry`, as a chat's windows bring it), without its output: one
+ * of 20 KB went whole to each open app, though no closed row shows any of it. An opened one is read by its call
+ * (`readEntryOutput`). Undefined for any other payload.
+ */
+function lightResultForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
+  if (payload.kind !== "event" || payload.event.type !== "message_end") return undefined;
+  const { event } = payload;
+  if (event.message.role !== "toolResult") return undefined;
+  const known = lightResults.get(payload);
+  if (known !== undefined) return known;
+  const light = {
+    ...payload,
+    event: { ...event, message: lightEntry({ type: "message", message: event.message }).message },
+  } as unknown as ChatSessionEvent;
+  lightResults.set(payload, light);
+  return light;
 }
 
 /** A0's stateful bridge between the chat session port and one chat host process per chat. */
@@ -1396,8 +1419,9 @@ export class ChatSessionPortRuntime {
   request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
     const sendId = args.sendId;
     if (sendId === undefined) return this.#requestNow(args, call);
-    const key = `${args.threadId}\u0000${sendId}`;
-    const known = this.#sends.get(key);
+    // By its id alone: a new chat's own id changes as its first reply starts, and a page loaded again sends the message
+    // on under the new one.
+    const known = this.#sends.get(sendId);
     if (known !== undefined) {
       this.#context.logger?.info("chat_session.send_repeated", {
         threadId: args.threadId,
@@ -1407,14 +1431,14 @@ export class ChatSessionPortRuntime {
       return known;
     }
     const answer = this.#requestNow(args, call);
-    this.#sends.set(key, answer);
+    this.#sends.set(sendId, answer);
     while (this.#sends.size > REMEMBERED_SENDS) {
       const oldest = this.#sends.keys().next();
       if (oldest.done) break;
       this.#sends.delete(oldest.value);
     }
     answer.catch(() => {
-      if (this.#sends.get(key) === answer) this.#sends.delete(key);
+      if (this.#sends.get(sendId) === answer) this.#sends.delete(sendId);
     });
     return answer;
   }
@@ -1991,10 +2015,14 @@ export class ChatSessionPortRuntime {
     return this.#entryOrUndefined(threadId)?.viewers.get(connectionId) ?? 0;
   }
 
-  /** How many views every connection holds on a chat together: the count the chat's process is watched by. */
-  watcherCount(threadId: ThreadId): number {
+  /**
+   * How many views every connection holds on a chat together: the count the chat's process is watched by. `leaveOut`:
+   * connections whose views do not count (an app nobody looks at).
+   */
+  watcherCount(threadId: ThreadId, leaveOut?: (connectionId: string) => boolean): number {
     let total = 0;
-    for (const count of this.#entryOrUndefined(threadId)?.viewers.values() ?? []) total += count;
+    for (const [connectionId, count] of this.#entryOrUndefined(threadId)?.viewers ?? [])
+      if (leaveOut?.(connectionId) !== true) total += count;
     return total;
   }
 
@@ -2957,14 +2985,25 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * What one connection gets of a chat event (the port's `shapeEvent`). While another viewer has the chat's host send
+   * What one connection gets of a chat event (the port's `shapeEvent`): what its client asked for in its hello
+   * (`wants`), from the first event on, the replay's included. While another viewer has the chat's host send
    * whole messages (the Qt desktop app asks for them), a connection that asked for deltas gets each `message_update`
    * cut to its increment, as when every viewer asks for deltas: a whole message per streamed token is more than a slow
    * link carries (a long reply resent itself with every update, 18 MB in four minutes to a test device in China).
    */
-  shapeEvent(connectionId: string, stream: StreamKey, payload: unknown): unknown {
+  shapeEvent(
+    connectionId: string,
+    stream: StreamKey,
+    payload: unknown,
+    wants: ReadonlySet<string> = new Set(),
+  ): unknown {
+    if (wants.has("light-results")) {
+      const light = lightResultForm(payload as ChatSessionEvent);
+      if (light !== undefined) return light;
+    }
     const slim = deltaForm(payload as ChatSessionEvent);
     if (slim === undefined) return payload;
+    if (wants.has("message-deltas")) return slim;
     for (const entry of this.#entries.values())
       if (entry.stream === stream)
         return this.#preference(entry, connectionId).messageUpdates === "delta" ? slim : payload;

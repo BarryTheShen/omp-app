@@ -109,8 +109,8 @@ realTest.describe("themes", () => {
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      "Message omp",
+      "data-live",
+      "true",
       { timeout: 120_000 },
     );
   }

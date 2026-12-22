@@ -27,6 +27,8 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dashboardLabel } from "../../ui/src/dashboard/waiting";
 import { useInbox } from "../../ui/src/inbox/inbox";
+import { useDrawn } from "../../ui/src/perf/drawn";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
@@ -87,6 +89,13 @@ export function ChatDrawer({
   const insets = useSafeAreaInsets();
   // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
   const status = useDrawerStatus();
+  useDrawn("chat list");
+  useWaitProbe(
+    client,
+    "chats: list",
+    status === "open" && !list.loaded && list.problem === null,
+    "chats",
+  );
   const inboxRows = useInbox();
   const [inboxOpen, setInboxOpen] = useState(false);
   const was = useRef(status);
@@ -101,7 +110,7 @@ export function ChatDrawer({
   const [folded, fold] = useFolded();
   const items = drawerItems(list, query, folded);
   const meaning = useMeaningSearch(client, query);
-  // Whether the reader is scrolling the list: its rows' moves are then theirs (`view-jump`'s `while-scrolling`).
+  // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const firstJumps = useViewJumps(client, "chat-list-first", () => scrolling.current);
   const shownByTitle = new Set(
@@ -288,7 +297,7 @@ export function ChatDrawer({
                   </ChatSwipe>
                 );
               })();
-              // The list's top row: the whole list moving while chats load in shows as it moving (`view-jump`).
+              // The list's top row: the whole list moving while chats load in shows as it moving (`viewJumps.ts`).
               return index === 0 ? (
                 <Animated.View ref={firstJumps.ref} onLayout={firstJumps.onLayout}>
                   {drawn}

@@ -18,12 +18,9 @@ test("a step not reached is left out rather than sent as zero", () => {
 function linkIn(state: AppClient["connectionState"], sent: ClientTraceReport[]): AppClient {
   return {
     connectionState: state,
-    port: () => ({
-      reportClientTrace: (report: ClientTraceReport) => {
-        sent.push(report);
-        return Promise.resolve({});
-      },
-    }),
+    noteTrace: (report: ClientTraceReport) => {
+      sent.push(report);
+    },
   } as unknown as AppClient;
 }
 

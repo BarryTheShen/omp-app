@@ -24,6 +24,7 @@ import {
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -167,9 +168,12 @@ function ModelPicker({
     models: readonly ChatModel[];
     recent: readonly string[];
   } | null>(() => modelCache(serverOrigin()).menu());
+  /** The server's list came: until then what shows may be an older one, and a search in it proves nothing. */
+  const [answered, setAnswered] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [words, setWords] = useState("");
   const [showHidden, setShowHidden] = useState(false);
+  useWaitProbe(chat.client, "models: list", menu === null && problem === null, "models");
   const store = modelPreferencesFor(chat.client);
   const preferences = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const saved = preferences.kind === "ready" ? preferences.preferences : null;
@@ -179,7 +183,9 @@ function ModelPicker({
     chat.modelMenu().then(
       (read) => {
         modelCache(serverOrigin()).keepMenu(read);
-        if (active) setMenu(read);
+        if (!active) return;
+        setMenu(read);
+        setAnswered(true);
       },
       (error: unknown) =>
         active && setProblem(error instanceof Error ? error.message : String(error)),
@@ -216,6 +222,16 @@ function ModelPicker({
     return byModel;
   }, [roles, switchable]);
   const listed: { title: string; key: string; data: MenuItem[] }[] = [
+    // The chat's own model, first of all.
+    ...(current !== null && !searching
+      ? [
+          {
+            title: "In use",
+            key: "in-use",
+            data: [{ kind: "model", model: current, hidden: false } satisfies MenuItem],
+          },
+        ]
+      : []),
     ...(switchable && !searching
       ? [
           {
@@ -298,7 +314,11 @@ function ModelPicker({
           keyboardShouldPersistTaps="handled"
           stickySectionHeadersEnabled={false}
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
-          ListEmptyComponent={<Text style={styles.hint}>No model matches.</Text>}
+          ListEmptyComponent={
+            <Text style={styles.hint}>
+              {answered ? "No model matches." : "Checking for new models…"}
+            </Text>
+          }
           ListFooterComponent={
             <>
               {hidden.length > 0 && !searching ? (

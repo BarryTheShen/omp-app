@@ -18,8 +18,8 @@ const { cachedWindow, keepWindow, openInPage } = await import("./windowCache");
 
 const entry = (id: string) => ({ type: "message", id }) as unknown as SessionEntry;
 
-function fakeClient(entries: readonly SessionEntry[]) {
-  const readEntryWindow = vi.fn(async () => ({ entries, hasOlder: true }));
+function fakeClient(entries: readonly SessionEntry[], since: "found" | "missing" = "missing") {
+  const readEntryWindow = vi.fn(async () => ({ entries, hasOlder: true, since }));
   const client = {
     roundTripMs: () => undefined,
     welcomeMs: () => undefined,
@@ -56,6 +56,19 @@ describe("refreshKeptWindow", () => {
     expect(db.get("order")).toEqual([A, B]);
   });
 
+  it("reads only what came after the kept copy, and joins it", async () => {
+    keepWindow(A, { entries: [entry("first"), entry("old")], hasOlder: false });
+    const { client, readEntryWindow } = fakeClient([entry("reply")], "found");
+
+    await refreshKeptWindow(client, A, file);
+
+    expect(readEntryWindow).toHaveBeenCalledWith(expect.objectContaining({ since: "old" }));
+    const kept = await cachedWindow(A);
+    expect(kept?.entries.map((each) => each.id)).toEqual(["first", "old", "reply"]);
+    // What the server says of older entries is about what it sent: the kept copy still starts the chat.
+    expect(kept?.hasOlder).toBe(false);
+  });
+
   it("reads nothing for a chat this browser keeps no copy of", async () => {
     const { client, readEntryWindow } = fakeClient([entry("reply")]);
 
@@ -85,7 +98,7 @@ describe("refreshKeptWindow", () => {
     readEntryWindow.mockImplementationOnce(async () => {
       db.delete(`chat:${A}`);
       db.set("order", []);
-      return { entries: [entry("reply")], hasOlder: false };
+      return { entries: [entry("reply")], hasOlder: false, since: "missing" };
     });
 
     await refreshKeptWindow(client, A, file);
@@ -101,17 +114,16 @@ describe("prefetchWindow", () => {
     vi.stubGlobal("window", { location: { pathname: "/" } });
   });
 
-  it("reads nothing ahead for a chat this page is opening (the pointer still on its row)", () => {
+  it("reads nothing ahead for a chat this page is opening (the pointer still on its row)", async () => {
     const C = "chat-c" as ThreadId;
     const close = openInPage({ threadId: C });
     const { client, readEntryWindow } = fakeClient([entry("reply")]);
 
     prefetchWindow(client, C, file);
-    expect(readEntryWindow).not.toHaveBeenCalled();
-
-    // Closed in the page, resting on its row reads it ahead.
+    // Closed in the page, resting on its row reads it ahead: that read alone.
     close();
     prefetchWindow(client, C, file);
+    await vi.waitFor(() => expect(readEntryWindow).toHaveBeenCalled());
     expect(readEntryWindow).toHaveBeenCalledTimes(1);
   });
 });

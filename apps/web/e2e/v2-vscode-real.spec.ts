@@ -15,7 +15,6 @@ import { APP_ROOT, expect, realTest } from "./real-omp";
 const VSCODE = process.env.OMP_APP_VSCODE || null;
 /** The command that packs an extension: `vsce`, or as `OMP_APP_VSCE` names it (`npx --yes @vscode/vsce@4.1.0`). */
 const VSCE = process.env.OMP_APP_VSCE || "vsce";
-const ready = /^(Fake Model|Message omp)/;
 /** VS Code's window: wide enough for the editor and both side bars. */
 const WINDOW = { width: 1600, height: 1000 };
 
@@ -168,7 +167,7 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         await lite.getByLabel("One-time code").fill((await shown.textContent()) ?? "");
         await lite.getByRole("button", { name: "Pair", exact: true }).click();
         const box = lite.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await window.screenshot({ path: testInfo.outputPath("2-paired.png") });
         const send = async (text: string): Promise<void> => {
           await box.fill(text);
@@ -301,7 +300,7 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         expect(delayed).toBeGreaterThan(0);
         await window.screenshot({ path: testInfo.outputPath("5-late-note.png") });
         await expect(late).toBeHidden({ timeout: 30_000 });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 30_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 30_000 });
         await expect(box).toBeVisible();
         await window.screenshot({ path: testInfo.outputPath("6-late-answered.png") });
       } finally {

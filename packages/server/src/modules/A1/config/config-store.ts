@@ -106,7 +106,11 @@ export interface ConfigStoreOptions {
 export type ConfigChangeListener = (change: ConfigChanged) => void | Promise<void>;
 
 type ConfigReadRequest = Omit<ConfigReadArgs, "folder"> & { readonly folder: string | null };
-type ConfigListRequest = { readonly prefix?: string; readonly folder: string | null };
+type ConfigListRequest = {
+  readonly prefix?: string;
+  readonly folder: string | null;
+  readonly changedOnly?: boolean;
+};
 type ConfigWriteRequest = Omit<ConfigWriteArgs, "folder"> & { readonly folder: string | null };
 type ConfigUnsetRequest = Omit<ConfigWriteRequest, "value">;
 
@@ -442,6 +446,10 @@ function sourceIsSetting(source: ConfigSource): source is SettingSource {
   return source !== "app";
 }
 
+/** Whether anything but omp's default gives a setting its value. */
+const differsFromDefault = (entry: ConfigEntry): boolean =>
+  entry.source !== "default" || entry.overrides.length > 0 || entry.overriddenBy !== undefined;
+
 export class ConfigStoreService {
   readonly agentDir: string;
   readonly appDataDir: string;
@@ -483,6 +491,8 @@ export class ConfigStoreService {
     const folder = this.validateFolder(args.folder);
     const scope = await this.readScope(folder);
     const entries = this.entriesForScope(scope, args.prefix);
+    if (args.changedOnly === true)
+      return { entries: entries.filter(differsFromDefault), revision: scope.revision };
     return {
       entries,
       revision: scope.revision,
@@ -1113,10 +1123,8 @@ export class ConfigStoreService {
     watched.values = nextValues;
     if (mapEqual(previousValues, nextValues)) return;
 
-    const changedKey = mapKeys(previousValues, nextValues).find(
-      (key) => !valuesEqual(previousValues.get(key), nextValues.get(key)),
-    );
-    if (!changedKey) return;
+    const changedKeys = this.changedSettings(previousValues, nextValues);
+    if (changedKeys.length === 0) return;
     if (descriptor.layer === "global") {
       const globalPaths = this.layerPaths("global", null);
       const canonicalPath = globalPaths[0];
@@ -1136,28 +1144,50 @@ export class ConfigStoreService {
         reportError(this.options.onError, error);
         continue;
       }
-      const entry = this.eventEntry(changedKey, read, descriptor.layer);
-      const revision = read.revision;
+      const changes = changedKeys.map(
+        (key): ConfigChanged => ({
+          key,
+          layer: descriptor.layer,
+          folder: descriptor.layer === "project" ? FolderPath.parse(descriptor.folder ?? "") : null,
+          revision: read.revision,
+          entry: this.eventEntry(key, read, descriptor.layer),
+        }),
+      );
       for (const subscriptionId of scope.subscriptions) {
         const subscription = this.subscriptions.get(subscriptionId);
         if (!subscription) continue;
         try {
           await subscription.ready;
-          const change: ConfigChanged = {
-            key: changedKey,
-            layer: descriptor.layer,
-            folder:
-              descriptor.layer === "project" ? FolderPath.parse(descriptor.folder ?? "") : null,
-            revision,
-            entry,
-          };
-          const result = subscription.listener(change);
-          if (result && typeof result === "object" && "then" in result) await result;
+          for (const change of changes) {
+            const result = subscription.listener(change);
+            if (result && typeof result === "object" && "then" in result) await result;
+          }
         } catch (error) {
           reportError(this.options.onError, error);
         }
       }
     }
+  }
+
+  /**
+   * The settings that differ between two contents of a file, as omp names them. omp nests a dotted setting in its file
+   * (`goal.enabled` under `goal`), so its parents differ with it; they are no settings of their own, and told alone (as
+   * until 2026-12-22) no page knew which switch had moved. A setting that is a whole section (`modelRoles`) is told as
+   * itself; one omp does not know, by its innermost name.
+   */
+  private changedSettings(before: LayerValues, after: LayerValues): readonly string[] {
+    const changed = mapKeys(before, after).filter(
+      (key) => !valuesEqual(before.get(key), after.get(key)),
+    );
+    const known = new Set(this.registryKeys ?? this.defaultValues.keys());
+    const told = changed.filter((key) => known.has(key));
+    const covered = (key: string): boolean =>
+      told.some((other) => key.startsWith(`${other}.`) || other.startsWith(`${key}.`));
+    const unknown = changed.filter(
+      (key) =>
+        !known.has(key) && !covered(key) && !changed.some((other) => other.startsWith(`${key}.`)),
+    );
+    return [...told, ...unknown];
   }
 
   /** The entry a read returns for the key, or `undefined` when no layer and no default sets it. */

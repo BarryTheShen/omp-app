@@ -1,3 +1,4 @@
 export * from "./client";
 export * from "./linkTrace";
+export * from "./recorder";
 export * from "./smoothness";

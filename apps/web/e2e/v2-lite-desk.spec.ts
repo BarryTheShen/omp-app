@@ -17,7 +17,7 @@ const planChip = (page: Page, pressed: boolean) =>
 async function openPanel(browser: Browser, realApp: RealApp): Promise<Page> {
   const context = await browser.newContext({ viewport: PANEL });
   const page = await realApp.open({ path: "/lite", context });
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   return page;
 }
 
@@ -107,7 +107,7 @@ realTest.describe("new UI lite view at a computer's layout", () => {
       isMobile: true,
     });
     const page = await realApp.open({ path: "/lite", context });
-    await expect(box(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+    await expect(box(page)).toHaveAttribute("data-live", "true", {
       timeout: 120_000,
     });
     await expect(page.getByRole("button", { name: "More" })).toBeVisible();
@@ -121,7 +121,7 @@ realTest.describe("new UI lite view at a computer's layout", () => {
       const width = 160;
       const context = await browser.newContext({ viewport: { width, height: 700 } });
       const page = await realApp.open({ path: "/lite", context });
-      await expect(box(page)).toHaveAttribute("placeholder", /./, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // Nothing sticks out, so the panel never scrolls sideways (and never cuts the chat's left edge off).
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,

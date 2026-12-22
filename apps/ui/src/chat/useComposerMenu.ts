@@ -1,9 +1,9 @@
 import type { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
-import { lastSeen } from "../lastSeen";
 import type { MenuItem } from "./ComposerMenu";
 import type { ChatController } from "./controller";
+import { keepFiles, keptCommands, keptFiles } from "./keptMenus";
 import {
   askedAs,
   type BoxState,
@@ -15,9 +15,6 @@ import {
   offeredRows,
   replaceTrigger,
 } from "./triggers";
-
-/** omp's commands as the menu listed them last in a folder (its skills and prompts are the folder's), for this page. */
-const keptCommands = (folder: string) => lastSeen<readonly ChatHostCommand[]>(`commands:${folder}`);
 
 /** How long typing pauses before an `@` mention searches the folder. */
 const SEARCH_PAUSE_MS = 120;
@@ -126,7 +123,10 @@ export function useComposerMenu(
     const timer = window.setTimeout(() => {
       controller
         .searchFiles(fileQuery)
-        .then((found) => alive && setFiles({ start: mentionStart, query: fileQuery, found }))
+        .then((found) => {
+          keepFiles(controller.folder, fileQuery, found);
+          if (alive) setFiles({ start: mentionStart, query: fileQuery, found });
+        })
         .catch(() => alive && setFiles({ start: mentionStart, query: fileQuery, found: [] }));
     }, SEARCH_PAUSE_MS);
     return () => {
@@ -173,9 +173,16 @@ export function useComposerMenu(
           label: `/${command.name}`,
           detail: command.description,
         }));
-    // Words with spaces list only their own mention's files; a word or a name in quotes, the latest found, as before.
-    const own = trigger.form !== "spaced" || files?.start === trigger.start;
-    const found: MenuItem[] = (own ? (files?.found ?? []) : []).map((candidate) => ({
+    // Words with spaces list only their own mention's files; a word or a name in quotes, the latest found, as before,
+    // and with none found yet, those of the last bare `@` that match.
+    const word = trigger.form !== "spaced";
+    const own = files !== null && (word || files.start === trigger.start);
+    const listed = own
+      ? files.found
+      : word && controller !== null
+        ? keptFiles(controller.folder, trigger.query.trim())
+        : [];
+    const found: MenuItem[] = listed.map((candidate) => ({
       key: candidate.path,
       kind: candidate.kind,
       label: candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
@@ -190,7 +197,7 @@ export function useComposerMenu(
         result: row.result,
       })),
     ];
-  }, [open, trigger, commands, files, extension, text, caret]);
+  }, [open, trigger, commands, files, extension, text, caret, controller]);
 
   /** Both answers for this mention as typed now are in. */
   const answered =

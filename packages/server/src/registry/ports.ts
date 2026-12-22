@@ -5,6 +5,8 @@ import { PortName as PortNameSchema } from "@omp-app/contracts";
 export interface PortHandlerContext {
   readonly signal: AbortSignalLike;
   readonly connectionId: string;
+  /** The name the connection's client said hello with; absent for the server's own calls. */
+  readonly client?: string;
   readonly requestId: RequestId;
   /** Module-specific state supplied when the registration is composed. */
   readonly portContext: unknown;
@@ -31,7 +33,13 @@ export interface PortRegistration {
    * connection asked for may be lighter than what the stream carries. Returns the payload to send (the same object when
    * nothing changes); the frame's sequence stays.
    */
-  readonly shapeEvent?: (connectionId: string, stream: StreamKey, payload: unknown) => unknown;
+  readonly shapeEvent?: (
+    connectionId: string,
+    stream: StreamKey,
+    payload: unknown,
+    /** The lighter forms its client asked for in its hello (`HelloFrame.wants`). */
+    wants: ReadonlySet<string>,
+  ) => unknown;
 }
 
 export type PortRegistry = ReadonlyMap<PortName, PortRegistration>;

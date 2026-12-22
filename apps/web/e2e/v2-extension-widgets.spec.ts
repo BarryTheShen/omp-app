@@ -33,7 +33,7 @@ realTest.describe("new UI extension widgets", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const above = page.getByRole("region", { name: "From extensions, above the message box" });
       const below = page.getByRole("region", { name: "From extensions, below the message box" });
       await expect(above).toHaveText("📎 2 blocks from Lab notes", { timeout: 60_000 });

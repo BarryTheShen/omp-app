@@ -15,9 +15,11 @@ appId: app.ompapp.native
     visible: "Stop"
     timeout: 60000
 # Killed while omp answers: its reply has begun (a send still waiting for a new chat's omp to start is not a reply).
+# A loaded runner took 74 s to start the new chat's omp (load 300-700 on 3 cores); the reply then streams about a
+# minute, so waiting longer for its first line still kills it mid-reply.
 - extendedWaitUntil:
     visible: "(?s).*Steady line 1:.*"
-    timeout: 60000
+    timeout: 150000
 - takeScreenshot: kill-before
 - stopApp
 - launchApp:

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>omp app</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #ffffff;
+        color: #1f2328;
+        font-family: system-ui, sans-serif;
+      }
+      main {
+        max-width: 34rem;
+        padding: 2rem;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.4rem;
+        font-weight: 600;
+      }
+      h1 span {
+        overflow-wrap: anywhere;
+      }
+      p {
+        margin: 0 0 0.75rem;
+        line-height: 1.5;
+      }
+      /* Said once the wait is longer than a connection takes. */
+      #long {
+        opacity: 0;
+        animation: said 0.3s 8s forwards;
+      }
+      @keyframes said {
+        to {
+          opacity: 1;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #1f2328;
+          color: #e6edf3;
+        }
+      }
+    </style>
+    <script src="connecting.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Connecting to <span id="host">your omp app server</span></h1>
+      <p>omp app runs on that computer. This window shows it once it has loaded from there.</p>
+      <p id="long">
+        Still loading. After an update of the server, its new version is downloaded first: on a slow connection that
+        can take a few minutes. Keep this window open, as closing it stops the download.
+      </p>
+    </main>
+  </body>
+</html>

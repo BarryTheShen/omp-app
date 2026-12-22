@@ -7,27 +7,37 @@
 import type { ConfigWriteValue } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useLate } from "../../../ui/src/late";
 import type { SettingDef } from "../../../ui/src/settings/data";
 import { changedHere, inForce, valueText, wide } from "../../../ui/src/settings/model";
 import { colors } from "../theme";
 import { SettingControl } from "./SettingControl";
 import type { Settings } from "./useSettings";
 
+/** Says that a change is still on its way, once it takes long: the control shows it from the press on. */
+function SavingLate() {
+  return useLate() ? <Text style={styles.saving}>Saving…</Text> : null;
+}
+
 export function SettingRow({ def, settings }: { def: SettingDef; settings: Settings }) {
   const [problem, setProblem] = useState<string | null>(null);
+  /** The changes of it on their way. */
+  const [saving, setSaving] = useState(0);
   const { config, layer } = settings;
   const entry = config.entries.get(def.key);
   const changed = changedHere(entry, layer);
   const variable = entry?.source === "env" ? (entry.overriddenBy ?? "a variable") : null;
   const write = (value: ConfigWriteValue | "unset"): void => {
     setProblem(null);
+    setSaving((count) => count + 1);
     config
       .write(def.key, value)
       .catch((failure: unknown) =>
         setProblem(
           `Could not save it: ${failure instanceof Error ? failure.message : String(failure)}`,
         ),
-      );
+      )
+      .finally(() => setSaving((count) => count - 1));
   };
   const control = (
     <SettingControl
@@ -51,6 +61,7 @@ export function SettingRow({ def, settings }: { def: SettingDef; settings: Setti
                 accessibilityLabel={`Changed from default: ${valueText(def, def.default)}`}
               />
             ) : null}
+            {saving > 0 ? <SavingLate /> : null}
           </View>
           <Text style={styles.description}>
             {def.terminalOnly === true ? (
@@ -99,6 +110,7 @@ const styles = StyleSheet.create({
   terminal: { color: colors.text },
   warning: { color: colors.warning, fontSize: 13 },
   note: { color: colors.text, fontSize: 13 },
+  saving: { color: colors.muted, fontSize: 13 },
   problem: { color: colors.danger, fontSize: 13 },
   reset: { alignSelf: "flex-start" },
   resetText: { color: colors.accent, fontSize: 14, fontWeight: "600" },

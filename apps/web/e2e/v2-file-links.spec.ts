@@ -34,7 +34,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("file_links");
       await box.press("Enter");
       const report = transcript(page).getByRole("link", { name: "Full report" });
@@ -88,7 +88,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message", exact: true });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill(
         'call_tool thread_open {"title":"Report links","kind":"task","text":"See [Full report](reports/report.md), or [Elsewhere](../outside.md), or [The guide](docs/guide.md)."}',
       );
@@ -145,7 +145,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       // A phone opens in a new chat.
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^Fake Model/, { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("file_links");
       await page.getByRole("button", { name: "Send" }).tap();
       const csv = transcript(page).getByRole("link", { name: "Compact CSV" });
@@ -169,7 +169,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       const context = await browser.newContext({ viewport: { width: 400, height: 800 } });
       const page = await realApp.open({ path: "/lite", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box.fill("file_links");

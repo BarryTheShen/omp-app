@@ -3,7 +3,12 @@
  * socket's protocols) and the server's own address as the socket's Origin, which the server allows for its own pages.
  */
 import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
+import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
+import * as Updates from "expo-updates";
 import { inflateSync, strFromU8 } from "fflate";
+import { keepLastSeenIn, lastSeenVersion } from "../../ui/src/lastSeen";
+import { keepServerCan, keptServerCan } from "../../ui/src/serverCan";
+import { lastSeenFiles } from "./lastSeenFiles";
 import type { SavedServer } from "./saved";
 import { watchSmoothness } from "./smoothness";
 
@@ -14,6 +19,9 @@ type NativeWebSocket = new (
   options: { headers: Record<string, string> },
 ) => WebSocketLike;
 
+// An update downloaded has an id; the app as it was built has none, and is told from the next one by when that was.
+lastSeenVersion(Updates.updateId ?? String(Updates.createdAt?.getTime() ?? ""));
+
 let connectedOrigin = "";
 
 /** The address of the server the app connected to last: where its download links are. */
@@ -21,8 +29,13 @@ export function serverOrigin(): string {
   return connectedOrigin;
 }
 
-export function connect(server: SavedServer): AppClient {
+/**
+ * `behind`: a background check's own short link, neither timed nor watched. It took the counting of lag spikes over from
+ * the app's own link and closed, and none was told after it until the app started again (found 2026-12-22).
+ */
+export function connect(server: SavedServer, behind = false): AppClient {
   connectedOrigin = server.origin;
+  keepLastSeenIn(lastSeenFiles(server.origin));
   const Socket = WebSocket as unknown as NativeWebSocket;
   const client = createAppClient({
     url: `${server.origin.replace(/^http/, "ws")}/ws`,
@@ -30,12 +43,23 @@ export function connect(server: SavedServer): AppClient {
     webSocketFactory: (url, protocols) =>
       new Socket(url, protocols, { headers: { origin: server.origin } }),
     clientName: "@omp-app/native",
-    // Every call timed for the server's slow-load alarm.
-    timesDevice: "iphone",
+    knownCapabilities: keptServerCan(),
+    wants: LIGHT_WANTS,
     // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
     inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
+    ...(behind
+      ? {}
+      : {
+          // What the person waits for and notices, for the server's report, with the update that runs: its time is its
+          // name in the server's list of updates.
+          timesDevice: "iphone",
+          timesApp:
+            `${Updates.runtimeVersion?.slice(0, 7) ?? "dev"} ${Updates.createdAt?.getTime() ?? ""}`.trim(),
+          // Beside the link, on iOS's own connections: any answer will do, an older server's "not found" too.
+          ping: (signal) => fetch(`${server.origin}${PING_PATH}`, { cache: "no-store", signal }),
+        }),
   });
-  // How smooth the app is, for the same alarm's report: lag spikes and their cause, scrolls, typing, taps.
-  watchSmoothness(client);
+  keepServerCan(client);
+  if (!behind) watchSmoothness(client);
   return client;
 }

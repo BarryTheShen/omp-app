@@ -1,9 +1,10 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppPort,
+  AppServerInfo,
   OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
-  type OmpUpdates,
+  OmpUpdates,
   type SetOmpUpdatesArgs,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
@@ -16,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { HourDial } from "./HourDial";
 import {
   CUSTOM,
@@ -127,6 +129,9 @@ function ScheduleRow(props: {
 /** While an Update now waits or runs, the section reads the job's word again this often. */
 const FOLLOW_MS = 10_000;
 
+const keptServer = lastSeen("server-info", checkedBy(AppServerInfo));
+const keptUpdates = lastSeen("omp-updates", checkedBy(OmpUpdates));
+
 /**
  * Settings → App → omp: the omp release the app runs; and where a job beside the app updates omp at night (one that
  * writes `<app data>/omp-update.json`), automatic updates on or off, how often it looks for a new omp and from when it
@@ -134,15 +139,16 @@ const FOLLOW_MS = 10_000;
  * stopped, when they did.
  */
 export function OmpSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [version, setVersion] = useState<string | null | undefined>(undefined);
-  const [updates, setUpdates] = useState<OmpUpdates | null>(null);
+  const [info, setInfo] = useLastSeen(keptServer);
+  const version = info === null ? undefined : (info.omp?.version ?? null);
+  const [updates, setUpdates] = useLastSeen(keptUpdates);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     const app = client.port(AppPort);
     app.serverInfo({}).then(
-      (info) => alive && setVersion(info.omp?.version ?? null),
+      (next) => alive && setInfo(next),
       () => undefined,
     );
     app.ompUpdates({}).then(
@@ -153,7 +159,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setInfo, setUpdates]);
   const job = updates?.job ?? null;
   // An Update now waiting for the job, or the job at work: its word is read again until it is done.
   const following = updates !== null && (updates.request !== null || job?.running !== undefined);
@@ -173,7 +179,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
       alive = false;
       clearInterval(timer);
     };
-  }, [client, following]);
+  }, [client, following, setUpdates]);
 
   const save = (change: SetOmpUpdatesArgs, failed: string): void => {
     setSaving(true);

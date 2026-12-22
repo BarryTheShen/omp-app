@@ -134,6 +134,8 @@ Events go through `EventReplayHub` (`packages/server/src/replay.ts`). Each strea
 
 `packages/client/src/client.ts` reconnects by itself: the first try after 100 ms, then doubling up to 5 seconds. A try that is not welcomed within 8 seconds is dropped and the next goes at once (the limit doubles after each such drop, up to 32 seconds). `nudge()` and `reconnectNow()` start a waiting try early, `checkLink(withinMs)` tests that an open link still answers, and `onOutage` reports each outage once its streams are resumed.
 
+The iPhone app goes on behind other apps for a while after it is left, and says so with `rest(true)` (`A0.app.restLink`, `host.link-rest`): the server then counts nobody as looking at the chats open there, so they are pushed about, and sends that link a beat every 45 seconds instead of 5. The client judges the link's silence by that, and waits up to a minute between two tries for a lost one.
+
 `apps/ui/src/linkCheck.ts` drives those calls from the page. While the page is shown, it asks the server for its health every 30 seconds and allows 15 seconds for the answer. It also checks when the page is shown again, the window is focused again or the device comes back online. A page that was away for the server's silence limit (120 seconds, `LINK_SILENCE_LIMIT_SECONDS`, the idle timeout the server's WebSocket uses with its pings) reconnects at once, because that link is surely closed. One that was away for 5 seconds or more checks the link first, with 4 seconds to answer, so a message sent at once does not go into a dead link. `apps/ui/src/ConnectionBanner.tsx` shows the state, and each outage is written to the debug log as a `link` trace.
 
 ## The chat host protocol

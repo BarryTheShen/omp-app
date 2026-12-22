@@ -1,9 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { type PushDevice, PushPort } from "@omp-app/contracts";
+import { PushDevices, PushPort } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { desktopBridge } from "../desktop/bridge";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { BarkSection } from "./BarkSection";
 import {
   currentSubscription,
@@ -16,6 +17,8 @@ import {
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
+const kept = lastSeen("push-devices", checkedBy(PushDevices));
+
 /**
  * Settings → App → Notifications: this device gets the app's own notifications (a question waiting, a turn done while
  * no window shows the chat), and tapping one opens the app at that chat. On an iPhone only the Home Screen app can; the
@@ -24,7 +27,8 @@ const words = (failure: unknown): string =>
 export function PushSection({ client }: { readonly client: AppClient }): ReactNode {
   const supported = pushSupported();
   const [mine, setMine] = useState<string | null | undefined>(undefined);
-  const [devices, setDevices] = useState<readonly PushDevice[]>([]);
+  const [listed, setListed] = useLastSeen(kept);
+  const devices = listed?.devices ?? [];
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -38,13 +42,13 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
       .port(PushPort)
       .devices({})
       .then(
-        (listed) => alive && setDevices(listed.devices),
+        (next) => alive && setListed(next),
         () => undefined,
       );
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setListed]);
 
   const turn = (on: boolean): void => {
     setBusy(true);
@@ -54,7 +58,7 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
     (on ? enablePush(client) : disablePush(client))
       .then(async () => {
         setMine((await currentSubscription())?.endpoint ?? null);
-        setDevices((await client.port(PushPort).devices({})).devices);
+        setListed(await client.port(PushPort).devices({}));
       })
       .catch((failure: unknown) => setProblem(words(failure)))
       .finally(() => setBusy(false));
@@ -80,7 +84,7 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
       .port(PushPort)
       .unsubscribe({ id })
       .then(
-        (listed) => setDevices(listed.devices),
+        (next) => setListed(next),
         (failure: unknown) => setProblem(words(failure)),
       );
   };

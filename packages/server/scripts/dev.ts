@@ -16,6 +16,7 @@ import {
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
+import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -37,6 +38,7 @@ import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
 import { createMachineNames, openDevicePairing, tailscaleWhois } from "../src/devices";
 import { chatScopeOf } from "../src/devices/access/paths";
 import { openDeviceAccess } from "../src/devices/access/routes";
+import { readTailnetPaths } from "../src/devices/tailnet-paths";
 import {
   FRAME_ANCESTORS_ENV,
   liteFrameAncestors,
@@ -87,6 +89,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
+import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import {
@@ -143,6 +146,8 @@ import { readWaitingQuestions } from "../src/questions/open-questions";
 import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
+import { RestingLinks } from "../src/resting-links";
+import { OpenLinks } from "../src/shown-check";
 import { type AppServer, createAppServer } from "../src/server";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
@@ -545,7 +550,14 @@ export async function createCompositionServer(
   const netLog =
     options.logger === undefined
       ? undefined
-      : new NetLog({ dir: join(dirname(logger.path), "netlog") });
+      : new NetLog({ dir: join(dirname(logger.path), "netlog"), paths: readTailnetPaths });
+  const resting = new RestingLinks();
+  const links = new OpenLinks();
+  // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
+  const moments =
+    options.logger === undefined
+      ? undefined
+      : new Moments({ dir: join(dirname(logger.path), "moments") });
   // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
   // gets one report of what is new every hour, none when nothing is.
   const alertReport = new AlertReport();
@@ -557,11 +569,14 @@ export async function createCompositionServer(
     timed: (device, open) => alertReport.opened(device, open),
   });
   const alertReportTimer = setInterval(() => {
-    const words = alertReport.take(REPORT_EVERY_MS);
+    const words = [
+      ...(moments === undefined ? [] : [momentsReport(moments.take())]),
+      alertReport.take(REPORT_EVERY_MS),
+    ].filter((each) => each !== null);
     const main = workThreadStore.mainChat();
-    if (words === null || main === null) return;
+    if (words.length === 0 || main === null) return;
     void threadRelay
-      .tell(main, withAppNotice("slow", words))
+      .tell(main, withAppNotice("slow", words.join("\n")))
       .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
   }, REPORT_EVERY_MS);
   alertReportTimer.unref?.();
@@ -584,6 +599,9 @@ export async function createCompositionServer(
     newChatsReady,
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
+    ...(moments === undefined ? {} : { moments }),
+    resting,
+    links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -1238,7 +1256,8 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
-    watchers: (threadId) => a0Runtime.views.watcherCount(threadId),
+    // An app that goes on behind others shows the chat to nobody.
+    watchers: (threadId) => a0Runtime.views.watcherCount(threadId, (id) => resting.has(id)),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
         sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
@@ -1293,6 +1312,9 @@ export async function createCompositionServer(
     registry,
     logger,
     ...(netLog === undefined ? {} : { netLog }),
+    resting,
+    links,
+    answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),

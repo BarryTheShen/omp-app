@@ -15,7 +15,7 @@ const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 
 async function newChat(page: Page): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 }
 
 async function send(page: Page, text: string): Promise<void> {

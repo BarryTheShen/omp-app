@@ -25,9 +25,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
+import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { chatCache } from "./chatCache";
-import { LIST_LIMIT, REFRESH_MS, refreshChats } from "./chatRefresh";
+import {
+  GROWN_AT_ONCE,
+  GROWN_AT_REST_MS,
+  GROWN_EVERY_MS,
+  type GrownChat,
+  LIST_LIMIT,
+  REFRESH_MS,
+  refreshChats,
+  refreshGrown,
+} from "./chatRefresh";
 import { type ChatRow, chatRows } from "./chatRows";
 import { serverOrigin } from "./connection";
 import { keepFolder, keptFolder } from "./keptFolder";
@@ -262,17 +272,16 @@ export function useChatList(client: AppClient): ChatList {
     };
   }, [client, cache, folder, readPins]);
 
-  // The kept chats refreshed in the background: 15 s after launch, every 5 minutes while the app is in front, when it
-  // comes back to the front (at most once a minute), and soon after a chat's turn ends (its reply is in its file then:
+  // The kept chats refreshed in the background: 15 s after launch, every 5 minutes, when the app comes back to the front
+  // (at most once a minute, after what is on screen), and soon after a chat's turn ends (its reply is in its file then:
   // a chat opened next shows it at once, without waiting on the link). One refresh at a time; one asked for while
-  // another runs follows it.
+  // another runs follows it. Also while the app goes on behind others (`stayConnected.ts`): it is current on the return.
   useEffect(() => {
     if (folder === null) return;
     let running = false;
     let again = false;
     let last = 0;
     const run = (): void => {
-      if (AppState.currentState !== "active") return;
       if (running) {
         again = true;
         return;
@@ -291,8 +300,13 @@ export function useChatList(client: AppClient): ChatList {
     };
     const first = setTimeout(run, FIRST_REFRESH_MS);
     const every = setInterval(run, REFRESH_MS);
+    let stopBack: (() => void) | undefined;
     const back = AppState.addEventListener("change", (state) => {
-      if (state === "active" && Date.now() - last > 60_000) run();
+      if (state !== "active") return;
+      stopBack?.();
+      stopBack = whenLinkQuiet(client, () => {
+        if (Date.now() - last > 60_000) run();
+      });
     });
     let ended: ReturnType<typeof setTimeout> | undefined;
     const stopEnded = follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
@@ -305,9 +319,51 @@ export function useChatList(client: AppClient): ChatList {
       clearTimeout(ended);
       clearInterval(every);
       back.remove();
+      stopBack?.();
       stopEnded();
     };
   }, [client, cache, folder]);
+
+  // The chats that grow meanwhile, in any folder (the running ones' new steps), every few seconds in one read: a switch
+  // to one shows where it is now, not where it was (the owner, Dec 22: "all of the actively running sessions should be
+  // updated even though it's not being actively viewed").
+  useEffect(() => {
+    const grown = new Map<ThreadId, GrownChat>();
+    let reading = false;
+    let readAt = 0;
+    const read = (): void => {
+      if (reading || grown.size === 0 || client.connectionState !== "open") return;
+      reading = true;
+      readAt = Date.now();
+      const asked = [...grown.values()].slice(0, GROWN_AT_ONCE);
+      // One that grows while it is read is asked for again.
+      for (const chat of asked) grown.delete(chat.id);
+      const askAgain = (done: readonly ThreadId[]) => {
+        for (const chat of asked) if (!done.includes(chat.id)) grown.set(chat.id, chat);
+      };
+      refreshGrown(client, cache, asked)
+        .then(askAgain, () => askAgain([]))
+        .finally(() => {
+          reading = false;
+        });
+    };
+    const every = setInterval(() => {
+      if (AppState.currentState !== "active" && Date.now() - readAt < GROWN_AT_REST_MS) return;
+      read();
+    }, GROWN_EVERY_MS);
+    const back = AppState.addEventListener("change", (state) => {
+      if (state === "active") read();
+    });
+    const stopChanged = follow(client.subscribe(SessionFileStore, "changed"), (change) => {
+      if (change.kind === "removed") grown.delete(change.id);
+      else grown.set(change.id, { id: change.id, sessionFile: change.sessionFile });
+    });
+    return () => {
+      clearInterval(every);
+      back.remove();
+      stopChanged();
+    };
+  }, [client, cache]);
 
   const setPinned = useCallback(
     async (id: ThreadId, pinned: boolean): Promise<void> => {
@@ -349,7 +405,12 @@ export function useChatList(client: AppClient): ChatList {
         throw new Error("This chat has no file yet: its first reply still runs.");
       await client
         .port(SessionFileStore)
-        .deleteSession({ folder: row.file.folder, sessionFile: row.file.sessionFile });
+        .deleteSession({ folder: row.file.folder, sessionFile: row.file.sessionFile })
+        .catch((failure: unknown) => {
+          // Gone already: another device deleted it, or this page did and the link lost the answer.
+          if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+            throw failure;
+        });
       await reread.current();
     },
     [client],

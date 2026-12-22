@@ -51,7 +51,7 @@ export interface A0Runtime {
    */
   readonly views: {
     viewsOf(threadId: ThreadId, connectionId: string): number;
-    watcherCount(threadId: ThreadId): number;
+    watcherCount(threadId: ThreadId, leaveOut?: (connectionId: string) => boolean): number;
     releaseViews(threadId: ThreadId, connectionId: string): Promise<void>;
     /** Gives the connection back the views a delete's stop took, joined to the chat's running omp (see the rpc runtime). */
     restoreViews(threadId: ThreadId, connectionId: string, count: number): void;
@@ -144,8 +144,8 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
         handlers: chat.runtime.handlers,
         context: chat.runtime,
         onConnectionClosed: (connectionId) => chat.runtime.releaseConnection(connectionId),
-        shapeEvent: (connectionId, stream, payload) =>
-          chat.runtime.shapeEvent(connectionId, stream, payload),
+        shapeEvent: (connectionId, stream, payload, wants) =>
+          chat.runtime.shapeEvent(connectionId, stream, payload, wants),
       },
       createAppPortRegistration(context),
     ],
@@ -153,7 +153,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     sessionFileOf: (threadId) => chat.runtime.sessionFileOf(threadId),
     views: {
       viewsOf: (threadId, connectionId) => chat.runtime.viewsOf(threadId, connectionId),
-      watcherCount: (threadId) => chat.runtime.watcherCount(threadId),
+      watcherCount: (threadId, leaveOut) => chat.runtime.watcherCount(threadId, leaveOut),
       releaseViews: (threadId, connectionId) => chat.runtime.releaseViews(threadId, connectionId),
       restoreViews: (threadId, connectionId, count) =>
         chat.runtime.restoreViews(threadId, connectionId, count),

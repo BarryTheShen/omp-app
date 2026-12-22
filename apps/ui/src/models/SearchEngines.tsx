@@ -10,7 +10,7 @@ import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, Eye, EyeOff, X } from "
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
-import { lastSeen } from "../lastSeen";
+import { ownLastSeen } from "../lastSeen";
 import { SignInProgress } from "../settings/SignInProgress";
 import {
   type EngineStanding,
@@ -22,8 +22,8 @@ import {
   testWords,
 } from "./search";
 
-/** The engines and the order as this page read them last: a reopened page shows them while it reads them again. */
-const kept = lastSeen<Listed>("search-engines");
+/** The engines and the order as this device read them last: a reopened page shows them while it reads them again. */
+const kept = ownLastSeen<Listed>("search-engines");
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);

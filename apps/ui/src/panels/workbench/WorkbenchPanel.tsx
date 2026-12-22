@@ -66,11 +66,12 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
-import { withRestored } from "../../chat/restored";
 import { postOnce } from "../../chat/sendOnce";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
+import { useDrawn } from "../../perf/drawn";
 import { timedSend } from "../../perf/sends";
+import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
@@ -81,8 +82,10 @@ import {
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
-import { useKeptText, useKeptValue } from "./kept";
+import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
+import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
+import { type PictureEntry, readPicture } from "./pictures";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -96,6 +99,7 @@ import {
   litColor,
   litOf,
   nested,
+  outboxOf,
   sinceText,
   subsOf,
   tabName,
@@ -103,6 +107,7 @@ import {
   traceWorkbench,
   useEveryThread,
   useMinute,
+  useRealThreadId,
   useWorkThread,
   useWorkThreadList,
   waitsOnYou,
@@ -290,6 +295,8 @@ export function WorkbenchPanel({
         list !== null &&
         !list.threads.some((thread) => thread.id === view.id)),
   );
+  useDrawn("Workbench");
+  useWaitProbe(client, "workbench: list", list === null && !missing && here !== null, "workbench");
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
@@ -414,7 +421,7 @@ export function WorkbenchPanel({
                   subs={subsOf(list.threads, thread.id)}
                   partOf={titleOf(list.threads, thread.parent)}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
-                  edits={edits}
+                  edits={isStandIn(thread.id) ? undefined : edits}
                 />
               </li>
             ))}
@@ -428,7 +435,8 @@ export function WorkbenchPanel({
 
 /**
  * The message box at the foot of a chat's Workbench: what you type opens a thread of its own (a question, titled from
- * its first line) and the chat answers there, with no form to fill. Its text is kept until sent.
+ * its first line) and the chat answers there, with no form to fill. Its text is kept until sent. Once sent the box is
+ * yours again, for the next message too, while the one before is still on its way.
  */
 function WorkbenchMessage({
   client,
@@ -442,13 +450,27 @@ function WorkbenchMessage({
   readonly chat: ChatController | null;
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
-  const [text, setText] = useKeptText(client, `compose:${here}`);
-  // The box's text as it is now, for when a send comes back: what was typed meanwhile stays.
-  const latest = useRef(text);
-  latest.current = text;
-  const [busy, setBusy] = useState(false);
+  const [text, setText, giveBack] = useKeptText(client, `compose:${here}`);
+  const [images, setImages] = useKeptPictures<Attachment>(`compose:${here}`);
+  // The box as it is now, for when a send comes back: what was typed meanwhile stays.
+  const latest = useRef({ text, images });
+  latest.current = { text, images };
+  /** The sends under way. */
+  const sending = useRef(0);
+  const [opening, setOpening] = useState(0);
+  const countSends = (by: 1 | -1): void => {
+    sending.current += by;
+    setOpening(sending.current);
+  };
+  /** Whether this list is still what the panel shows. */
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
-  const [images, setImages] = useState<readonly Attachment[]>([]);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     // Images alone: the thread is named after them.
     const message =
@@ -456,44 +478,41 @@ function WorkbenchMessage({
       (going.length === 0
         ? null
         : { title: going.length === 1 ? "An image" : `${going.length} images`, text: "" });
-    if (message === null || busy) return;
-    setBusy(true);
+    if (message === null) return;
+    countSends(1);
     setProblem(null);
     // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
     // seconds, and a box still holding the message looked unsent (Dec 19, from China). One that fails comes back.
-    setText(afterSend(latest.current, typed));
+    setText(afterSend(latest.current.text, typed));
     // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's message
     // box drops them.
     const held = images;
-    setImages([]);
+    setImages(() => []);
     const trace = traceWorkbench(client, "workbench-open");
-    timedSend(
-      client,
-      "workbench thread",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).open({
-          ...message,
-          // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-          kind: "new",
-          // Its title is the start of the message: the chat that takes it names it.
-          fromMessage: true,
-          to: { kind: "chat", threadId: here },
-          ...uploadsOf(going),
-          ...once,
-        }),
-      ),
-    )
+    const pressed = Date.now();
+    outboxOf(client)
+      .send({
+        kind: "thread",
+        chat: here,
+        ...message,
+        images: uploadsOf(going).images ?? [],
+        box: `compose:${here}`,
+      })
       .then((thread) => {
         trace.done({ images: going.length });
-        onOpened(thread.id);
+        // It is in the list since the press. It opens by itself only while that is still what was just done: seconds
+        // after the send, on a slow link, it took the box away from under the next message being typed (Dec 22).
+        const { text: typing, images: added } = latest.current;
+        const free = sending.current === 1 && typing.trim() === "" && added.length === 0;
+        if (shown.current && free && Date.now() - pressed < OPENS_WITHIN_MS) onOpened(thread.id);
       })
       .catch((failure: unknown) => {
         trace.cancel();
-        setText(withRestored([typed], latest.current));
+        giveBack(typed, held.length);
         setImages((now) => [...held, ...now]);
         setProblem(failureText(failure));
       })
-      .finally(() => setBusy(false));
+      .finally(() => countSends(-1));
   };
   return (
     <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
@@ -504,10 +523,15 @@ function WorkbenchMessage({
         text={text}
         setText={setText}
         onSend={send}
-        busy={busy}
         sendLabel="Open a thread for it"
-        hint={busy ? "Opening a thread…" : "Opens a thread"}
-        images={{ list: images, set: setImages }}
+        hint={
+          opening === 0
+            ? "Opens a thread"
+            : opening === 1
+              ? "Opening a thread…"
+              : `Opening ${opening} threads…`
+        }
+        images={{ list: images, set: (next) => setImages(() => next) }}
         mentions={chat}
       />
       {problem !== null && (
@@ -669,7 +693,7 @@ export function ThreadRow({
               title={WHEN.format(thread.updatedAt)}
               className={`shrink-0 text-xs text-t3 tabular-nums ${edits !== undefined ? "group-focus-within/row:invisible group-hover/row:invisible" : ""}`}
             >
-              {sinceText(thread.updatedAt, now)}
+              {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
             </time>
           </span>
           {(waiting || thread.progress !== null) && (
@@ -942,7 +966,7 @@ function LinkLine({
 
 export function ThreadView({
   client,
-  id,
+  id: opened,
   chat,
   openChat,
   onBack,
@@ -963,14 +987,25 @@ export function ThreadView({
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
 }): ReactNode {
+  // Opened while on its way to the server, it goes on under the id it got there.
+  const id = useRealThreadId(client, opened);
+  const arriving = isStandIn(id);
   const read = useWorkThread(client, id);
+  useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
-  const [reply, setReply] = useKeptText(client, `reply:${id}`);
-  const [replyImages, setReplyImages] = useState<readonly Attachment[]>([]);
+  // Until it is read, its head shows as the list has it.
+  const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
+  const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
+  const replyBox = `reply:${opened}` as const;
+  const [reply, setReply, giveReplyBack] = useKeptText(client, replyBox);
+  const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
+  /** The replies under way: the box is yours again meanwhile, for the next one too. */
+  const [replying, setReplying] = useState(0);
   const latestReply = useRef(reply);
   latestReply.current = reply;
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || arriving;
   const [problem, setProblem] = useState<string | null>(null);
   const run = (work: () => Promise<unknown>): void => {
     setBusy(true);
@@ -982,7 +1017,7 @@ export function ThreadView({
   // Opened from the list with the keys (Enter on a row), the keys would fall to the page as the row goes: the thread
   // takes them, so R and Esc work at once. Keys held elsewhere (the chat's box, a reply box opened for you) stay there.
   const section = useRef<HTMLElement>(null);
-  const shown = read !== null;
+  const shown = thread !== null;
   useEffect(() => {
     const active = document.activeElement;
     if (shown && !focusReply && (active === null || active === document.body))
@@ -1042,7 +1077,7 @@ export function ThreadView({
       <span className="max-sm:hidden">Threads</span>
     </Button>
   );
-  if (read === null)
+  if (thread === null)
     return (
       // The button at its own width, at the left, as the thread's head places it: a column stretched it across.
       <div className="flex flex-col items-start gap-2 px-2 py-1.5">
@@ -1050,7 +1085,7 @@ export function ThreadView({
         <p className="px-1 text-sm text-t3">Reading the thread…</p>
       </div>
     );
-  const { summary, entries } = read;
+  const { summary, entries } = thread;
   const asks = asksIn(entries);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     const text = value.trim();
@@ -1064,21 +1099,22 @@ export function ThreadView({
     setReplyImages((now) => now.filter((each) => !held.includes(each)));
     // What you wrote shows: the end comes into view, wherever you were reading.
     atEnd.current = true;
-    run(async () => {
-      try {
-        await timedSend(
-          client,
-          "workbench reply",
-          postOnce(client, (once) =>
-            client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
-          ),
-        );
-      } catch (failure) {
-        setReply(withRestored([typed], latestReply.current));
+    setProblem(null);
+    setReplying((count) => count + 1);
+    outboxOf(client)
+      .send({
+        kind: "message",
+        thread: id,
+        text,
+        images: uploadsOf(going).images ?? [],
+        box: replyBox,
+      })
+      .catch((failure: unknown) => {
+        giveReplyBack(typed, held.length);
         setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
-        throw failure;
-      }
-    });
+        setProblem(failureText(failure));
+      })
+      .finally(() => setReplying((count) => count - 1));
   };
   return (
     <section
@@ -1370,6 +1406,7 @@ export function ThreadView({
         )}
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
+            {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
             {/* Answers and their sending show in their ask's card, not as rows of their own. */}
             {entries
               .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
@@ -1396,9 +1433,8 @@ export function ThreadView({
           text={reply}
           setText={setReply}
           onSend={send}
-          busy={busy}
-          hint={busy ? "Sending…" : ""}
-          images={{ list: replyImages, set: setReplyImages }}
+          hint={replying > 0 ? "Sending…" : ""}
+          images={{ list: replyImages, set: (next) => setReplyImages(() => next) }}
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
           mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
         />
@@ -1511,7 +1547,7 @@ function TimelineEntry({
           <span className="font-medium text-t2">{who}</span> {event.text}
         </span>
         <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
-          {sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
         </time>
       </li>
     );
@@ -1525,7 +1561,7 @@ function TimelineEntry({
       <span className="flex items-baseline gap-1.5 text-xs">
         <span className="font-medium text-t2">{who}</span>
         <time className="text-t3" title={WHEN.format(entry.at)}>
-          {sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
         </time>
       </span>
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
@@ -1553,7 +1589,7 @@ function EntryBody({
         <div className="flex flex-col gap-1.5 text-sm break-words text-t1">
           {entry.text !== "" && <Markdown text={entry.text} />}
           {(entry.images?.length ?? 0) > 0 && (
-            <EntryImages client={client} thread={thread} images={entry.images ?? []} />
+            <EntryImages client={client} thread={thread} entry={entry} />
           )}
         </div>
       );
@@ -1575,8 +1611,7 @@ function EntryBody({
   }
 }
 
-/** Images read from the server while the page is open, by thread and name: a thread's timeline reads each once. */
-const IMAGES = new Map<string, Promise<{ readonly data: string; readonly mimeType: string }>>();
+const NO_IMAGES: readonly WorkThreadImage[] = [];
 
 /**
  * A message's images, small in the timeline (drawn here from their bytes, not through Markdown, which keeps pictures as
@@ -1585,26 +1620,26 @@ const IMAGES = new Map<string, Promise<{ readonly data: string; readonly mimeTyp
 function EntryImages({
   client,
   thread,
-  images,
+  entry,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
-  readonly images: readonly WorkThreadImage[];
+  readonly entry: PictureEntry;
 }): ReactNode {
+  const images = entry.images ?? NO_IMAGES;
   const open = use(OpenImageContext) ?? openImage;
   const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
   const [missing, setMissing] = useState<readonly string[]>([]);
+  useWaitProbe(
+    client,
+    "workbench: a picture",
+    images.some((image) => shown[image.name] === undefined && !missing.includes(image.name)),
+    "workbench",
+  );
   useEffect(() => {
     let live = true;
-    for (const image of images) {
-      const key = `${thread}/${image.name}`;
-      let reading = IMAGES.get(key);
-      if (reading === undefined) {
-        reading = client.port(WorkThreadsPort).image({ id: thread, name: image.name });
-        IMAGES.set(key, reading);
-        reading.catch(() => IMAGES.delete(key));
-      }
-      reading
+    for (const [index, image] of (entry.images ?? NO_IMAGES).entries()) {
+      readPicture(client, thread, entry, index)
         .then((read) => {
           if (live) setShown((now) => ({ ...now, [image.name]: read.data }));
         })
@@ -1615,7 +1650,7 @@ function EntryImages({
     return () => {
       live = false;
     };
-  }, [client, thread, images]);
+  }, [client, thread, entry]);
   return (
     <ul aria-label="Images" className="flex flex-wrap gap-1.5">
       {images.map((image, index) => {

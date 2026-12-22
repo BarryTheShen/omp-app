@@ -4,7 +4,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
-import { AppFailure, AppPort, ChatSessionPort, SessionFileStore } from "@omp-app/contracts";
+import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
+import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { NativeChat } from "../src/chat";
 
 const IDLE = {
@@ -85,6 +86,8 @@ function fakeLink(options: {
   };
   const client = {
     noteSend: () => undefined,
+    noteEvent: () => undefined,
+    noteTrace: () => undefined,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)
@@ -100,16 +103,15 @@ function fakeLink(options: {
               hasOlder: options.windowHasOlder ?? false,
             };
           },
-          readEntryOutput: async (args: { entryId: string }) => {
+          readEntryOutput: async (args: { entryId?: string; toolCallId?: string }) => {
             calls.push({ what: "readEntryOutput", args });
-            const entry = options.wholeEntries?.[args.entryId];
+            const entry = options.wholeEntries?.[args.entryId ?? args.toolCallId ?? ""];
             if (entry === undefined) throw notFound(`Entry ${args.entryId}`);
             return { entry };
           },
           listContinuing: async () => ({ chats: options.continuing ?? [] }),
           listUsagePauses: async () => ({ chats: [] }),
         };
-      if (port === AppPort) return { reportClientTrace: async () => ({}) };
       throw new Error("unexpected port");
     },
     subscribe: async (
@@ -189,6 +191,20 @@ const opened = (threadId: string) => async () => ({
   sessionFile: `/chats/${threadId}.jsonl`,
 });
 const settle = () => new Promise((done) => setTimeout(done, 0));
+/** The phone's own files, empty: what a chat has on its way is kept there. */
+function keepInMemory(): void {
+  const kept = new Map<string, string>();
+  keepDraftsIn({
+    get: async (key) => kept.get(key),
+    set: async (key, text) => void kept.set(key, text),
+    del: async (key) => void kept.delete(key),
+  });
+}
+/** The messages a chat shows, as they were sent. */
+const texts = (chat: NativeChat): unknown[] =>
+  chat.store
+    .getSnapshot()
+    .entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content);
 
 describe("NativeChat", () => {
   describe("on a server that takes a chat's requests beside its open (host.open-early)", () => {
@@ -381,8 +397,8 @@ describe("NativeChat", () => {
     answer();
     await opening;
     await older;
-    // The reader's read, and then the next window read ahead.
-    expect(before()).toHaveLength(2);
+    // The reader's read; the next one ahead of the reader waits for a quiet link.
+    expect(before()).toHaveLength(1);
   });
 
   test("a listed chat whose open names another file reads that file's window", async () => {
@@ -416,7 +432,8 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot().phase).toBe("live");
   });
 
-  test("a message into a new, empty chat the server lost starts a new chat with the message, without an error", async () => {
+  test("a message into a new, empty chat the server lost is sent by the new chat in its place, without an error", async () => {
+    keepInMemory();
     const link = fakeLink({
       opens: [opened("t-lost")],
       prompt: async () => {
@@ -424,11 +441,37 @@ describe("NativeChat", () => {
       },
     });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
-    const gone: (string | null)[] = [];
-    chat.onGone((unsent) => gone.push(unsent));
+    let gone = 0;
+    chat.onGone(() => (gone += 1));
     await chat.open();
     await chat.send("are you there?");
-    expect(gone).toEqual(["are you there?"]);
+    expect(gone).toBe(1);
+
+    const other = fakeLink({ opens: [opened("t-new")] });
+    const next = new NativeChat(other.client, { kind: "new", folder: "/work" as never });
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual(["are you there?"]);
+    expect(other.count("prompt")).toBe(1);
+  });
+
+  test("a message into a listed chat shows from the press on, before the server has it, and goes on after a relaunch", async () => {
+    keepInMemory();
+    const listed = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const link = fakeLink({ opens: [opened("t-1")], prompt: () => new Promise(() => {}) });
+    const chat = new NativeChat(link.client, listed);
+    await chat.open();
+    void chat.send("hello");
+    expect(texts(chat)).toEqual(["hello"]);
+    await settle();
+
+    // iOS ended the app before the server's answer: the next run has it on its way again.
+    const again = fakeLink({ opens: [opened("t-1")] });
+    const next = new NativeChat(again.client, listed);
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual(["hello"]);
+    expect(again.count("prompt")).toBe(1);
   });
 
   test("a new, empty chat the server lost while the link was down is reported gone when the link is back", async () => {
@@ -441,14 +484,14 @@ describe("NativeChat", () => {
       ],
     });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
-    const gone: (string | null)[] = [];
-    chat.onGone((unsent) => gone.push(unsent));
+    let gone = 0;
+    chat.onGone(() => (gone += 1));
     await chat.open();
     link.linkDrops();
     link.linkBack();
     await settle();
     await settle();
-    expect(gone).toEqual([null]);
+    expect(gone).toBe(1);
   });
 
   test("a resync of this chat's stream reads its file and state again; another chat's resync does not", async () => {
@@ -470,6 +513,31 @@ describe("NativeChat", () => {
       windows + 1,
       states + 1,
     ]);
+  });
+
+  test("a link that comes back without the stream's history reads the file and state once, not once for each word of it", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const reads = () =>
+      [link.count("readEntryWindow"), link.count("get_state"), link.count("live_events")] as const;
+    const [windows, states, live] = reads();
+    const lost = { reason: "gap", stream: "A0.chatSession/event/t-1" } as never;
+    link.linkDrops();
+    link.linkBack();
+    // The stream's answer comes while the chat's view is being taken back.
+    link.resync(lost);
+    await settle();
+    await settle();
+    expect(reads()).toEqual([windows + 1, states + 1, live + 1]);
+    // A gap found later on the same link is read as ever.
+    link.resync(lost);
+    await settle();
+    expect(reads()).toEqual([windows + 2, states + 2, live + 2]);
   });
 
   test("Edit reads the chat from the message it went back to, returns its text, and a new turn reads from the end again", async () => {
@@ -561,30 +629,35 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot()).toBe(before);
   });
 
-  test("an opened card's cut output is read whole from its own entry, once, and an unknown call reads nothing", async () => {
-    const at = "2026-12-03T07:00:00.000Z";
-    const cut = {
+  test("an opened step that came light reads its command and output from their own entries, once each, and an unknown one reads nothing", async () => {
+    const call = (command: string) => ({
+      type: "message",
+      id: "e-call",
+      message: {
+        role: "assistant",
+        timestamp: 1,
+        content: [
+          { type: "thinking", thinking: "let me look" },
+          { type: "toolCall", id: "call-1", name: "bash", arguments: { command } },
+        ],
+      },
+    });
+    const result = (text: string) => ({
       type: "message",
       id: "e-result",
-      parentId: null,
-      timestamp: at,
       message: {
         role: "toolResult",
         toolCallId: "call-1",
         toolName: "bash",
-        content: [{ type: "text", text: "head … tail" }],
-        outputCut: { shownBytes: 2048, totalBytes: 90_000 },
-        timestamp: 1,
+        content: [{ type: "text", text }],
+        timestamp: 2,
       },
-    };
-    const whole = {
-      ...cut,
-      message: { ...cut.message, content: [{ type: "text", text: "all of it" }] },
-    };
+    });
+    const command = `cat ${"x".repeat(400)}`;
     const link = fakeLink({
       opens: [opened("t-1")],
-      windowEntries: [cut],
-      wholeEntries: { "e-result": whole },
+      windowEntries: [lightEntry(call(command)), lightEntry(result("all of it"))],
+      wholeEntries: { "e-call": call(command), "e-result": result("all of it") },
     });
     const chat = new NativeChat(link.client, {
       kind: "existing",
@@ -593,14 +666,53 @@ describe("NativeChat", () => {
     });
     await chat.open();
 
-    const first = await chat.wholeResult("call-1");
-    expect(first?.content).toEqual([{ type: "text", text: "all of it" }]);
-    await chat.wholeResult("call-1");
+    // As the window brought it: no output, and the command's start only.
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain("all of it");
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain(command);
+    for (const _again of [1, 2]) {
+      expect(await chat.wholeStep.args("call-1")).toEqual({ command });
+      expect((await chat.wholeStep.result("call-1"))?.content).toEqual([
+        { type: "text", text: "all of it" },
+      ]);
+    }
     expect(
-      link.calls.filter((call) => call.what === "readEntryOutput").map((call) => call.args),
-    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", entryId: "e-result" }]);
-    expect(await chat.wholeResult("call-unknown")).toBeUndefined();
-    expect(link.count("readEntryOutput")).toBe(1);
+      link.calls.filter((each) => each.what === "readEntryOutput").map((each) => each.args),
+    ).toEqual([
+      { sessionFile: "/chats/t-1.jsonl", entryId: "e-call" },
+      { sessionFile: "/chats/t-1.jsonl", entryId: "e-result" },
+    ]);
+    expect(await chat.wholeStep.result("call-unknown")).toBeUndefined();
+    expect(await chat.wholeStep.args("call-unknown")).toBeUndefined();
+    expect(link.count("readEntryOutput")).toBe(2);
+  });
+
+  test("a result that came light while the reply still runs is read by its call, once", async () => {
+    const message = {
+      role: "toolResult",
+      toolCallId: "call-7",
+      toolName: "bash",
+      content: [{ type: "text", text: "all of it" }],
+      timestamp: 7,
+    };
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      wholeEntries: { "call-7": { type: "message", id: "e-7", message } },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    link.event({ type: "agent_start" });
+    const light = lightEntry({ type: "message", id: "e-7", message }).message;
+    link.event({ type: "message_end", messageId: "m-7", message: light });
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain("all of it");
+    for (const _again of [1, 2])
+      expect((await chat.wholeStep.result("call-7"))?.content).toEqual(message.content);
+    expect(
+      link.calls.filter((each) => each.what === "readEntryOutput").map((each) => each.args),
+    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", toolCallId: "call-7" }]);
   });
 });
 
@@ -627,9 +739,10 @@ describe("a chat kept on the phone", () => {
         kept === null || threadId !== "t-1"
           ? null
           : { window: { entries: kept, hasOlder: false, oldestId: "e1" }, at: null },
-      keepWindow: (threadId: string, window: { entries: readonly unknown[] }) => {
+      keepShown: (threadId: string, window: { entries: readonly unknown[] }) => {
         saved.push({ threadId, entries: [...window.entries] });
       },
+      history: () => ({ before: () => null }),
     };
   }
 

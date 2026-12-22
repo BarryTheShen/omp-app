@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
   AppFailure,
+  lightEntry,
   SESSION_DELETE_OTHER_VIEW,
   SESSION_DELETE_RUNNING_TURN,
   type SessionDeleteRefusal,
@@ -11,6 +12,7 @@ import {
   type SessionEntryOutputResult,
   type SessionEntryWindow,
   type SessionEntryWindowArgs,
+  undrawnEntry,
 } from "@omp-app/contracts";
 import { headerTimestamp, lastMessageTimestamp, TAIL_CAP_BYTES } from "./activity";
 import {
@@ -58,7 +60,9 @@ import type {
   SubagentListResult,
 } from "./types";
 import {
+  leaveOutUnread,
   readEntryOutput as readOutputFromFile,
+  readResultOutput,
   readEntryWindow as readWindowFromFile,
 } from "./window";
 
@@ -678,6 +682,7 @@ export class SessionFileStore {
       ...(args.outputBytes === undefined ? {} : { outputBytes: args.outputBytes }),
       ...(args.thinkingBytes === undefined ? {} : { thinkingBytes: args.thinkingBytes }),
       ...(args.detailsCut === true ? { detailsCut: true } : {}),
+      ...(args.light === true ? { light: true } : {}),
       ...(args.countOlder === true ? { countOlder: true } : {}),
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
       ...(args.since === undefined ? {} : { since: args.since }),
@@ -686,10 +691,19 @@ export class SessionFileStore {
     return { sessionFile: args.sessionFile, ...window };
   }
 
-  /** One entry as omp wrote it, from a session file this store lists. */
+  /** One entry as omp wrote it, its saved pictures loaded, from a session file this store lists or a subagent's. */
   async readEntryOutput(args: SessionEntryOutputArgs): Promise<SessionEntryOutputResult> {
-    const sessionFile = await this.#listedSessionFile(args.sessionFile);
-    return { entry: await readOutputFromFile(sessionFile, args.entryId) };
+    const sessionFile = await this.#listedSessionFile(args.sessionFile).catch((failure: unknown) =>
+      subagentTranscriptPath(this.sessionsRoot, args.sessionFile).catch(() => {
+        throw failure;
+      }),
+    );
+    return {
+      entry:
+        "entryId" in args
+          ? await readOutputFromFile(sessionFile, args.entryId, this.blobsDir)
+          : await readResultOutput(sessionFile, args.toolCallId, this.blobsDir),
+    };
   }
 
   /**
@@ -1013,14 +1027,18 @@ export class SessionFileStore {
    * (before `before`, or before the end of its last complete line). Read only.
    */
   async readSubagent(
-    args:
-      | { readonly sessionFile: string; readonly fromByte?: number }
-      | { readonly sessionFile: string; readonly before?: number; readonly maxBytes: number },
+    args: { readonly sessionFile: string; readonly light?: boolean } & (
+      | { readonly fromByte?: number }
+      | { readonly before?: number; readonly maxBytes: number }
+    ),
   ): Promise<SubagentPage> {
     const file = await subagentTranscriptPath(this.sessionsRoot, args.sessionFile);
-    return "maxBytes" in args
+    const page = await ("maxBytes" in args
       ? readSubagentBefore(file, args.before, args.maxBytes)
-      : readSubagentPage(file, args.fromByte ?? 0);
+      : readSubagentPage(file, args.fromByte ?? 0));
+    if (args.light !== true) return page;
+    const drawn = page.entries.filter((entry) => !undrawnEntry(entry));
+    return { ...page, entries: drawn.map((entry) => lightEntry(leaveOutUnread(entry))) };
   }
 
   /** Lower-level helper useful to tests and adapters that need parse diagnostics. */

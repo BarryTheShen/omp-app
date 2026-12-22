@@ -1113,10 +1113,14 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     }
   };
 
-  /** The runtime omp's built-in commands run with: their output and changes become events. */
+  /**
+   * The runtime omp's built-in commands run with: their output and changes become events. `queued`: the typed prompt
+   * came with a streamingBehavior, so a goal's first turn may wait behind a running one.
+   */
   const builtinRuntime = (
     signal: AbortSignal,
     onBackground: (task: () => Promise<void>) => void,
+    queued: boolean,
   ): SlashCommandRuntime => ({
     session,
     sessionManager: session.sessionManager,
@@ -1138,6 +1142,15 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         }
       : undefined,
     runCommandInBackground: onBackground,
+    // Typed `/plan`, `/goal` and `/guided-goal` run on the host's own plan and goal controllers, as the app's requests
+    // do (`HOST_COMMAND_FEATURES` lists them); without these omp answered "… is not available in this mode".
+    setPlanMode: async (enabled) => {
+      // A goal still being restored or left for the previous session must not decide the answer.
+      await goal.settled();
+      await plan.set(enabled);
+    },
+    runGoalCommand: (args) => goal.runCommand(args, { queued }),
+    startGuidedGoal: (initial) => goal.startGuided(initial, { queued }),
     notifyTitleChanged: () =>
       emit({
         type: "session_info_update",
@@ -1208,12 +1221,16 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     let backgrounded = false;
     const builtin = await executeAcpBuiltinSlashCommand(
       text,
-      builtinRuntime(command.signal, (task) => {
-        backgrounded = true;
-        void task()
-          .catch((error: unknown) => emit({ type: "command_output", text: errorMessage(error) }))
-          .finally(() => builtinCommands.delete(command));
-      }),
+      builtinRuntime(
+        command.signal,
+        (task) => {
+          backgrounded = true;
+          void task()
+            .catch((error: unknown) => emit({ type: "command_output", text: errorMessage(error) }))
+            .finally(() => builtinCommands.delete(command));
+        },
+        params.streamingBehavior !== undefined,
+      ),
     );
     if (!backgrounded) builtinCommands.delete(command);
     if (!isCurrent()) return { kind: "cancelled" };

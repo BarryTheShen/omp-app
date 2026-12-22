@@ -33,7 +33,7 @@ realTest.describe("new UI: a running tool's live output", () => {
   async function send(page: Page, prompt: string): Promise<void> {
     await startNewChat(page);
     const box = page.getByRole("textbox", { name: "Message" });
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     await watchLiveOutput(page);
     await box.fill(prompt);
     await box.press("Enter");

@@ -18,6 +18,8 @@ import {
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
+  type ShownAnswer,
+  type ShownReport,
   type TimesReport,
   type UpdateAppArgs,
   UsableModels,
@@ -26,6 +28,7 @@ import { probeEvents, probeTraces } from "../../alerts";
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
+import { behindOf } from "../../shown-check";
 import { saveClientLog } from "./client-logs";
 import type { A0PortContext } from "./context";
 import {
@@ -74,6 +77,14 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
   let windowStart = 0;
   let written = 0;
   let dropped = 0;
+  const logTrace = (report: ClientTraceReport): void => {
+    const fields: Record<string, string | number | readonly (string | number)[]> = {
+      gaps: report.gaps,
+      supported: report.supported,
+    };
+    for (const [name, value] of Object.entries(report.marks)) fields[`mark_${name}`] = value;
+    context.logger?.info("trace", fields);
+  };
   return {
     port: AppPort,
     context,
@@ -151,14 +162,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
       },
       reportClientTrace: (args: unknown, _call: PortHandlerContext): null => {
         const report = args as ClientTraceReport;
-        const fields: Record<string, string | number | readonly (string | number)[]> = {
-          gaps: report.gaps,
-          supported: report.supported,
-        };
-        for (const [name, value] of Object.entries(report.marks)) {
-          fields[`mark_${name}`] = value;
-        }
-        context.logger?.info("trace", fields);
+        logTrace(report);
         // A chat open's steps, or one not live within its wait, for the slow-load alarm; tagged with the device's kind.
         const [what, ...device] = report.supported;
         if (what === "chat-open" || what === "chat-open-stuck")
@@ -181,15 +185,54 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
       },
       reportTimes: (args: unknown, _call: PortHandlerContext): null => {
         const report = args as TimesReport;
-        context.alerts?.calls(report.device, report.calls);
-        context.alerts?.sends(report.device, report.sends);
+        // An app that tells what its person noticed has told a slow call there, if it kept them waiting.
+        if (context.moments?.knows(report.device) !== true) {
+          context.alerts?.calls(report.device, report.calls);
+          context.alerts?.sends(report.device, report.sends);
+        }
         context.netLog?.device(report.device, report.calls, report.sends);
         return null;
       },
-      reportEvents: (args: unknown, _call: PortHandlerContext): null => {
+      reportEvents: (args: unknown, call: PortHandlerContext): null => {
         const report = args as EventsReport;
-        context.alerts?.events(report.device, report.events);
         context.netLog?.waits(report.device, report.events);
+        // An app that keeps no recording says neither its version nor its use: its events are told as they were.
+        if (context.moments === undefined || report.useMs === undefined) {
+          context.alerts?.events(report.device, report.events);
+          return null;
+        }
+        const owner = context.netLog?.ownerOf(call.connectionId.slice(0, 8));
+        context.moments.add(report, owner?.device ?? null, {
+          answer: (id, kind) =>
+            owner === undefined ? undefined : context.netLog?.answerTo(owner, id, kind),
+          path: (at) => (owner === undefined ? undefined : context.netLog?.pathAt(owner, at)),
+        });
+        for (const trace of report.traces ?? []) logTrace(trace);
+        return null;
+      },
+      reportShown: (args: unknown, call: PortHandlerContext): ShownAnswer => {
+        const behind = behindOf(
+          args as ShownReport,
+          context.replay,
+          (stream) => context.links?.placeOf(call.connectionId, stream),
+          Date.now(),
+        );
+        const { device } = args as ShownReport;
+        for (const { threadId, where, by, ms } of context.links?.news(call.connectionId, behind) ??
+          []) {
+          const chat = threadId.slice(0, 8);
+          const id = call.connectionId.slice(0, 8);
+          context.logger?.warn("shown.behind", { id, device, chat, where, by, ms });
+          context.alerts?.events(device, [
+            { type: "wait", name: `chat behind: ${where}`, ms, at: Date.now() },
+          ]);
+        }
+        return { behind };
+      },
+      restLink: (args: unknown, call: PortHandlerContext): null => {
+        const { resting } = args as { resting: boolean };
+        context.resting?.set(call.connectionId, resting);
+        context.logger?.info("connection.rest", { id: call.connectionId.slice(0, 8), resting });
         return null;
       },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.

@@ -332,7 +332,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // The chat's own folder is the one whose listing returns its file, so the server checks it there.
       await client
         .port(SessionFileStore)
-        .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile });
+        .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile })
+        .catch((failure: unknown) => {
+          // Gone already: another device deleted it, or this page did and the link lost the answer.
+          if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+            throw failure;
+        });
       forgetWindow(session.id);
       await reread.current();
       if (wasOlder) readOlder();

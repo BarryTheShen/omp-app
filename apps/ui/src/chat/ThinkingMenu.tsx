@@ -10,7 +10,17 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { type LastSeen, lastSeen } from "../lastSeen";
 import type { ChatController, ThinkingLevelName } from "./controller";
+import { keptModelLine } from "./keptModelLine";
+
+/** The levels a model offers, as this device saw them last. */
+const keptLevels = (model: string | undefined): LastSeen<readonly ThinkingLevelName[]> =>
+  lastSeen<readonly ThinkingLevelName[]>(`thinking.${model ?? ""}`, (stored) =>
+    Array.isArray(stored) && stored.every((level) => typeof level === "string")
+      ? (stored as ThinkingLevelName[])
+      : undefined,
+  );
 
 /**
  * omp's thinking level for the chat's model (#2837): a menu of the levels omp offers for it, read each time it opens,
@@ -33,10 +43,22 @@ export function ThinkingMenu({
     <DropdownMenu
       onOpenChange={(open) => {
         if (!open) return;
-        controller.thinkingLevels().then(setLevels, (failure: unknown) => {
-          setLevels([]);
-          onError(failure);
-        });
+        // The levels this device saw last for the model at once; the answer takes their place. A chat that has not said
+        // its model yet (just loaded) shows the one it had last, and these are that one's.
+        const model =
+          controller.store.getSnapshot().model ?? keptModelLine(controller.threadId)?.model;
+        const kept = keptLevels(model?.id);
+        setLevels(kept.get() ?? null);
+        controller.thinkingLevels().then(
+          (next) => {
+            kept.set(next);
+            setLevels(next);
+          },
+          (failure: unknown) => {
+            setLevels((shown) => shown ?? []);
+            onError(failure);
+          },
+        );
       }}
     >
       <DropdownMenuTrigger

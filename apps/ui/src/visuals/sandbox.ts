@@ -6,6 +6,7 @@ import {
   type UiCall,
   type UiReply,
 } from "@omp-app/visuals";
+import { oncePerPage } from "../oncePerPage";
 
 /**
  * Where a ` ```ui ` card's program runs: never in the page. One hidden iframe (`sandbox="allow-scripts"`, so its origin
@@ -101,12 +102,11 @@ function sandbox(): Promise<Window> {
   return ready;
 }
 
-let compiler: Promise<typeof import("sucrase")> | null = null;
+const compiler = oncePerPage(() => import("sucrase"));
 
 /** The card's body as the program the worker runs (`cardProgram`), compiled, and the names it can use. */
 export async function compileCard(source: string): Promise<{ code: string; names: string[] }> {
-  compiler ??= import("sucrase");
-  const { transform } = await compiler;
+  const { transform } = await compiler();
   const { code } = transform(cardProgram(source), {
     ...CARD_COMPILE,
     transforms: [...CARD_COMPILE.transforms],

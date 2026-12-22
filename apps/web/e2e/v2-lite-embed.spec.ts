@@ -16,7 +16,6 @@ async function stop(server: Server): Promise<void> {
  */
 const HOST_PORT = 41_000 + Math.floor(Math.random() * 20_000);
 const HOST_APP = `http://127.0.0.1:${HOST_PORT}`;
-const ready = /^(Fake Model|Message omp)/;
 
 /**
  * The host page: frames the panel, answers its `listening` with a hello, and answers each call of its tool. `vscode`:
@@ -101,7 +100,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await expect(panel.getByText("Hello from the host")).toBeVisible({ timeout: 30_000 });
         const sentWith = panel.getByRole("region", {
           name: "Sent with your messages, from testhost",
@@ -194,7 +193,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box.fill("siyuan_ref_probe");
         await panel.getByRole("button", { name: "Send", exact: true }).click();
         const chip = panel
@@ -233,7 +232,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box.fill("file_ref_probe");
         await panel.getByRole("button", { name: "Send", exact: true }).click();
         const link = panel
@@ -272,7 +271,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box.fill("hello");
         await panel.getByRole("button", { name: "Send", exact: true }).click();
         await expect(panel.getByText("pong")).toBeVisible({ timeout: 60_000 });
@@ -351,7 +350,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         /** What the host heard, in order: each `turn` (whether a reply runs, and whether the panel's message began it) and each call of its tool. */
         type Heard = { readonly turn?: boolean; readonly sent?: boolean; readonly call?: string };
         const heard = () => host.evaluate(() => (window as unknown as { log: Heard[] }).log);
@@ -385,7 +384,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
           search: `?chat=${encodeURIComponent(chat)}`,
         });
         const otherBox = other.getByRole("textbox", { name: "Message" });
-        await expect(otherBox).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(otherBox).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await otherBox.fill("count_reply elsewhere");
         await other.getByRole("button", { name: "Send", exact: true }).click();
         await expect(panel.getByText(/count-\d+ elsewhere/)).toBeVisible({ timeout: 60_000 });
@@ -426,7 +425,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         const readies = () =>
           host.evaluate(() => (window as unknown as { ready: unknown[] }).ready.length);
         await expect.poll(readies).toBe(1);
@@ -475,7 +474,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         // A chat with a reply in it: the one the panel comes back to.
         await box.fill("hello");
         await panel.getByRole("button", { name: "Send", exact: true }).click();
@@ -542,7 +541,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await expect(panel.getByText("Hello from the host")).toBeVisible({ timeout: 30_000 });
         const opens = (): Promise<string[]> =>
           host.evaluate(() => (window as unknown as { opens: string[] }).opens);

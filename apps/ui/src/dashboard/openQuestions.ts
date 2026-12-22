@@ -7,6 +7,7 @@ import { type OpenQuestionsChat, OpenQuestionsList, QuestionsPort } from "@omp-a
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
 
 const LATER = "Questions from every chat come with the next server update.";
@@ -50,6 +51,7 @@ export function useOpenQuestions(client: AppClient): {
       stop();
     };
   }, [client]);
+  useWaitProbe(client, "dashboard: questions", chats === null && problem === null, "dashboard");
   return { chats, problem };
 }
 

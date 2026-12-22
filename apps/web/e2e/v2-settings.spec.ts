@@ -104,7 +104,9 @@ realTest.describe("new UI settings", () => {
       await search.fill("voice input");
       await search.press("Enter");
       await expect(search).toHaveValue("");
-      await expect(sheet(page).getByRole("region", { name: "Voice input settings" })).toBeInViewport();
+      await expect(
+        sheet(page).getByRole("region", { name: "Voice input settings" }),
+      ).toBeInViewport();
       await page.keyboard.press("Control+Comma");
       await expect(sheet(page)).toHaveCount(0);
 
@@ -142,6 +144,49 @@ realTest.describe("new UI settings", () => {
       await tab(page, "Model").click();
       await expect(sheet(page).getByRole("heading", { name: "Model", exact: true })).toBeVisible();
       await expect.poll(scrolled).toBe(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a divider between panes behind the settings takes no click meant for them",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await openSettings(page);
+      await expect(sheet(page)).toBeVisible();
+      const over = await sheet(page).evaluate((dialog) => {
+        const sheet = dialog.getBoundingClientRect();
+        return [...document.querySelectorAll(".dv-sash.dv-enabled")]
+          .map((sash) => sash.getBoundingClientRect())
+          .map((sash) => ({ x: sash.x + sash.width / 2, y: sheet.y + sheet.height / 2 }))
+          .filter(({ x }) => x > sheet.left && x < sheet.right)
+          .map(({ x, y }) => dialog.contains(document.elementFromPoint(x, y)));
+      });
+      // One runs behind the settings, between the chat and the panel: the settings lie over it.
+      expect(over).toEqual([true]);
+    },
+  );
+
+  realTest(
+    "a setting changed on one page moves its switch on another one that is open",
+    async ({ realApp }) => {
+      const there = await realApp.open({ path: "/" });
+      const here = await realApp.open({ path: "/" });
+      const goal = (page: Page) => sheet(page).getByRole("switch", { name: "Goal Mode" });
+      for (const page of [there, here]) {
+        await openSettings(page);
+        await tab(page, "Tasks").click();
+        await expect(goal(page)).toBeChecked();
+      }
+      await goal(here).click();
+      await expect(goal(there)).not.toBeChecked({ timeout: 5_000 });
+      await goal(there).click();
+      await expect(goal(here)).toBeChecked({ timeout: 5_000 });
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -326,8 +371,8 @@ realTest.describe("new UI settings", () => {
 
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      "Message omp",
+      "data-live",
+      "true",
       { timeout: 120_000 },
     );
     await openSettings(page);

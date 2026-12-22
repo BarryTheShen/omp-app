@@ -65,6 +65,7 @@ import { InboxButton } from "../inbox/InboxButton";
 import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
 import { useLongPress } from "../longPress";
+import { useDrawn } from "../perf/drawn";
 import { useUpdateAvailable } from "../settings/appUpdates";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
@@ -182,6 +183,7 @@ export function Sidebar({
   /** On a desktop, the workspaces to list at the top while the list shows (as Zen's sidebar lists spaces). */
   readonly workspaces?: WorkspacesStore;
 }): ReactNode {
+  useDrawn("chat list");
   const [query, setQuery] = useState("");
   /** A newer omp-app is out: a dot on the Settings button, whose App tab updates it. */
   const updateAvailable = useUpdateAvailable(client);

@@ -24,7 +24,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill(
         'call_tool thread_open {"title":"Service setup","kind":"task","text":"Set up the service"}',
       );
@@ -98,7 +98,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
       const inChat = page.getByRole("dialog", { name: "Questions from omp" });

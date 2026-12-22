@@ -24,14 +24,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatController } from "../chat/controller";
-import { lastSeen } from "../lastSeen";
+import { ownLastSeen } from "../lastSeen";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** omp's providers and who is signed in, as this page listed them last. */
-const lastProviders = lastSeen<readonly LoginProvider[]>("login-providers");
+/** omp's providers and who is signed in, as this device listed them last. */
+const lastProviders = ownLastSeen<readonly LoginProvider[]>("login-providers");
+
+/** A provider's accounts as this device listed them last: they show at once, and omp's answer replaces them. */
+const lastAccounts = (providerId: string) =>
+  ownLastSeen<ProviderAccounts>(`login-accounts:${providerId}`);
 
 /** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it. */
 function sourceWords(source: ProviderAuthSource): string {
@@ -211,7 +215,7 @@ function ProviderAccountsRow({
   /** A sign-out happened: the provider list is read again. */
   readonly onChanged: () => void;
 }): ReactNode {
-  const [accounts, setAccounts] = useState<ProviderAccounts | null>(null);
+  const [accounts, setAccounts] = useState(() => lastAccounts(provider.id).get() ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   /** The account the sign-out question is about, while it is open. */
   const [leaving, setLeaving] = useState<ProviderAccount | null>(null);
@@ -223,6 +227,7 @@ function ProviderAccountsRow({
     let current = true;
     controller.providerAccounts(provider.id).then(
       (read) => {
+        lastAccounts(provider.id).set(read);
         if (!current) return;
         setAccounts(read);
         setProblem(null);
@@ -242,6 +247,7 @@ function ProviderAccountsRow({
     controller
       .logoutAccount(provider.id, account.credentialId)
       .then((after) => {
+        lastAccounts(provider.id).set(after);
         setAccounts(after);
         if (!after.removed) setProblem(`${account.label} was signed out already.`);
         onChanged();

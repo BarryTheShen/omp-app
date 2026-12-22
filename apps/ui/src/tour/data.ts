@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { oncePerPage } from "../oncePerPage";
 
 type ToursModule = typeof import("./tours");
 
@@ -8,15 +9,13 @@ type ToursModule = typeof import("./tours");
  * shows anything; on a slow link that is seconds.
  */
 let loaded: ToursModule | undefined;
-let loading: Promise<ToursModule> | undefined;
 
-export function loadTours(): Promise<ToursModule> {
-  loading ??= import("./tours").then((module) => {
+export const loadTours = oncePerPage(() =>
+  import("./tours").then((module) => {
     loaded = module;
     return module;
-  });
-  return loading;
-}
+  }),
+);
 
 /** The tours once loaded (undefined until then); the first caller starts the load. */
 export function useTours(): ToursModule | undefined {
@@ -24,9 +23,11 @@ export function useTours(): ToursModule | undefined {
   useEffect(() => {
     if (tours !== undefined) return;
     let active = true;
-    void loadTours().then((module) => {
-      if (active) setTours(module);
-    });
+    // One that does not come is asked for again by the next part of the page that wants it.
+    loadTours().then(
+      (module) => active && setTours(module),
+      () => undefined,
+    );
     return () => {
       active = false;
     };

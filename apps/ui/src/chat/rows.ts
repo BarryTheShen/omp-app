@@ -1,6 +1,7 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
+import { type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
 /** A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it. */
@@ -42,7 +43,8 @@ export type TranscriptRow =
       readonly tools: readonly ActiveTool[];
       readonly first: boolean;
     }
-  | { readonly kind: "working"; readonly key: string }
+  /** `said`: more than that omp works: a message still on its way, a Stop omp has not followed yet. */
+  | { readonly kind: "working"; readonly key: string; readonly said: string | null }
   | { readonly kind: "shell"; readonly key: string; readonly run: ShellRunView }
   | { readonly kind: "notice"; readonly key: string; readonly notice: ChatNotice }
   | {
@@ -61,6 +63,8 @@ export type GroupItem =
       readonly name: string;
       readonly intent?: string;
       readonly args: unknown;
+      /** Its long arguments came cut (`lightEntry`): an opened card reads them whole. */
+      readonly argsCut?: true;
       /** From a reply still being written: the call runs until its result comes. */
       readonly pending: boolean;
     }
@@ -69,6 +73,8 @@ export type GroupItem =
       readonly key: string;
       readonly text: string;
       readonly redacted: boolean;
+      /** It came cut: where the whole of it is. */
+      readonly cutFrom?: ThinkingFrom;
     }
   /** A one-line lead-in the model wrote before a call ("Checking the queue:"); the group's title while it is the last. */
   | { readonly kind: "lead"; readonly key: string; readonly text: string };
@@ -178,6 +184,12 @@ function entryKey(entry: SessionEntry): string {
   return message.timestamp === undefined ? entry.id : `m:${message.role}:${message.timestamp}`;
 }
 
+/** What a background job reported, as its call's result, made once: its card is drawn again only when it says more. */
+const REPORTED = new WeakMap<
+  object,
+  { readonly of: ToolResultMessage; readonly result: ToolResultMessage }
+>();
+
 /**
  * The results of tool calls, by call id: each card shows its call's result, or, for a command its call left running in
  * the background, what the job reported last (`jobs`, #2800), so the card fills and settles with the job.
@@ -196,68 +208,114 @@ export function toolResults(
     const result = results.get(id);
     const report = frame as { readonly content?: unknown; readonly details?: unknown };
     if (result === undefined || !Array.isArray(report.content)) continue;
-    results.set(id, {
-      ...result,
+    const known = REPORTED.get(report);
+    if (known?.of === result) {
+      results.set(id, known.result);
+      continue;
+    }
+    // What the job reported is whole: nothing of the file's own answer to the call ("runs in the background") is read.
+    const {
+      outputCut: _output,
+      detailsCut: _details,
+      ...call
+    } = result as ToolResultMessage & {
+      readonly outputCut?: unknown;
+      readonly detailsCut?: unknown;
+    };
+    const made: ToolResultMessage = {
+      ...call,
       content: report.content as ToolResultMessage["content"],
       details: report.details,
-    });
+    };
+    REPORTED.set(report, { of: result, result: made });
+    results.set(id, made);
   }
   return results;
 }
 
-export function buildRows(
-  snapshot: Pick<
-    ChatSnapshot,
-    | "entries"
-    | "stream"
-    | "streamDone"
-    | "activeTools"
-    | "working"
-    | "shell"
-    | "notices"
-    | "hasOlder"
-  >,
-): readonly TranscriptRow[] {
-  const rows: TranscriptRow[] = [];
-  const seen = new Map<string, number>();
-  const committedCalls = new Set<string>();
-  // The last failure row, while no message has come after it.
-  let lastFailure: number | null = null;
+/** What a transcript's rows are made of. */
+export type RowSource = Pick<
+  ChatSnapshot,
+  "entries" | "stream" | "streamDone" | "activeTools" | "working" | "shell" | "notices" | "hasOlder"
+> &
+  Partial<Pick<ChatSnapshot, "activity">>;
+export type FailureRow = Extract<TranscriptRow, { kind: "failure" }>;
+
+/**
+ * The rows of a session's entries, worked out entry by entry, so a chat that goes on adds to what it had
+ * (`TranscriptRows`).
+ */
+export class EntryRows {
+  readonly rows: TranscriptRow[] = [];
+  /** The entries ahead of these, worked out already. */
+  readonly #before: EntryRows | null;
+  readonly #seen = new Map<string, number>();
+  readonly #calls = new Set<string>();
   // The model and thinking level a chat starts with are its settings, not changes: drawn from its first message on.
-  let started = snapshot.hasOlder;
-  for (const entry of snapshot.entries) {
-    if (entry.type === "message") started = true;
-    if (!started && (entry.type === "model_change" || entry.type === "thinking_level_change"))
-      continue;
+  #started: boolean;
+  /** Undefined while these entries say nothing of it. */
+  #failure: FailureRow | null | undefined;
+
+  /** `from`: the rows of the entries ahead of these, or whether older ones are left to read. */
+  constructor(from: EntryRows | boolean) {
+    this.#before = typeof from === "boolean" ? null : from;
+    this.#started = typeof from === "boolean" ? from : from.#started;
+  }
+
+  /** The last failure row, while no message has come after it. */
+  get lastFailure(): FailureRow | null {
+    return this.#failure === undefined ? (this.#before?.lastFailure ?? null) : this.#failure;
+  }
+
+  /** Whether one of the replies so far holds this tool call. */
+  holds(callId: string): boolean {
+    return this.#calls.has(callId) || this.#before?.holds(callId) === true;
+  }
+
+  #timesSeen(key: string): number {
+    const before = this.#before === null ? 0 : this.#before.#timesSeen(key);
+    return this.#seen.get(key) ?? before;
+  }
+
+  add(entry: SessionEntry): void {
+    if (entry.type === "message") this.#started = true;
+    if (!this.#started && (entry.type === "model_change" || entry.type === "thinking_level_change"))
+      return;
     if (entry.type === "message" && entry.message.role === "assistant") {
       for (const block of entry.message.content)
-        if (block.type === "toolCall") committedCalls.add(block.id);
+        if (block.type === "toolCall") this.#calls.add(block.id);
     }
     const failed = failure(entry);
     // A message after a failure, or a reply that went through, means the failure is no longer the last word.
     const role = entry.type === "message" ? entry.message.role : null;
-    if (role === "user" || (role === "assistant" && failed === null)) lastFailure = null;
+    if (role === "user" || (role === "assistant" && failed === null)) this.#failure = null;
     const base = entryKey(entry);
     const run = savedShellRun(entry);
     if (run !== null) {
-      rows.push({ kind: "shell", key: base, run });
-      continue;
+      this.rows.push({ kind: "shell", key: base, run });
+      return;
     }
     if (drawn(entry)) {
-      const count = seen.get(base) ?? 0;
-      seen.set(base, count + 1);
-      rows.push({ kind: "entry", key: count === 0 ? base : `${base}#${count}`, entry });
+      const count = this.#timesSeen(base);
+      this.#seen.set(base, count + 1);
+      this.rows.push({ kind: "entry", key: count === 0 ? base : `${base}#${count}`, entry });
     }
     if (failed !== null) {
-      lastFailure = rows.length;
-      rows.push({ kind: "failure", key: `${base}:failure`, error: failed.error, latest: false });
+      this.#failure = {
+        kind: "failure",
+        key: `${base}:failure`,
+        error: failed.error,
+        latest: false,
+      };
+      this.rows.push(this.#failure);
     }
   }
-  const stream = snapshot.stream;
-  if (lastFailure !== null && !snapshot.working && stream === null) {
-    const row = rows[lastFailure];
-    if (row?.kind === "failure") rows[lastFailure] = { ...row, latest: true };
-  }
+}
+
+/** The rows after the saved ones: the reply being written, the tools running, "thinking…", a `!` run, the notices. */
+export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  const { stream } = source;
   if (stream !== null) {
     rows.push({
       kind: "stream",
@@ -265,12 +323,12 @@ export function buildRows(
       // started at that reply's height (a frame 5,000 px too tall after a long reply, and the view jumping with it).
       key: `live:stream:${stream.timestamp}`,
       message: stream,
-      pending: !snapshot.streamDone,
+      pending: !source.streamDone,
     });
   }
-  const tools = [...snapshot.activeTools.values()].filter(
+  const tools = [...source.activeTools.values()].filter(
     (tool) =>
-      !committedCalls.has(tool.toolCallId) &&
+      !saved.holds(tool.toolCallId) &&
       !(
         stream?.content.some(
           (block) => block.type === "toolCall" && block.id === tool.toolCallId,
@@ -284,28 +342,48 @@ export function buildRows(
       tools,
       first: stream === null,
     });
-  if (snapshot.working && stream === null && snapshot.activeTools.size === 0) {
-    rows.push({ kind: "working", key: "live:working" });
+  if (source.working && stream === null && source.activeTools.size === 0) {
+    const label = source.activity?.label;
+    rows.push({
+      kind: "working",
+      key: "live:working",
+      said: label === "Sending" || label === "Stopping" ? `${label}…` : null,
+    });
   }
-  if (snapshot.shell !== null) {
+  if (source.shell !== null) {
     rows.push({
       kind: "shell",
       key: "live:shell",
       run: {
-        method: snapshot.shell.method,
-        input: snapshot.shell.input,
+        method: source.shell.method,
+        input: source.shell.input,
         output: "",
         exitCode: undefined,
         cancelled: false,
         truncated: false,
-        excludeFromContext: snapshot.shell.excludeFromContext,
+        excludeFromContext: source.shell.excludeFromContext,
         running: true,
       },
     });
   }
-  for (const notice of snapshot.notices)
+  for (const notice of source.notices)
     rows.push({ kind: "notice", key: `notice:${notice.id}`, notice });
   return rows;
+}
+
+/** The failure that is the chat's last word, which offers Retry: none while omp works or writes. */
+export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow | null =>
+  source.working || source.stream !== null ? null : saved.lastFailure;
+
+/** A transcript's rows, each reply whole, worked out from scratch (`TranscriptRows` works out what is new only). */
+export function buildRows(source: RowSource): readonly TranscriptRow[] {
+  const saved = new EntryRows(source.hasOlder);
+  for (const entry of source.entries) saved.add(entry);
+  const latest = latestFailure(source, saved);
+  return [
+    ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
+    ...liveRows(source, saved),
+  ];
 }
 
 type ReplyBlock = AssistantMessage["content"][number];
@@ -324,6 +402,7 @@ function blockItem(
   key: string,
   pending: boolean,
   settled: boolean,
+  cutFrom: ThinkingFrom | undefined,
 ): GroupItem | null {
   switch (block.type) {
     case "toolCall":
@@ -333,10 +412,17 @@ function blockItem(
         name: block.name,
         ...(block.intent === undefined ? {} : { intent: block.intent }),
         args: block.arguments,
+        ...("argsCut" in block ? { argsCut: true as const } : {}),
         pending,
       };
     case "thinking":
-      return { kind: "thinking", key, text: block.thinking, redacted: false };
+      return {
+        kind: "thinking",
+        key,
+        text: block.thinking,
+        redacted: false,
+        ...(cutFrom === undefined ? {} : { cutFrom }),
+      };
     case "redactedThinking":
       return { kind: "thinking", key, text: "", redacted: true };
     case "text":
@@ -368,7 +454,26 @@ function replyOf(
     : { message, pending: false };
 }
 
-function piecesOf(row: TranscriptRow): Piece[] {
+/** The pieces of saved entries' rows, which never change. */
+const PIECES = new WeakMap<TranscriptRow, readonly Piece[]>();
+
+function piecesOf(row: TranscriptRow): readonly Piece[] {
+  if (row.kind !== "entry") return makePieces(row);
+  let pieces = PIECES.get(row);
+  if (pieces === undefined) {
+    pieces = makePieces(row);
+    PIECES.set(row, pieces);
+  }
+  return pieces;
+}
+
+/** Whether nothing after this row can join what is in it: it ends with something no group holds. */
+export function endsRun(row: TranscriptRow): boolean {
+  const last = piecesOf(row).at(-1);
+  return last === undefined || "whole" in last || last.item === null;
+}
+
+function makePieces(row: TranscriptRow): Piece[] {
   if (row.kind === "tools")
     return row.tools.map((tool, index) => ({
       source: row,
@@ -395,6 +500,7 @@ function piecesOf(row: TranscriptRow): Piece[] {
         `${row.key}:${index}`,
         reply.pending,
         !reply.pending || index < reply.message.content.length - 1,
+        row.kind === "entry" ? thinkingFrom(block, row.entry.id, index) : undefined,
       ),
     });
   });
@@ -457,7 +563,21 @@ export function groupToolRuns(
   rows: readonly TranscriptRow[],
   keys: Map<string, string> = new Map(),
 ): readonly TranscriptRow[] {
-  const pieces = rows.flatMap(piecesOf);
+  return groupRows(rows, keys, new Set(), new Set());
+}
+
+/**
+ * `groupToolRuns` for a stretch of the transcript that no run crosses at either end: the groups before it have taken the
+ * keys in `taken`, and its own go into `used` (the same set, when more stretches follow).
+ */
+export function groupRows(
+  rows: readonly TranscriptRow[],
+  keys: Map<string, string>,
+  taken: ReadonlySet<string>,
+  used: Set<string>,
+): readonly TranscriptRow[] {
+  const isTaken = (key: string): boolean => taken.has(key) || used.has(key);
+  const pieces = rows.flatMap((row) => piecesOf(row));
   const itemAt = (at: number): GroupItem | null => {
     const piece = pieces[at];
     return piece === undefined || "whole" in piece ? null : piece.item;
@@ -494,17 +614,16 @@ export function groupToolRuns(
     partsMade.set(source, made + 1);
     out.push(partRow(source, indices, made === 0 ? source.key : `${source.key}:p${made}`));
   };
-  const used = new Set<string>();
   // The group holds part of a reply still being written (its thinking, a call): omp works in it.
   let live = false;
   /** `last`: nothing comes after the group, so a live one is where omp's work shows. */
   const flushGroup = (last = false): void => {
     if (group.length === 0) return;
     const ids = group.flatMap((item) => (item.kind === "call" ? [item.id] : []));
-    const known = ids.map((id) => keys.get(id)).find((key) => key !== undefined && !used.has(key));
+    const known = ids.map((id) => keys.get(id)).find((key) => key !== undefined && !isTaken(key));
     let key = known ?? `group:${ids[0] ?? ""}`;
     // A run split in two (a message now between its calls) leaves the second half a key of its own.
-    while (used.has(key)) key = `${key}+`;
+    while (isTaken(key)) key = `${key}+`;
     used.add(key);
     for (const id of ids) keys.set(id, key);
     out.push({ kind: "toolgroup", key, items: group, ...(last && live ? { busy: true } : {}) });

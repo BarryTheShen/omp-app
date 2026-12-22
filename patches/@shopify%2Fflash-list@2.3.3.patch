@@ -1,0 +1,75 @@
+diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
+--- a/dist/recyclerview/hooks/useRecyclerViewController.js
++++ b/dist/recyclerview/hooks/useRecyclerViewController.js
+@@ -30,6 +30,10 @@
+     // Track the first visible item for maintaining scroll position
+     const firstVisibleItemKey = useRef(undefined);
+     const firstVisibleItemLayout = useRef(undefined);
++    // Counts the corrections, so only the newest one's timer ends the settling
++    const correction = useRef(0);
++    // The room above the first item (the header) as of the last pass
++    const lastFirstItemOffset = useRef(undefined);
+     // Queue to store callbacks that should be executed after scroll offset updates
+     const pendingScrollCallbacks = useRef([]);
+     // Handle initial scroll position when the list first loads
+@@ -91,6 +95,15 @@
+             currentDataLength > 0 &&
+             recyclerViewManager.shouldMaintainVisibleContentPosition()) {
+             const hasDataChanged = currentDataLength !== lastDataLengthRef.current;
++            // omp-app: while rows just added settle, the item the reader had stays the one held. Taken anew on each pass
++            // it became whatever was at the top of the screen: with the first item further down (a header above it), a
++            // new item, and the ones between pushed the reader's down as their heights went from estimated to measured.
++            let holding = false;
++            // The header growing or shrinking moves every item too, and their layouts do not say so.
++            const headerDiff = lastFirstItemOffset.current === undefined
++                ? 0
++                : recyclerViewManager.firstItemOffset - lastFirstItemOffset.current;
++            lastFirstItemOffset.current = recyclerViewManager.firstItemOffset;
+             // If we have a tracked first visible item, maintain its position
+             if (firstVisibleItemKey.current) {
+                 // Try engaged indices first (fast O(n) over rendered items), then
+@@ -121,13 +134,14 @@
+                     firstVisibleItemLayout.current = {
+                         ...recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem),
+                     };
+-                    if (diff !== 0 &&
++                    const shift = diff + headerDiff;
++                    if (shift !== 0 &&
+                         !pauseOffsetCorrection.current &&
+                         !recyclerViewManager.animationOptimizationsEnabled) {
+                         // console.log("diff", diff, firstVisibleItemKey.current);
+                         if (PlatformConfig.supportsOffsetCorrection) {
+                             // console.log("scrollBy", diff);
+-                            (_b = scrollAnchorRef.current) === null || _b === void 0 ? void 0 : _b.scrollBy(diff);
++                            (_b = scrollAnchorRef.current) === null || _b === void 0 ? void 0 : _b.scrollBy(shift);
+                         }
+                         else {
+                             const scrollToParams = horizontal
+@@ -141,17 +155,24 @@
+                                 };
+                             (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
+                         }
+-                        if (hasDataChanged) {
++                        // (The manager's own offset counts the header's size already: only the items' move is added.)
++                        if (hasDataChanged || recyclerViewManager.ignoreScrollEvents) {
+                             updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
+                             recyclerViewManager.ignoreScrollEvents = true;
++                            const turn = ++correction.current;
+                             setTimeout(() => {
+-                                recyclerViewManager.ignoreScrollEvents = false;
++                                if (correction.current === turn) {
++                                    recyclerViewManager.ignoreScrollEvents = false;
++                                }
+                             }, 100);
+                         }
+                     }
++                    holding = recyclerViewManager.ignoreScrollEvents;
+                 }
+             }
+-            computeFirstVisibleIndexForOffsetCorrection();
++            if (!holding) {
++                computeFirstVisibleIndexForOffsetCorrection();
++            }
+         }
+         lastDataLengthRef.current = recyclerViewManager.getDataLength();
+     }, [

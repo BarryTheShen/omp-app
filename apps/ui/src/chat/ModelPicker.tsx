@@ -1,3 +1,4 @@
+import type { AppClient } from "@omp-app/client";
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Star } from "lucide-react";
@@ -6,6 +7,7 @@ import {
   memo,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -24,7 +26,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { KEYS, keycap } from "../keys/table";
 import { lastSeen } from "../lastSeen";
+import { whenLinkQuiet } from "../linkQuiet";
 import { menuSections, modelKey } from "../models/menu";
+import { useWaitProbe } from "../perf/waits";
 import type { ChatController } from "./controller";
 import type { ChatModel } from "./store";
 
@@ -46,6 +50,26 @@ const sameList = (shown: ListState, menu: MenuList): boolean =>
   shown.kind === "ready" &&
   JSON.stringify(shown.models) === JSON.stringify(menu.models) &&
   JSON.stringify(shown.recent) === JSON.stringify(menu.recent);
+
+/** How long the menu's kept list counts as current, with no opening of the menu to read it again. */
+const LIST_CURRENT_MS = 30 * 60_000;
+/** A list that has not come within this long says so: until then the menu shows the one of last time. */
+const CHECKING_AFTER_MS = 600;
+/** When the list was last read on a connection, and from which run of the server (an update brings new models). */
+const listRead = new WeakMap<
+  AppClient,
+  { readonly from: string | undefined; readonly at: number }
+>();
+
+/** The server's list, kept as the last one read. */
+async function readMenu(controller: ChatController): Promise<MenuList> {
+  const { client } = controller;
+  const from = client.instanceId;
+  const menu = await controller.modelMenu();
+  lastMenu.set(menu);
+  listRead.set(client, { from, at: Date.now() });
+  return menu;
+}
 
 /** What a row does when used; read through a ref, so a row stays the same while the menu redraws. */
 interface MenuActions {
@@ -84,7 +108,10 @@ const modelOfValue = (value: string): string => value.slice(value.indexOf("|") +
 const HIDDEN_TOGGLE = "toggle|hidden";
 /** A row of the menu's Roles: its value starts so, apart from the models' `section|provider/id`. */
 const ROLE_ROW = "role|";
+/** The chat's own model, first of all: a row that is no model of the lists, as a role's. */
+const IN_USE_ROW = `${ROLE_ROW}|in-use`;
 const NO_TAGS: readonly string[] = [];
+const CHECKING = "Checking for new models…";
 const NO_ROLE_TAGS: ReadonlyMap<string, readonly string[]> = new Map();
 const NO_ROLES: readonly RoleModel[] = [];
 
@@ -134,6 +161,15 @@ export function ModelPicker({
     const kept = lastMenu.get();
     return kept === undefined ? { kind: "loading" } : { kind: "ready", ...kept };
   });
+  /** The menu, opened just now, has the server's list; until then what it shows may be an older one. */
+  const [answered, setAnswered] = useState(false);
+  const [checking, setChecking] = useState(false);
+  // The same list again leaves the rows as they are.
+  const take = useCallback(
+    (menu: MenuList): void =>
+      setList((shown) => (sameList(shown, menu) ? shown : { kind: "ready", ...menu })),
+    [],
+  );
   const store = controller.modelPreferences;
   const preferences = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [query, setQuery] = useState("");
@@ -150,13 +186,13 @@ export function ModelPicker({
     setShowHidden(false);
     setHighlighted("");
     let active = true;
-    controller
-      .modelMenu()
+    setAnswered(false);
+    const kept = lastMenu.get();
+    if (kept !== undefined) take(kept);
+    const checking = setTimeout(() => setChecking(true), CHECKING_AFTER_MS);
+    readMenu(controller)
       .then((menu) => {
-        lastMenu.set(menu);
-        // The same list again leaves the rows as they are.
-        if (active)
-          setList((shown) => (sameList(shown, menu) ? shown : { kind: "ready", ...menu }));
+        if (active) take(menu);
       })
       .catch((failure: unknown) => {
         if (active)
@@ -168,15 +204,33 @@ export function ModelPicker({
                   message: failure instanceof Error ? failure.message : String(failure),
                 },
           );
+      })
+      .finally(() => {
+        if (!active) return;
+        clearTimeout(checking);
+        setChecking(false);
+        setAnswered(true);
       });
     // omp's roles, read again too (another chat or omp's terminal may have changed them): the menu shows the ones the
     // chat read last at once, so no row moves under the highlight when the answer comes. A failed read keeps those.
     controller.refreshRoles().catch(() => undefined);
     return () => {
       active = false;
+      clearTimeout(checking);
+      setChecking(false);
     };
-  }, [open, controller]);
+  }, [open, controller, take]);
 
+  // Read ahead too, once the link is quiet: a menu opened days after the last time showed that day's list until the
+  // answer came, 17 to 105 s over a slow link, and a search for the model in use found nothing (the owner, 2026-12-22).
+  useEffect(() => {
+    const { client } = controller;
+    const read = listRead.get(client);
+    if (read?.from === client.instanceId && Date.now() - (read?.at ?? 0) < LIST_CURRENT_MS) return;
+    return whenLinkQuiet(client, () => void readMenu(controller).catch(() => undefined));
+  }, [controller]);
+
+  useWaitProbe(controller.client, "models: list", open && list.kind === "loading", "models");
   const saved = preferences.kind === "ready" ? preferences.preferences : null;
   const searching = query.trim() !== "";
   const { sections, hidden } = useMemo(
@@ -304,6 +358,15 @@ export function ModelPicker({
       />
     );
   };
+  // The list itself is on its way, could not be read, or is an older one while a newer comes.
+  const status =
+    list.kind === "loading"
+      ? "Loading models…"
+      : list.kind === "failed"
+        ? `Could not list the models: ${list.message}`
+        : checking
+          ? CHECKING
+          : null;
   let left = rows;
   const builtSections = sections.flatMap((section) => {
     if (left <= 0) return [];
@@ -371,13 +434,19 @@ export function ModelPicker({
         >
           <CommandInput placeholder="Find a model" value={query} onValueChange={setQuery} />
           <CommandList ref={setListElement}>
-            <CommandEmpty>
-              {list.kind === "loading"
-                ? "Loading models…"
-                : list.kind === "failed"
-                  ? `Could not list the models: ${list.message}`
-                  : "No model matches."}
-            </CommandEmpty>
+            <CommandEmpty>{answered ? "No model matches." : CHECKING}</CommandEmpty>
+            {status !== null && (
+              <p role="status" className="px-3 pt-2 text-xs text-t3">
+                {status}
+              </p>
+            )}
+            {model !== null && !searching && (
+              <CommandGroup heading="In use">
+                <CommandItem value={IN_USE_ROW} data-checked onSelect={() => onOpenChange(false)}>
+                  <span className="min-w-0 flex-1 truncate">{model.name}</span>
+                </CommandItem>
+              </CommandGroup>
+            )}
             {listed.length > 0 && (
               <CommandGroup heading="Roles" data-tour="model-roles">
                 {listed.map((each) => (
@@ -497,16 +566,20 @@ const MenuRow = memo(function MenuRow({
         className={cn(marks && "pr-16 max-sm:pr-24 tablet:pr-24")}
         onSelect={() => actions.current.choose(item)}
       >
-        {/* A hidden model's name is dimmed, but not on the highlighted row, where dim text is too faint to read. */}
-        <span className={cn("min-w-0 flex-1 truncate", inHidden && !selected && "text-t3")}>
+        {/* The name keeps its room: where a row is short of it the id gives way first, then the roles (a model with two
+            roles read "Claude …", and its user could not find it, 2026-12-22). A hidden model's name is dimmed, but not
+            on the highlighted row, where dim text is too faint to read. */}
+        <span
+          className={cn("max-w-full flex-[1_0_auto] truncate", inHidden && !selected && "text-t3")}
+        >
           {item.name}
         </span>
         {tags.map((tag) => (
-          <span key={tag} className="shrink-0 rounded-sm bg-l2 px-1 text-[11px] text-t2">
+          <span key={tag} className="min-w-0 truncate rounded-sm bg-l2 px-1 text-[11px] text-t2">
             {tag}
           </span>
         ))}
-        <span className="max-w-32 shrink-0 truncate font-mono text-[11px] text-t3 group-data-selected/command-item:text-t2">
+        <span className="max-w-32 min-w-0 shrink-[99] truncate font-mono text-[11px] text-t3 group-data-selected/command-item:text-t2">
           {item.id}
         </span>
       </CommandItem>

@@ -46,8 +46,8 @@ export function storeFolder(folder: FolderPath | null): void {
 }
 
 /**
- * The server's launch folder as this browser last heard it: the app shows once the link is welcomed with it, not a
- * round trip later when `serverInfo` answers (0.5 s on a link from China). Null when none was heard.
+ * The server's launch folder as this browser last heard it: the app shows with it before its link is up, not once
+ * `serverInfo` answers. Null when none was heard.
  */
 export function keptLaunchFolder(): FolderPath | null {
   try {
@@ -64,6 +64,15 @@ export function keepLaunchFolder(folder: FolderPath): void {
     localStorage.setItem(LAUNCH_KEY, folder);
   } catch {
     // Storage that refuses only means the next load waits for `serverInfo`.
+  }
+}
+
+/** The server no longer knows this browser: the next load waits for its word before it shows anything. */
+export function forgetLaunchFolder(): void {
+  try {
+    localStorage.removeItem(LAUNCH_KEY);
+  } catch {
+    // Storage that refuses kept nothing.
   }
 }
 

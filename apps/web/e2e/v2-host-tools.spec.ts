@@ -10,7 +10,6 @@ import { expect, realTest } from "./real-omp";
  */
 const HOST_PORT = 41_000 + Math.floor(Math.random() * 20_000);
 const HOST_APP = `http://127.0.0.1:${HOST_PORT}`;
-const ready = /^(Fake Model|Message omp)/;
 
 function hostPage(app: string, token: string): string {
   const script = `
@@ -67,7 +66,7 @@ realTest.describe("new UI lite view for a project open on the host's computer", 
         await host.goto(`${HOST_APP}/doc`);
         const panel = host.frameLocator('iframe[title="omp"]');
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
         // The tools omp offers the chat: its own, for the server's files and shell, and the host's beside them.
         await box.fill("tools_offered");

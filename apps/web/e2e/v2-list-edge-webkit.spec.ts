@@ -19,7 +19,7 @@ realTest.describe("new UI chat list edge, WebKit", () => {
         .first()
         .click({ timeout: 120_000 });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("stream_long_code");
       await box.press("Enter");
       await expect(page.getByRole("button", { name: /^Stop/ })).toHaveCount(0, {

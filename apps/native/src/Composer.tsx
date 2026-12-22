@@ -29,6 +29,7 @@ import {
 } from "react";
 import {
   ActionSheetIOS,
+  ActivityIndicator,
   Image,
   Keyboard,
   Linking,
@@ -52,10 +53,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
-import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
+import { useDrawn } from "../../ui/src/perf/drawn";
+import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { AddSecretSheet } from "./AddSecretSheet";
 import { AttachPanel } from "./AttachPanel";
 import {
@@ -89,7 +93,6 @@ import {
   RecordingKeys,
   RecordingLine,
   useRecordingHere,
-  useSpeechSettings,
   VoicePanel,
 } from "./VoiceControls";
 import { voiceUsable } from "./voice";
@@ -156,11 +159,19 @@ export interface Refill {
 
 let attachments = 0;
 const nextKey = () => `attached-${++attachments}`;
+/** A message's picture, a chip of the box again. */
+const pictureChip = (image: ChatHostImage): Attached => ({
+  kind: "image",
+  key: nextKey(),
+  picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+});
 export function Composer({
   client,
   chat,
   working,
   queue,
+  going,
+  stopping,
   draft,
   onDraft,
   model,
@@ -179,6 +190,9 @@ export function Composer({
   chat: NativeChat;
   working: boolean;
   queue: ChatQueue;
+  going: readonly GoingMessage[];
+  /** Stop was pressed and the reply has not ended yet. */
+  stopping: boolean;
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
@@ -219,7 +233,7 @@ export function Composer({
   const [secret, setSecret] = useState(false);
   /** Recent recordings, from ＋'s panel while voice input is on. */
   const [recent, setRecent] = useState(false);
-  const voiceOn = voiceUsable(useSpeechSettings(client));
+  const voiceOn = voiceUsable(useVoiceSettings(client));
   /**
    * A saved secret's placeholder or a picture's marker, in the box where the caret is now: a picture comes seconds after
    * Photos was tapped (a large or iCloud one), and the box as it was then lost what was typed meanwhile (the simulator's
@@ -241,6 +255,13 @@ export function Composer({
    */
   const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
   const menu = useBoxMenu(chat, text, caret, taken);
+  useDrawn("message box");
+  useWaitProbe(
+    chat.client,
+    `box: ${menu.trigger?.kind === "command" ? "/ commands" : "@ files"}`,
+    menu.trigger !== null && menu.loading && menu.rows.length === 0,
+    "chat",
+  );
   function choose(row: MenuRow) {
     if (menu.trigger === null) return;
     void Haptics.selectionAsync();
@@ -354,15 +375,7 @@ export function Composer({
       return;
     }
     setText(refill.text);
-    setAttached(
-      refill.images.map(
-        (image): Attached => ({
-          kind: "image",
-          key: nextKey(),
-          picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-        }),
-      ),
-    );
+    setAttached(refill.images.map(pictureChip));
   }, [refill]);
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
@@ -537,11 +550,19 @@ export function Composer({
       setText(next);
       setCaret(next.length);
     };
-    void chat.draft.load().then((kept) => {
+    // This phone's copy at once, then the server's in its place once it answers, if that is another one.
+    let shown = "";
+    const early = (kept: string) => {
+      if (!active || textNow.current !== "") return;
+      shown = kept;
+      take(kept);
+    };
+    void chat.draft.load(early).then((kept) => {
       if (!active) return;
       const typed = textNow.current;
-      if (typed === "") take(kept);
-      else {
+      if (typed === shown) {
+        if (kept !== shown || draftHolds.current === null) take(kept);
+      } else {
         draftHolds.current = typed;
         if (typed !== kept) chat.draft.change(typed);
       }
@@ -562,7 +583,11 @@ export function Composer({
   }, [chat, text]);
   // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
   useEffect(
-    () => chat.store.onSendDropped((sent) => setText((current) => joined(sent.text, current))),
+    () =>
+      chat.store.onSendDropped((sent) => {
+        setText((current) => joined(sent.text, current));
+        setAttached((current) => [...sent.images.map(pictureChip), ...current]);
+      }),
     [chat],
   );
 
@@ -714,8 +739,6 @@ export function Composer({
     const message = withAttached(expandMentions(compacted.text, taken), files);
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
-      // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
-      if (pausedAt !== null) chat.store.holdMessage(message);
     } catch (error) {
       setText((current) => joined(value, current));
       setAttached((current) => [...items, ...current]);
@@ -740,8 +763,12 @@ export function Composer({
     setProblem(null);
     try {
       const back = await chat.stop();
-      if (back.length > 0)
-        setText((current) => [...back, current].filter((part) => part !== "").join("\n\n"));
+      if (back.length > 0) {
+        const texts = back.map((queued) => queued.text);
+        setText((current) => [...texts, current].filter((part) => part !== "").join("\n\n"));
+        const pictures = back.flatMap((queued) => queued.images ?? []);
+        setAttached((current) => [...pictures.map(pictureChip), ...current]);
+      }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -754,7 +781,7 @@ export function Composer({
     : typed
       ? { label: "Send", run: () => void send("steer"), enabled: !uploading }
       : { label: "Stop", run: () => void stop(), enabled: true };
-  const stopping = action.label === "Stop";
+  const stops = action.label === "Stop";
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
@@ -763,7 +790,7 @@ export function Composer({
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       {pills}
-      <QueueRows queue={queue} onEdit={takeBack} />
+      <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
         <Text style={styles.problem}>
           {problem}
@@ -985,9 +1012,9 @@ export function Composer({
               accessibilityLabel={action.label}
               disabled={!action.enabled}
               onPress={action.run}
-              onLongPress={stopping ? undefined : queueLater}
+              onLongPress={stops ? undefined : queueLater}
               accessibilityHint={
-                stopping
+                stops
                   ? undefined
                   : working
                     ? "Touch and hold to send it after this reply, or later"
@@ -996,17 +1023,21 @@ export function Composer({
               hitSlop={8}
               style={({ pressed }) => [
                 styles.button,
-                stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                stops ? styles.stop : action.enabled ? styles.go : styles.idle,
                 pressed && styles.pressed,
               ]}
             >
-              <Icon
-                name={stopping ? "stop.fill" : "arrow.up"}
-                size={stopping ? 13 : 16}
-                color={
-                  stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                }
-              />
+              {stops && stopping ? (
+                <ActivityIndicator size="small" color={colors.background} />
+              ) : (
+                <Icon
+                  name={stops ? "stop.fill" : "arrow.up"}
+                  size={stops ? 13 : 16}
+                  color={
+                    stops ? colors.background : action.enabled ? colors.onAccent : colors.muted
+                  }
+                />
+              )}
             </Pressable>
           </View>
         )}

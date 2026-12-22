@@ -1,6 +1,6 @@
 import type { DeviceEvent } from "@omp-app/contracts";
 import { describe, expect, it } from "vitest";
-import { LEFT_QUIETLY_MS, waitProbe } from "./waits";
+import { LEFT_QUIETLY_MS, waitOnShow, waitProbe, waitsInFront } from "./waits";
 
 function clock() {
   let now = 1_000;
@@ -33,5 +33,37 @@ describe("a wait the person sees", () => {
     waited.left();
     waited.shown();
     expect(events).toEqual([{ type: "wait", name: "jobs (left)", ms: 20_000 }]);
+  });
+
+  it("ends for them as the app leaves the front, and is a new wait if it is still there when they come back", () => {
+    const { client, events, now, tick } = clock();
+    const wait = waitOnShow(client, "jobs: list", "jobs", now);
+    tick(4_000);
+    waitsInFront(false);
+    expect(events).toEqual([
+      { type: "wait", name: "jobs: list (left)", ms: 4_000, screen: "jobs" },
+    ]);
+    tick(60_000);
+    waitsInFront(true);
+    tick(700);
+    wait.shown();
+    expect(events.slice(1)).toEqual([
+      { type: "wait", name: "jobs: list", ms: 700, screen: "jobs" },
+    ]);
+    // Over: a later trip away says nothing of it.
+    waitsInFront(false);
+    waitsInFront(true);
+    expect(events).toHaveLength(2);
+  });
+
+  it("for what came while they were away is nobody's wait", () => {
+    const { client, events, now, tick } = clock();
+    const wait = waitOnShow(client, "jobs: list", "jobs", now);
+    tick(200);
+    waitsInFront(false);
+    tick(30_000);
+    wait.shown();
+    waitsInFront(true);
+    expect(events).toEqual([]);
   });
 });

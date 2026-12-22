@@ -34,6 +34,12 @@ appId: app.ompapp.native
     visible: "Kind: Bug"
     timeout: 20000
 - tapOn: "Add a tag"
+# A tag in use already (a try before this one made it) is offered in a menu first.
+- runFlow:
+    when:
+      visible: "New tag…"
+    commands:
+      - tapOn: "New tag…"
 - extendedWaitUntil:
     visible: "New tag"
     timeout: 10000

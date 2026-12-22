@@ -1672,6 +1672,8 @@ describe("the chat session runtime: viewers and closes", () => {
     expect(runtime.views.viewsOf(authorityThread, "two")).toBe(1);
     expect(runtime.views.viewsOf(ThreadId.parse("never-opened"), "one")).toBe(0);
     expect(processRegistry.watcherCount(authorityThread)).toBe(3);
+    // An app that goes on behind others shows the chat to nobody: its views are left out for the push.
+    expect(runtime.views.watcherCount(authorityThread, (id) => id === "one")).toBe(1);
 
     await send(registration("set_host_tools", "owner-one", { tools: [toolOne] }), call("one"));
     await send(registration("set_host_tools", "owner-two", { tools: [toolTwo] }), call("two"));
@@ -2772,7 +2774,8 @@ describe("the chat session runtime: a host that crashed", () => {
     const whole = replayed(runtimeContext, authorityThread).at(-1);
     const stream = chatSessionEventStream(authorityThread);
 
-    const phone = registration.shapeEvent("phone", stream, whole);
+    const none = new Set<string>();
+    const phone = registration.shapeEvent("phone", stream, whole, none);
     expect(phone).toEqual({
       kind: "event",
       event: {
@@ -2783,9 +2786,45 @@ describe("the chat session runtime: a host that crashed", () => {
       },
     });
     // One cut form for every delta viewer, not one per connection.
-    expect(registration.shapeEvent("phone", stream, whole)).toBe(phone);
-    expect(registration.shapeEvent("desktop", stream, whole)).toBe(whole);
-    expect(registration.shapeEvent("no-preference", stream, whole)).toBe(whole);
+    expect(registration.shapeEvent("phone", stream, whole, none)).toBe(phone);
+    expect(registration.shapeEvent("desktop", stream, whole, none)).toBe(whole);
+    expect(registration.shapeEvent("no-preference", stream, whole, none)).toBe(whole);
+    // Asked for in the hello, before any preference: the replay of a chat's open is cut already.
+    const wants = new Set(["message-deltas", "light-results"]);
+    expect(registration.shapeEvent("no-preference", stream, whole, wants)).toBe(phone);
+
+    // A finished tool result, for a client that takes it light: its row without its output, one form for all of them.
+    const result = {
+      kind: "event",
+      event: {
+        type: "message_end",
+        messageId: "msg-2",
+        message: {
+          role: "toolResult",
+          toolCallId: "call-1",
+          toolName: "bash",
+          content: [{ type: "text", text: "x".repeat(50_000) }],
+          isError: true,
+          timestamp: 5,
+        },
+      },
+    };
+    const light = registration.shapeEvent("page", stream, result, wants);
+    expect(JSON.stringify(light).length).toBeLessThan(400);
+    expect(light).toMatchObject({
+      event: {
+        messageId: "msg-2",
+        message: {
+          role: "toolResult",
+          toolCallId: "call-1",
+          isError: true,
+          timestamp: 5,
+          outputCut: true,
+        },
+      },
+    });
+    expect(registration.shapeEvent("other", stream, result, wants)).toBe(light);
+    expect(registration.shapeEvent("older-app", stream, result, none)).toBe(result);
   });
 
   test("a chat whose host stopped before the chat was saved is not started again, and says why", async () => {

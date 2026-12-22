@@ -1,4 +1,5 @@
 /** `edit` / `apply_patch` — hashline patch application rendered as colored diffs. */
+import { diffStats } from "@omp-app/contracts";
 import type { ReactNode } from "react";
 import { Badge, DiffBlock, InvalidArg, Kv, KvGrid, Note, Output, PathText, ResultText } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
@@ -19,6 +20,9 @@ function headerPath(line: string): string | null {
 }
 
 const APPLY_PATCH_HEADER_RE = /^\*{3} (?:Update|Add|Delete) File:\s*(.+)$/;
+/** omp-app: a file header and a change of omp 19's patches (`@@` with `:open <path>`, `:rep`, `:repn`, `:before`, `:after`). */
+const OPEN_HEADER_RE = /^@{2}:open\s+(.+)$/;
+const OPEN_OP_RE = /^@{2}:(?:repn?|before|after)\s*$/;
 
 /** File paths named by hashline or apply_patch section headers, in order. */
 function inputPaths(input: string): string[] {
@@ -31,7 +35,7 @@ function inputPaths(input: string): string[] {
 			paths.push(fromHashline);
 			continue;
 		}
-		const fromApplyPatch = APPLY_PATCH_HEADER_RE.exec(line.trim());
+		const fromApplyPatch = APPLY_PATCH_HEADER_RE.exec(line.trim()) ?? OPEN_HEADER_RE.exec(line);
 		if (fromApplyPatch) paths.push(fromApplyPatch[1].trim());
 	}
 	return paths;
@@ -41,18 +45,16 @@ const OP_HEADER_RE = /^(?:replace|insert|delete)\b/;
 
 function countOps(input: string): number {
 	let count = 0;
-	for (const line of input.split("\n")) if (OP_HEADER_RE.test(line)) count++;
+	for (const line of input.split("\n")) if (OP_HEADER_RE.test(line) || OPEN_OP_RE.test(line)) count++;
 	return count;
 }
 
-function diffStats(diff: string): { added: number; removed: number } {
-	let added = 0;
-	let removed = 0;
-	for (const line of diff.split("\n")) {
-		if (line.startsWith("+")) added++;
-		else if (line.startsWith("-")) removed++;
-	}
-	return { added, removed };
+/** The lines the edit added and removed. omp-app: a window brings them counted, without the diff (`lightEntry`). */
+function statsOf(details: Record<string, unknown> | null): { added: number; removed: number } | null {
+	const counted = details !== null && isRecord(details.diffStats) ? details.diffStats : null;
+	if (counted !== null) return { added: num(counted.added) ?? 0, removed: num(counted.removed) ?? 0 };
+	const diff = details === null ? null : str(details.diff);
+	return diff ? diffStats(diff) : null;
 }
 
 interface DiagnosticsEntry {
@@ -103,9 +105,7 @@ function Summary({ args, result }: ToolRenderProps): ReactNode {
 		}
 	}
 	const opCount = input ? countOps(input) : 0;
-	const details = detailsRecord(result);
-	const diff = details && result?.isError !== true ? str(details.diff) : null;
-	const stats = diff ? diffStats(diff) : null;
+	const stats = result?.isError === true ? null : statsOf(detailsRecord(result));
 	const firstLine = input ? truncate(normalizeWs(input.split("\n", 1)[0] ?? ""), 80) : "";
 	return (
 		<>

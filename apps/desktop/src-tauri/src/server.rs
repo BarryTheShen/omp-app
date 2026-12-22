@@ -71,8 +71,11 @@ const CHAT_HOST: &str = if cfg!(windows) {
 /// address, and with it the web app's stored settings, is the same whichever of them started the server. If it is busy,
 /// the server picks a free port itself, as it does for the command.
 const DESKTOP_PORT: &str = "4317";
-/// The page shown at once, while the server starts, served from apps/desktop/ui.
+/// The page shown at once, while this computer's server starts, served from apps/desktop/ui.
 const STARTING_PAGE: &str = "starting.html";
+/// The page shown at once, while the app loads from the server on another computer, served from apps/desktop/ui (see
+/// `connecting_page`). Nothing starts on this computer then, and the wait is the connection's.
+const CONNECTING_PAGE: &str = "connecting.html";
 /// The page for "the app could not start", served from apps/desktop/ui.
 const ERROR_PAGE: &str = "error.html";
 /// The page for "the server on another computer did not answer", served from apps/desktop/ui.
@@ -200,7 +203,7 @@ trait LaunchSteps {
     /// Starts the server, detached, on the omp that ships with the app (see `spawn`).
     fn spawn_server(&mut self) -> Result<Self::Started, String>;
     /// Builds the window on `page`. False when the window cannot open; the app is then asked to exit.
-    fn open_window(&mut self, page: &'static str) -> bool;
+    fn open_window(&mut self, page: &str) -> bool;
     /// Opens the app in the window on the address of the server that already runs.
     fn open_server(&mut self, address: Url);
     /// Watches a server this launch started: the app opens on the server once it records itself and answers, and the
@@ -209,14 +212,14 @@ trait LaunchSteps {
 }
 
 /// Opens the server on another computer when the window keeps its link: nothing on this computer is looked for or
-/// started then. Otherwise attaches to the server that already runs, or starts one. A server that runs is attached to
-/// before anything starts: the window opens on the starting page and then on its address. Otherwise the server starts
-/// on this thread before the window is built, so the two starts overlap (plan S2): the window then opens on the
-/// starting page, or on the error page when the server did not start. A window that cannot open asks the app to exit
-/// and nothing more starts.
+/// started then, and the window opens on the page that names that computer. Otherwise attaches to the server that
+/// already runs, or starts one. A server that runs is attached to before anything starts: the window opens on the
+/// starting page and then on its address. Otherwise the server starts on this thread before the window is built, so the
+/// two starts overlap (plan S2): the window then opens on the starting page, or on the error page when the server did
+/// not start. A window that cannot open asks the app to exit and nothing more starts.
 fn launch<S: LaunchSteps>(steps: &mut S) {
     if let Some(link) = steps.remote() {
-        if steps.open_window(STARTING_PAGE) {
+        if steps.open_window(&connecting_page(&link)) {
             steps.open_remote(link);
         }
         return;
@@ -267,7 +270,7 @@ impl LaunchSteps for AppSteps {
         spawn(&self.app)
     }
 
-    fn open_window(&mut self, page: &'static str) -> bool {
+    fn open_window(&mut self, page: &str) -> bool {
         match build_window(&self.app, windows::MAIN, WebviewUrl::App(page.into())) {
             Ok(_) => true,
             Err(error) => {
@@ -503,7 +506,7 @@ pub fn relaunch(app: &AppHandle, label: &str, args: &[String]) {
     match remote::choice(args) {
         Ok(remote::Choice::Remote(link)) => {
             set_remote(app, label, Some(&link));
-            show_page(app, label, STARTING_PAGE);
+            show_page(app, label, &connecting_page(&link));
             open_remote_page(app.clone(), label.to_owned(), link);
         }
         Ok(remote::Choice::Local) => {
@@ -539,8 +542,14 @@ pub fn current_server(app: &AppHandle, label: &str) -> Option<String> {
     Url::parse(&origin).ok().map(|url| remote::host(&url))
 }
 
+/// The page a window shows while the app loads from the server on another computer, naming that computer. A parsed
+/// address's host holds nothing a query would need escaped.
+fn connecting_page(link: &Url) -> String {
+    format!("{CONNECTING_PAGE}?host={}", remote::host(link))
+}
+
 /// Opens the server on another computer in window `label`, off the main thread. Its pages may call the window's
-/// commands, as this computer's server's pages may. The starting page shows until the computer accepts a connection; a
+/// commands, as this computer's server's pages may. The connecting page shows until the computer accepts a connection; a
 /// computer that does not shows the error page, which names it.
 fn open_remote_page(app: AppHandle, label: String, link: Url) {
     thread::spawn(move || {
@@ -1052,8 +1061,8 @@ fn choose_destination(app: &AppHandle, destination: &mut PathBuf) -> bool {
     true
 }
 
-/// Shows the app in window `label`: the starting page becomes the server's address. Nothing happens once the app is
-/// quitting, and a window that is gone while others stay open is left alone (see `open_in_a_window_if_none`).
+/// Shows the app in window `label`: the starting or connecting page becomes the server's address. Nothing happens once
+/// the app is quitting, and a window that is gone while others stay open is left alone (see `open_in_a_window_if_none`).
 fn open_server_page(app: &AppHandle, label: &str, url: Url) {
     if with_state(app, |state| state.quitting) {
         return;
@@ -1124,12 +1133,12 @@ fn show_error(app: &AppHandle) {
 }
 
 /// Shows one of the bundled pages in window `label`, or in a new window when none is open yet.
-fn show_page(app: &AppHandle, label: &str, page: &'static str) {
+fn show_page(app: &AppHandle, label: &str, page: &str) {
     if with_state(app, |state| state.quitting) {
         return;
     }
     let handle = app.clone();
-    let label = label.to_owned();
+    let (label, page) = (label.to_owned(), page.to_owned());
     let _ = app.run_on_main_thread(move || match handle.get_webview_window(&label) {
         Some(window) => {
             if let Ok(url) = Url::parse(&format!("tauri://localhost/{page}")) {
@@ -1356,7 +1365,7 @@ mod tests {
             }
         }
 
-        fn open_window(&mut self, page: &'static str) -> bool {
+        fn open_window(&mut self, page: &str) -> bool {
             self.steps.push(format!("window {page}"));
             !self.window_fails
         }
@@ -1380,7 +1389,7 @@ mod tests {
         launch(&mut recorder);
         let expected = [
             "remote",
-            "window starting.html",
+            "window connecting.html?host=devbox.tail1234.ts.net",
             "open remote https://devbox.tail1234.ts.net/#token=t",
         ];
         assert_eq!(recorder.steps, expected);
@@ -1394,7 +1403,13 @@ mod tests {
             ..Recorder::default()
         };
         launch(&mut recorder);
-        assert_eq!(recorder.steps, ["remote", "window starting.html"]);
+        assert_eq!(
+            recorder.steps,
+            [
+                "remote",
+                "window connecting.html?host=devbox.tail1234.ts.net"
+            ]
+        );
     }
 
     #[test]

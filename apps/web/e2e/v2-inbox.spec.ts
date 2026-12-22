@@ -17,7 +17,7 @@ realTest.describe("new UI inbox", () => {
   const newChat = async (page: Page) => {
     await startNewChat(page);
     await expect(boxes(page)).toHaveCount(1, { timeout: 60_000 });
-    await expect(boxes(page).first()).toHaveAttribute("placeholder", "Message omp", {
+    await expect(boxes(page).first()).toHaveAttribute("data-live", "true", {
       timeout: 120_000,
     });
   };

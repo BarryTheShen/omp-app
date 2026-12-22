@@ -1,4 +1,5 @@
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { AppClient } from "@omp-app/client";
 import {
   defaultRangeExtractor,
   elementScroll,
@@ -8,6 +9,7 @@ import {
 } from "@tanstack/react-virtual";
 import { ArrowDown, LoaderCircle } from "lucide-react";
 import {
+  memo,
   type ReactNode,
   type RefObject,
   use,
@@ -21,8 +23,10 @@ import {
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { LiteContext } from "../lite/LiteContext";
+import { useDrawn, useRowDrawn } from "../perf/drawn";
 import { type TopState, useFollowTrace, useHoldTrace, useTopTrace } from "../perf/followTrace";
 import { noteScrollWrite } from "../perf/scrollTrace";
+import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
 import {
@@ -35,10 +39,11 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
-import { buildRows, groupToolRuns, type TranscriptRow, toolResults, workingInGroup } from "./rows";
+import { type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
 import type { ChatSnapshot } from "./store";
 import { ToolGroup } from "./ToolGroup";
+import { readsSame, TranscriptRows } from "./transcriptRows";
 
 /**
  * A first guess at a row's height; every row is measured once drawn. A guess too large is harmless at the end, where the
@@ -142,6 +147,9 @@ const EDGE_PX = 44;
  * the window is there by then.
  */
 const NEAR_TOP_SCREENS = 2;
+
+/** A list whose waits nobody asked to time (a subagent's log times its own). */
+const UNTIMED: Pick<AppClient, "noteEvent"> = { noteEvent: () => undefined };
 
 /** At rest on an iPhone or an iPad, the most rows read above the view drawn at once to be measured (`withRowsToMeasure`). */
 const MEASURE_AT_REST_ROWS = 24;
@@ -614,6 +622,8 @@ export function TranscriptList({
   edge = false,
   beginning = "Beginning of the chat",
   place,
+  client = UNTIMED,
+  onDrawn,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -637,7 +647,13 @@ export function TranscriptList({
   readonly beginning?: string;
   /** The chat's id: going back to it shows the place the reader left it (`places`); none for an unsaved chat. */
   readonly place?: string | null;
+  /** Whom a wait at the top for older messages is told to. */
+  readonly client?: Pick<AppClient, "noteEvent">;
+  /** Hears each state of the chat once it is on the screen. */
+  readonly onDrawn?: (snapshot: ChatSnapshot) => void;
 }): ReactNode {
+  useDrawn("transcript");
+  useEffect(() => onDrawn?.(snapshot), [onDrawn, snapshot]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The place the reader left this chat, taken once as the list mounts.
   const [kept] = useState(() =>
@@ -663,10 +679,16 @@ export function TranscriptList({
     [lite, snapshot.notices],
   );
   const grouping = useGroupTools();
-  // Each group's key, by its calls, across draws: a group keeps its row as it grows at either end (`groupToolRuns`).
-  const groupKeys = useRef(new Map<string, string>()).current;
-  const rows = useMemo(() => {
-    const plain = buildRows({
+  // Only what is new is worked out, and a row that draws the same stays the object it was (`TranscriptRows`).
+  const [transcript] = useState(() => new TranscriptRows());
+  const rows = useMemo(
+    () =>
+      transcript.update(
+        { entries, stream, streamDone, activeTools, working, shell, notices, hasOlder },
+        grouping,
+      ),
+    [
+      transcript,
       entries,
       stream,
       streamDone,
@@ -675,20 +697,9 @@ export function TranscriptList({
       shell,
       notices,
       hasOlder,
-    });
-    return grouping ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
-  }, [
-    entries,
-    stream,
-    streamDone,
-    activeTools,
-    working,
-    shell,
-    notices,
-    hasOlder,
-    grouping,
-    groupKeys,
-  ]);
+      grouping,
+    ],
+  );
   const results = useMemo(() => toolResults(entries, jobs), [entries, jobs]);
   const firstHeight = useFirstHeights(rows, measured);
   // A phone's screen is small: the chat starts right under its top bar (each row keeps its own 10 px).
@@ -941,6 +952,9 @@ export function TranscriptList({
       onNearTop();
     }
   }, [nearTop, hasOlder, waiting, olderLoad, oldestKey, onNearTop]);
+  // The reader is at the band that says older messages load: that is waited for, a read out of their sight is not.
+  const atBand = positioned && offset !== null && offset - spare.current < EDGE_PX;
+  useWaitProbe(client, "chat: older messages", atBand && olderLoad === "loading", "chat");
   // The top band sits right above the first row where the list draws it (its layout place, shifted back by a correction
   // TanStack holds), whether or not the first row is among the rows drawn now: placed anywhere else, rows were drawn
   // over it.
@@ -1205,19 +1219,23 @@ export interface RowActions {
   readonly canEdit: boolean;
 }
 
-function RowView({
-  row,
-  results,
-  active,
-  actions,
-  host,
-}: {
+interface RowViewProps {
   readonly row: TranscriptRow;
   readonly results: ReadonlyMap<string, ToolResultMessage>;
   readonly active: ReadonlyMap<string, ActiveTool>;
   readonly actions: RowActions;
   readonly host: ToolRenderHost | undefined;
-}): ReactNode {
+}
+
+/** A row's view, drawn again only when the row or what it reads of its tool calls is another (`TranscriptRows`). */
+const RowView = memo(function RowView({
+  row,
+  results,
+  active,
+  actions,
+  host,
+}: RowViewProps): ReactNode {
+  useRowDrawn();
   switch (row.kind) {
     case "entry": {
       const text = userText(row.entry);
@@ -1279,7 +1297,7 @@ function RowView({
     case "working":
       return (
         <Row kind="assistant" gutter="agent">
-          <div className="tr-shimmer">thinking…</div>
+          <div className="tr-shimmer">{row.said ?? "thinking…"}</div>
         </Row>
       );
     case "shell":
@@ -1318,4 +1336,14 @@ function RowView({
         </Row>
       );
   }
+}, sameView);
+
+function sameView(was: RowViewProps, now: RowViewProps): boolean {
+  return (
+    was.row === now.row &&
+    was.actions === now.actions &&
+    was.host === now.host &&
+    readsSame(now.row, was.results, now.results) &&
+    readsSame(now.row, was.active, now.active)
+  );
 }

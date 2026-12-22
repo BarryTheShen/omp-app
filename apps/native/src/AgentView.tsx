@@ -1,28 +1,22 @@
 /**
  * One subagent, as the omp app's Agent Hub shows it: its name and state, Kill while it runs, its numbers (tokens, how
- * full its context is, cost, tools, time), its transcript read from its own session file (again every 1.2 s while it
- * runs, a page at a time), and a box to message it while it runs.
+ * full its context is, cost, tools, time), its transcript from its own session file (`useAgentLog`: the newest part
+ * first, older ones as the reader scrolls up), and a box to message it while it runs.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { FlashList } from "@shopify/flash-list";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import {
-  buildRows,
-  groupToolRuns,
-  type TranscriptRow,
-  toolResults,
-  workingInGroup,
-} from "../../ui/src/chat/rows";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useAgentLog } from "../../ui/src/agents/agentLog";
+import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
+import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import { fmtCost, fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
+import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { RowView } from "./Rows";
 import { colors } from "./theme";
-
-const POLL_MS = 1200;
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -42,17 +36,14 @@ export function AgentView({
   onBack: () => void;
 }) {
   const running = isRunning(agent);
-  const { entries, error } = useAgentTranscript(chat, agent.sessionFile, running);
-  const groupKeys = useRef(new Map<string, string>()).current;
-  // The whole transcript is read from its start (`useAgentTranscript`): nothing older is left to load.
+  const log = useAgentLog(chat.client, agent.sessionFile, running);
+  const { entries, error, hasOlder, olderLoad } = log;
+  const [transcript] = useState(() => new TranscriptRows());
   const snapshot = useMemo(
-    () => transcriptOnly(entries, running, { hasOlder: false, olderLoad: "idle" }),
-    [entries, running],
+    () => transcriptOnly(entries, running, { hasOlder, olderLoad }),
+    [entries, running, hasOlder, olderLoad],
   );
-  const rows = useMemo(
-    () => workingInGroup(groupToolRuns(buildRows(snapshot), groupKeys)),
-    [snapshot, groupKeys],
-  );
+  const rows = useMemo(() => transcript.update(snapshot, true), [snapshot, transcript]);
   const results = useMemo(() => toolResults(snapshot.entries, snapshot.jobs), [snapshot]);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -117,18 +108,46 @@ export function AgentView({
       <View style={styles.log}>
         {agent.sessionFile === undefined ? (
           <Text style={styles.muted}>No transcript yet</Text>
-        ) : (
-          <FlashList<TranscriptRow>
-            automaticallyAdjustsScrollIndicatorInsets={false}
-            data={rows}
-            keyExtractor={(row) => row.key}
-            getItemType={(row) => row.kind}
-            renderItem={({ item }) => <RowView row={item} results={results} />}
-            maintainVisibleContentPosition={{
-              autoscrollToBottomThreshold: 0.1,
-              startRenderingFromBottom: true,
-            }}
+        ) : !log.loaded && error === null ? (
+          <ActivityIndicator
+            style={styles.wait}
+            color={colors.muted}
+            accessibilityLabel="Loading"
           />
+        ) : (
+          <WholeStepContext.Provider value={log.wholeStep}>
+            <WholeEntryContext.Provider value={log.wholeEntry}>
+              <FlashList<TranscriptRow>
+                automaticallyAdjustsScrollIndicatorInsets={false}
+                data={rows}
+                keyExtractor={(row) => row.key}
+                getItemType={(row) => row.kind}
+                renderItem={({ item }) => <RowView row={item} results={results} />}
+                maintainVisibleContentPosition={{
+                  autoscrollToBottomThreshold: 0.1,
+                  startRenderingFromBottom: true,
+                }}
+                onStartReached={() => {
+                  if (olderLoad === "idle") log.loadOlder();
+                }}
+                onStartReachedThreshold={2}
+                ListHeaderComponent={
+                  !hasOlder ? null : olderLoad === "loading" ? (
+                    <ActivityIndicator style={styles.wait} color={colors.muted} />
+                  ) : (
+                    // A scroll near the top loads them too; a log too short to scroll needs the tap.
+                    <Pressable accessibilityRole="button" onPress={log.loadOlder} hitSlop={8}>
+                      <Text style={styles.earlier}>
+                        {olderLoad === "failed"
+                          ? "Could not load earlier steps. Try again"
+                          : "Earlier steps"}
+                      </Text>
+                    </Pressable>
+                  )
+                }
+              />
+            </WholeEntryContext.Provider>
+          </WholeStepContext.Provider>
         )}
         {error === null ? null : (
           <Text style={styles.problem}>Its transcript could not be read: {error}</Text>
@@ -163,54 +182,6 @@ export function AgentView({
   );
 }
 
-/** The subagent's transcript, read a page at a time from its file; again every 1.2 s while it runs. */
-function useAgentTranscript(
-  chat: NativeChat,
-  file: string | undefined,
-  running: boolean,
-): { readonly entries: readonly SessionEntry[]; readonly error: string | null } {
-  const [entries, setEntries] = useState<readonly SessionEntry[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const read = useRef({ nextByte: 0, entries: [] as readonly SessionEntry[] });
-  useEffect(() => {
-    if (file === undefined) return;
-    let stopped = false;
-    let reading = false;
-    const poll = async (): Promise<void> => {
-      if (reading) return;
-      reading = true;
-      try {
-        for (;;) {
-          const next = await chat.agentTranscript(file, read.current.nextByte);
-          if (stopped) return;
-          const fresh = next.entries as unknown as readonly SessionEntry[];
-          const before = next.reset ? [] : read.current.entries;
-          read.current = { nextByte: next.nextByte, entries: [...before, ...fresh] };
-          if (next.reset || fresh.length > 0) setEntries(read.current.entries);
-          setError(null);
-          // A long transcript comes in pages: the last one brings no more bytes.
-          if (next.nextByte <= next.fromByte) break;
-        }
-      } catch (failure) {
-        if (!stopped) setError(say(failure));
-      } finally {
-        reading = false;
-      }
-    };
-    void poll();
-    if (!running)
-      return () => {
-        stopped = true;
-      };
-    const timer = setInterval(() => void poll(), POLL_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [chat, file, running]);
-  return { entries, error };
-}
-
 const styles = StyleSheet.create({
   view: { flex: 1, paddingHorizontal: 16, paddingTop: 6, gap: 6 },
   head: { flexDirection: "row", alignItems: "center", minHeight: 36 },
@@ -230,6 +201,8 @@ const styles = StyleSheet.create({
   status: { color: colors.muted, fontSize: 13 },
   stats: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   log: { flex: 1, minHeight: 200 },
+  wait: { paddingVertical: 12 },
+  earlier: { color: colors.accent, fontSize: 14, paddingVertical: 10, textAlign: "center" },
   muted: { color: colors.muted, fontSize: 14, paddingVertical: 8 },
   problem: { color: colors.danger, fontSize: 13 },
   box: {

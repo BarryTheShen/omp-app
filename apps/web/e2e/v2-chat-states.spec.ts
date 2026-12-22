@@ -10,7 +10,7 @@ realTest.describe("new UI chat states", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
       const welcome = page.getByText("What are we working on?");
       await expect(welcome).toBeVisible();
@@ -50,8 +50,8 @@ realTest.describe("new UI chat states", () => {
       await expect(expired).toHaveCount(0, { timeout: 60_000 });
       await startNewChat(page);
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
 
@@ -76,7 +76,7 @@ realTest.describe("new UI chat states", () => {
       const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const transcript = page.getByRole("region", { name: "Transcript" });
       // A chat omp has written to its file (a new chat's file is written with its first reply).
       await box.fill("hello");
@@ -96,7 +96,7 @@ realTest.describe("new UI chat states", () => {
       await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 60_000 });
       await expect(page.getByRole("status").filter({ hasText: /^Writing/ })).toHaveCount(0);
       await expect(transcript.getByText("stream_steady", { exact: true })).toBeVisible();
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("hello");
       await box.press("Enter");
       await expect(transcript.getByText("pong", { exact: true })).toHaveCount(2, {

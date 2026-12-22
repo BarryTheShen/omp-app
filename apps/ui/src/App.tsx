@@ -15,6 +15,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,7 +24,8 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
 import { ConnectionBanner, REFUSED_WORDS } from "./ConnectionBanner";
 import { ConnectionDot } from "./ConnectionDot";
-import type { ChatController, ChatTarget } from "./chat/controller";
+import { ChatController, type ChatTarget } from "./chat/controller";
+import { deliverUnsent } from "./chat/deliverUnsent";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
 import { forgetAllWindows } from "./chat/windowCache";
@@ -41,7 +43,12 @@ import { runUndoKeys } from "./desktop/undo";
 import { keptZoom, setDesktopZoom, stepZoom } from "./desktop/zoom";
 import { DownloadsTray } from "./downloads/DownloadsTray";
 import { FolderMenu } from "./folders/FolderMenu";
-import { keepLaunchFolder, keepLinkFolder, keptLaunchFolder } from "./folders/folder";
+import {
+  forgetLaunchFolder,
+  keepLaunchFolder,
+  keepLinkFolder,
+  keptLaunchFolder,
+} from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
@@ -82,6 +89,7 @@ import { traceViewport } from "./perf/viewportTrace";
 import { isPhone, usePhone, useShort } from "./phone";
 import { useNotificationOpens } from "./push/push";
 import { SecretNotice } from "./secrets/SecretNotice";
+import { keptServerCan } from "./serverCan";
 import { loadSettingsData } from "./settings/data";
 import type { SettingsPlace } from "./settings/SettingsPage";
 import { UpdatePopup } from "./settings/UpdatePopup";
@@ -171,7 +179,8 @@ export function App(): ReactNode {
   // A QR code's one-time code, out of the address at once: a paired device that scans one keeps a clean address.
   const scannedCode = useRef<string | null>(null);
 
-  useEffect(() => {
+  // Before the first paint: a browser that kept the app shows it in its first frame.
+  useLayoutEffect(() => {
     keepLinkFolder();
     setThreadKeep(browserThreadKeep);
     scannedCode.current ??= takePairingCode();
@@ -182,31 +191,32 @@ export function App(): ReactNode {
       const client = connect(token, device);
       // The page's errors go to the debug log over this connection, once it opens.
       setPageErrorSink((report) => client.port(AppPort).reportClientError(report));
-      // A refusal shows at once, before the app is ready: a device not paired pairs; a refused link says why.
-      const stopWatching = client.onConnectionState(({ refusal }) => {
+      // A refusal shows at once, in place of the app this browser kept too: a device not paired pairs; a refused link
+      // says why. Once the link was welcomed the app stays, under the banner's words.
+      let welcomed = false;
+      const stopWatching = client.onConnectionState(({ state, refusal }) => {
+        if (state === "open") welcomed = true;
         if (!active || refusal === undefined) return;
         // The chats kept in this browser belonged to a pairing the server no longer has.
-        if (refusal === "unpaired") forgetAllWindows();
+        if (refusal === "unpaired") {
+          forgetAllWindows();
+          forgetLaunchFolder();
+        }
         setConnection((now) => {
-          if (now.kind === "ready") return now;
+          if (now.kind === "ready" && welcomed) return now;
           if (refusal === "unpaired") return { kind: "pairing", linkRefused: false };
           // A server from before pairing refuses a page with no link as an invalid one.
           if (refusal === "invalid" && token === null) return { kind: "no-link" };
           return { kind: "refused", refusal };
         });
       });
-      // The launch folder this browser heard last: the app shows as soon as the link is welcomed (a refusal comes before
-      // that, and the server's capabilities with it), not a round trip later; `serverInfo` below only corrects it.
+      // The app shows with what this browser kept of it (its launch folder here, what the server can do in
+      // `connection.ts`; the chats, their messages and the panels keep their own) before its link is up, and what it asks
+      // meanwhile goes out once it is. The page used to stay empty until the server's welcome: two seconds of every
+      // reload on a bad line, and all of them on a dead one (Dec 22). `serverInfo` below only corrects the folder.
       const kept = keptLaunchFolder();
-      const stopEarly =
-        kept === null
-          ? () => undefined
-          : client.onConnectionState(({ state }) => {
-              if (!active || state !== "open") return;
-              setConnection((now) =>
-                now.kind === "connecting" ? { kind: "ready", client, folder: kept } : now,
-              );
-            });
+      if (kept !== null && keptServerCan() !== undefined)
+        setConnection({ kind: "ready", client, folder: kept });
       void (async () => {
         try {
           const info = await client.port(AppPort).serverInfo({});
@@ -238,7 +248,6 @@ export function App(): ReactNode {
       stop = () => {
         setPageErrorSink(undefined);
         stopWatching();
-        stopEarly();
         client.dispose();
       };
     };
@@ -344,16 +353,27 @@ function Shell({
   // A link that stopped answering shows as such and is opened again (#2789).
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
+  useEffect(
+    () =>
+      deliverUnsent(client, (left) =>
+        "threadId" in left
+          ? new ChatController(
+              client,
+              { kind: "existing", threadId: left.threadId, sessionFile: null },
+              launchFolder,
+              left.threadId,
+            )
+          : new ChatController(client, { kind: "new", folder: left.folder }, left.folder, left.key),
+      ),
+    [client, launchFolder],
+  );
   // The look for every device or this one (V258), kept in step with the server.
   useEffect(() => startLookSync(client), [client]);
   // How smoothly this page scrolls, measured on a sample of scrolls and kept in the server's debug log.
   useEffect(
     () =>
       traceScrolling((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -361,10 +381,7 @@ function Shell({
   useEffect(
     () =>
       traceViewport((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -373,10 +390,7 @@ function Shell({
   useEffect(
     () =>
       traceDrags((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -384,10 +398,7 @@ function Shell({
   useEffect(
     () =>
       traceFollow((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -396,10 +407,7 @@ function Shell({
   useEffect(
     () =>
       traceReloads((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );

@@ -1,0 +1,133 @@
+/**
+ * Keeps the app going, and its link with it, for a while after its person leaves it (the owner, Dec 22: "I kept getting
+ * it disconnected even I just left it for a few minutes"). iOS freezes an app a few seconds after it left the screen;
+ * its link dies with it, and each return waited 2 to 14 s for a new one. An app that plays audio is let go on, so this
+ * one plays silence, beside whatever else the phone plays, until the minutes chosen in Settings → App have passed or the
+ * app is back in front. What it holds stays current meanwhile, as in front (`useChatList.ts`).
+ *
+ * The silence comes in stretches played one after another, not in a loop: whatever goes wrong in here, it ends with its
+ * stretch and iOS freezes the app as ever.
+ */
+import { type AudioPlayer, createAudioPlayer, setAudioModeAsync } from "expo-audio";
+import { File, Paths } from "expo-file-system";
+import { useSyncExternalStore } from "react";
+import { type StayMinutes, silentWav, stayFrom, stillStays } from "./stayMinutes";
+
+/** One stretch of silence: 480 KB, written once into the cache. */
+const STRETCH_SECONDS = 60;
+/** Silence that was paused (headphones taken off, a call) goes on after this long, then after twice as long, and so on. */
+const PLAY_ON_MS = 1_000;
+const LONGEST_PLAY_ON_MS = 30_000;
+
+const kept = () => new File(Paths.document, "stay-connected.json");
+
+function read(): StayMinutes {
+  try {
+    const file = kept();
+    return stayFrom(file.exists ? JSON.parse(file.textSync()) : undefined);
+  } catch {
+    return stayFrom(undefined);
+  }
+}
+
+let minutes = read();
+const listeners = new Set<() => void>();
+
+/** Chooses how long, here and for next time. */
+export function setStayMinutes(next: StayMinutes): void {
+  minutes = next;
+  try {
+    const file = kept();
+    if (!file.exists) file.create();
+    file.write(JSON.stringify(next));
+  } catch {
+    // Not kept: it holds until the app closes.
+  }
+  for (const listener of listeners) listener();
+}
+
+/** The minutes chosen, followed. */
+export function useStayMinutes(): StayMinutes {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => minutes,
+  );
+}
+
+/** The address of a stretch of silence on the phone. */
+function silence(): string {
+  const file = new File(Paths.cache, `silence-${STRETCH_SECONDS}.wav`);
+  if (!file.exists) {
+    file.create();
+    file.write(silentWav(STRETCH_SECONDS));
+  }
+  return file.uri;
+}
+
+/** The stay going on: one leaving of the app, until it is back or the minutes have passed. */
+let stay: { readonly player: AudioPlayer; readonly end: () => void } | null = null;
+/** Counts the leavings and returns: one that is over by the time iOS is ready to play does not start. */
+let turn = 0;
+
+/** The app went behind others: it goes on, playing silence, for the minutes chosen. */
+export async function stayOn(): Promise<void> {
+  turn += 1;
+  const mine = turn;
+  if (minutes === 0 || stay !== null) return;
+  const leftAt = Date.now();
+  await setAudioModeAsync({
+    allowsRecording: false,
+    playsInSilentMode: true,
+    interruptionMode: "mixWithOthers",
+    shouldPlayInBackground: true,
+  });
+  if (mine !== turn) return;
+  // The session is kept between two stretches: let go of, it would have to be taken again from behind other apps.
+  const player = createAudioPlayer(
+    { uri: silence() },
+    { updateInterval: 60_000, keepAudioSessionActive: true },
+  );
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let wait = PLAY_ON_MS;
+  const end = (): void => {
+    clearTimeout(again);
+    heard.remove();
+    // `remove` alone lets go of the player and leaves it playing until its memory is freed.
+    player.pause();
+    player.remove();
+    stay = null;
+  };
+  // Told when the playing starts, stops or ends, and each minute.
+  const heard = player.addListener("playbackStatusUpdate", (status) => {
+    clearTimeout(again);
+    if (!stillStays(minutes, leftAt, Date.now())) {
+      end();
+    } else if (status.didJustFinish) {
+      void player.seekTo(0).then(() => {
+        if (stay?.player === player) player.play();
+      });
+    } else if (status.playing) {
+      wait = PLAY_ON_MS;
+    } else if (status.isLoaded) {
+      again = setTimeout(() => player.play(), wait);
+      wait = Math.min(2 * wait, LONGEST_PLAY_ON_MS);
+    }
+  });
+  stay = { player, end };
+  player.play();
+}
+
+/** How long the app stays, in minutes, for the report of a return (`linkWatch.ts`); 9999: always. */
+export const stayChosen = (): number => minutes ?? 9_999;
+
+/** The app is back in front. True when it went on all the while, so what it knows of its link is true. */
+export function backInFront(): boolean {
+  turn += 1;
+  if (stay === null) return false;
+  const wentOn = stay.player.playing;
+  stay.end();
+  return wentOn;
+}

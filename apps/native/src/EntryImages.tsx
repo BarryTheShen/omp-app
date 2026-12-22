@@ -1,41 +1,26 @@
 /**
- * The pictures sent with a thread's opening or a message, as the omp app shows them: each read once from the server and
- * kept for the app's life; a tap shows it full size.
+ * The pictures sent with a thread's opening or a message, as the omp app shows them (`pictures.ts`, the web's too); a tap
+ * shows one full size.
  */
 import type { AppClient } from "@omp-app/client";
-import { type WorkThreadId, type WorkThreadImage, WorkThreadsPort } from "@omp-app/contracts";
+import type { WorkThreadId } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { type PictureEntry, readPicture } from "../../ui/src/panels/workbench/pictures";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { colors } from "./theme";
-
-/** Every picture read, by `thread/name`: a picture of a thread never changes. */
-const READ = new Map<string, Promise<string>>();
-
-function uriOf(client: AppClient, thread: WorkThreadId, name: string): Promise<string> {
-  const key = `${thread}/${name}`;
-  let read = READ.get(key);
-  if (read === undefined) {
-    read = client
-      .port(WorkThreadsPort)
-      .image({ id: thread, name })
-      .then((image) => `data:${image.mimeType};base64,${image.data}`);
-    // A read that failed is tried again next time.
-    read.catch(() => READ.delete(key));
-    READ.set(key, read);
-  }
-  return read;
-}
 
 export function EntryImages({
   client,
   thread,
-  images,
+  entry,
 }: {
   client: AppClient;
   thread: WorkThreadId;
-  images: readonly WorkThreadImage[];
+  entry: PictureEntry;
 }) {
   const [full, setFull] = useState<string | null>(null);
+  const images = entry.images ?? [];
   return (
     <View style={styles.row} accessibilityLabel="Images">
       {images.map((image, index) => (
@@ -43,7 +28,8 @@ export function EntryImages({
           key={image.name}
           client={client}
           thread={thread}
-          name={image.name}
+          entry={entry}
+          index={index}
           label={`Image ${index + 1} of ${images.length}`}
           onOpen={setFull}
         />
@@ -72,27 +58,30 @@ export function EntryImages({
 function Picture({
   client,
   thread,
-  name,
+  entry,
+  index,
   label,
   onOpen,
 }: {
   client: AppClient;
   thread: WorkThreadId;
-  name: string;
+  entry: PictureEntry;
+  index: number;
   label: string;
   onOpen: (uri: string) => void;
 }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined);
+  useWaitProbe(client, "workbench: a picture", uri === undefined, "workbench");
   useEffect(() => {
     let alive = true;
-    uriOf(client, thread, name).then(
-      (read) => alive && setUri(read),
+    readPicture(client, thread, entry, index).then(
+      (read) => alive && setUri(`data:${read.mimeType};base64,${read.data}`),
       () => alive && setUri(null),
     );
     return () => {
       alive = false;
     };
-  }, [client, thread, name]);
+  }, [client, thread, entry, index]);
   if (uri === undefined || uri === null)
     return (
       <View style={styles.placeholder}>

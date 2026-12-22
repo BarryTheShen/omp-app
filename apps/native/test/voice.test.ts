@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, mock, test, vi } from "bun:test";
+import { beforeEach, describe, expect, test, vi } from "bun:test";
+import "./fakeAudio";
 import { files } from "./fakeFiles";
-
-mock.module("expo-audio", () => ({
-  requestRecordingPermissionsAsync: async () => ({ granted: true }),
-  setAudioModeAsync: async () => undefined,
-}));
-mock.module("react-native", () => ({ Linking: { openSettings: async () => undefined } }));
+import "./fakeReactNative";
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
 const { NativeVoice } = await import("../src/voice");
@@ -57,7 +53,6 @@ class FakePort {
   }
   async discard(args: { recordingId: string }) { this.discards++; this.recordings.delete(args.recordingId); return {}; }
   readonly traces: Array<{ marks: Record<string, number>; supported: string[] }> = [];
-  async reportClientTrace(trace: { marks: Record<string, number>; supported: string[] }) { this.traces.push(trace); return {}; }
 }
 class FakeStream {
   starts = 0;
@@ -71,6 +66,7 @@ function setup() {
   const port = new FakePort();
   const client = {
     port: () => port,
+    noteTrace: (trace: FakePort["traces"][number]) => { port.traces.push(trace); },
     subscribe: async () => ({ onEvent: () => () => undefined, unsubscribe: async () => undefined }),
   } as never;
   const voice = new NativeVoice(client);

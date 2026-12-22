@@ -21,8 +21,8 @@ realTest.describe("workspaces in the chat list", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
       // One list of workspaces, in the chat list: the strip on top is gone.

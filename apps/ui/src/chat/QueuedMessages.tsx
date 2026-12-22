@@ -2,19 +2,27 @@ import { attachedSummary, splitAppNotice } from "@omp-app/contracts";
 import { Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import type { ChatQueue } from "./store";
+import { useLate } from "../late";
+import type { ChatQueue, GoingMessage } from "./store";
+
+function Sending(): ReactNode {
+  return useLate() ? <span className="shrink-0 pr-2 text-t3">Sending…</span> : null;
+}
 
 /**
  * Messages waiting in omp's queues, one pill each: a steer goes in after the running step, a follow-up after the turn.
+ * One still on its way there (`going`) shows from Send on, and says so once that takes longer than on a good line.
  * A message's pictures show beside its words, small, named as in the transcript ("Image 1"). Edit takes one back into
  * the message box, pictures included. A notice (`splitAppNotice`: something other than you sent it, a thread's answers
  * among them) shows as one and has no Edit: it is not yours to take into the box.
  */
 export function QueuedMessages({
   queue,
+  going,
   onTakeBack,
 }: {
   readonly queue: ChatQueue;
+  readonly going: readonly GoingMessage[];
   readonly onTakeBack: (message: string, queue: "steering" | "followUp") => void;
 }): ReactNode {
   const items = [
@@ -22,12 +30,15 @@ export function QueuedMessages({
       message,
       queue: "steering" as const,
       images: queue.images.steering[index] ?? [],
+      going: false,
     })),
     ...queue.followUp.map((message, index) => ({
       message,
       queue: "followUp" as const,
       images: queue.images.followUp[index] ?? [],
+      going: false,
     })),
+    ...going.map(({ text, queue, images }) => ({ message: text, queue, images, going: true })),
   ];
   if (items.length === 0) return null;
   return (
@@ -61,7 +72,8 @@ export function QueuedMessages({
                 ))}
               </span>
             )}
-            {notice === null && (
+            {item.going && <Sending />}
+            {notice === null && !item.going && (
               <Button
                 type="button"
                 variant="ghost"

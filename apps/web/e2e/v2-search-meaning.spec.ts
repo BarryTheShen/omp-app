@@ -62,7 +62,7 @@ const section = (page: Page) =>
 
 async function chat(page: Page, text: string): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   await box(page).fill(text);
   await box(page).press("Enter");
   await expect(page.locator("section[aria-label='Transcript']").getByText(text)).toBeVisible({

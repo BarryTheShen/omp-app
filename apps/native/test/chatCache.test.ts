@@ -59,7 +59,7 @@ describe("chats kept on the phone", () => {
     const cache = chatCache(SERVER);
     cache.keepLaunch({ folder: FOLDER, home: "/home/me" as FolderPath });
     cache.keepList(FOLDER, { sessions: [session(1)], running: [], pins: [id(1)] });
-    cache.keepWindow(id(1), window("hello") as never);
+    cache.keepShown(id(1), window("hello") as never);
 
     relaunch();
     const again = chatCache(SERVER);
@@ -81,18 +81,18 @@ describe("chats kept on the phone", () => {
     expect(cache.stale(first)).toBe(true);
 
     // Read by the chat itself: stamped with the kept list's row.
-    cache.keepWindow(id(1), window("hello") as never);
+    cache.keepShown(id(1), window("hello") as never);
     expect(cache.stale(first)).toBe(false);
 
     const grown = session(1, "2026-12-19T00:05:00Z", 400);
     expect(cache.stale(grown)).toBe(true);
-    cache.keepWindow(id(1), window("hello again") as never, versionOf(grown));
+    cache.keepShown(id(1), window("hello again") as never, versionOf(grown));
     expect(cache.stale(grown)).toBe(false);
   });
 
   test("a window read for a chat the kept list does not name yet counts as changed", () => {
     const cache = chatCache(SERVER);
-    cache.keepWindow(id(9), window("new") as never);
+    cache.keepShown(id(9), window("new") as never);
     expect(cache.stale(session(9))).toBe(true);
   });
 
@@ -100,7 +100,7 @@ describe("chats kept on the phone", () => {
     const cache = chatCache(SERVER);
     for (let n = 0; n <= KEPT_WINDOWS; n++) {
       setSystemTime(new Date(Date.UTC(2026, 11, 19, 0, n)));
-      cache.keepWindow(id(n), window(`chat ${n}`) as never);
+      cache.keepShown(id(n), window(`chat ${n}`) as never);
     }
     expect(cache.window(id(0))).toBeNull();
     expect(cache.window(id(1))?.window.entries).toEqual(window("chat 1").entries);

@@ -16,7 +16,7 @@ const transcript = (page: Page) => page.getByRole("region", { name: "Transcript"
 
 /** The chat ready for a message: the box names omp, or the model on a phone. */
 async function ready(page: Page): Promise<void> {
-  await expect(box(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+  await expect(box(page)).toHaveAttribute("data-live", "true", {
     timeout: 120_000,
   });
 }

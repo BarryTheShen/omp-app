@@ -164,6 +164,12 @@ export class EventReplayHub {
     };
   }
 
+  /** When event `seq` of a stream was said; for one no longer held, when the oldest held was. Undefined: none is held. */
+  saidAt(stream: StreamKey, seq: number): number | undefined {
+    const frames = this.#streams.get(stream)?.frames ?? [];
+    return (frames.find(({ frame }) => frame.seq >= seq) ?? frames.at(-1))?.at;
+  }
+
   latestSeq(stream: StreamKey): number {
     return this.#streams.get(StreamKeySchema.parse(stream))?.nextSeq ?? 0;
   }

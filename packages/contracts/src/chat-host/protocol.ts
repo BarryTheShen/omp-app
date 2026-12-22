@@ -82,7 +82,9 @@ export const CHAT_HOST_PROTOCOL_VERSION = 1;
  * `approval_as_set`: the chat keeps the approval mode set in omp; no page switches it (a browser panel's chat was made to
  * ask first in 0.3.1607, and a host of that build is restarted). `work_threads`: the chat's agent has Workbench's
  * `thread_*` tools (`app.threads`). `tool_updates_light`: a running tool's updates go out four times a second at most,
- * with the end of its output and without bash's script trace (the tool's end carries both whole).
+ * with the end of its output and without bash's script trace (the tool's end carries both whole). `typed_plan_goal`:
+ * `/plan`, `/goal` and `/guided-goal` typed in the message box run on the host's plan and goal controllers (before,
+ * omp answered "… is not available in this mode").
  */
 export const CHAT_HOST_FEATURES = [
   "message_host",
@@ -95,6 +97,7 @@ export const CHAT_HOST_FEATURES = [
   "approval_as_set",
   "work_threads",
   "tool_updates_light",
+  "typed_plan_goal",
 ] as const;
 
 /** An app's name as a message's `host` gives it (`MESSAGE_HOST_PATTERN`). */

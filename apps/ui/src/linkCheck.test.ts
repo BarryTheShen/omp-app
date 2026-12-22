@@ -56,13 +56,10 @@ function client(state: "open" | "reconnecting") {
         outage = undefined;
       };
     },
-    port: () => ({
-      health: () => new Promise(() => {}),
-      reportClientTrace: (trace: ClientTraceReport) => {
-        traces.push(trace);
-        return Promise.resolve();
-      },
-    }),
+    noteTrace: (trace: ClientTraceReport) => {
+      traces.push(trace);
+    },
+    port: () => ({ health: () => new Promise(() => {}) }),
   };
   return {
     client: fake as unknown as AppClient,

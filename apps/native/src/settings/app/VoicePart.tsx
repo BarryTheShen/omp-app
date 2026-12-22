@@ -7,7 +7,6 @@ import type { AppClient } from "@omp-app/client";
 import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
 import { useState } from "react";
 import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { RecentRecordings } from "../../VoiceControls";
 import {
   APIS,
   type Draft,
@@ -18,10 +17,11 @@ import {
   newDraft,
   SERVERS_MAX,
 } from "../../../../ui/src/voice/serverDrafts";
+import { useVoiceSettings } from "../../../../ui/src/voice/settings";
 import { Button } from "../../dashboard/kit";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
-import { useSpeechSettings } from "../../VoiceControls";
+import { RecentRecordings } from "../../VoiceControls";
 import { Field, failureWords, Line } from "./kit";
 
 /** A new server's id (Hermes has no `crypto.randomUUID`): letters and digits, as the server takes them. */
@@ -69,7 +69,7 @@ function Choice<T extends string>({
 }
 
 export function VoicePart({ client }: { client: AppClient }) {
-  const read = useSpeechSettings(client);
+  const read = useVoiceSettings(client);
   const [recentOpen, setRecentOpen] = useState(false);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});

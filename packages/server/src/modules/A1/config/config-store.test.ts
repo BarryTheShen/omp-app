@@ -147,6 +147,53 @@ describe("ConfigStoreService", () => {
     store.dispose();
   });
 
+  test("a change is told by the setting's own name, each one of a hand edit, a whole section as itself", async () => {
+    const root = await temporaryDirectory();
+    const agent = join(root, "agent");
+    await writeText(join(agent, "config.yml"), "goal:\n  enabled: true\ntheme: dark\n");
+    const store = new ConfigStoreService({
+      agentDir: agent,
+      appDataDir: join(root, "app"),
+      defaultValues: { "goal.enabled": true, theme: "dark", modelRoles: {} },
+      registryKeys: ["goal.enabled", "theme", "modelRoles"],
+    });
+    const changes: ConfigChanged[] = [];
+    const unsubscribe = store.subscribe(null, (change) => {
+      changes.push(change);
+    });
+    try {
+      await waitForWatchers();
+      const revision = (await store.list({ folder: null })).revision;
+      await store.write({
+        key: "goal.enabled",
+        layer: "global",
+        folder: null,
+        expectedRevision: revision,
+        value: { secret: false, value: false },
+      });
+      await waitForWatchers();
+      expect(
+        changes.map(({ key, entry }) => ({ key, value: (entry as { value?: unknown }).value })),
+      ).toEqual([{ key: "goal.enabled", value: false }]);
+
+      changes.length = 0;
+      await writeText(
+        join(agent, "config.yml"),
+        "goal:\n  enabled: true\ntheme: light\nmodelRoles:\n  default: fake/model\nmine:\n  own: 1\n",
+      );
+      await waitForWatchers();
+      expect(changes.map(({ key }) => key).sort()).toEqual([
+        "goal.enabled",
+        "mine.own",
+        "modelRoles",
+        "theme",
+      ]);
+    } finally {
+      unsubscribe();
+      store.dispose();
+    }
+  });
+
   test("redacts credential-like values in reads, lists, writes, and events", async () => {
     const root = await temporaryDirectory();
     const agent = join(root, "agent");
@@ -507,6 +554,30 @@ describe("credential names and value types", () => {
         secret: false,
         value: "on",
       });
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
+describe("a list of only what differs from omp's defaults", () => {
+  test("has what a file, a variable or a lower layer gives, and nothing that is as omp has it", async () => {
+    const root = await temporaryDirectory();
+    const agent = join(root, "agent");
+    await writeText(join(agent, "config.yml"), "model: mine\napiKey: a-secret\n");
+    const store = createConfigStore({
+      agentDir: agent,
+      appDataDir: join(root, "app"),
+      defaultValues: { model: "omp-default", steps: 3, apiKey: null },
+    });
+    try {
+      const all = await store.list({ folder: null });
+      expect(all.entries.map((entry) => entry.key).sort()).toEqual(["apiKey", "model", "steps"]);
+      const changed = await store.list({ folder: null, changedOnly: true });
+      expect(changed.entries).toEqual(all.entries.filter((entry) => entry.key !== "steps"));
+      // A write is compared against the same revision, and the names of all settings stay out.
+      expect(changed.revision).toBe(all.revision);
+      expect(changed.availableKeys).toBeUndefined();
     } finally {
       store.dispose();
     }

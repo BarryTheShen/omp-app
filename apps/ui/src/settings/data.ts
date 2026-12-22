@@ -1,3 +1,5 @@
+import { oncePerPage } from "../oncePerPage";
+
 /**
  * omp's settings, as its own settings page lists them, plus the few the app adds: `omp-settings.json`, generated from
  * the omp the server pins by `packages/server/scripts/omp-settings-ui.ts` (a server test fails while it is stale).
@@ -53,17 +55,15 @@ export interface SettingsData {
   readonly settings: readonly SettingDef[];
 }
 
-let loading: Promise<SettingsData> | undefined;
 let loaded: SettingsData | undefined;
 
 /** omp's settings, read once, when the settings page first opens (the file stays out of the first load). */
-export function loadSettingsData(): Promise<SettingsData> {
-  loading ??= import("./omp-settings.json").then((module) => {
+export const loadSettingsData = oncePerPage(() =>
+  import("./omp-settings.json").then((module): SettingsData => {
     loaded = module.default as SettingsData;
     return loaded;
-  });
-  return loading;
-}
+  }),
+);
 
 /** omp's settings if they were read already (`loadSettingsData`), so that the page draws with them from the start. */
 export function settingsDataNow(): SettingsData | null {

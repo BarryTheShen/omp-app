@@ -1,4 +1,5 @@
 import { type FigureTheme, fixMermaidRoot, mermaidConfig } from "@omp-app/visuals";
+import { oncePerPage } from "../oncePerPage";
 
 /**
  * Mermaid diagrams drawn to SVG text in the page, one at a time (Mermaid keeps global settings), with Mermaid loaded
@@ -7,15 +8,11 @@ import { type FigureTheme, fixMermaidRoot, mermaidConfig } from "@omp-app/visual
 
 type Mermaid = typeof import("mermaid")["default"];
 
-let loading: Promise<Mermaid> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let counter = 0;
 const drawn = new Map<string, Promise<string>>();
 
-function load(): Promise<Mermaid> {
-  loading ??= import("mermaid").then((module) => module.default);
-  return loading;
-}
+const load = oncePerPage(() => import("mermaid").then((module): Mermaid => module.default));
 
 /** The theme's colours, read from the page's tokens where `element` sits. */
 export function figureTheme(element: Element): FigureTheme {

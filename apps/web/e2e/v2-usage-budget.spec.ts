@@ -79,7 +79,7 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
       const first = await realApp.open({ path: "/" });
       await startNewChat(first);
       const box = first.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("hello");
       await box.press("Enter");
       await expect(first.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });

@@ -21,8 +21,6 @@ const NOTES_APP = `http://127.0.0.1:${NOTES_PORT}`;
 const OTHER_APP = `http://localhost:${NOTES_PORT}`;
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-/** A phone's width names the model in the empty box; a computer's says "Message omp". */
-const ready = /^(Fake Model|Message omp)/;
 
 async function send(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
@@ -35,7 +33,7 @@ realTest.describe("new UI lite view", () => {
     async ({ realApp, browser }) => {
       const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
       const page = await realApp.open({ path: "/lite", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // None of the full app's frame: no chat list or its button, no workspace tabs; the way to the full app instead.
       await expect(page.getByRole("link", { name: "Open in the full app" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveCount(0);
@@ -93,7 +91,7 @@ realTest.describe("new UI lite view", () => {
     async ({ realApp, browser }) => {
       const context = await browser.newContext({ viewport: { width: 420, height: 700 } });
       const page = await realApp.open({ path: "/lite", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const sendButton = page.getByRole("button", { name: "Send" });
       const modelButton = page.getByRole("button", { name: /^Model: Fake Model/ });
       const thinking = page.getByRole("button", { name: /^Thinking: / });
@@ -155,7 +153,7 @@ realTest.describe("new UI lite view", () => {
     "Open in the full app opens the chat there, in front, and leaves the address clean",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/lite" });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "count_reply linked");
       await expect(page.getByText(/count-\d+ linked/)).toBeVisible({ timeout: 60_000 });
       const link = page.getByRole("link", { name: "Open in the full app" });
@@ -180,7 +178,7 @@ realTest.describe("new UI lite view", () => {
     "Open in the desktop app hands the chat's link to the system and stays the arrow's choice; the window's script opens the chat in front",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/lite" });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "count_reply handed");
       await expect(page.getByText(/count-\d+ handed/)).toBeVisible({ timeout: 60_000 });
       // A browser tab until the panel chooses; the menu opens it in the desktop app, through its link, and keeps that.
@@ -256,8 +254,8 @@ realTest.describe("new UI lite view", () => {
           await notes.goto(`${NOTES_APP}/notes`);
           const framed = notes.frameLocator('iframe[title="omp"]');
           await expect(framed.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-            "placeholder",
-            ready,
+            "data-live",
+            "true",
             { timeout: 120_000 },
           );
           await expect(framed.getByRole("link", { name: "Open in the full app" })).toBeVisible();
@@ -283,7 +281,7 @@ realTest.describe("new UI lite view", () => {
     "a new chat whose omp stopped before anything was sent still sends: a new chat starts in its place",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/lite" });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // The empty chat's omp stops, as when the server let go of a chat no page held while the computer slept: an
       // empty chat leaves no file to go on from.
       const started = [
@@ -314,7 +312,7 @@ realTest.describe("new UI lite view", () => {
     "loading the page again shows the chat it showed, not the one its address named when the panel was built",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/lite" });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
       const link = await page
@@ -341,7 +339,7 @@ realTest.describe("new UI lite view", () => {
       await page.getByRole("button", { name: "New chat" }).click();
       await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
       await page.reload();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
@@ -359,7 +357,7 @@ realTest.describe("new UI lite view", () => {
       await expect
         .poll(() => new URL(page.url()).searchParams.get("chat"), { timeout: 90_000 })
         .toBeNull();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
       await expect(
         page.getByRole("alert").filter({ hasText: "Could not open this chat" }),
@@ -375,7 +373,7 @@ realTest.describe("new UI lite view", () => {
     "a chat opened by its id that nothing was written in, whose omp then stopped, still sends: a new chat starts in its place",
     async ({ realApp }) => {
       const first = await realApp.open({ path: "/lite" });
-      await expect(box(first)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(first)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const link = await first
         .getByRole("link", { name: "Open in the full app" })
         .getAttribute("href");
@@ -389,7 +387,7 @@ realTest.describe("new UI lite view", () => {
         path: "/lite",
         search: `?chat=${encodeURIComponent(asked)}`,
       });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(page.getByRole("alert")).toHaveCount(0);
       const started = [
         ...realApp.log().matchAll(/omp\.process thread=(\S+) status=running pid=(\d+)/g),
@@ -421,7 +419,7 @@ realTest.describe("new UI lite view", () => {
     "text typed in a chat the server lost, just before its tab was left, is in the box of the new chat that replaces it",
     async ({ realApp }) => {
       const first = await realApp.open({ path: "/lite" });
-      await expect(box(first)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(first)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const gone = "01a1ffff-0000-7000-8000-00000000d0d0";
       // This browser's copy of the unsent text of a chat the server does not have, as typing there just before leaving
       // its tab leaves it (the server's copy comes 0.8 s after the last key, which the page may not outlive): not written

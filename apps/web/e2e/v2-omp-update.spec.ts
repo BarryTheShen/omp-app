@@ -103,7 +103,7 @@ async function newChat(
 ): Promise<{ readonly page: Page; readonly context: BrowserContext }> {
   const page = await realApp.open({ path: "/" });
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   if (first !== null) {
     await box(page).fill(first);
     await box(page).press("Enter");
@@ -429,7 +429,7 @@ realTest.describe("an omp update: a big chat", () => {
         ).toBeVisible({
           timeout: 600_000,
         });
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 600_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 600_000 });
         const ms = Date.now() - start;
         await page.waitForTimeout(3_000);
         const started = [

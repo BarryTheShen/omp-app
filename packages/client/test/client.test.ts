@@ -22,6 +22,7 @@ import {
   type AppClient,
   type ConnectionStateEvent,
   createAppClient,
+  LinkLost,
   linkTrace,
   type OutageReport,
   type TimerScheduler,
@@ -252,7 +253,7 @@ class FakeServer {
         return;
       }
       socket.deliver({ type: "result", id: frame.id, ok: true, value: { status: "ok" } });
-    } else if (frame.method === "capabilities") {
+    } else if (frame.method === "capabilities" || frame.method === "requestOmpUpdate") {
       return;
     } else {
       socket.deliver({
@@ -347,6 +348,22 @@ describe("createAppClient", () => {
     });
     return { client, offered };
   };
+
+  test("until the welcome the server is taken for what it was at its last one; then for what it says", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.window-since": { state: "available", via: "host" } };
+    const client = createAppClient({
+      url: "ws://localhost/ws",
+      webSocketFactory: server.connectFactory(),
+      knownCapabilities: ["host.window-light", "host.window-since"],
+    });
+    expect(client.hasCapability("host.window-light")).toBe(true);
+    expect(client.hasCapability("host.windows-batch")).toBe(false);
+    await client.port(AppPort).health({});
+    expect(client.hasCapability("host.window-light")).toBe(false);
+    expect(client.capabilityKeys).toEqual(["host.window-since"]);
+    client.dispose();
+  });
 
   test("a panel's key goes in the socket's protocols, at every connection, never in the address", async () => {
     const server = new FakeServer();
@@ -845,7 +862,7 @@ describe("createAppClient", () => {
     const states: string[] = [];
     client.onConnectionState((event) => states.push(event.state));
     const first = server.current().socket;
-    const waiting = settle(client.port(AppPort).capabilities({}));
+    const waiting = settle(client.port(AppPort).requestOmpUpdate({}));
     await eventually(() => server.callIds.length === 1);
     client.reconnectNow();
     expect(first.closed).toBe(true);
@@ -856,6 +873,56 @@ describe("createAppClient", () => {
       await new Promise<void>((resolve) => queueMicrotask(resolve));
     expect(server.connections).toHaveLength(2);
     expect(states).toEqual(["open", "reconnecting", "open"]);
+    client.dispose();
+  });
+
+  test("a list whose answer the link lost is asked for again over the next link, and comes", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    server.holdNextHealth = true;
+    const waiting = settle(client.port(AppPort).health({}));
+    await eventually(() => server.callIds.length === 1);
+    server.closeCurrent();
+    await eventually(() => waiting.settled);
+    expect(waiting.error).toBeUndefined();
+    expect(server.connections).toHaveLength(2);
+    expect(server.callIds).toHaveLength(2);
+    client.dispose();
+  });
+
+  test("a call that would do it twice fails as its link is lost, and a refusal stands at once", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const once = settle(client.port(AppPort).requestOmpUpdate({}));
+    await eventually(() => server.callIds.length === 1);
+    server.closeCurrent();
+    await eventually(() => once.settled);
+    expect(once.error).toBeInstanceOf(LinkLost);
+    await eventually(() => client.connectionState === "open");
+    expect(server.callIds).toHaveLength(1);
+
+    const refused = settle(client.port(AppPort).serverInfo({}));
+    await eventually(() => refused.settled);
+    expect(refused.error).toMatchObject({ appError: { code: "omp_error" } });
+    expect(server.callIds).toHaveLength(2);
+    client.dispose();
+  });
+
+  test("a stream asked for as the link is lost is followed over the next one", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    server.holdNextSubscribe = true;
+    const seqs: number[] = [];
+    const following = client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      onEvent: (_payload, seq) => seqs.push(seq),
+    });
+    await eventually(() => server.heldSubscribes.length === 1);
+    server.closeCurrent();
+    await following;
+    expect(server.connections).toHaveLength(2);
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: "one" });
+    await eventually(() => seqs.length === 1);
     client.dispose();
   });
 
@@ -1298,6 +1365,71 @@ describe("createAppClient", () => {
     expect(reports[0]).toMatchObject({ cause: "no-answer", spare: true, tries: 1 });
     // The spare was ready: the link is never shown dropping.
     expect(states).not.toContain("reconnecting");
+    client.dispose();
+  });
+
+  test("a link at rest behind other apps is told so, allowed the longer silence its server keeps, and told on a new link too", async () => {
+    const server = new FakeServer();
+    server.capabilities = {
+      "host.link-beat": { state: "available", via: "host" },
+      "host.link-rest": { state: "available", via: "host" },
+    };
+    const { client, fire, clock } = await openStallable(server);
+    const told = (at: number) =>
+      server.connections[at]?.received.flatMap((frame) =>
+        frame.type === "call" && frame.method === "restLink" ? [frame.args] : [],
+      );
+    const look = async (ms: number, step: number) => {
+      for (let at = 0; at < ms; at += step) {
+        clock.now += step;
+        fire();
+        await turns(10);
+      }
+    };
+    client.rest(true);
+    client.rest(true);
+    await turns(10);
+    expect(told(0)).toEqual([{ resting: true }]);
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    server.silent.add(first);
+    // Dead for a link in use, and what a server that lets it rest leaves it at: a beat every 45 s.
+    await look(75_000, 15_000);
+    expect(server.connections).toHaveLength(1);
+    expect(first.socket.closed).toBe(false);
+    await look(45_000, 15_000); // two of those beats missed: dead
+    expect(first.socket.closed).toBe(true);
+    await eventually(() => client.connectionState === "open");
+    await turns(10);
+    // The new link is one at rest too, until the app is back; then a quiet one is dead as soon as before.
+    expect(told(server.connections.length - 1)).toEqual([{ resting: true }]);
+    client.rest(false);
+    await turns(10);
+    const last = server.connections.at(-1);
+    if (last === undefined) throw new Error("no link");
+    expect(told(server.connections.length - 1)).toEqual([{ resting: true }, { resting: false }]);
+    server.silent.add(last);
+    await look(12_000, 1_000);
+    expect(last.socket.closed).toBe(true);
+    client.dispose();
+  });
+
+  test("an older server is not asked to let a link rest, and its silence is judged as ever", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    client.rest(true);
+    await turns(10);
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    expect(first.received.some((frame) => frame.type === "call")).toBe(false);
+    server.silent.add(first);
+    for (let at = 0; at < 12; at += 1) {
+      clock.now += 1_000;
+      fire();
+      await turns(10);
+    }
+    expect(first.socket.closed).toBe(true);
     client.dispose();
   });
 

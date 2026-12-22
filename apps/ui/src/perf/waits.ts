@@ -45,9 +45,56 @@ export function waitProbe(
   };
 }
 
+/** The waits on show now, each told as the app leaves the front or comes back. */
+const onShow = new Set<(inFront: boolean) => void>();
+
+/**
+ * The app left the front (another app, a hidden page) or came back to it. A wait on show then ends for its person as they
+ * leave it, and one still there when they come back begins anew: the time away is nobody's wait.
+ */
+export function waitsInFront(inFront: boolean): void {
+  for (const tell of [...onShow]) tell(inFront);
+}
+
+/** A wait on the screen: a `waitProbe` that stops while the app is not in front (`waitsInFront`). */
+export function waitOnShow(
+  client: Pick<AppClient, "noteEvent">,
+  name: string,
+  screen?: string,
+  now?: () => number,
+): WaitProbe {
+  let probe: WaitProbe | null = waitProbe(client, name, screen, now);
+  const tell = (inFront: boolean): void => {
+    if (inFront) probe ??= waitProbe(client, name, screen, now);
+    else {
+      probe?.left();
+      probe = null;
+    }
+  };
+  onShow.add(tell);
+  const over = (how: keyof WaitProbe) => () => {
+    onShow.delete(tell);
+    probe?.[how]();
+    probe = null;
+  };
+  return { shown: over("shown"), left: over("left") };
+}
+
+/** Times what the person waits for until `coming` is there: the rest of a step they opened. Returns it unchanged. */
+export function timedWait<T>(
+  client: Pick<AppClient, "noteEvent">,
+  name: string,
+  coming: Promise<T>,
+  screen?: string,
+): Promise<T> {
+  const wait = waitOnShow(client, name, screen);
+  coming.then(wait.shown, wait.left);
+  return coming;
+}
+
 /**
  * Times a wait the person sees while `waiting` is true: from the first render that waits until one that does not, or
- * until the component goes away first.
+ * until the component goes away or the app leaves the front first.
  */
 export function useWaitProbe(
   client: Pick<AppClient, "noteEvent">,
@@ -55,18 +102,18 @@ export function useWaitProbe(
   waiting: boolean,
   screen?: string,
 ): void {
-  const probe = useRef<WaitProbe | null>(null);
+  const wait = useRef<WaitProbe | null>(null);
   useEffect(() => {
-    if (waiting) probe.current ??= waitProbe(client, name, screen);
-    else if (probe.current !== null) {
-      probe.current.shown();
-      probe.current = null;
+    if (waiting) wait.current ??= waitOnShow(client, name, screen);
+    else {
+      wait.current?.shown();
+      wait.current = null;
     }
   }, [client, name, waiting, screen]);
   useEffect(
     () => () => {
-      probe.current?.left();
-      probe.current = null;
+      wait.current?.left();
+      wait.current = null;
     },
     [],
   );

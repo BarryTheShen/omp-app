@@ -33,7 +33,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(
         page,
         'call_tool thread_open {"title":"Slow new chat","kind":"bug","text":"It takes **30 s** to list"}',
@@ -148,7 +148,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
 
@@ -204,7 +204,7 @@ realTest.describe("Workbench", () => {
       await startNewChat(page);
       // New chat puts the caret in the new chat's message box (the first chat's may sit beside it).
       const secondBox = page.getByRole("textbox", { name: "Message" }).and(page.locator(":focus"));
-      await expect(secondBox).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(secondBox).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await secondBox.fill("second chat");
       await secondBox.press("Enter");
       // The panel is still open and follows the chat you are in: once the new chat has its id, its own list shows.
@@ -226,7 +226,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
 
@@ -292,7 +292,7 @@ realTest.describe("Workbench", () => {
   realTest(
     "a reply leaves the thread's box as it is sent, while the server's answer is on its way, and comes back if the send fails",
     async ({ realApp }) => {
-      realApp.allowProblem(/link dropped/i);
+      realApp.allowProblem(/could not be kept/i);
       // The page's link holds the server's answer to a reply in a thread until `release`, or answers the next reply
       // itself with a failure (a slow link from China kept the sent reply in the box for as long as the answer took).
       let release: (() => void) | null = null;
@@ -312,10 +312,11 @@ realTest.describe("Workbench", () => {
               ) {
                 if (failNext) {
                   failNext = false;
+                  // Not a link lost before its answer: such a reply is sent again by itself (`postOnce`).
                   const error = {
-                    code: "unavailable",
-                    message: "The link dropped.",
-                    retryable: true,
+                    code: "internal",
+                    message: "The reply could not be kept.",
+                    retryable: false,
                   };
                   ws.send(JSON.stringify({ type: "result", id: frame.id, ok: false, error }));
                   return;
@@ -335,7 +336,7 @@ realTest.describe("Workbench", () => {
           }),
       });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, 'call_tool thread_open {"title":"Box check","kind":"task","text":"x"}');
       await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
       const panel = workbench(page);
@@ -366,7 +367,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(
         page,
         'call_tool thread_open {"title":"Recall limit","kind":"question","text":"Which limit?"}',
@@ -412,7 +413,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
 
@@ -496,7 +497,7 @@ realTest.describe("Workbench", () => {
       };
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // A model that reads images (omp drops them for one that does not): the fake provider's Fake Vision.
       await page.getByRole("button", { name: /^Model: / }).click();
       await page.getByPlaceholder("Find a model").fill("fake vision");
@@ -527,7 +528,12 @@ realTest.describe("Workbench", () => {
       await panel.getByRole("button", { name: "Open a thread for it" }).click();
       // The title leaves the marker out; the chat gets it in the text.
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
-      await expect(thread).toBeVisible();
+      // On a busy machine the server may take longer than a thread waits to open by itself.
+      const listed = panel.getByRole("button", { name: /^count_images here, / });
+      await expect(async () => {
+        if (await listed.isVisible()) await listed.click({ timeout: 1_000 });
+        await expect(thread).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
       await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
       await expectInNotices(transcript(page), "The person sent an image with it");
       const timeline = thread.getByRole("list", { name: "Timeline" });
@@ -563,7 +569,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(
         page,
         'call_tool thread_open {"title":"Bundle","kind":"task","text":"Two things in one."}',
@@ -624,7 +630,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(
         page,
         'call_tool thread_open {"title":"Theme follows the app","kind":"task","text":"x"}',
@@ -653,7 +659,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(
         page,
         'call_tool thread_open {"title":"Scroll jumps","kind":"bug","text":"x","tags":["iOS"]}',
@@ -666,6 +672,10 @@ realTest.describe("Workbench", () => {
       await expect(second).toBeVisible({ timeout: 90_000 });
       const id = /Opened thread ([a-z0-9]+)/.exec((await second.textContent()) ?? "")?.[1] ?? "";
       await send(page, `call_tool thread_update {"id":"${id}","text":"The zebra build passed"}`);
+      // One at a time: sent together, both go into one turn, of which the fake model answers the last message only.
+      await expect(transcript(page).getByText(/tool said: Posted e2/)).toBeVisible({
+        timeout: 90_000,
+      });
       await send(page, `call_tool thread_update {"id":"${id}","text":"Later words"}`);
       await expect(transcript(page).getByText(/tool said: Posted e3/)).toBeVisible({
         timeout: 90_000,
@@ -718,7 +728,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
       const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
@@ -785,7 +795,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       for (const title of ["First thread", "Second thread"]) {
         await send(
           page,

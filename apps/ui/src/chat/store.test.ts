@@ -233,6 +233,92 @@ describe("ChatStore", () => {
     expect(entries[0]).toMatchObject({ message: user });
   });
 
+  test("a message the server does not have after a second is said to be sending, until it has it", () => {
+    const store = new ChatStore();
+    const label = () => store.getSnapshot().activity?.label;
+    store.sendStarted("hi", []);
+    // On a good line the server has it before anything is said.
+    expect(label()).toBe("Working");
+    vi.advanceTimersByTime(1_000);
+    expect(label()).toBe("Sending");
+    // The link is back and omp's state read before the message got there says that nothing runs.
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+      store.activityMark,
+    );
+    expect(label()).toBe("Sending");
+    store.sentTaken();
+    expect(label()).toBe("Working");
+  });
+
+  test("a message whose turn was over before this page followed the chat stands once: the file's copy takes its place", () => {
+    const said = (id: string, text: string, timestamp: number) =>
+      fileEntry(id, { role: "user", content: [{ type: "text", text }], timestamp });
+    const shown = (store: ChatStore) => store.getSnapshot().entries.map((entry) => entry.id);
+    const before = [
+      said("u1", "go on", T),
+      fileEntry("a1", { ...assistant([]), timestamp: T + 1 }),
+    ];
+
+    const store = new ChatStore();
+    let found = 0;
+    store.onSentFound = () => (found += 1);
+    store.setWindow(before, false);
+    // The same words as an earlier message: only what comes after what was shown at Send can be this one.
+    store.sendStarted("go on", []);
+    store.setWindow(before, false, true);
+    expect(shown(store)).toHaveLength(3);
+    expect(found).toBe(0);
+    store.extendWindow("a1", [said("u2", "go on", T + 2)]);
+    expect(shown(store)).toEqual(["u1", "a1", "u2"]);
+    // Whether its reply still runs is for the server to say: nothing came by events.
+    expect(found).toBe(1);
+
+    // Sent before anything was shown: its time tells it from the same words said long before.
+    const early = new ChatStore();
+    early.sendStarted("go on", [], { at: T + 60 * 60_000 });
+    early.setWindow(before, false, true);
+    expect(shown(early)).toHaveLength(3);
+    early.setWindow([...before, said("u2", "go on", T + 60 * 60_000 - 5_000)], false, true);
+    expect(shown(early)).toEqual(["u1", "a1", "u2"]);
+  });
+
+  test("a message into a running reply shows in the queue from Send on, once, also when the answer comes first", () => {
+    const store = new ChatStore();
+    const going = () => store.getSnapshot().going.map(({ text }) => text);
+    const queued = (steering: readonly string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.addGoing({ sendId: "s1", text: "also this", images: [], queue: "steering" });
+    store.addGoing({ sendId: "s2", text: "and that", images: [], queue: "steering" });
+    expect(going()).toEqual(["also this", "and that"]);
+    // Answered, it stays until omp's own list has it.
+    store.goingAnswered("s1");
+    expect(going()).toEqual(["also this", "and that"]);
+    queued(["also this"]);
+    expect(going()).toEqual(["and that"]);
+    expect(store.getSnapshot().queue.steering).toEqual(["also this"]);
+    // omp took it into the reply without queueing it.
+    store.goingAnswered("s2");
+    vi.advanceTimersByTime(5_000);
+    expect(going()).toEqual([]);
+    // One that did not go leaves at once: its words are the box's again.
+    store.addGoing({ sendId: "s3", text: "not this", images: [], queue: "followUp" });
+    store.goingAnswered("s3", true);
+    expect(going()).toEqual([]);
+  });
+
+  test("a message that did not go is given to the box with why, and to nobody while no box is there", () => {
+    const store = new ChatStore();
+    expect(store.giveBack({ text: "hi", images: [] }, "no")).toBe(false);
+    const back: unknown[] = [];
+    store.onSendDropped((sent) => back.push(sent));
+    expect(store.giveBack({ text: "hi", images: [] }, "the chat is gone")).toBe(true);
+    expect(back).toEqual([{ text: "hi", images: [] }]);
+    expect(store.getSnapshot().notices.map(({ text }) => text)).toEqual([
+      "Not sent: the chat is gone",
+    ]);
+  });
+
   test("a message whose prompt never reached the model leaves the chat, and the chat stops working (#2828)", () => {
     const store = new ChatStore();
     store.sendStarted("hi", []);

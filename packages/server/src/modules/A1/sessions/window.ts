@@ -1,7 +1,7 @@
 import type { FileHandle } from "node:fs/promises";
 import { open, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { AppFailure, EntryId } from "@omp-app/contracts";
+import { AppFailure, EntryId, lightEntry, undrawnEntry } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { isJsonObject } from "./parser";
 
@@ -80,6 +80,8 @@ export interface WindowRequest {
   readonly thinkingBytes?: number;
   /** A tool result's `details` that only an opened card draws are left out (`detailsCut`); all kept without it. */
   readonly detailsCut?: boolean;
+  /** Entries as their closed rows show them (`lightEntry`), those no row draws left out. */
+  readonly light?: boolean;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
@@ -561,10 +563,9 @@ function cutForWindow(
   entry: Record<string, unknown>,
   request: WindowRequest,
 ): Record<string, unknown> {
-  return cutClosedDetails(
-    cutThinking(cutOutputs(entry, request.outputBytes), request.thinkingBytes),
-    request.detailsCut === true,
-  );
+  const cut = cutOutputs(entry, request.outputBytes);
+  if (request.light === true) return lightEntry(cut);
+  return cutClosedDetails(cutThinking(cut, request.thinkingBytes), request.detailsCut === true);
 }
 
 /**
@@ -635,8 +636,8 @@ export function cutThinking(
  * iPhone app and the Qt app draw `custom_message` entries and `custom` messages, never these. They were an eighth of a
  * long chat's windows (63 of 512 KB, Dec 21), and a window leaves them out.
  */
-function undrawn(entry: Record<string, unknown>): boolean {
-  return entry.type === "custom";
+function undrawn(entry: Record<string, unknown>, request: WindowRequest): boolean {
+  return request.light === true ? undrawnEntry(entry) : entry.type === "custom";
 }
 
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
@@ -801,7 +802,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         break;
       }
       nextParent = parsed.record.parentId;
-      if (undrawn(parsed.entry)) {
+      if (undrawn(parsed.entry, request)) {
         if (nextParent === null) break;
         continue;
       }
@@ -877,7 +878,7 @@ async function readEntryWindowFromIndex(
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
       const read = await readEntry(file, id, record);
-      if (undrawn(read)) continue;
+      if (undrawn(read, request)) continue;
       const entry = await withImageBlobs(
         cutForWindow(leaveOutUnread(withUserPlaceholders(read)), request),
         request.blobsDir,
@@ -934,14 +935,46 @@ export async function readEntryWindow(file: string, request: WindowRequest): Pro
   return window;
 }
 
-/** One entry as omp wrote it, with no output cut. */
+/** How far back from the file's end a call's result is looked for: a turn still running wrote it, or the one before. */
+const RESULT_SCAN_BYTES = 64 * 1024 * 1024;
+
+/** The result of the call `toolCallId` as omp wrote it, the newest one when a call ran again. */
+export async function readResultOutput(
+  file: string,
+  toolCallId: string,
+  blobsDir?: string,
+): Promise<Record<string, unknown>> {
+  const handle = await open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    for await (const { line, offset, length } of readLinesBackwards(handle, size)) {
+      if (size - offset > RESULT_SCAN_BYTES) break;
+      if (!line.includes(toolCallId)) continue;
+      const parsed = parseEntryLine(line, offset, length);
+      const message = parsed?.entry.message;
+      if (
+        parsed !== undefined &&
+        isJsonObject(message) &&
+        message.role === "toolResult" &&
+        message.toolCallId === toolCallId
+      )
+        return await withImageBlobs(parsed.entry, blobsDir);
+    }
+  } finally {
+    await handle.close();
+  }
+  throw notFound("That call has no result in this session file");
+}
+
+/** One entry as omp wrote it, with no output cut; with `blobsDir`, its saved pictures' bytes in it. */
 export async function readEntryOutput(
   file: string,
   entryId: EntryId,
+  blobsDir?: string,
 ): Promise<Record<string, unknown>> {
   return withIndex(file, async (index) => {
     const record = index.records.get(entryId);
     if (record === undefined) throw notFound("That entry is not in this session file");
-    return readEntry(file, entryId, record);
+    return withImageBlobs(await readEntry(file, entryId, record), blobsDir);
   });
 }

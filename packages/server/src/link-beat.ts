@@ -28,9 +28,9 @@ export class LinkBeat {
     } as ServerFrame;
   }
 
-  /** The beat to send now, or null when the link carried something less than a beat's time ago. */
-  due(now: number, lastSentAt: number): ServerFrame | null {
-    if (now - lastSentAt < LINK_BEAT_EVERY_MS) return null;
+  /** The beat to send now, or null when the link carried something less than a beat's time (`everyMs`) ago. */
+  due(now: number, lastSentAt: number, everyMs = LINK_BEAT_EVERY_MS): ServerFrame | null {
+    if (now - lastSentAt < everyMs) return null;
     this.#seq += 1;
     return {
       type: "event",

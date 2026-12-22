@@ -78,7 +78,7 @@ export function defineWorkspaceSwitch(engine: string): void {
           .getByRole("button", { name: /^switch question 1/ })
           .click();
         const box = page.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await expect(page.getByText(/switch answer 400:/)).toBeVisible({ timeout: 60_000 });
         await box.fill("stream_steady");
         await box.press("Enter");
@@ -112,7 +112,7 @@ export function defineWorkspaceSwitch(engine: string): void {
         await page.setViewportSize({ width: 1280, height: 860 });
         await startNewChat(page);
         const box = page.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         // A split: the chat and a blank window beside it, a divider between them.
         await page.keyboard.press("Control+Shift+O");
         const shownBlank = page.locator("[data-tab]:not([data-hidden]) [data-blank-window]");

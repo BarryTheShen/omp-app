@@ -7,10 +7,11 @@ import {
   splitAppNotice,
   type TaskTarget,
   ThreadId,
+  type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { WorkThreadStore } from "../../threads/store";
-import { createWorkThreadsRuntime, recentOf } from "./work-threads";
+import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-threads";
 
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
@@ -61,10 +62,15 @@ async function setup(
       return target.kind === "chat" ? target.threadId : NEW;
     },
   });
-  const handlers = runtime.registration.handlers as Record<string, (args: unknown) => unknown>;
-  const call = <T>(method: string, args: unknown): Promise<T> =>
-    Promise.resolve().then(() => handlers[method]?.(args) as T);
-  return { store, sent, events, call, hook: runtime.hook };
+  const handlers = runtime.registration.handlers as Record<
+    string,
+    (args: unknown, context: { client?: string }) => unknown
+  >;
+  const call = <T>(method: string, args: unknown, client?: string): Promise<T> =>
+    Promise.resolve().then(
+      () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
+    );
+  return { store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -122,8 +128,66 @@ describe("a page's start list (closed: recent)", () => {
   });
 });
 
+describe("a list a page keeps (since)", () => {
+  test("a page that names its stamp gets only the threads that changed since; one of another run of the server gets them all", async () => {
+    const { store, call } = await setup({ titleOf: async (id) => `Chat ${id}` });
+    const open = (title: string) =>
+      call<WorkThreadSummary>("open", {
+        title,
+        kind: "task",
+        text: "What it is about",
+        to: { kind: "chat", threadId: CHAT },
+      });
+    const first = await open("First");
+    const second = await open("Second");
+    const list = (since?: string) =>
+      call<WorkThreadList>("list", {
+        closed: "recent",
+        ...(since === undefined ? {} : { since }),
+      });
+    // A page that does not ask with one gets no stamp: it is an older one.
+    expect("stamp" in (await list())).toBe(false);
+    const whole = await list("");
+    expect([whole.threads.length, whole.since]).toEqual([2, undefined]);
+    const nothing = await list(whole.stamp);
+    expect(nothing).toEqual({
+      threads: [],
+      mainChat: null,
+      chats: [{ threadId: CHAT, title: `Chat ${CHAT}`, folder: null }],
+      stamp: whole.stamp ?? "",
+      since: "found",
+    });
+    // Read, pinned or written in: each is a change of the thread's row.
+    await store.setPinned(second.id, true);
+    await call("setState", { id: first.id, state: "closed" });
+    const news = await list(nothing.stamp);
+    expect(new Map(news.threads.map((thread) => [thread.id, thread.state]))).toEqual(
+      new Map([
+        [first.id, "closed"],
+        [second.id, "open"],
+      ]),
+    );
+    expect((await list(news.stamp)).threads).toEqual([]);
+    const restarted = await list("0a1b2c3d:7");
+    expect([restarted.threads.length, restarted.since]).toEqual([2, undefined]);
+    expect(restarted.stamp).toBe(news.stamp as string);
+  });
+
+  test("a new briefing comes with it once", async () => {
+    const { store, call, refreshed } = await setup();
+    const since = async (stamp?: string) =>
+      call<WorkThreadList>("list", { closed: "recent", since: stamp ?? "" });
+    const { stamp } = await since();
+    await store.setBriefing({ at: 5, text: "Today" } as never);
+    refreshed();
+    const news = await since(stamp);
+    expect(news.briefing).toEqual({ at: 5, text: "Today" } as never);
+    expect("briefing" in (await since(news.stamp))).toBe(false);
+  });
+});
+
 describe("the widget's and watch's glance", () => {
-  test("carries the open threads and only the questions of those asking: no closed thread, no timeline, no briefing", async () => {
+  test("carries the open threads and only the questions still open of those asking, also to a phone build that reads the list and the timelines itself", async () => {
     const { store, call } = await setup();
     const person = { kind: "person" } as const;
     const asking = await store.open(
@@ -137,7 +201,14 @@ describe("the widget's and watch's glance", () => {
         type: "question",
         questions: [
           { id: "a", question: "A?", options: [], multi: false },
-          { id: "b", question: "B?", options: [], multi: false },
+          {
+            id: "b",
+            question: "B?",
+            context: "w".repeat(3_000),
+            options: [{ label: "Yes", description: "v".repeat(3_000) }],
+            recommended: 0,
+            multi: false,
+          },
         ],
       },
       { kind: "app" },
@@ -160,11 +231,37 @@ describe("the widget's and watch's glance", () => {
     expect(glance.list.threads.map((one) => one.title).sort()).toEqual(["Asking", "Quiet"]);
     expect(glance.list.briefing).toBeUndefined();
     expect(glance.list.left).toBeUndefined();
-    expect(Object.keys(glance.reads)).toEqual([asking.id]);
-    expect(glance.reads[asking.id]?.entries.map((entry) => entry.type)).toEqual([
-      "question",
-      "sent",
-    ]);
+    // What the widget's `Glance.build` reads of a timeline: the ask, with its question not answered yet.
+    const asked = [
+      {
+        ...ask,
+        questions: [
+          { id: "b", question: "B?", options: [{ label: "Yes" }], recommended: 0, multi: false },
+        ],
+      },
+    ];
+    expect(glance.reads).toEqual({ [asking.id]: { entries: asked } });
+    expect(JSON.stringify(glance).length).toBeLessThan(2_500);
+
+    const list = await call<unknown>("list", { closed: "recent" }, GLANCE_CLIENT);
+    expect(list).toEqual(glance.list);
+    const read = await call<{ entries: unknown }>("read", { id: asking.id }, GLANCE_CLIENT);
+    expect(read.entries).toEqual(asked);
+    // The app itself gets a thread whole.
+    const whole = await call<{ entries: unknown[] }>("read", { id: asking.id }, "@omp-app/native");
+    expect(whole.entries.length).toBeGreaterThan(3);
+  });
+
+  test("a row beyond the widget's twelve is only counted", async () => {
+    const { store, call } = await setup();
+    for (let at = 0; at < 14; at += 1)
+      await store.open(
+        { title: `T${at}`, kind: "task", text: `words of ${at}`, owner: CHAT },
+        { kind: "person" },
+      );
+    const { threads } = await call<{ threads: { last: unknown }[] }>("list", {}, GLANCE_CLIENT);
+    expect(threads.length).toBe(14);
+    expect(threads.filter((thread) => thread.last !== null).length).toBe(12);
   });
 });
 

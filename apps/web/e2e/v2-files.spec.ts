@@ -36,8 +36,8 @@ realTest.describe("new UI: the Files panel", () => {
   async function openFiles(page: Page): Promise<void> {
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      "Message omp",
+      "data-live",
+      "true",
       {
         timeout: 120_000,
       },

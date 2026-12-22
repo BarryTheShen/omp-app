@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Switch, Text, View } from "react-native";
 import { reachWords } from "../../../ui/src/settings/mcpForm";
+import { keepMcpServers, lastMcpServers } from "../../../ui/src/settings/mcpKept";
 import {
   commandable,
   MCP_KIND_WORDS,
@@ -39,7 +40,10 @@ const STATUS_COLOR: Readonly<Record<McpCommandServerSummary["status"], string>> 
 
 export function McpPart({ client, folder }: { client: AppClient; folder: FolderPath }) {
   const chat = useFocusedChat();
-  const [servers, setServers] = useState<readonly McpConfigServer[] | null>(null);
+  const [last] = useState(() => lastMcpServers(folder));
+  const [servers, setServers] = useState(last.servers);
+  /** This run of the app has read the list: what it shows may be changed. */
+  const [whole, setWhole] = useState(last.whole);
   const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -52,22 +56,33 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
     readonly editing: McpConfigServer | null;
   }>({ key: 0, open: false, editing: null });
 
+  // The files' list shows as soon as it is read: which of them this chat has, the chat says in its own time.
   const read = useCallback(async (): Promise<void> => {
-    const [files, running] = await Promise.allSettled([
-      client.port(McpConfigPort).servers({ folder }),
-      chat === null ? Promise.resolve([]) : chat.mcpServers(),
-    ]);
-    if (files.status === "fulfilled") setServers(files.value.servers);
-    else {
-      setServers((shown) => shown ?? []);
-      setProblem(`omp's MCP files could not be read: ${failureWords(files.reason)}`);
-    }
-    setLive(running.status === "fulfilled" ? running.value : []);
+    const files = client
+      .port(McpConfigPort)
+      .servers({ folder })
+      .then(
+        ({ servers: read }) => {
+          keepMcpServers(folder, read);
+          setServers(read);
+          setWhole(true);
+        },
+        (failure: unknown) => {
+          setServers((shown) => shown ?? []);
+          setProblem(`omp's MCP files could not be read: ${failureWords(failure)}`);
+        },
+      );
+    const running = (chat === null ? Promise.resolve([]) : chat.mcpServers()).then(setLive, () =>
+      setLive([]),
+    );
+    await Promise.all([files, running]);
   }, [client, folder, chat]);
   useEffect(() => {
     void read();
   }, [read]);
 
+  /** No row takes a press: one of them acts, or what they show is from last time. */
+  const held = busy !== null || !whole;
   const changed = async (what: string): Promise<void> => {
     const reload = chat === null ? null : await chat.mcpReload().catch(() => null);
     setDone(
@@ -211,7 +226,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                   <Switch
                     accessibilityLabel={`${server.name} on`}
                     value={on}
-                    disabled={busy !== null}
+                    disabled={held}
                     trackColor={{ true: colors.accent }}
                     onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
                   />
@@ -221,7 +236,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                     <Button
                       label={busy === key ? "Testing…" : "Test"}
                       accessibilityLabel={`Test ${server.name}`}
-                      disabled={busy !== null}
+                      disabled={held}
                       onPress={() => test(key, server.name, server.scope)}
                     />
                   ) : null}
@@ -238,13 +253,13 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                   <Button
                     label="Edit"
                     accessibilityLabel={`Edit ${server.name}`}
-                    disabled={busy !== null}
+                    disabled={held}
                     onPress={() => openEditor(server)}
                   />
                   <Button
                     label="Remove"
                     accessibilityLabel={`Remove ${server.name}`}
-                    disabled={busy !== null}
+                    disabled={held}
                     onPress={() => remove(server)}
                   />
                 </View>
@@ -272,7 +287,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                   <Switch
                     accessibilityLabel={`${server.name} on`}
                     value={server.enabled}
-                    disabled={busy !== null}
+                    disabled={held}
                     trackColor={{ true: colors.accent }}
                     onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
                   />
