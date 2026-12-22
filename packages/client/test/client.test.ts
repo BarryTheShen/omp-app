@@ -22,6 +22,7 @@ import {
   type AppClient,
   type ConnectionStateEvent,
   createAppClient,
+  LinkLost,
   linkTrace,
   type OutageReport,
   type TimerScheduler,
@@ -252,7 +253,7 @@ class FakeServer {
         return;
       }
       socket.deliver({ type: "result", id: frame.id, ok: true, value: { status: "ok" } });
-    } else if (frame.method === "capabilities") {
+    } else if (frame.method === "capabilities" || frame.method === "requestOmpUpdate") {
       return;
     } else {
       socket.deliver({
@@ -861,7 +862,7 @@ describe("createAppClient", () => {
     const states: string[] = [];
     client.onConnectionState((event) => states.push(event.state));
     const first = server.current().socket;
-    const waiting = settle(client.port(AppPort).capabilities({}));
+    const waiting = settle(client.port(AppPort).requestOmpUpdate({}));
     await eventually(() => server.callIds.length === 1);
     client.reconnectNow();
     expect(first.closed).toBe(true);
@@ -872,6 +873,56 @@ describe("createAppClient", () => {
       await new Promise<void>((resolve) => queueMicrotask(resolve));
     expect(server.connections).toHaveLength(2);
     expect(states).toEqual(["open", "reconnecting", "open"]);
+    client.dispose();
+  });
+
+  test("a list whose answer the link lost is asked for again over the next link, and comes", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    server.holdNextHealth = true;
+    const waiting = settle(client.port(AppPort).health({}));
+    await eventually(() => server.callIds.length === 1);
+    server.closeCurrent();
+    await eventually(() => waiting.settled);
+    expect(waiting.error).toBeUndefined();
+    expect(server.connections).toHaveLength(2);
+    expect(server.callIds).toHaveLength(2);
+    client.dispose();
+  });
+
+  test("a call that would do it twice fails as its link is lost, and a refusal stands at once", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const once = settle(client.port(AppPort).requestOmpUpdate({}));
+    await eventually(() => server.callIds.length === 1);
+    server.closeCurrent();
+    await eventually(() => once.settled);
+    expect(once.error).toBeInstanceOf(LinkLost);
+    await eventually(() => client.connectionState === "open");
+    expect(server.callIds).toHaveLength(1);
+
+    const refused = settle(client.port(AppPort).serverInfo({}));
+    await eventually(() => refused.settled);
+    expect(refused.error).toMatchObject({ appError: { code: "omp_error" } });
+    expect(server.callIds).toHaveLength(2);
+    client.dispose();
+  });
+
+  test("a stream asked for as the link is lost is followed over the next one", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    server.holdNextSubscribe = true;
+    const seqs: number[] = [];
+    const following = client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      onEvent: (_payload, seq) => seqs.push(seq),
+    });
+    await eventually(() => server.heldSubscribes.length === 1);
+    server.closeCurrent();
+    await following;
+    expect(server.connections).toHaveLength(2);
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: "one" });
+    await eventually(() => seqs.length === 1);
     client.dispose();
   });
 

@@ -3,6 +3,7 @@ import {
   type AppError,
   AppFailure,
   AppPort,
+  askedAgain,
   CallFrame,
   CancelFrame,
   type CapabilityKey,
@@ -13,6 +14,7 @@ import {
   type EventFrame,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  goneIsDone,
   HelloFrame,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
@@ -419,6 +421,13 @@ function appFailure(
   return new AppFailure({ code, message, retryable, ...(capability ? { capability } : {}) });
 }
 
+/** The link went before a call's answer came: the server may have done what it asked, or never heard of it. */
+export class LinkLost extends AppFailure {
+  constructor(message: string) {
+    super({ code: "unavailable", message, retryable: true });
+  }
+}
+
 function asAppFailure(error: unknown, fallback: AppFailure): AppFailure {
   return error instanceof AppFailure ? error : fallback;
 }
@@ -492,6 +501,15 @@ function defaultWebSocketFactory(url: string, protocols?: readonly string[]): We
 function isConflict(error: unknown): error is AppFailure {
   return error instanceof AppFailure && error.appError.code === "conflict";
 }
+
+const isNotFound = (error: unknown): boolean =>
+  error instanceof AppFailure && error.appError.code === "not_found";
+
+/** How often, and for how long, a call goes again after a link lost before its answer (`askedAgain`). */
+const AGAIN_TRIES = 100;
+const AGAIN_WITHIN_MS = 30 * 60_000;
+/** A send can fail before its socket's end is heard: asked again at once, it would only fail again. */
+const LOSS_HEARD_MS = 50;
 
 function closeReason(event: unknown): string | undefined {
   if (typeof event !== "object" || event === null || !("reason" in event)) return undefined;
@@ -835,20 +853,28 @@ class AppClientImpl implements AppClient {
     );
     const own = this.addHolder(record, listener);
     this.subscriptions.set(stream, record);
-    try {
-      await this.waitForOpen(options.signal);
-      await this.subscribeRecord(
-        record,
-        record.hasCursor ? record.lastSeq : undefined,
-        options.signal,
-      );
-      return this.handleFor(record, own) as AppClientSubscription<PortEventValue<P, E>>;
-    } catch (error) {
-      // Only this subscribe's own record leaves the map; a later subscribe may have made another for the stream.
-      if (this.subscriptions.get(stream) === record) this.subscriptions.delete(stream);
-      record.active = false;
-      record.holders.clear();
-      throw error;
+    for (;;) {
+      try {
+        await this.waitForOpen(options.signal);
+        await this.subscribeRecord(
+          record,
+          record.hasCursor ? record.lastSeq : undefined,
+          options.signal,
+        );
+        return this.handleFor(record, own) as AppClientSubscription<PortEventValue<P, E>>;
+      } catch (error) {
+        // The link was lost before the answer: it subscribes over the next one. Given up here (until 2026-12-22), what
+        // had begun to follow a stream as the link dropped never heard of a change again, and nothing said so.
+        if (error instanceof LinkLost && record.active && !this.disposed) {
+          await this.lossHeard();
+          continue;
+        }
+        // Only this subscribe's own record leaves the map; a later subscribe may have made another for the stream.
+        if (this.subscriptions.get(stream) === record) this.subscriptions.delete(stream);
+        record.active = false;
+        record.holders.clear();
+        throw error;
+      }
     }
   }
 
@@ -872,7 +898,7 @@ class AppClientImpl implements AppClient {
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       // Dropped as if it had closed: once it is not the current socket, its own late close is ignored.
       this.dropSocket(socket, 4000, "reconnect");
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
       // A spare welcomed already takes its place at once: the link is not shown dropping.
       if (this.spare?.welcome === undefined)
         this.setConnectionState(this.everOpen ? "reconnecting" : "connecting");
@@ -992,7 +1018,7 @@ class AppClientImpl implements AppClient {
     this.tryLimitMs = Math.min(LONGEST_TRY_MS, this.tryLimitMs * 2);
     if (this.outage !== undefined) this.outage.stalledTries += 1;
     this.dropSocket(socket, 4001, "slow to open");
-    this.rejectPending(appFailure("unavailable", "Connection to the app server timed out", true));
+    this.rejectPending(new LinkLost("Connection to the app server timed out"));
     this.scheduleReconnect(true);
   }
 
@@ -1179,7 +1205,7 @@ class AppClientImpl implements AppClient {
       if (welcomed) this.startOutage("closed", code, closeReason(event), this.lostLink(socket));
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       this.stopSilenceWatch();
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
       if (this.disposed) return;
       // A spare on its way takes the link's place at once; no wait for the next try.
       if (this.spare !== undefined) {
@@ -1278,7 +1304,7 @@ class AppClientImpl implements AppClient {
         this.startOutage("no-answer", undefined, undefined, this.lostLink(old));
       else if (this.outage !== undefined) this.outage.stalledTries += 1;
       this.dropSocket(old, 4001, "replaced");
-      this.rejectPending(appFailure("unavailable", "Connection to the app server closed", true));
+      this.rejectPending(new LinkLost("Connection to the app server closed"));
     }
     if (this.outage !== undefined) this.outage.spare = true;
     this.useSocket(spare.socket, spare.startedAt, spare.openedAt);
@@ -1854,30 +1880,71 @@ class AppClientImpl implements AppClient {
     const parsedArgs = method.args.safeParse(args);
     if (!parsedArgs.success)
       return Promise.reject(appFailure("invalid_args", "Invalid port arguments", false));
-    return this.waitForOpen(options?.signal).then(() => {
-      const id = this.nextRequestId();
-      const frame = CallFrame.parse({
-        type: "call",
-        id,
-        port: port.name,
-        method: methodName,
-        args: parsedArgs.data,
-      });
-      const answer = this.request(frame, method.result, options);
-      const times = this.times;
-      const kind = callKind(frame);
-      if (
-        times === undefined ||
-        (port.name === AppPort.name &&
-          (methodName === "reportTimes" || methodName === "reportEvents"))
-      )
-        return answer;
-      // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
-      const started = this.clock();
-      const done = () => times.call(kind, this.clock() - started);
-      answer.then(done, done);
-      return answer;
+    const ask = (): Promise<unknown> =>
+      this.waitForOpen(options?.signal).then(() =>
+        this.askOpen(port.name, methodName, method.result, parsedArgs.data, options),
+      );
+    return askedAgain(port.name, methodName)
+      ? this.untilAnswered(ask, goneIsDone(port.name, methodName))
+      : ask();
+  }
+
+  /**
+   * Makes a call until its answer comes: again, once the link is back, when the link was lost before it. A list that
+   * was loading then shows as it comes; it is no failure of the list. For what may be asked twice (`askedAgain`).
+   */
+  private async untilAnswered(ask: () => Promise<unknown>, goneIsDone: boolean): Promise<unknown> {
+    const started = this.clock();
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return await ask();
+      } catch (failure) {
+        if (tries > 1 && goneIsDone && isNotFound(failure)) return null;
+        const over = tries >= AGAIN_TRIES || this.clock() - started >= AGAIN_WITHIN_MS;
+        if (!(failure instanceof LinkLost) || this.disposed || over) throw failure;
+        await this.lossHeard();
+      }
+    }
+  }
+
+  /** Waits until the link that failed a send says that it is gone, so that the next try waits for the one after it. */
+  private lossHeard(): Promise<void> {
+    if (this._connectionState !== "open" || this.timers.setTimeout === undefined)
+      return Promise.resolve();
+    return new Promise((resolve) => {
+      this.timers.setTimeout?.(resolve, LOSS_HEARD_MS);
     });
+  }
+
+  /** Sends a call over the open link; its time counts from there. */
+  private askOpen(
+    portName: Port["name"],
+    methodName: string,
+    result: z.ZodType,
+    args: unknown,
+    options: PortCallOptions | undefined,
+  ): Promise<unknown> {
+    const id = this.nextRequestId();
+    const frame = CallFrame.parse({
+      type: "call",
+      id,
+      port: portName,
+      method: methodName,
+      args,
+    });
+    const answer = this.request(frame, result, options);
+    const times = this.times;
+    const kind = callKind(frame);
+    if (
+      times === undefined ||
+      (portName === AppPort.name && (methodName === "reportTimes" || methodName === "reportEvents"))
+    )
+      return answer;
+    // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
+    const started = this.clock();
+    const done = () => times.call(kind, this.clock() - started);
+    answer.then(done, done);
+    return answer;
   }
 
   private request<ResultSchema extends z.ZodType>(
@@ -1888,7 +1955,7 @@ class AppClientImpl implements AppClient {
     if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
     const socket = this.socket;
     if (!socket || !this.welcomeReceived) {
-      return Promise.reject(appFailure("unavailable", "Not connected to the app server", true));
+      return Promise.reject(new LinkLost("Not connected to the app server"));
     }
     if (options.signal?.aborted)
       return Promise.reject(appFailure("cancelled", "Call cancelled", false));
@@ -1919,7 +1986,7 @@ class AppClientImpl implements AppClient {
       this.pending.delete(id);
       pending.settled = true;
       this.removeAbortListener(pending);
-      pending.deferred.reject(appFailure("unavailable", "Sending to the app server failed", true));
+      pending.deferred.reject(new LinkLost("Sending to the app server failed"));
     }
     return pending.deferred.promise as Promise<z.output<ResultSchema>>;
   }

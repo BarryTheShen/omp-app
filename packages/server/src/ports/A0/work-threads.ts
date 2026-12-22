@@ -673,6 +673,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           questionId: string;
           answer: WorkThreadAnswer;
         };
+        // The same answer again (its page lost the link before it heard that it was taken) is no second one.
+        const given = store.askOf(found(id).id, ask)?.answers.get(questionId);
+        if (given !== undefined && JSON.stringify(given) === JSON.stringify(answer))
+          return found(id);
         const { summary } = await store.post(
           found(id).id,
           { type: "answer", ask, questionId, answer },

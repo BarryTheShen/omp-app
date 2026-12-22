@@ -1,4 +1,4 @@
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import { AppFailure, type FolderPath, type ThreadId } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepDraftsIn } from "./drafts";
@@ -93,7 +93,7 @@ describe("stopping a chat's reply", () => {
     const { store, asked, label, stopped } = setUp();
     expect(label()).toBe("Stopping");
     expect(store.getSnapshot().stopping).toBe(true);
-    asked[0]?.fail(new AppFailure({ code: "unavailable", message: "closed", retryable: true }));
+    asked[0]?.fail(new LinkLost("closed"));
     await settle();
     expect(asked).toHaveLength(2);
     expect(asked[1]?.sendId).toBe(asked[0]?.sendId);

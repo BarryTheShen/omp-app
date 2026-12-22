@@ -1,13 +1,9 @@
+import { LinkLost } from "@omp-app/client";
 import { AppFailure } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import { postOnce, SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
 
-const lost = () =>
-  new AppFailure({
-    code: "unavailable",
-    message: "Connection to the app server closed",
-    retryable: true,
-  });
+const lost = () => new LinkLost("Connection to the app server closed");
 const refused = () =>
   new AppFailure({ code: "invalid_args", message: "No such model", retryable: false });
 const server = (sendOnceToo: boolean) => ({

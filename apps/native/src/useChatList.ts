@@ -405,7 +405,12 @@ export function useChatList(client: AppClient): ChatList {
         throw new Error("This chat has no file yet: its first reply still runs.");
       await client
         .port(SessionFileStore)
-        .deleteSession({ folder: row.file.folder, sessionFile: row.file.sessionFile });
+        .deleteSession({ folder: row.file.folder, sessionFile: row.file.sessionFile })
+        .catch((failure: unknown) => {
+          // Gone already: another device deleted it, or this page did and the link lost the answer.
+          if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+            throw failure;
+        });
       await reread.current();
     },
     [client],

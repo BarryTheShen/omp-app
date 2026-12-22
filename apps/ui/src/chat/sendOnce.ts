@@ -5,8 +5,7 @@
  * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once. The same
  * holds for a Workbench post (`host.threads-send-once`): one was posted three times from China the same day.
  */
-import type { AppClient } from "@omp-app/client";
-import { AppFailure } from "@omp-app/contracts";
+import { type AppClient, LinkLost } from "@omp-app/client";
 
 /**
  * For how long after the press a lost answer sends the message again before the failure stands. Three minutes were not
@@ -21,15 +20,6 @@ export const SEND_TRIES = 100;
 /** A new message id (Hermes has no `crypto.randomUUID`). */
 export function newSendId(): string {
   return `send-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
-/** Whether `failure` is a link lost before the answer: the message may have arrived. */
-function answerLost(failure: unknown): boolean {
-  return (
-    failure instanceof AppFailure &&
-    failure.appError.code === "unavailable" &&
-    failure.appError.retryable === true
-  );
 }
 
 /**
@@ -51,8 +41,9 @@ export async function sendOnce<T>(
     try {
       return await send(sendId);
     } catch (failure) {
-      if (!answerLost(failure) || tries >= SEND_TRIES || clock() - started >= SEND_WITHIN_MS)
-        throw failure;
+      // The message may have arrived.
+      const over = tries >= SEND_TRIES || clock() - started >= SEND_WITHIN_MS;
+      if (!(failure instanceof LinkLost) || over) throw failure;
     }
   }
 }
