@@ -198,6 +198,10 @@ export class NativeChat {
   /** The subscription and setup sent beside the open (`host.open-early`), until the open takes them or lets them go. */
   #early: OpenLive | null = null;
   readonly #marks: Record<string, number> = {};
+  /** What started the window read the store is taking in now, named in a `rows-dropped` trace. */
+  #windowCause = "open";
+  /** A re-take after the link came back that left a read undone, tried again once the link is quiet. */
+  #stopRetakeRetry: (() => void) | undefined;
 
   /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
   readonly #windows: Pick<ChatCache, "window" | "keepWindow"> | null;
@@ -225,6 +229,17 @@ export class NativeChat {
         ? new ChatDraft(client, target.threadId)
         : ChatDraft.forNewChat(client, "phone");
     this.#stopLinkWatch = this.#holdAcrossLinks();
+    // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
+    // newest rows off the screen says so, with what read it and why.
+    this.store.onTailLost = (lost) =>
+      this.#trace(["rows-dropped", this.#windowCause], {
+        lost: lost.lost,
+        before: lost.before,
+        after: lost.after,
+        window: lost.window,
+        live_kept: lost.liveKept,
+        working: this.store.getSnapshot().working ? 1 : 0,
+      });
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
     this.#stopResync = client.onResync((event) => {
@@ -232,7 +247,7 @@ export class NativeChat {
       if (!this.#live || this.#disposed || threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
       this.#catchUpLive();
-      this.#refreshWindow();
+      this.#refreshWindow("resync");
       this.#readState()
         .then(() => stepDone("chat_read"))
         .catch(() => undefined);
@@ -360,7 +375,7 @@ export class NativeChat {
     // omp has it so far.
     if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
-      this.#refreshWindow();
+      this.#refreshWindow("history-lost");
     await setup;
     if (this.#disposed) return;
     this.store.setPhase("live");
@@ -1261,6 +1276,7 @@ export class NativeChat {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopFirstAhead?.();
+    this.#stopRetakeRetry?.();
     this.#ahead = null;
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
@@ -1460,7 +1476,7 @@ export class NativeChat {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
-    this.#refreshWindow();
+    this.#refreshWindow("leaf");
   }
 
   /** Keeps what is shown of the file for the chat's next open: its newest entries, a window's worth at most. */
@@ -1494,7 +1510,7 @@ export class NativeChat {
     if (this.#leaf !== undefined || !this.client.hasCapability("host.window-since")) return;
     const before = this.store.getSnapshot().entries.length;
     try {
-      await this.#readWindow();
+      await this.#readWindow("catch-up");
     } catch {
       return;
     }
@@ -1510,11 +1526,12 @@ export class NativeChat {
       .catch(() => undefined);
   }
 
-  async #readWindow(): Promise<void> {
+  async #readWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
     // Moved back to before the first entry: nothing to show from there.
     if (this.#leaf === null) {
+      this.#windowCause = cause;
       if (!this.#disposed) this.store.setWindow([], false);
       return;
     }
@@ -1535,6 +1552,7 @@ export class NativeChat {
         ...(since === null ? {} : { since: since as EntryId }),
       });
       if (this.#disposed) return;
+      this.#windowCause = cause;
       if (
         since !== null &&
         window.since === "found" &&
@@ -1563,6 +1581,7 @@ export class NativeChat {
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      this.#windowCause = `${cause}-not-found`;
       if (!this.#disposed) this.store.setWindow([], false, true);
     }
   }
@@ -1587,8 +1606,16 @@ export class NativeChat {
     };
   }
 
-  #refreshWindow(): void {
-    this.#readWindow().catch(() => undefined);
+  #refreshWindow(cause: string): void {
+    this.#readWindow(cause).catch(() => undefined);
+  }
+
+  /** One trace line in the server's log (`supported` names it, `marks` its numbers). */
+  #trace(supported: readonly string[], marks: Record<string, number>): void {
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({ marks, gaps: [], supported: [...supported, "native", "react-native"] })
+      .catch(() => undefined);
   }
 
   #onEvent(payload: ChatSessionEvent): void {
@@ -1618,7 +1645,7 @@ export class NativeChat {
       if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
       return;
     }
-    if (payload.event.type === "agent_end") this.#refreshWindow();
+    if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
@@ -1629,7 +1656,9 @@ export class NativeChat {
   /**
    * A link that drops loses the view it held (the server's `releaseConnection`); the client resumes the subscription on
    * the new link by itself. Once open again, the chat takes its view back and reads its file and state again, for what
-   * happened while the link was down.
+   * happened while the link was down. A `chat-retake` trace says how that went; a read that failed (a link that drops
+   * again at once, as the owner's does) is tried again once the link is quiet, not left showing the chat as it was
+   * (2026-12-22: his message and the reply after it were gone, and the box showed Send while the agent worked).
    */
   #holdAcrossLinks(): () => void {
     let away = false;
@@ -1643,19 +1672,49 @@ export class NativeChat {
       const threadId = this.#threadId;
       if (!away || this.#disposed || !this.#live || threadId === null) return;
       away = false;
+      const started = performance.now();
       void this.#chat()
         .open({ threadId })
         .then(() => {
           this.#viewHeld = true;
           if (this.#disposed) return this.#release();
-          this.#refreshWindow();
           this.store.setPhase("live");
           this.#followAgents(threadId).catch(() => undefined);
-          return this.#readState();
+          return this.#retake(Math.round(performance.now() - started));
         })
         .catch((failure: unknown) => {
           if (this.#lostEmpty(failure)) for (const listener of [...this.#gone]) listener(null);
+          else
+            this.#trace(["chat-retake", "open-failed"], {
+              open_ms: Math.round(performance.now() - started),
+            });
         });
+    });
+  }
+
+  /** Reads the window and the state after the view was taken back, reports it, and tries a failed read again. */
+  async #retake(openMs: number, retry = false): Promise<void> {
+    const started = performance.now();
+    const rows = this.store.getSnapshot().entries.length;
+    const [window, state] = await Promise.allSettled([
+      this.#readWindow(retry ? "retake-retry" : "reconnect"),
+      this.#readState(),
+    ]);
+    if (this.#disposed) return;
+    const failed = [
+      ...(window.status === "rejected" ? ["window-failed"] : []),
+      ...(state.status === "rejected" ? ["state-failed"] : []),
+    ];
+    this.#trace(["chat-retake", ...(retry ? ["retry"] : []), ...failed], {
+      open_ms: openMs,
+      read_ms: Math.round(performance.now() - started),
+      added: this.store.getSnapshot().entries.length - rows,
+      working: this.store.getSnapshot().working ? 1 : 0,
+    });
+    if (failed.length === 0 || retry) return;
+    this.#stopRetakeRetry?.();
+    this.#stopRetakeRetry = whenLinkQuiet(this.client, () => {
+      void this.#retake(openMs, true);
     });
   }
 

@@ -130,6 +130,32 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().working).toBe(true);
   });
 
+  test("a window that takes the newest rows off the screen is reported; one that keeps them, or their file copies, is not", () => {
+    const store = new ChatStore();
+    const heard: { lost: number; before: number; after: number }[] = [];
+    store.onTailLost = (lost) => heard.push(lost);
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T + 1 };
+    const reply = assistant([], T + 2);
+    store.setWindow([fileEntry("o1", { ...user, timestamp: T }), fileEntry("u1", user)], false);
+    // The reply came by events, then the file's copy took its place: nothing lost.
+    store.apply(event({ type: "message_end", messageId: "msg-2", message: reply }));
+    store.setWindow(
+      [
+        fileEntry("o1", { ...user, timestamp: T }),
+        fileEntry("u1", user),
+        fileEntry("a2", { ...reply }),
+      ],
+      false,
+      true,
+    );
+    // The window read again with the newest message: nothing lost either.
+    expect(store.extendWindow("a2", [])).toBe(true);
+    expect(heard).toEqual([]);
+    // An older window put in place of it: the question and the reply went from the screen.
+    store.setWindow([fileEntry("o1", { ...user, timestamp: T })], false);
+    expect(heard).toEqual([{ lost: 2, before: 3, after: 1, window: 1, liveKept: 0 }]);
+  });
+
   test("a message the file already holds is not added again when the live stream ends it", () => {
     const store = new ChatStore();
     const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
