@@ -2200,6 +2200,36 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     expect(runtimeContext.processRegistry.watcherCount(authorityThread)).toBe(0);
   });
 
+  test("what a panel's command prints goes to the panel alone, and what a typed one prints to the chat", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const { runtime, process } = await openedRuntime(created, runtimeContext);
+    const heard: unknown[] = [];
+    const stop = runtimeContext.replay.subscribe(
+      chatSessionEventStream(authorityThread),
+      (frame) => void heard.push(frame.payload),
+    );
+    const session = runtime.commandSessionFor(authorityThread);
+    if (session === undefined) throw new Error("missing the command session");
+    const printed: string[] = [];
+    session.onEvent((event) => {
+      if (event.type === "command_output") printed.push(event.text);
+    });
+    const held = Promise.withResolvers<void>();
+    process.holdPrompt = held.promise;
+    const listing = session.prompt("/mcp list");
+    await until(() => process.requests.some((sent) => sent.method === "prompt"));
+    process.emitEvent({ type: "command_output", text: "No MCP servers configured." });
+    held.resolve();
+    await listing;
+    process.emitEvent({ type: "command_output", text: "typed" });
+    await until(() => printed.length === 2);
+    stop();
+    expect(printed).toEqual(["No MCP servers configured.", "typed"]);
+    expect(JSON.stringify(heard)).not.toContain("No MCP servers");
+    expect(JSON.stringify(heard)).toContain("typed");
+  });
+
   test("a chat whose host is stopping has no session for the command path, and a rename waits for the host to exit", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);

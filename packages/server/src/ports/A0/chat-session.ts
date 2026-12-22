@@ -168,6 +168,8 @@ interface ChatEntry {
   arbitration: Promise<void>;
   /** What the server itself watches on the chat's stream (the A1 gateway's commands): told every payload published. */
   readonly payloadListeners: Set<(payload: ChatSessionEvent) => void>;
+  /** The gateway's commands running now: a panel asked for them, and what they print is the panel's (`#publish`). */
+  panelCommands: number;
   /** A host an earlier server left running on another omp (D2): restarted on this server's omp once the chat settles. */
   restartWhenSettled?: boolean;
   /** Set when the chat was taken over from an earlier server (D2): listed for an omp update before its takeover ends. */
@@ -2106,6 +2108,7 @@ export class ChatSessionPortRuntime {
       preferences: new Map(),
       arbitration: Promise.resolve(),
       payloadListeners: new Set(),
+      panelCommands: 0,
     };
   }
 
@@ -2249,6 +2252,16 @@ export class ChatSessionPortRuntime {
 
   /** Publishes on the chat's stream, and keeps the open requests and the UI state in step with what was published. */
   #publish(entry: ChatEntry, payload: ChatSessionEvent): void {
+    // Settings reads the MCP servers with omp's own `/mcp list` in the open chat: its output stood there as a card, one
+    // more each time the page was opened.
+    if (
+      entry.panelCommands > 0 &&
+      payload.kind === "event" &&
+      payload.event.type === "command_output"
+    ) {
+      for (const listener of [...entry.payloadListeners]) listener(payload);
+      return;
+    }
     const { seq } = this.#context.replay.publish(entry.stream, payload, replayPart(payload));
     for (const listener of [...entry.payloadListeners]) listener(payload);
     if (payload.kind === "host_request") {
@@ -3139,6 +3152,7 @@ export class ChatSessionPortRuntime {
     });
     const onAbort = (): void => result.reject(cancelled("The command was cancelled."));
     signal?.addEventListener("abort", onAbort, { once: true });
+    entry.panelCommands += 1;
     const answered = (async () => {
       if (signal?.aborted === true) throw cancelled("The command was cancelled.");
       await this.#ensureRunning(entry);
@@ -3166,6 +3180,7 @@ export class ChatSessionPortRuntime {
       })
       .finally(() => {
         stop();
+        entry.panelCommands -= 1;
         signal?.removeEventListener("abort", onAbort);
       });
     return withAdmission(outcome, admitted);
