@@ -4,6 +4,8 @@
  */
 .dockview-theme-omp {
   color-scheme: inherit;
+  /* Its layers (a divider is 99, a pane 997) stay among themselves: over the settings, a divider took their clicks. */
+  isolation: isolate;
   --dv-paneview-active-outline-color: var(--accent);
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 30px;

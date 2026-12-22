@@ -149,6 +149,30 @@ realTest.describe("new UI settings", () => {
   );
 
   realTest(
+    "a divider between panes behind the settings takes no click meant for them",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await openSettings(page);
+      await expect(sheet(page)).toBeVisible();
+      const over = await sheet(page).evaluate((dialog) => {
+        const sheet = dialog.getBoundingClientRect();
+        return [...document.querySelectorAll(".dv-sash.dv-enabled")]
+          .map((sash) => sash.getBoundingClientRect())
+          .map((sash) => ({ x: sash.x + sash.width / 2, y: sheet.y + sheet.height / 2 }))
+          .filter(({ x }) => x > sheet.left && x < sheet.right)
+          .map(({ x, y }) => dialog.contains(document.elementFromPoint(x, y)));
+      });
+      // One runs behind the settings, between the chat and the panel: the settings lie over it.
+      expect(over).toEqual([true]);
+    },
+  );
+
+  realTest(
     "a setting changed on one page moves its switch on another one that is open",
     async ({ realApp }) => {
       const there = await realApp.open({ path: "/" });
