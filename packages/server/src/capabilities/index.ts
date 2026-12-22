@@ -92,8 +92,6 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.window-light",
   /** `A0.app.reportEvents` takes a moment's recording, how long the app was used, and the app's traces (`EventsReport`). */
   "host.moments",
-  /** The slow moments of the person's apps can be looked at (`A0.moments`). */
-  "host.moments-log",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",
