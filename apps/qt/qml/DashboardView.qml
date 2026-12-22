@@ -85,6 +85,7 @@ Item {
             tasks: tasksPart,
             usage: usagePart,
             statistics: statisticsPart,
+            speed: speedPart,
             todo: todoPart
         }
         // A part's place in the page: the wide page holds some in a column of their own, whose `y` is the column's.
@@ -394,6 +395,7 @@ Item {
                     { id: "tasks", label: "Tasks" },
                     { id: "usage", label: "Usage" },
                     { id: "statistics", label: "Statistics" },
+                    { id: "speed", label: "Speed" },
                     { id: "todo", label: "To do" }
                 ]
                 delegate: Item {
@@ -1547,7 +1549,7 @@ Item {
                             }
                         for (let w = 0; w < windows.length; w++) {
                             const window = windows[w]
-                            ctx.strokeStyle = `hsl(${(w * 67) % 360}, 60%, 52%)`
+                            ctx.strokeStyle = Theme.series(w)
                             ctx.lineWidth = 2
                             ctx.beginPath()
                             for (let i = 0; i < window.readings.length; i++) {
@@ -1602,7 +1604,7 @@ Item {
                                 const chats = providerRow.modelData.chats.filter((chat) => chat.share > 0 || chat.cost > 0).slice(0, 8)
                                 for (let i = 0; i < chats.length; i++) {
                                     const part = chats[i].share / used * width
-                                    ctx.fillStyle = `hsl(${(i * 67) % 360}, 60%, 52%)`
+                                    ctx.fillStyle = Theme.series(i)
                                     ctx.fillRect(x, 0, part, height)
                                     x += part
                                 }
@@ -2121,9 +2123,7 @@ Item {
                                                 width: parent.width * (statsModelRow.topCost <= 0 ? 0 : statsModelRow.modelData.cost / statsModelRow.topCost)
                                                 height: parent.height
                                                 radius: 2
-                                                // Qt.hsla, not a CSS "hsl(…)" string: a color property does not read
-                                                // those and drew the bar black (round 12). The canvases' own strings work.
-                                                color: Qt.hsla(((statsModelRow.index * 67) % 360) / 360, 0.6, 0.52, 1)
+                                                color: Theme.series(statsModelRow.index)
                                             }
                                         }
                                     }
@@ -2140,6 +2140,39 @@ Item {
                             shape: "external-link"
                             text: dashboard.statsStarting ? "Starting omp's statistics…" : dashboard.statsShare === null ? "Show omp's statistics" : "Open omp's statistics"
                             onClicked: dashboard.openStats()
+                        }
+                    }
+                }
+                Rectangle {
+                    id: speedPart
+                    Layout.fillWidth: true
+                    radius: Theme.radius(8)
+                    color: Theme.panel
+                    border.color: Theme.l2
+                    implicitHeight: speedContent.implicitHeight + 2
+                    /** Its top is in the page's part that shows. */
+                    readonly property bool inView: {
+                        const shown = scroll.contentY + scroll.height
+                        return dashboard.visible && body.height > 0 && y + height > 0 && body.y + mapToItem(body, 0, 0).y < shown
+                    }
+                    ColumnLayout {
+                        id: speedContent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 1
+                        anchors.rightMargin: 1
+                        anchors.topMargin: 1
+                        height: implicitHeight
+                        spacing: 0
+                        SectionTitle { title: "Speed"; hint: "The slow moments you could notice in the app, for each minute you used it: long waits, stutters, things that moved by themselves. Zero is the goal." }
+                        SpeedPart {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 16
+                            session: dashboard.appSession
+                            seen: speedPart.inView
                         }
                     }
                 }

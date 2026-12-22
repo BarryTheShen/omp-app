@@ -125,9 +125,44 @@ pub fn start(command: &Path, wait: Duration) -> Result<LocalServer, String> {
     }
 }
 
+/// This computer's time zone by name (`Asia/Shanghai`), "" when the system does not say.
+pub fn time_zone() -> String {
+    zone_of(std::env::var("TZ").ok().as_deref(), fs::read_link("/etc/localtime").ok().as_deref())
+}
+
+/// A zone's name from what `TZ` holds, else from the file `/etc/localtime` points to.
+fn zone_of(set: Option<&str>, localtime: Option<&Path>) -> String {
+    // A name, not a rule (`CST6CDT,M3.2.0,M11.1.0`) nor a file.
+    let named = |name: &str| {
+        let name = name.trim_start_matches(':');
+        let fits = !name.is_empty()
+            && name.len() <= 60
+            && !name.starts_with('/')
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/_+-".contains(&byte));
+        fits.then(|| name.to_owned())
+    };
+    let linked = || {
+        let (_, name) = localtime?.to_str()?.split_once("/zoneinfo/")?;
+        named(name)
+    };
+    set.and_then(named).or_else(linked).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_zone_is_the_name_the_system_goes_by() {
+        let linked = Some(Path::new("/usr/share/zoneinfo/Asia/Shanghai"));
+        assert_eq!(zone_of(None, linked), "Asia/Shanghai");
+        assert_eq!(zone_of(Some("America/Chicago"), linked), "America/Chicago");
+        assert_eq!(zone_of(Some(":UTC"), linked), "UTC");
+        assert_eq!(zone_of(Some(""), linked), "Asia/Shanghai");
+        assert_eq!(zone_of(Some("CST6CDT,M3.2.0,M11.1.0"), linked), "Asia/Shanghai", "a rule is no name");
+        assert_eq!(zone_of(None, Some(Path::new("/etc/zone"))), "");
+        assert_eq!(zone_of(None, None), "");
+    }
 
     #[test]
     fn an_address_with_its_token_names_the_server() {

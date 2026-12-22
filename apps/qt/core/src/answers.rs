@@ -25,6 +25,8 @@ const KEPT: &[&str] = &[
     "A0.deviceAccess.history",
     "A0.deviceAccess.list",
     "A0.devices.list",
+    "A0.moments.recent",
+    "A0.moments.summary",
     "A0.push.bark",
     "A0.push.devices",
     "A0.questions.list",

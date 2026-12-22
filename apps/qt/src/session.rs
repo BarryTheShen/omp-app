@@ -1026,6 +1026,12 @@ pub mod qobject {
         #[cxx_name = "localSize"]
         fn local_size(self: &Session, local: &QString) -> f64;
 
+        /// This computer's time zone by name (`Asia/Shanghai`), "" when the system does not say: whose days what is
+        /// counted by day is counted in.
+        #[qinvokable]
+        #[cxx_name = "timeZone"]
+        fn time_zone(self: &Session) -> QString;
+
         /// The home folder on this computer as a `file://` address: where the file dialogs start.
         #[qinvokable]
         #[cxx_name = "homeFolder"]
@@ -6373,6 +6379,10 @@ impl qobject::Session {
         };
         let url = omp_core::diagram::svg_url(&svg);
         QString::from(json!({ "url": url, "width": width, "height": height }).to_string().as_str())
+    }
+
+    pub fn time_zone(&self) -> QString {
+        QString::from(local::time_zone().as_str())
     }
 
     pub fn home_folder(&self) -> QString {

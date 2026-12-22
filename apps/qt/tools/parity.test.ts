@@ -44,13 +44,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It sends its own log's probe lines instead, which the server reads the same way.",
   },
   "A0.app.restLink": { desktop: RESTS },
-  "A0.chatSession.firstPrompts": {
-    phone:
-      "Not built: a chat another device just started is called New chat until omp writes its file.",
-  },
-  "A0.chatSession.prepareNew": {
-    phone: "Not built: a new chat's first message waits for its omp to start (about 2 s).",
-  },
   "A0.push.devices": { phone: "The web lists every device; the phone has its own switches only." },
   "A0.push.key": {
     phone: "Its notifications come through Bark and Apple, not the browser's push.",
@@ -72,9 +65,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   "A1.sessionFileStore.listPaused": {
     phone: "The chat list's status says which are paused.",
   },
-  "A1.sessionFileStore.readEntryWindows": {
-    web: "Not built: a page keeps the chats it is not showing current one read at a time.",
-  },
   "A1.sessionFileStore.readSessionRow": {
     phone: "It names an older chat from the search that found it.",
   },
@@ -94,9 +84,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "Not built: it tells what was slow and for how long, without the steps before it.",
   },
   "host.window-thinking-cut": { desktop: LIGHT },
-  "host.windows-batch": {
-    web: "Not built: a page keeps the chats it is not showing current one read at a time.",
-  },
 };
 
 describe("what the web, the phone and the desktop app can each do", () => {

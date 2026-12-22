@@ -47,6 +47,11 @@ QtObject {
 
     readonly property color synString: c["syn-string"]
 
+    /** A chart's colours, as the web's (`dashboard/palette.ts`): the accent first, then the syntax hues. */
+    readonly property var seriesNames: ["accent", "syn-string", "syn-keyword", "syn-function", "syn-number", "syn-type", "syn-property", "warn"]
+    /** The colour of a chart's `index`th series. */
+    function series(index) { return Qt.color(c[seriesNames[index % seriesNames.length]]) }
+
     // The style: how the app is drawn apart from its colours (the web's `theme/style.ts` and `styles/looks.css`), from
     // the look every device shares; Tern, the app's own, until it is read. Each holds the web style's text size and
     // radii (chip, control, card, panel), the transcript's width, the agent's prose, and the shapes of your turn, the
