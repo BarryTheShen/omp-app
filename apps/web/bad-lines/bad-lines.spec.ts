@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import type { TestInfo } from "@playwright/test";
 import { LINES, type LineName } from "../../../packages/server/test/bad-line/bad-line";
 import { expect, realTest } from "../e2e/real-omp";
@@ -79,7 +80,12 @@ class Measured {
   }
 
   failed(feature: string, step: string, limit: number, error: unknown): void {
-    const problem = String(error).split("\n")[0] ?? "";
+    // What went wrong, and what a click that never came waited for.
+    const [first = "", ...log] = stripVTControlCharacters(String(error)).split("\n");
+    const why = log
+      .map((line) => line.trim())
+      .filter((line) => /intercepts|not (visible|enabled|stable)|outside/.test(line));
+    const problem = [first, ...new Set(why)].join(" ").slice(0, 400);
     this.#keep({
       line: this.#app.name,
       feature,
