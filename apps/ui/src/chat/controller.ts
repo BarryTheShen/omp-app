@@ -126,6 +126,12 @@ export function slowLink(
   );
 }
 
+/**
+ * Below this measured speed nothing is read ahead at a chat's open: a 128 KB read ahead takes 60 ms at 2 MB/s, but over
+ * the phone's 3.5 KB/s link (2026-12-22) it held the next open half a minute. The phone app draws the same line.
+ */
+const READ_AHEAD_LEAST_KB_PER_S = 30;
+
 /** How much of a chat's file its first window reads on this device and link. */
 export function firstWindowBytes(
   client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
@@ -670,7 +676,10 @@ export class ChatController {
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
     this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
-      this.#readAhead();
+      // Not on a link measured slow (`READ_AHEAD_LEAST_KB_PER_S`): a chat opened and left made the next open wait behind
+      // its read ahead. Scrolling up still reads ahead (`loadOlder`).
+      if ((this.client.kbPerSecond ?? Number.POSITIVE_INFINITY) >= READ_AHEAD_LEAST_KB_PER_S)
+        this.#readAhead();
       void this.#catchUp();
     });
     const unshown = (what: string) => (failure: unknown) => {
