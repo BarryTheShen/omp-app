@@ -12,6 +12,7 @@ pub mod attention;
 pub mod backoff;
 pub mod btw;
 pub mod chat;
+pub mod chat_hub;
 pub mod chat_list;
 pub mod chat_link;
 pub mod client;

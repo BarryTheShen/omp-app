@@ -629,10 +629,15 @@ pub mod qobject {
         fn cycle_role(self: Pin<&mut Session>, direction: &QString);
 
         /// Reads the open chat's background jobs into `chatJobs` (omp emits no event for a job: the panel asks again
-        /// every second while it shows).
+        /// every second while it shows); on a server with the status hub, follows them instead until `stopJobs`.
         #[qinvokable]
         #[cxx_name = "readJobs"]
         fn read_jobs(self: Pin<&mut Session>);
+
+        /// Stops following the chat's jobs (the Jobs panel closed).
+        #[qinvokable]
+        #[cxx_name = "stopJobs"]
+        fn stop_jobs(self: Pin<&mut Session>);
 
         /// Reads one job's command, output and exit code into `jobDetail`; an empty id clears it.
         #[qinvokable]
@@ -1495,6 +1500,7 @@ use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::ChatState;
+use omp_core::chat_hub::{ChatHub, Panel, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
     CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
@@ -2055,8 +2061,10 @@ pub struct SessionRust {
     chat_generation: Arc<AtomicU64>,
     /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
     file_generation: Arc<AtomicU64>,
-    /// The status hub stream the Usage panel follows (`readUsage` on a server with `host.status`), and which follow.
-    usage_follow: Arc<Mutex<UsageFollow>>,
+    /// Which side panels follow the chat's status hub stream (on a server with `host.status`).
+    chat_hub: Arc<Mutex<ChatHub>>,
+    /// The job whose output is being read: the panel asks every second, and on a slow link the reads piled up.
+    job_asked: Arc<Mutex<Option<String>>>,
     shared: Arc<Shared>,
     close_after: u64,
 }
@@ -2116,11 +2124,18 @@ fn start_kept_relay(server: String, qt: Qt) {
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
 
-/// The stream the Usage panel follows, and the number of its follow (a follow that ended clears only its own).
-#[derive(Default)]
-struct UsageFollow {
-    stream: Option<String>,
-    turn: u64,
+/// The chat's background jobs as the Jobs panel shows them, read now.
+async fn read_jobs_now(connection: &Connection, thread_id: &str) -> Value {
+    match models::request(connection, thread_id, "get_jobs", json!({})).await {
+        Ok(answer) => json!({ "jobs": answer["jobs"], "problem": null, "older": false }),
+        // An app server that predates the job methods refuses them as unknown.
+        Err(CallError::App(error)) if error.code == "invalid_args" => {
+            json!({ "jobs": null, "problem": null, "older": true })
+        }
+        Err(error) => {
+            json!({ "jobs": null, "problem": format!("Could not read the background jobs: {error}"), "older": false })
+        }
+    }
 }
 
 /// The chat's numbers as the Usage panel shows them, read now: omp's `/session` figures and the last reply's speed.
@@ -5552,35 +5567,32 @@ impl qobject::Session {
             self.set_chat_jobs(QString::from(r#"{"jobs":{"running":[],"recent":[]},"problem":null,"older":false}"#));
             return;
         };
-        let qt = self.qt_thread();
-        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
-        runtime().spawn(async move {
-            let shown = match models::request(&connection, &thread_id, "get_jobs", json!({})).await {
-                Ok(answer) => json!({ "jobs": answer["jobs"], "problem": null, "older": false }),
-                // An app server that predates the job methods refuses them as unknown.
-                Err(CallError::App(error)) if error.code == "invalid_args" => {
-                    json!({ "jobs": null, "problem": null, "older": true })
-                }
-                Err(error) => {
-                    json!({ "jobs": null, "problem": format!("Could not read the background jobs: {error}"), "older": false })
-                }
-            };
-            let still = Arc::clone(&chats);
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
-                if still.load(Ordering::SeqCst) == mine {
-                    session.set_chat_jobs(QString::from(shown.to_string().as_str()));
-                }
-            });
-        });
+        if connection.has_capability("host.status") {
+            self.follow_chat(Panel::Jobs, thread_id, connection);
+        } else {
+            self.chat_read(
+                |thread_id, connection| async move { read_jobs_now(&connection, &thread_id).await },
+                |session, shown| session.set_chat_jobs(shown),
+            );
+        }
+    }
+
+    pub fn stop_jobs(self: Pin<&mut Self>) {
+        self.stop_following(Panel::Jobs);
     }
 
     pub fn inspect_job(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         if id.is_empty() {
+            *self.rust().job_asked.lock().unwrap() = None;
             self.set_job_detail(QString::default());
             return;
         }
         let Some((thread_id, connection)) = self.chat_link() else { return };
+        let asked = Arc::clone(&self.rust().job_asked);
+        if asked.lock().unwrap().replace(id.clone()).as_ref() == Some(&id) {
+            return;
+        }
         let qt = self.qt_thread();
         let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
         runtime().spawn(async move {
@@ -5588,6 +5600,12 @@ impl qobject::Session {
                 Ok(answer) => json!({ "id": id, "job": answer["job"] }),
                 Err(error) => json!({ "id": id, "problem": format!("Could not read the job: {error}") }),
             };
+            {
+                let mut asked = asked.lock().unwrap();
+                if asked.as_ref() == Some(&id) {
+                    *asked = None;
+                }
+            }
             let still = Arc::clone(&chats);
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 if still.load(Ordering::SeqCst) == mine {
@@ -5678,7 +5696,7 @@ impl qobject::Session {
     pub fn read_usage(self: Pin<&mut Self>) {
         let Some((thread_id, connection)) = self.chat_link() else { return };
         if connection.has_capability("host.status") {
-            self.follow_usage(thread_id, connection);
+            self.follow_chat(Panel::Usage, thread_id, connection);
         } else {
             self.chat_read(
                 |thread_id, connection| async move { read_usage_now(&connection, &thread_id).await },
@@ -5688,43 +5706,47 @@ impl qobject::Session {
     }
 
     pub fn stop_usage(self: Pin<&mut Self>) {
-        let stream = self.rust().usage_follow.lock().unwrap().stream.take();
-        if let (Some(stream), Some(connection)) = (stream, self.rust().shared.connection()) {
+        self.stop_following(Panel::Usage);
+    }
+
+    fn stop_following(self: Pin<&mut Self>, panel: Panel) {
+        let left = self.rust().chat_hub.lock().unwrap().stop(panel);
+        if let (Some(stream), Some(connection)) = (left, self.rust().shared.connection()) {
             connection.unsubscribe(&stream);
         }
     }
 
-    fn follow_usage(self: Pin<&mut Self>, thread_id: String, connection: Arc<Connection>) {
+    /// Follows the chat's status hub stream for `panel` (`chat_hub.rs`): its sections are read once, then come when they
+    /// change.
+    fn follow_chat(self: Pin<&mut Self>, panel: Panel, thread_id: String, connection: Arc<Connection>) {
         let stream = format!("A0.status/changed/chat:{thread_id}");
-        let follow = Arc::clone(&self.rust().usage_follow);
-        let turn = {
-            let mut state = follow.lock().unwrap();
-            if state.stream.as_deref() == Some(stream.as_str()) {
-                return;
-            }
-            if let Some(old) = state.stream.replace(stream.clone()) {
-                connection.unsubscribe(&old);
-            }
-            state.turn += 1;
-            state.turn
-        };
+        let hub = Arc::clone(&self.rust().chat_hub);
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        let Some(Start { leave, turn }) = hub.lock().unwrap().follow(panel, &stream, mine) else { return };
+        if let Some(leave) = leave {
+            connection.unsubscribe(&leave);
+        }
         let Ok(mut events) = connection.subscribe(&stream, None) else {
-            follow.lock().unwrap().stream = None;
+            hub.lock().unwrap().ended(turn);
             return;
         };
         let qt = self.qt_thread();
-        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
         runtime().spawn(async move {
-            let show = |shown: Value| {
+            let show = |panel: Panel, shown: Value| {
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
                 let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
-                    if chats.load(Ordering::SeqCst) == mine {
-                        session.set_chat_usage(QString::from(shown.as_str()));
+                    if chats.load(Ordering::SeqCst) != mine {
+                        return;
+                    }
+                    let shown = QString::from(shown.as_str());
+                    match panel {
+                        Panel::Usage => session.set_chat_usage(shown),
+                        Panel::Jobs => session.set_chat_jobs(shown),
                     }
                 });
             };
-            // A null section: the chat's omp is not running, so the hub has no numbers; read them as before.
-            let take = |value: Value| {
+            // A null section: the chat's omp is not running. It has no jobs then; its numbers are read as before.
+            let usage = |value: Value| {
                 let (connection, thread_id) = (&connection, &thread_id);
                 async move {
                     if value.is_null() {
@@ -5734,25 +5756,39 @@ impl qobject::Session {
                     }
                 }
             };
-            let mut seq = 0;
-            match connection.call("A0.status", "read", json!({ "scope": format!("chat:{thread_id}") })).await {
-                Ok(read) => {
-                    seq = read["seq"].as_u64().unwrap_or(0);
-                    show(take(read["sections"]["stats"].clone()).await);
-                }
-                Err(_) => show(read_usage_now(&connection, &thread_id).await),
+            let jobs = |value: Value| {
+                let list = if value.is_null() { json!({ "running": [], "recent": [] }) } else { value };
+                json!({ "jobs": list, "problem": null, "older": false })
+            };
+            let wants = |panel: Panel| hub.lock().unwrap().wants(panel);
+            // A section the hub could not read is left out of its answer: asked for directly.
+            let read = connection.call("A0.status", "read", json!({ "scope": format!("chat:{thread_id}") })).await;
+            let mut seq = read.as_ref().ok().and_then(|read| read["seq"].as_u64()).unwrap_or(0);
+            let section = |name: &str| read.as_ref().ok().and_then(|read| read["sections"].get(name)).cloned();
+            if wants(Panel::Usage) {
+                show(Panel::Usage, usage(section("stats").unwrap_or(Value::Null)).await);
             }
-            // Ends when the stream is let go (`stopUsage`, another chat's follow) or the link closes.
+            if wants(Panel::Jobs) {
+                let shown = match section("jobs") {
+                    Some(value) => jobs(value),
+                    None => read_jobs_now(&connection, &thread_id).await,
+                };
+                show(Panel::Jobs, shown);
+            }
+            // Ends when the stream is let go (no panel wants it, another follow) or the link closes.
             while let Some(event) = events.recv().await {
-                if event.seq > seq && event.payload["section"] == "stats" {
-                    seq = event.seq;
-                    show(take(event.payload["value"].clone()).await);
+                if event.seq <= seq {
+                    continue;
+                }
+                seq = event.seq;
+                let value = event.payload["value"].clone();
+                match event.payload["section"].as_str() {
+                    Some("stats") if wants(Panel::Usage) => show(Panel::Usage, usage(value).await),
+                    Some("jobs") if wants(Panel::Jobs) => show(Panel::Jobs, jobs(value)),
+                    _ => {}
                 }
             }
-            let mut state = follow.lock().unwrap();
-            if state.turn == turn {
-                state.stream = None;
-            }
+            hub.lock().unwrap().ended(turn);
         });
     }
 

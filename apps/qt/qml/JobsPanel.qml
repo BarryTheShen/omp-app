@@ -5,8 +5,8 @@ import "details.mjs" as D
 
 // The open chat's background jobs, as the web's Jobs panel (`panels/jobs/JobsPanel.tsx`): Pause all chats and Resume
 // all above, then running and recent jobs; a click opens a job's command and output with Cancel job for one of the
-// chat's own. omp emits no event for a job, so the panel reads them every second while it shows (and an open job's
-// output while it runs).
+// chat's own. The list is followed on the server's status hub while the panel shows (an older server is asked every
+// second), and an open job's output is read every second while it runs.
 Item {
     id: panel
     required property var session
@@ -46,7 +46,7 @@ Item {
         if (openId !== "") session.inspectJob(openId)
         now = Date.now()
     }
-    onShownChanged: if (shown) readNow()
+    onShownChanged: shown ? readNow() : session.stopJobs()
     Connections {
         target: panel.session
         function onChatIdChanged() {
@@ -59,7 +59,8 @@ Item {
         interval: 1000
         repeat: true
         running: panel.shown
-        // A settled job's output no longer changes: only the list is read then.
+        // A settled job's output no longer changes: only the list is asked for then (nothing is sent while it is
+        // followed; after a lost link this follows it again).
         onTriggered: {
             panel.session.readJobs()
             if (panel.opened !== null && panel.opened.status === "running") panel.session.inspectJob(panel.openId)
