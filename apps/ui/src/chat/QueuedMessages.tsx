@@ -50,6 +50,7 @@ export function QueuedMessages({
             // Two queued messages can have the same text; their order tells them apart.
             // biome-ignore lint/suspicious/noArrayIndexKey: the queue's order is the identity omp gives them
             key={`${item.queue}-${index}`}
+            data-going={item.going || undefined}
             className="flex h-8 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs"
           >
             <span className="shrink-0 text-t3">

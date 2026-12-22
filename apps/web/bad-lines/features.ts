@@ -308,9 +308,11 @@ const said = async (page: Page, text: string | RegExp): Promise<boolean> =>
 /** The box is free, and the message stands. */
 const saidAtOnce = async ({ page }: App, text: string): Promise<boolean> =>
   (await empty(boxOf(page))) && (await said(page, new RegExp(`^${text}$`)));
-/** omp answered it: "pong" stands under it. */
-const answered = async ({ page }: App, text: string): Promise<boolean> =>
-  /pong/.test((await transcript(page).innerText()).split(text).at(-1) ?? "");
+/** omp answered it: it stands in the chat (not only over the box), with "pong" under it. */
+const answered = async ({ page }: App, text: string): Promise<boolean> => {
+  const after = (await transcript(page).innerText()).split(text).slice(1).at(-1);
+  return after !== undefined && /pong/.test(after);
+};
 const stopButton = (page: Page): Locator => page.getByRole("button", { name: "Stop", exact: true });
 /** A reply runs in the chat in front, over a minute long. */
 async function longReply({ page }: App): Promise<void> {
@@ -417,13 +419,16 @@ export const SENT: readonly Sent[] = [
     act: ({ page }, text) => write(page, text),
     reacts: async ({ page }, text) =>
       (await empty(boxOf(page))) && (await there(page.getByText(text, { exact: true }))),
-    // omp has it: it waits in the queue, or is in the chat, and nothing says that it is still on its way.
-    done: async ({ page }, text) =>
-      (await there(page.getByText(text, { exact: true }))) &&
-      (await page.getByText("Sending…").count()) === 0 &&
-      (await page.getByRole("button", { name: "Edit queued message" }).count()) +
-        (await transcript(page).getByText(text, { exact: true }).count()) >
-        0,
+    // omp has it: it waits in the queue, not on its way there any more, or is in the chat.
+    done: async ({ page }, text) => {
+      const queued = page
+        .getByRole("list", { name: "Queued messages" })
+        .locator("li:not([data-going])")
+        .getByText(text, { exact: true });
+      return (
+        (await there(queued)) || (await there(transcript(page).getByText(text, { exact: true })))
+      );
+    },
     arrived: async (app, text) => {
       const { near } = app;
       await chatRow(near, "hello").click();
