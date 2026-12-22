@@ -59,7 +59,8 @@ async function waitForModels(app: RealApp, pingMs: number): Promise<void> {
   await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
   await chip(page).click();
   await expect(page.getByText("Loading models…")).toBeVisible();
-  await expect(page.getByRole("option").first()).toBeVisible({ timeout: 30_000 });
+  // The model in use is a row before the list is there: what ends the wait is the list.
+  await expect(page.getByText("Loading models…")).toHaveCount(0, { timeout: 30_000 });
   // What is kept goes as the page leaves the front.
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });

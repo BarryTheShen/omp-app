@@ -530,9 +530,10 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
       // On a busy machine the server may take longer than a thread waits to open by itself.
       const listed = panel.getByRole("button", { name: /^count_images here, / });
-      await expect(thread.or(listed)).toBeVisible();
-      if (await listed.isVisible()) await listed.click();
-      await expect(thread).toBeVisible();
+      await expect(async () => {
+        if (await listed.isVisible()) await listed.click({ timeout: 1_000 });
+        await expect(thread).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
       await expect(transcript(page).getByText("images: 1")).toBeVisible({ timeout: 90_000 });
       await expectInNotices(transcript(page), "The person sent an image with it");
       const timeline = thread.getByRole("list", { name: "Timeline" });
