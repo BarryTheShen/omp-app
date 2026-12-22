@@ -16,20 +16,30 @@ import {
 const ports = chatSessionPorts();
 afterEach(() => ports.stopAll(), 60_000);
 
-/** Sends a prompt and waits for its result; resolves with the payloads its turn added to the chat's stream. */
+/**
+ * Sends a prompt and waits for its result; resolves with the payloads its turn published to the chat's stream, as a
+ * viewer heard them. Not read back from the replay afterwards: it drops a finished message's streamed pieces once the
+ * message ends (`18b036373`), so a finished turn has no `message_update` left there.
+ */
 async function turn(
   setup: PortSetup,
   threadId: ThreadId,
   text: string,
 ): Promise<ChatSessionEvent[]> {
-  const mark = streamOf(setup, threadId).length;
-  await setup.runtime.request({ threadId, method: "prompt", params: { text } }, call());
-  await until(() =>
-    streamOf(setup, threadId)
-      .slice(mark)
-      .find((payload) => payload.kind === "event" && payload.event.type === "prompt_result"),
+  const { stream } = setup.runtime.subscribe({ threadId });
+  const heard: ChatSessionEvent[] = [];
+  const stop = setup.replay.subscribe(stream, (frame) =>
+    heard.push(frame.payload as ChatSessionEvent),
   );
-  return streamOf(setup, threadId).slice(mark);
+  try {
+    await setup.runtime.request({ threadId, method: "prompt", params: { text } }, call());
+    await until(() =>
+      heard.find((payload) => payload.kind === "event" && payload.event.type === "prompt_result"),
+    );
+    return heard;
+  } finally {
+    stop();
+  }
 }
 
 /** Whether the turn's message updates carried the message so far (`full`), not only the increment (`delta`). */
@@ -71,16 +81,17 @@ describe("viewers, shell runs and session switches on the chat session port", ()
         ).toEqual({
           messageUpdates: "delta",
         });
-        expect(updatesCarryTheMessage(await turn(setup, threadId, "hello"))).toBe(false);
+        // A reply that streams in pieces (`stream_code`): the fake model's plain "pong" comes whole, with no update.
+        expect(updatesCarryTheMessage(await turn(setup, threadId, "stream_code"))).toBe(false);
 
         expect(
           await runtime.setEventOptions({ threadId, messageUpdates: "full" }, call("connection-2")),
         ).toEqual({ messageUpdates: "full" });
-        expect(updatesCarryTheMessage(await turn(setup, threadId, "hello"))).toBe(true);
+        expect(updatesCarryTheMessage(await turn(setup, threadId, "stream_code"))).toBe(true);
 
         // The second viewer leaves: the host is told the first one's choice again, with nothing asked anew.
         await runtime.releaseConnection("connection-2");
-        expect(updatesCarryTheMessage(await turn(setup, threadId, "hello"))).toBe(false);
+        expect(updatesCarryTheMessage(await turn(setup, threadId, "stream_code"))).toBe(false);
       },
       90_000,
     );
