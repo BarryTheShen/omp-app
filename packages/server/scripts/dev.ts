@@ -16,6 +16,7 @@ import {
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
+import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -1309,6 +1310,7 @@ export async function createCompositionServer(
     logger,
     ...(netLog === undefined ? {} : { netLog }),
     resting,
+    answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),

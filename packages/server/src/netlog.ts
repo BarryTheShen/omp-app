@@ -12,7 +12,8 @@
  * - `path`: how the link's device reaches this computer over Tailscale, when first known and when it changes (`path`:
  *   `direct`, `relay tok`, `peer relay`).
  * - `call`: one call (`kind`, `in`: request bytes, `out`/`sent`: answer bytes before and after the app's deflate,
- *   `server_ms`: from its arrival to its answer, `ok`).
+ *   `server_ms`: from its arrival to its answer, `queued_ms`: how long the answer then waited for room on the link,
+ *   `ok`).
  * - `close`: the link ended (`code`, `open_ms`, totals, and `kinds`: frames and bytes out by kind).
  * - `device`: what a device timed itself (its `reportTimes`: each kind's count, total and worst wait, and its sends).
  */
@@ -95,7 +96,7 @@ export class LinkStats {
   }
 
   /** A frame to the client: counted by kind, and a call's answer logged with its sizes and server time. */
-  sent(frame: unknown, bytes: number, sentBytes: number): void {
+  sent(frame: unknown, bytes: number, sentBytes: number, waitedMs = 0): void {
     const each = frame as { type?: unknown; id?: unknown; ok?: unknown; payload?: unknown };
     let kind = String(each.type);
     if (each.type === "result" && typeof each.id === "string") {
@@ -103,7 +104,7 @@ export class LinkStats {
       if (call !== undefined) {
         this.#calls.delete(each.id);
         kind = `result:${call.kind}`;
-        const serverMs = this.#log.now() - call.at;
+        const serverMs = this.#log.now() - call.at - waitedMs;
         this.#log.answered(this.owner, each.id, call.kind, { serverMs, bytes: sentBytes });
         this.#log.line({
           ev: "call",
@@ -113,6 +114,7 @@ export class LinkStats {
           out: bytes,
           sent: sentBytes,
           server_ms: serverMs,
+          ...(waitedMs > 0 ? { queued_ms: waitedMs } : {}),
           ok: each.ok === true,
         });
       }

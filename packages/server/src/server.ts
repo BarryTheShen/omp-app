@@ -1,6 +1,10 @@
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import type { CapabilityMap as CapabilityMapType, ServerFrame } from "@omp-app/contracts";
+import type {
+  CapabilityMap as CapabilityMapType,
+  ServerFrame,
+  StreamKey,
+} from "@omp-app/contracts";
 import {
   APP_PROTOCOL,
   CapabilityMap,
@@ -16,6 +20,7 @@ import {
   WelcomeFrame as WelcomeFrameSchema,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
+import type { AnswersAfter } from "./answer-order";
 import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
 import type { CarriedLink, CarryLink, RelayHost } from "./browser/edge-relay";
 import {
@@ -37,6 +42,7 @@ import { newLaunchToken } from "./launch-token";
 import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
 import type { Logger } from "./logging";
 import { type LinkStats, type NetLog, PING_EVERY_MS } from "./netlog";
+import { PacedLink } from "./paced-link";
 import type { PortRegistry } from "./registry/ports";
 import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
@@ -82,6 +88,8 @@ export interface AppServerOptions {
   readonly logger?: Logger;
   /** The network log (`netlog.ts`): each page's link, its round trips, calls and bytes. Off without it. */
   readonly netLog?: NetLog;
+  /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
+  readonly answersAfter?: AnswersAfter;
   /** The links of apps that go on behind others (`resting-links.ts`). */
   readonly resting?: RestingLinks;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
@@ -401,6 +409,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     welcome,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.timed === undefined ? {} : { timed: options.timed }),
+    ...(options.answersAfter === undefined ? {} : { answersAfter: options.answersAfter }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);
@@ -463,6 +472,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     traffic?: SocketTraffic;
     /** The link's counters and its round-trip pings for the network log (`netlog.ts`). */
     link?: LinkStats;
+    /** What is on its way to the page, and what waits for room (`PacedLink`). */
+    paced?: PacedLink;
     pinging?: ReturnType<typeof setInterval>;
     /** Looks for a quiet link to send a beat on (`LinkBeat`). */
     beating?: ReturnType<typeof setInterval>;
@@ -722,49 +733,59 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           socket.data.link = link;
           socket.data.pinging = setInterval(() => {
             // Not one at rest: each ping would wake the phone it is on.
-            if (options.resting?.has(socket.data.id) !== true) socket.ping(link.ping());
+            if (options.resting?.has(socket.data.id) === true) return;
+            const id = link.ping();
+            paced.mark(id);
+            socket.ping(id);
           }, PING_EVERY_MS);
         }
         const beat = new LinkBeat();
+        const write = (frame: ServerFrame, waitedMs = 0): number => {
+          // Bun compresses a frame only when asked (the second argument), and only for a client that negotiated it:
+          // without it a link offered compression still carried every frame whole (2026-12-18).
+          // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
+          // and the socket with it: a session closed under an open socket left the client waiting on a link that
+          // carried nothing more.
+          const text = JSON.stringify(ServerFrameSchema.parse(frame));
+          // A large frame is announced first, so the client takes the link for busy, not silent, while it comes.
+          const coming = beat.coming(text.length);
+          if (coming !== null) write(coming);
+          // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
+          // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
+          const packed =
+            socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
+              ? deflateRawSync(text)
+              : undefined;
+          const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
+          if (status === 0) {
+            socket.close(1011, "Frames were dropped: reconnect.");
+            throw new Error("The connection has closed.");
+          }
+          traffic.framesOut += 1;
+          traffic.bytesOut += text.length;
+          traffic.bytesSent += packed?.length ?? text.length;
+          link?.sent(frame, text.length, packed?.length ?? text.length, waitedMs);
+          if (text.length > traffic.largestOut) traffic.largestOut = text.length;
+          // One frame this big holds a slow link for a minute (a 14.6 MB chat window, Dec 19): named in the log.
+          if (text.length > LARGE_FRAME_BYTES)
+            options.logger?.warn("frame.large", {
+              id: socket.data.id,
+              kb: Math.round(text.length / 1024),
+              kb_sent: Math.round((packed?.length ?? text.length) / 1024),
+              head: text.slice(0, 160),
+            });
+          traffic.lastOut = Date.now();
+          if (status === -1) traffic.backpressured += 1;
+          return packed?.length ?? text.length;
+        };
+        // Only what the link carries is on its way: the rest waits here, where an answer can still go ahead of it.
+        const paced = new PacedLink({ write, ping: (id) => socket.ping(id) });
+        socket.data.paced = paced;
+        paced.open();
         const dispatcherSocket = {
           id: socket.data.id,
-          send: (frame: ServerFrame): void => {
-            // Bun compresses a frame only when asked (the second argument), and only for a client that negotiated it:
-            // without it a link offered compression still carried every frame whole (2026-12-18).
-            // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
-            // and the socket with it: a session closed under an open socket left the client waiting on a link that
-            // carried nothing more.
-            const text = JSON.stringify(ServerFrameSchema.parse(frame));
-            // A large frame is announced first, so the client takes the link for busy, not silent, while it comes.
-            const coming = beat.coming(text.length);
-            if (coming !== null) dispatcherSocket.send(coming);
-            // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
-            // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
-            const packed =
-              socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
-                ? deflateRawSync(text)
-                : undefined;
-            const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
-            if (status === 0) {
-              socket.close(1011, "Frames were dropped: reconnect.");
-              throw new Error("The connection has closed.");
-            }
-            traffic.framesOut += 1;
-            traffic.bytesOut += text.length;
-            traffic.bytesSent += packed?.length ?? text.length;
-            link?.sent(frame, text.length, packed?.length ?? text.length);
-            if (text.length > traffic.largestOut) traffic.largestOut = text.length;
-            // One frame this big holds a slow link for a minute (a 14.6 MB chat window, Dec 19): named in the log.
-            if (text.length > LARGE_FRAME_BYTES)
-              options.logger?.warn("frame.large", {
-                id: socket.data.id,
-                kb: Math.round(text.length / 1024),
-                kb_sent: Math.round((packed?.length ?? text.length) / 1024),
-                head: text.slice(0, 160),
-              });
-            traffic.lastOut = Date.now();
-            if (status === -1) traffic.backpressured += 1;
-          },
+          send: (frame: ServerFrame, after?: StreamKey): void => paced.send(frame, after),
+          drop: (stream: StreamKey): void => paced.drop(stream),
           close: (code: number, reason: string) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
         };
@@ -777,7 +798,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           );
           if (frame === null || socket.readyState !== 1) return;
           try {
-            dispatcherSocket.send(frame);
+            write(frame);
           } catch {
             // The link closed meanwhile: its close ends the beat.
           }
@@ -825,11 +846,14 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         }
       },
       pong: (socket, data) => {
-        socket.data.link?.pong(Buffer.from(data).toString(), socket.getBufferedAmount());
+        const id = Buffer.from(data).toString();
+        socket.data.link?.pong(id, socket.getBufferedAmount());
+        socket.data.paced?.pong(id);
       },
       close: (socket, code, reason) => {
         clearInterval(socket.data.pinging);
         clearInterval(socket.data.beating);
+        socket.data.paced?.close();
         options.resting?.set(socket.data.id, false);
         if (socket.data.carried !== undefined) {
           socket.data.carried.close();
