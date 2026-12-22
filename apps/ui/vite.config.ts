@@ -1,7 +1,11 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { brotliCompress } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 /**
  * The packages the page loads at its start, kept in a chunk of their own (`vendor`): its name changes only when one of
@@ -52,10 +56,30 @@ const START_VENDOR = new RegExp(
   `[\\\\/]node_modules[\\\\/](?:${START_PACKAGES.map((name) => name.replace(/\./g, "\\.")).join("|")})[\\\\/]`,
 );
 
+/**
+ * Puts each script and style beside itself as brotli (`<name>.br`), at its smallest: the server sends that one to a browser
+ * that takes it (`server.ts`). A first load is 635 KB so, 779 gzipped; squeezed that far while a page waits, on a busy
+ * machine it took seconds.
+ */
+const asBrotli: Plugin = {
+  name: "as-brotli",
+  apply: "build",
+  async writeBundle({ dir }, bundle) {
+    const squeeze = promisify(brotliCompress);
+    const files = Object.keys(bundle).filter((name) => /\.(?:js|css)$/.test(name));
+    await Promise.all(
+      files.map(async (name) => {
+        const file = join(dir ?? "dist", name);
+        await writeFile(`${file}.br`, await squeeze(await readFile(file)));
+      }),
+    );
+  },
+};
+
 // Served at the root of the app's server.
 export default defineConfig({
   base: "/",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), asBrotli],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

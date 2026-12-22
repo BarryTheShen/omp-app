@@ -80,7 +80,8 @@ export function ThreadBox({
   /** The box's test id, for the simulator checks. */
   testID?: string;
 }) {
-  const [text, setText, giveBack] = useKeptText(client, kept);
+  // `taken`: what each mention's label in the box stands for (`mentionLabels.ts`), the link the text goes out with.
+  const [text, setText, giveBack, taken] = useKeptText(client, kept);
   const field = useRef<TextInputInstance>(null);
   // How far the field's text has scrolled, for the chips behind it (`BoxMarks`).
   const [fieldScroll, setFieldScroll] = useState(0);
@@ -111,8 +112,6 @@ export function ThreadBox({
   }, []);
   const [problem, setProblem] = useState<string | null>(null);
   const empty = text.trim() === "" && pictures.length === 0;
-  /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
-  const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
   const menu = useBoxMenu(chat, text, caret, taken, true);
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   const jumps = useBoxJumps(client, box);
@@ -123,9 +122,7 @@ export function ThreadBox({
   const choose = (row: MenuRow) => {
     if (menu.trigger === null) return;
     const chosen = chooseRow(text, menu.trigger, row);
-    const kept = new Map(taken);
-    const next = shortenMentions(chosen.text, chosen.caret, kept);
-    if (next.text !== chosen.text) setTaken(kept);
+    const next = shortenMentions(chosen.text, chosen.caret, taken);
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });

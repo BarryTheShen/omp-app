@@ -8,16 +8,20 @@ const QUIET_MS = 1_500;
 const LATEST_MS = 30_000;
 
 /**
- * Runs `run` once the page's opening work is through: at least 2 seconds on, when the link has been quiet for 1.5
- * seconds, else after 30. For what the page wants soon but not first: on a slow link everything asked at the start
+ * Runs `run` once the page's opening work is through: at least 2 seconds on, when every call has its answer and the link
+ * has been quiet for 1.5 seconds (a stall on a bad link is quiet too, with answers still on their way), else after 30. For what the page wants soon but not first: on a slow link everything asked at the start
  * shares it with the chat's open, whose answers came seconds later behind them (a reload over a link like the owner's
  * from China, Dec 21). The iPhone app's pairing prompt uses it too. Returns what cancels it.
  */
-export function whenLinkQuiet(client: Pick<AppClient, "quietMs">, run: () => void): () => void {
+export function whenLinkQuiet(
+  client: Pick<AppClient, "quietMs" | "callsWaiting">,
+  run: () => void,
+): () => void {
   const askedAt = performance.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const check = (): void => {
-    if ((client.quietMs() ?? 0) < QUIET_MS && performance.now() - askedAt < LATEST_MS) {
+    const busy = client.callsWaiting > 0 || (client.quietMs() ?? 0) < QUIET_MS;
+    if (busy && performance.now() - askedAt < LATEST_MS) {
       timer = setTimeout(check, 500);
       return;
     }

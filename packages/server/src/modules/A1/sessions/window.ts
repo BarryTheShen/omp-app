@@ -68,6 +68,8 @@ export interface FileIndex {
   readonly tail: Buffer;
   readonly records: ReadonlyMap<EntryId, EntryRecord>;
   readonly fileLastId: EntryId | null;
+  /** Where the chat goes on, by its last entry (`leafAfter`). */
+  readonly leafId: EntryId | null;
 }
 
 export interface WindowRequest {
@@ -137,6 +139,20 @@ function parseEntryLine(
       ? EntryId.parse(value.parentId)
       : null;
   return { id, record: { parentId, offset, length }, entry: value };
+}
+
+/**
+ * Where omp goes on after it wrote an entry: from it, except after one written beside the branch it was on, which says
+ * where that was (`activeLeafId`, null for no entry): a title's cost that came in after the reply, a compaction's, a late
+ * result of a background command. Read as the chat's end, such an entry hid the newest messages, until the next one was
+ * written (up to 14 messages, for minutes to hours in long chats, Dec 2026).
+ */
+function leafAfter(id: EntryId, entry: Record<string, unknown>): EntryId | null {
+  const { activeLeafId } = entry;
+  if (activeLeafId === undefined) return id;
+  return typeof activeLeafId === "string" && activeLeafId !== ""
+    ? EntryId.parse(activeLeafId)
+    : null;
 }
 
 /** The answer for a line in neither of omp's shapes: it is parsed whole. */
@@ -372,6 +388,12 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
       tail: await readBytes(handle, scan.scannedTo - tailLength, tailLength),
       records,
       fileLastId: scan.lastId ?? (extend ? previous.fileLastId : null),
+      leafId:
+        scan.lastId !== undefined
+          ? await leafOf(handle, records, scan.lastId)
+          : extend
+            ? previous.leafId
+            : null,
     };
     cache.delete(file);
     cache.set(file, index);
@@ -384,6 +406,28 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * Where the chat goes on, from its file's last entry. When that names an entry no longer in the file (omp took it back),
+ * it is the last entry that names itself, as in omp.
+ */
+async function leafOf(
+  handle: FileHandle,
+  records: ReadonlyMap<EntryId, EntryRecord>,
+  lastId: EntryId,
+): Promise<EntryId | null> {
+  const after = async (id: EntryId): Promise<EntryId | null> => {
+    const record = records.get(id);
+    if (record === undefined) return null;
+    const { offset, length } = record;
+    const parsed = parseEntryLine(await readBytes(handle, offset, length - 1), offset, length);
+    return parsed === undefined ? null : leafAfter(id, parsed.entry);
+  };
+  const leafId = await after(lastId);
+  if (leafId === null || records.has(leafId)) return leafId;
+  for (const id of [...records.keys()].reverse()) if ((await after(id)) === id) return id;
+  return null;
 }
 
 /** The branch from `leafId` back to its root, newest first. Undefined when the leaf is not in the file. */
@@ -784,8 +828,11 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
     for await (const line of readLinesBackwards(handle, size)) {
       const parsed = parseEntryLine(line.line, line.offset, line.length);
       if (parsed === undefined) continue;
-      if (fileLastId === null) fileLastId = parsed.id;
-      if (leafId === null) leafId = fileLastId;
+      if (fileLastId === null) {
+        fileLastId = parsed.id;
+        leafId ??= leafAfter(parsed.id, parsed.entry);
+        if (leafId === null) break;
+      }
 
       if (!leafFound) {
         if (parsed.id !== leafId) continue;
@@ -830,7 +877,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         hasOlder: false,
       };
     }
-    if (!leafFound) throw notFound("That entry is not in this session file");
+    if (!leafFound) {
+      if (request.leafId === undefined) return await readEntryWindowFromIndex(file, request);
+      throw notFound("That entry is not in this session file");
+    }
     return {
       leafId,
       fileLastId,
@@ -849,7 +899,7 @@ async function readEntryWindowFromIndex(
   request: WindowRequest,
 ): Promise<WindowResult> {
   return withIndex(file, async (index) => {
-    const leafId = request.leafId ?? index.fileLastId;
+    const leafId = request.leafId ?? index.leafId;
     if (leafId === null) {
       return {
         leafId: null,
@@ -904,13 +954,14 @@ async function readEntryWindowFromIndex(
   });
 }
 
-async function readFileLastId(file: string): Promise<EntryId | null> {
+/** Where the chat goes on, by the last entry of its file alone. */
+async function readFileLeaf(file: string): Promise<EntryId | null> {
   const handle = await open(file, "r");
   try {
     const { size } = await handle.stat();
     for await (const line of readLinesBackwards(handle, size)) {
       const parsed = parseEntryLine(line.line, line.offset, line.length);
-      if (parsed !== undefined) return parsed.id;
+      if (parsed !== undefined) return leafAfter(parsed.id, parsed.entry);
     }
     return null;
   } finally {
@@ -920,7 +971,7 @@ async function readFileLastId(file: string): Promise<EntryId | null> {
 
 export async function readEntryWindow(file: string, request: WindowRequest): Promise<WindowResult> {
   if (request.before !== undefined) return readEntryWindowFromIndex(file, request);
-  if (request.leafId !== undefined && (await readFileLastId(file)) !== request.leafId) {
+  if (request.leafId !== undefined && (await readFileLeaf(file)) !== request.leafId) {
     return readEntryWindowFromIndex(file, request);
   }
   const window = await readEntryWindowFromEnd(file, request);

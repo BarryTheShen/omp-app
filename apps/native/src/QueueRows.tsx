@@ -73,7 +73,7 @@ export function QueueRows({
               {item.pictures > 0 ? `  · ${item.pictures} 🖼` : ""}
             </Text>
             {item.going ? <Sending /> : null}
-            {notice === null && !item.going ? (
+            {notice === null ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Edit queued message: ${words}`}

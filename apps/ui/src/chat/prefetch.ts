@@ -2,25 +2,42 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import {
   type EntryId,
+  type SessionEntryWindow,
   type SessionFilePath,
   SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
 import { firstWindowBytes } from "./controller";
+import { type Copies, versionOf } from "./keepCurrent";
 import { keptTail } from "./store";
 import {
   type CachedWindow,
   cachedWindow,
   isOpenInPage,
   keepWindow,
-  keptNow,
-  refreshWindow,
+  updateWindow,
+  writtenWindow,
 } from "./windowCache";
 import { windowCuts } from "./windowCuts";
 
 /** A chat read ahead in the last half minute is not read again. */
 const FRESH_MS = 30_000;
 const readAt = new Map<ThreadId, number>();
+
+/** A window read of a chat with the copy it goes on from (`since: "found"`), else on its own. */
+function joined(
+  kept: CachedWindow | undefined,
+  window: Pick<SessionEntryWindow, "entries" | "hasOlder" | "since">,
+  bytes: number,
+): CachedWindow {
+  const entries = window.entries as unknown as SessionEntry[];
+  if (kept === undefined || window.since !== "found") return { entries, hasOlder: window.hasOlder };
+  // What the chat itself kept meanwhile, on screen for a moment, is there already.
+  const held = new Set(kept.entries.map((entry) => entry.id));
+  const all = [...kept.entries, ...entries.filter((entry) => !held.has(entry.id))];
+  const shown = keptTail(all, bytes);
+  return { entries: shown, hasOlder: kept.hasOlder || shown.length < all.length };
+}
 
 /**
  * A chat's newest window for the copy this browser keeps: only what came after that copy crosses the link, where the
@@ -40,11 +57,26 @@ async function readNewest(
     ...windowCuts(client),
     ...(newest === undefined ? {} : { since: newest as EntryId }),
   });
-  const entries = window.entries as unknown as SessionEntry[];
-  if (kept === undefined || window.since !== "found") return { entries, hasOlder: window.hasOlder };
-  const all = [...kept.entries, ...entries];
-  const shown = keptTail(all, byteBudget);
-  return { entries: shown, hasOlder: kept.hasOlder || shown.length < all.length };
+  return joined(kept, window, byteBudget);
+}
+
+/** This browser's copies, for what keeps them current while their chats are not on screen (`keepCurrent.ts`). */
+export function browserCopies(client: AppClient): Copies {
+  return {
+    get byteBudget() {
+      return firstWindowBytes(client);
+    },
+    newest: async (id) => (await writtenWindow(id))?.entries.at(-1)?.id as EntryId | undefined,
+    stale: async (session) => (await writtenWindow(session.id))?.version !== versionOf(session),
+    keep: (id, window, version) =>
+      updateWindow(id, (kept) => {
+        // It went on from a copy that is gone since (the chat was deleted): nothing to join.
+        if (kept === undefined && window.since === "found") return undefined;
+        const next = joined(kept, window, firstWindowBytes(client));
+        return version === undefined ? next : { ...next, version };
+      }),
+    onScreen: isOpenInPage,
+  };
 }
 
 /**
@@ -65,26 +97,4 @@ export function prefetchWindow(
   readNewest(client, threadId, sessionFile)
     .then((window) => keepWindow(threadId, window))
     .catch(() => readAt.delete(threadId));
-}
-
-let refreshing = Promise.resolve();
-
-/**
- * Reads again the newest window of a chat whose turn just ended, when this browser keeps a copy of it: the copy is what
- * opening the chat (or the page reloading) shows first, and it would otherwise lack the reply until the chat is opened
- * and its file read over the link. A chat open in this page reads its own (`isOpenInPage`), and is left to it. One read
- * at a time; failures are of no consequence (opening reads the file anyway). Resolves once done.
- */
-export function refreshKeptWindow(
-  client: AppClient,
-  threadId: ThreadId,
-  sessionFile: SessionFilePath,
-): Promise<void> {
-  refreshing = refreshing
-    .then(async () => {
-      if (isOpenInPage(threadId) || !(await keptNow(threadId))) return;
-      await refreshWindow(threadId, await readNewest(client, threadId, sessionFile));
-    })
-    .catch(() => undefined);
-  return refreshing;
 }

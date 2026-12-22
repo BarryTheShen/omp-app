@@ -54,6 +54,7 @@ import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
+import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
@@ -253,7 +254,7 @@ export function Composer({
    * The mention links an extension's row put in, as the box shows them (`@Label`) and what each stands for: the message
    * goes out with the links back in place (`mentionLabels.ts`, as the web's box).
    */
-  const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const taken = chat.draft.links;
   const menu = useBoxMenu(chat, text, caret, taken);
   useDrawn("message box");
   useWaitProbe(
@@ -266,9 +267,7 @@ export function Composer({
     if (menu.trigger === null) return;
     void Haptics.selectionAsync();
     const chosen = chooseRow(text, menu.trigger, row);
-    const kept = new Map(taken);
-    const next = shortenMentions(chosen.text, chosen.caret, kept);
-    if (next.text !== chosen.text) setTaken(kept);
+    const next = shortenMentions(chosen.text, chosen.caret, taken);
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
@@ -494,14 +493,14 @@ export function Composer({
   }
 
   /** Edit on a queued message: out of omp's queue and back into the box, with its pictures. */
-  function takeBack(message: string, queueName: "steering" | "followUp") {
+  const takeBack = useTakeBack(queue, going, (message, queueName) => {
     setProblem(null);
     chat.takeQueued(message, queueName).then(
-      (taken) => {
-        if (taken === null) return;
-        setText((current) => joined(taken.text, current));
+      (back) => {
+        if (back === null) return;
+        setText((current) => shortenMentions(joined(back.text, current), 0, taken).text);
         setAttached((current) => [
-          ...taken.images.map(
+          ...back.images.map(
             (image): Attached => ({
               kind: "image",
               key: nextKey(),
@@ -516,7 +515,7 @@ export function Composer({
           `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
         ),
     );
-  }
+  });
 
   function pauseOrResume() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -585,7 +584,7 @@ export function Composer({
   useEffect(
     () =>
       chat.store.onSendDropped((sent) => {
-        setText((current) => joined(sent.text, current));
+        setText((current) => shortenMentions(joined(sent.text, current), 0, chat.draft.links).text);
         setAttached((current) => [...sent.images.map(pictureChip), ...current]);
       }),
     [chat],

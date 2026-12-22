@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { WorkDraftKey } from "@omp-app/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { withRestored } from "../../chat/restored";
@@ -15,11 +15,13 @@ import { withRestored } from "../../chat/restored";
  * The third value puts a text whose send failed back, in front of what the box holds by then: also when the box went
  * away meanwhile (another thread opened, the panel closed), when a plain `set` would lose it. With the pictures that come
  * back with it (their count), the markers of what was typed since move up behind them.
+ *
+ * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it.
  */
 export function useKeptText(
   client: AppClient,
   key: WorkDraftKey | null,
-): readonly [string, (text: string) => void, GiveBack] {
+): readonly [string, (text: string) => void, GiveBack, Map<string, string>] {
   const [held, setHeld] = useState<{ readonly key: WorkDraftKey | null; readonly text: string }>({
     key,
     text: "",
@@ -29,10 +31,12 @@ export function useKeptText(
   if (held.key !== key) setHeld({ key, text: "" });
   const box = useRef(held);
   box.current = held;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each box has its own
+  const links = useMemo(() => new Map<string, string>(), [key]);
 
   useEffect(() => {
     if (key === null) return;
-    const kept = ChatDraft.forWork(client, key);
+    const kept = ChatDraft.forWork(client, key, links);
     draft.current = kept;
     let stopFollowing: (() => void) | null = null;
     let gone = false;
@@ -55,7 +59,7 @@ export function useKeptText(
       kept.dispose();
       if (draft.current === kept) draft.current = null;
     };
-  }, [client, key]);
+  }, [client, key, links]);
 
   const set = useCallback(
     (text: string) => {
@@ -73,7 +77,7 @@ export function useKeptText(
     },
     [client, key, set],
   );
-  return [held.key === key ? held.text : "", set, giveBack] as const;
+  return [held.key === key ? held.text : "", set, giveBack, links] as const;
 }
 
 /** Takes a failed send's text back, with how many pictures come back with it. */

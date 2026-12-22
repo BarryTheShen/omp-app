@@ -23,21 +23,19 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
+import { readFirstPrompts } from "../../ui/src/chat/firstPrompts";
+import {
+  ENDED_REFRESH_MS,
+  GROWN_EVERY_MS,
+  GrownChats,
+  REFRESH_MS,
+} from "../../ui/src/chat/keepCurrent";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { chatCache } from "./chatCache";
-import {
-  GROWN_AT_ONCE,
-  GROWN_AT_REST_MS,
-  GROWN_EVERY_MS,
-  type GrownChat,
-  LIST_LIMIT,
-  REFRESH_MS,
-  refreshChats,
-  refreshGrown,
-} from "./chatRefresh";
+import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
 import { type ChatRow, chatRows } from "./chatRows";
 import { serverOrigin } from "./connection";
 import { keepFolder, keptFolder } from "./keptFolder";
@@ -46,8 +44,6 @@ import { keepFolder, keptFolder } from "./keptFolder";
 const SETTLE_MS = 250;
 /** The first background refresh waits this long after launch, so it does not compete with the list's own first read. */
 const FIRST_REFRESH_MS = 15_000;
-/** How long after a chat's turn ends the kept chats are read again (several ending together share one refresh). */
-const ENDED_REFRESH_MS = 2_000;
 
 export interface ChatList {
   readonly rows: readonly ChatRow[];
@@ -195,6 +191,16 @@ export function useChatList(client: AppClient): ChatList {
     setPins(next);
   }, [client]);
 
+  // The folder shown keeps a new chat ready on the server, so New chat's first message does not wait for its omp, as
+  // the web's page asks; an older server refuses, and the list goes on.
+  useEffect(() => {
+    if (folder === null) return;
+    client
+      .port(ChatSessionPort)
+      .prepareNew({ folderPath: folder })
+      .catch(() => undefined);
+  }, [client, folder]);
+
   useEffect(() => {
     if (folder === null) return;
     // Another folder's list starts with its own chats as kept (else empty), never with the last folder's chats.
@@ -228,6 +234,13 @@ export function useChatList(client: AppClient): ChatList {
       if (!active) return;
       setSessions(listed.sessions);
       setStarting(listed.running ?? []);
+      // Chats another device just started show their first message until omp writes their file, as the web's rows do.
+      void readFirstPrompts(
+        client,
+        (listed.running ?? []).map((chat) => chat.id),
+      ).then((named) => {
+        if (active && named) setStarting((current) => [...current]);
+      });
       setRunning(
         new Set([
           ...listed.sessions.filter((each) => each.turn === "running").map((each) => each.id),
@@ -325,38 +338,20 @@ export function useChatList(client: AppClient): ChatList {
   }, [client, cache, folder]);
 
   // The chats that grow meanwhile, in any folder (the running ones' new steps), every few seconds in one read: a switch
-  // to one shows where it is now, not where it was (the owner, Dec 22: "all of the actively running sessions should be
-  // updated even though it's not being actively viewed").
+  // to one shows where it is now, not where it was.
   useEffect(() => {
-    const grown = new Map<ThreadId, GrownChat>();
-    let reading = false;
-    let readAt = 0;
-    const read = (): void => {
-      if (reading || grown.size === 0 || client.connectionState !== "open") return;
-      reading = true;
-      readAt = Date.now();
-      const asked = [...grown.values()].slice(0, GROWN_AT_ONCE);
-      // One that grows while it is read is asked for again.
-      for (const chat of asked) grown.delete(chat.id);
-      const askAgain = (done: readonly ThreadId[]) => {
-        for (const chat of asked) if (!done.includes(chat.id)) grown.set(chat.id, chat);
-      };
-      refreshGrown(client, cache, asked)
-        .then(askAgain, () => askAgain([]))
-        .finally(() => {
-          reading = false;
-        });
-    };
+    const grown = new GrownChats(client, phoneCopies(client, cache));
     const every = setInterval(() => {
-      if (AppState.currentState !== "active" && Date.now() - readAt < GROWN_AT_REST_MS) return;
-      read();
+      if (AppState.currentState !== "active" && Date.now() - grown.readAt < GROWN_AT_REST_MS)
+        return;
+      grown.read();
     }, GROWN_EVERY_MS);
     const back = AppState.addEventListener("change", (state) => {
-      if (state === "active") read();
+      if (state === "active") grown.read();
     });
     const stopChanged = follow(client.subscribe(SessionFileStore, "changed"), (change) => {
-      if (change.kind === "removed") grown.delete(change.id);
-      else grown.set(change.id, { id: change.id, sessionFile: change.sessionFile });
+      if (change.kind === "removed") grown.remove(change.id);
+      else grown.add(change);
     });
     return () => {
       clearInterval(every);

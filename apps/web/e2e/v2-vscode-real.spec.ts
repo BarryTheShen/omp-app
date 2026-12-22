@@ -285,6 +285,13 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
           }
           await route.continue();
         });
+        // Once a page was open here, the browser opens it from its own copy, however slow the network is (`sw.js`): only
+        // one without the copy waits for the answer, as on its first day.
+        await box.evaluate(async () => {
+          for (const worker of await navigator.serviceWorker.getRegistrations())
+            await worker.unregister();
+          for (const kept of await caches.keys()) await caches.delete(kept);
+        });
         await window.keyboard.press("F1");
         await palette.fill(">Developer: Reload Webviews");
         await expect(

@@ -38,6 +38,7 @@ import { ChatsSection } from "./ChatsSection";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
 import { QuestionsSection } from "./QuestionsSection";
+import { SpeedSection } from "./SpeedSection";
 import { StatsSummaryView } from "./StatsSummary";
 import { TasksSection } from "./TasksSection";
 import { TodoSection } from "./TodoSection";
@@ -825,6 +826,7 @@ const PARTS = [
   { id: "tasks", label: "Tasks" },
   { id: "usage", label: "Usage" },
   { id: "statistics", label: "Statistics" },
+  { id: "speed", label: "Speed" },
   { id: "todo", label: "To do" },
 ] as const;
 
@@ -1035,6 +1037,14 @@ export function DashboardBody({
                 hint="omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces."
               >
                 <StatsSection client={client} />
+              </Section>
+            </Part>
+            <Part id="speed">
+              <Section
+                title="Speed"
+                hint="The slow moments you could notice in the app, for each minute you used it: long waits, stutters, things that moved by themselves. Zero is the goal."
+              >
+                <SpeedSection client={client} />
               </Section>
             </Part>
           </div>

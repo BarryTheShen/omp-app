@@ -98,6 +98,8 @@ class FakeChatHost implements OmpProcess {
   keepPendingOnStop = false;
   /** When set, `start()` fails with it, like a host that cannot be spawned. */
   startFailure: AppFailure | undefined;
+  /** Set before the process starts: the start waits for it, and a line written meanwhile is refused, as omp's is. */
+  startGate: Promise<void> | undefined;
   /** The stderr the host printed before it stopped: the tail the server reads for why it stopped. */
   stderr = "";
   /** When set, the fake exits on its next request instead of answering it: a host that dies after it started. */
@@ -150,8 +152,12 @@ class FakeChatHost implements OmpProcess {
       });
       return Promise.reject(this.startFailure);
     }
-    this.emitStatus({ status: "running", processId: this.processId });
-    if (!this.holdHello) this.sendHello();
+    const started = (): void => {
+      this.emitStatus({ status: "running", processId: this.processId });
+      if (!this.holdHello) this.sendHello();
+    };
+    if (this.startGate !== undefined) return this.startGate.then(started);
+    started();
     return Promise.resolve();
   }
 
@@ -167,6 +173,7 @@ class FakeChatHost implements OmpProcess {
   }
 
   writeLine(line: string): Promise<void> {
+    if (this.#status === "starting") return Promise.reject(new Error("omp has not been started"));
     if (this.exitOnWrite) {
       this.exitOnWrite = false;
       this.crash();
@@ -359,6 +366,7 @@ interface FakeStartup {
   readonly startupEvents?: readonly Record<string, unknown>[];
   readonly cancelNewSession?: boolean;
   readonly holdHello?: boolean;
+  readonly startGate?: Promise<void>;
   readonly onCreate?: (process: FakeChatHost) => void;
 }
 
@@ -373,6 +381,7 @@ function fakeHost(
     process.startupEvents = [...(startup.startupEvents ?? [])];
     process.cancelNewSession = startup.cancelNewSession ?? false;
     process.holdHello = startup.holdHello ?? false;
+    process.startGate = startup.startGate;
     created.push(process);
     startup.onCreate?.(process);
     return process;
@@ -829,6 +838,56 @@ describe("the chat session runtime: opening a chat", () => {
     // Compacting: nothing joins, steer or not.
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a message and a request for a chat whose host is still starting wait for it, and are not lost", async () => {
+    const created: FakeChatHost[] = [];
+    const starting = Promise.withResolvers<void>();
+    const spawned = Promise.withResolvers<FakeChatHost>();
+    const runtimeContext = context(created, undefined, {
+      startGate: starting.promise,
+      onCreate: (process) => spawned.resolve(process),
+    });
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    const opened = getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    const host = await spawned.promise;
+    await ticks();
+    const target = { kind: "chat", threadId: authorityThread } as const;
+    const told = runtime.tasks.deliver(target, "the person's answer", { steer: true });
+    const state = getHandler(handlers, "request")(
+      request(authorityThread, "get_state"),
+      call("two"),
+    ) as Promise<unknown>;
+    await ticks();
+    expect(host.requests).toEqual([]);
+
+    starting.resolve();
+    expect(await told).toEqual({ outcome: "sent", threadId: authorityThread });
+    expect(await state).toEqual(expect.objectContaining({}));
+    await opened;
+    expect(paramsOf(host, "prompt")).toEqual([
+      { text: "the person's answer", streamingBehavior: "steer" },
+    ]);
+    expect(created).toHaveLength(1);
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a message whose chat's host ends before it was sent waits for the next look", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    host.exitOnWrite = true;
+    const target = { kind: "chat", threadId: authorityThread } as const;
+    expect(await runtime.tasks.deliver(target, "later", { steer: true })).toEqual({
+      outcome: "busy",
+    });
+    expect(paramsOf(host, "prompt")).toEqual([]);
     await runtimeContext.processRegistry.closeAll();
   });
 
@@ -2139,6 +2198,36 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     });
     expect(runtimeContext.processRegistry.has(authorityThread)).toBe(false);
     expect(runtimeContext.processRegistry.watcherCount(authorityThread)).toBe(0);
+  });
+
+  test("what a panel's command prints goes to the panel alone, and what a typed one prints to the chat", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const { runtime, process } = await openedRuntime(created, runtimeContext);
+    const heard: unknown[] = [];
+    const stop = runtimeContext.replay.subscribe(
+      chatSessionEventStream(authorityThread),
+      (frame) => void heard.push(frame.payload),
+    );
+    const session = runtime.commandSessionFor(authorityThread);
+    if (session === undefined) throw new Error("missing the command session");
+    const printed: string[] = [];
+    session.onEvent((event) => {
+      if (event.type === "command_output") printed.push(event.text);
+    });
+    const held = Promise.withResolvers<void>();
+    process.holdPrompt = held.promise;
+    const listing = session.prompt("/mcp list");
+    await until(() => process.requests.some((sent) => sent.method === "prompt"));
+    process.emitEvent({ type: "command_output", text: "No MCP servers configured." });
+    held.resolve();
+    await listing;
+    process.emitEvent({ type: "command_output", text: "typed" });
+    await until(() => printed.length === 2);
+    stop();
+    expect(printed).toEqual(["No MCP servers configured.", "typed"]);
+    expect(JSON.stringify(heard)).not.toContain("No MCP servers");
+    expect(JSON.stringify(heard)).toContain("typed");
   });
 
   test("a chat whose host is stopping has no session for the command path, and a rename waits for the host to exit", async () => {

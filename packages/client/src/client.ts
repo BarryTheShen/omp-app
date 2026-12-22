@@ -289,6 +289,8 @@ export interface AppClient {
    * downloading ahead of the answer), not a dead one.
    */
   quietMs(): number | undefined;
+  /** How many calls and subscriptions went out and still wait for their answer. */
+  readonly callsWaiting: number;
   /**
    * The link's usual round trip: the median of the newest small answers' times (checks' and every call's under
    * `DELAY_SAMPLE_CHARS`), from the call's frame going out to its answer, in ms; undefined before the first.
@@ -984,6 +986,10 @@ class AppClientImpl implements AppClient {
   quietMs(): number | undefined {
     if (this._connectionState !== "open" || this.lastFrameAt === undefined) return undefined;
     return Math.max(0, this.clock() - this.lastFrameAt);
+  }
+
+  get callsWaiting(): number {
+    return this.pending.size;
   }
 
   get welcomeMs(): number | undefined {

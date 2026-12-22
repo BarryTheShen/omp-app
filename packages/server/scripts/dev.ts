@@ -89,6 +89,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
+import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
@@ -100,6 +101,7 @@ import {
   createChatIndex,
   createChatSearchRegistration,
   createDevicesPortRegistration,
+  createMomentsRegistration,
   createQuestionsRuntime,
   createRunningChatsRuntime,
   createSharesRuntime,
@@ -147,8 +149,8 @@ import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
 import { RestingLinks } from "../src/resting-links";
-import { OpenLinks } from "../src/shown-check";
 import { type AppServer, createAppServer } from "../src/server";
+import { OpenLinks } from "../src/shown-check";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
@@ -557,7 +559,7 @@ export async function createCompositionServer(
   const moments =
     options.logger === undefined
       ? undefined
-      : new Moments({ dir: join(dirname(logger.path), "moments") });
+      : new Moments({ dir: join(dirname(logger.path), "moments"), server: serverVersion });
   // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
   // gets one report of what is new every hour, none when nothing is.
   const alertReport = new AlertReport();
@@ -1293,6 +1295,14 @@ export async function createCompositionServer(
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
+    // How smoothly the person's apps ran for them, from the lines `moments` writes.
+    ...(options.logger === undefined
+      ? []
+      : [
+          createMomentsRegistration(
+            new MomentLog({ dir: join(dirname(options.logger.path), "moments") }),
+          ),
+        ]),
     createPushRegistration(push),
     browserRuntime.registration,
     chatSearch,

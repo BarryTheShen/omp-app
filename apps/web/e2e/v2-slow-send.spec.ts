@@ -74,6 +74,42 @@ realTest.describe("new UI: sending over a slow link", () => {
   );
 
   realTest(
+    "Alt+Up right after a message is queued takes it back once omp has it",
+    async ({ realApp }) => {
+      let delayMs = 0;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: (opened) =>
+          opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+            const server = socket.connectToServer();
+            socket.onMessage((frame) => {
+              if (delayMs === 0) server.send(frame);
+              else setTimeout(() => server.send(frame), delayMs);
+            });
+            server.onMessage((frame) => socket.send(frame));
+          }),
+      });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" }).first();
+      await box.fill("stream_steady");
+      await box.press("Enter");
+      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
+        timeout: 90_000,
+      });
+      delayMs = 2_000;
+      await box.fill("for later");
+      await box.press("Control+Enter");
+      const queued = page.getByRole("list", { name: "Queued messages" });
+      await expect(queued).toContainText("for later");
+      await expect(queued).toContainText("Sending…");
+      await box.press("Alt+ArrowUp");
+      await expect(box).toHaveValue("for later", { timeout: 20_000 });
+      await expect(queued).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a message the link loses on its way is sent again on the next link, and runs once",
     async ({ realApp }) => {
       realApp.allowProblem(/WebSocket|Connection to the app server closed/i);

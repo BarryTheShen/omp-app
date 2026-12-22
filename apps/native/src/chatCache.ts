@@ -14,6 +14,7 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import { Directory, File, Paths } from "expo-file-system";
+import { versionOf } from "../../ui/src/chat/keepCurrent";
 import { keptTail } from "../../ui/src/chat/store";
 import { type ChatHistory, chatHistory, type KeptEntries } from "./chatHistory";
 
@@ -97,9 +98,6 @@ const endOf = (window: KeptEntries): string | null => {
 };
 
 /** A list row's version: changes whenever the chat's file does. */
-export const versionOf = (session: Pick<SessionFile, "updatedAt" | "sizeBytes">): string =>
-  `${session.updatedAt}|${session.sizeBytes}`;
-
 /** What the phone keeps of one server's chats (`origin`: its address). */
 export function chatCache(origin: string) {
   const nameOf = (threadId: ThreadId) => `${serverName(origin)}-${encodeURIComponent(threadId)}`;

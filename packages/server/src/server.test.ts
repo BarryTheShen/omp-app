@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, inflateRawSync } from "node:zlib";
 import {
   AppFailure,
   CapabilityMap,
@@ -698,39 +699,71 @@ describe("A0.6 upgrade and static serving", () => {
       await none.stop();
     }
   });
-  test("a built asset is kept for good and goes gzipped to a browser that takes gzip; the page is never kept", async () => {
-    const fixtures = `${import.meta.dir}/test-fixtures`;
-    const app = createAppServer({
-      port: 0,
-      uiRoot: `${fixtures}/ui`,
-      origins: ["http://allowed.test"],
-    });
+  test("a built asset is kept for good and goes compressed, with its length said; the page is never kept", async () => {
+    const root = await mkdtemp(join(tmpdir(), "omp-app-ui-"));
+    const built = `export const built = ${JSON.stringify("omp-app ".repeat(200))};`;
+    await mkdir(join(root, "assets"));
+    await writeFile(join(root, "assets/app-1.js"), built);
+    // The build puts a script there as brotli too; the style has none.
+    await writeFile(join(root, "assets/app-1.js.br"), brotliCompressSync(built));
+    await writeFile(join(root, "assets/app-1.css"), built);
+    await writeFile(join(root, "index.html"), "<title>the page</title>");
+    const app = createAppServer({ port: 0, uiRoot: root, origins: ["http://allowed.test"] });
     const get = (path: string, encoding: string) =>
       fetch(`${app.url}${path}`, { headers: { "Accept-Encoding": encoding }, decompress: false });
-    const unzipped = async (response: Response) =>
-      new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await response.arrayBuffer())));
+    /** The text of a compressed answer whose length was said, as a browser needs to know that it has all of it. */
+    const unzipped = async (response: Response) => {
+      const body = new Uint8Array(await response.arrayBuffer());
+      expect(Number(response.headers.get("content-length"))).toBe(body.length);
+      const brotli = response.headers.get("content-encoding") === "br";
+      return new TextDecoder().decode(brotli ? brotliDecompressSync(body) : Bun.gunzipSync(body));
+    };
+    const forGood = "public, max-age=31536000, immutable";
     try {
-      const built = await Bun.file(`${fixtures}/ui/assets/app-fixture.js`).text();
+      const smallest = await get("/assets/app-1.js", "gzip, deflate, br;q=0.9, zstd");
+      expect(smallest.headers.get("content-encoding")).toBe("br");
+      expect(smallest.headers.get("cache-control")).toBe(forGood);
+      expect(smallest.headers.get("vary")).toBe("Accept-Encoding");
+      expect(smallest.headers.get("content-type")).toContain("javascript");
+      expect(await unzipped(smallest)).toBe(built);
 
-      const zipped = await get("/assets/app-fixture.js", "br, gzip;q=0.8");
-      expect(zipped.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      const zipped = await get("/assets/app-1.js", "gzip, deflate");
       expect(zipped.headers.get("content-encoding")).toBe("gzip");
-      expect(zipped.headers.get("vary")).toBe("Accept-Encoding");
+      expect(zipped.headers.get("cache-control")).toBe(forGood);
       expect(zipped.headers.get("content-type")).toContain("javascript");
       expect(await unzipped(zipped)).toBe(built);
+      // One the build left as it is goes gzipped to a browser that takes both.
+      const style = await get("/assets/app-1.css", "gzip, br");
+      expect(style.headers.get("content-encoding")).toBe("gzip");
+      expect(await unzipped(style)).toBe(built);
 
       // A browser that refuses gzip gets the file as it is, kept for good all the same.
-      const plain = await get("/assets/app-fixture.js", "gzip;q=0, identity");
+      const plain = await get("/assets/app-1.js", "gzip;q=0, identity");
       expect(plain.headers.get("content-encoding")).toBeNull();
-      expect(plain.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(plain.headers.get("cache-control")).toBe(forGood);
       expect(await plain.text()).toBe(built);
 
       const page = await get("/", "gzip");
       expect(page.headers.get("cache-control")).toBe("no-store");
       expect(page.headers.get("content-encoding")).toBe("gzip");
-      expect(await unzipped(page)).toContain("v2 static fixture");
+      expect(await unzipped(page)).toContain("the page");
     } finally {
       await app.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  test("a page put in place while the server runs is served as it is now", async () => {
+    const root = await mkdtemp(join(tmpdir(), "omp-app-ui-"));
+    const app = createAppServer({ port: 0, uiRoot: root, origins: ["http://allowed.test"] });
+    const page = async () => (await fetch(`${app.url}/`)).text();
+    try {
+      await writeFile(join(root, "index.html"), "<title>one</title>");
+      expect(await page()).toBe("<title>one</title>");
+      await writeFile(join(root, "index.html"), "<title>another</title>");
+      expect(await page()).toBe("<title>another</title>");
+    } finally {
+      await app.stop();
+      await rm(root, { recursive: true, force: true });
     }
   });
   test("accepts a tokenized loopback WebSocket and sends the C0 welcome", async () => {

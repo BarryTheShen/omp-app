@@ -14,7 +14,8 @@
  *
  * The parts a page loads later (Settings, the dashboard, the editor): one that the link loses on its way is fetched
  * again until it comes. Chromium keeps a script that failed as failed for as long as the page lives, so one drop left
- * that part of the app dead until the page was loaded again.
+ * that part of the app dead until the page was loaded again. An empty one is fetched anew: a server of before Dec 2026
+ * that stopped (an update) while a script went out ended it as if whole, and the browser kept the empty file for good.
  *
  * Pushes: one shows at once (Safari takes the permission away from a page whose pushes show nothing); tapping it opens
  * the app at the chat it names: an open window of the app is brought forward and told to open the chat, else the app
@@ -59,15 +60,16 @@ self.addEventListener("fetch", (event) => {
 /** A part of the app, whole: again, a little later each time, after a link lost before its last byte. */
 async function part(request) {
   const until = Date.now() + PART_WITHIN_MS;
+  const how = {};
   for (let wait = 250; ; wait = Math.min(wait * 2, 4_000)) {
     try {
-      const answer = await fetch(request);
+      const answer = await fetch(request, how);
       if (!answer.ok) return answer;
       const type = answer.headers.get("content-type");
-      return new Response(
-        await answer.blob(),
-        type === null ? {} : { headers: { "content-type": type } },
-      );
+      const body = await answer.blob();
+      if (body.size > 0 || Date.now() + wait > until)
+        return new Response(body, type === null ? {} : { headers: { "content-type": type } });
+      how.cache = "reload";
     } catch (failure) {
       if (Date.now() + wait > until) throw failure;
     }
@@ -144,11 +146,14 @@ self.addEventListener("message", (event) => {
   );
 });
 
-/** Fetches one of a build's files into the browser's own cache, to its last byte. */
+/** Fetches one of a build's files into the browser's own cache, to its last byte; one it kept empty, anew. */
 async function fetchFile(file) {
-  const answer = await fetch(file);
-  if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
-  await answer.arrayBuffer();
+  for (const cache of ["default", "reload"]) {
+    const answer = await fetch(file, { cache });
+    if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
+    if ((await answer.arrayBuffer()).byteLength > 0) return;
+  }
+  throw new Error(`${file}: empty`);
 }
 
 /**

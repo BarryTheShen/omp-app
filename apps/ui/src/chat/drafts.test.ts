@@ -152,6 +152,50 @@ describe("a chat's draft follows what other windows write", () => {
   });
 });
 
+describe("a mention's link", () => {
+  const link = "@[Birthday menu](siyuan:20261118234433-s84elov)";
+  beforeEach(() => {
+    kept.clear();
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("is kept with the text, and the box that gets the text back shows its label and still sends the link", async () => {
+    const app = appCopy("");
+    const typed = new ChatDraft(app.client, threadId);
+    await typed.load();
+    typed.links.set("@Birthday menu", link);
+    typed.change("plan the @Birthday menu for Sunday");
+    await vi.runAllTimersAsync();
+    expect(app.text).toBe(`plan the ${link} for Sunday`);
+    typed.dispose();
+
+    // After a reload, or on another device.
+    const later = new ChatDraft(app.client, threadId);
+    const early: string[] = [];
+    expect(await later.load((text) => early.push(text))).toBe("plan the @Birthday menu for Sunday");
+    expect(early).toEqual(["plan the @Birthday menu for Sunday"]);
+    expect([...later.links]).toEqual([["@Birthday menu", link]]);
+  });
+
+  test("another window's text with one reaches this box as its label, against what the box shows", async () => {
+    const app = appCopy(`see ${link}`);
+    const here = new ChatDraft(app.client, threadId);
+    expect(await here.load()).toBe("see @Birthday menu");
+    const heard: (readonly [string, string])[] = [];
+    here.follow((before, next) => heard.push([before, next]));
+    await vi.runAllTimersAsync();
+    await app.theirs(`see ${link} and @[Guests](siyuan:2)`);
+    await vi.runAllTimersAsync();
+    expect(heard).toEqual([["see @Birthday menu", "see @Birthday menu and @Guests"]]);
+    expect(here.links.get("@Guests")).toBe("@[Guests](siyuan:2)");
+  });
+});
+
 describe("this device's copy of a draft", () => {
   beforeEach(() => {
     kept.clear();

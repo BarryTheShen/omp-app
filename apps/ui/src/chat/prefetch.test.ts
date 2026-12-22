@@ -1,6 +1,11 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
-import type { SessionFilePath, ThreadId } from "@omp-app/contracts";
+import type {
+  SessionEntryWindow,
+  SessionFile,
+  SessionFilePath,
+  ThreadId,
+} from "@omp-app/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The browser's IndexedDB, as an in-memory map (the test page has none).
@@ -13,7 +18,8 @@ vi.mock("idb-keyval", () => ({
   clear: async () => db.clear(),
 }));
 
-const { prefetchWindow, refreshKeptWindow } = await import("./prefetch");
+const { browserCopies, prefetchWindow } = await import("./prefetch");
+const { GrownChats, refreshListed } = await import("./keepCurrent");
 const { cachedWindow, keepWindow, openInPage } = await import("./windowCache");
 
 const entry = (id: string) => ({ type: "message", id }) as unknown as SessionEntry;
@@ -34,7 +40,18 @@ const A = "chat-a" as ThreadId;
 const B = "chat-b" as ThreadId;
 const file = "/chats/a.jsonl" as SessionFilePath;
 
-describe("refreshKeptWindow", () => {
+/** A row of the list for a chat whose file is at `version`. */
+const row = (id: ThreadId, version = "2", turn = "idle") =>
+  ({
+    id,
+    sessionFile: `/chats/${id}.jsonl`,
+    updatedAt: version,
+    sizeBytes: 1,
+    turn,
+  }) as unknown as SessionFile;
+const idsOf = async (id: ThreadId) => (await cachedWindow(id))?.entries.map((each) => each.id);
+
+describe("the copies of chats that are not on screen", () => {
   beforeEach(() => {
     db.clear();
     // A computer's page: the window read is a computer's size.
@@ -42,68 +59,99 @@ describe("refreshKeptWindow", () => {
     vi.stubGlobal("window", { location: { pathname: "/" } });
   });
 
-  it("writes a kept chat's newer window, keeping its place among the kept chats", async () => {
+  /** A server that has "reply" after whatever a copy ends with; the files of `leftOut` its answer has no room for. */
+  function server(leftOut: readonly string[] = []) {
+    const readEntryWindows = vi.fn(async (args: { windows: { sessionFile: string }[] }) => ({
+      windows: args.windows.map(({ sessionFile }) =>
+        leftOut.includes(sessionFile)
+          ? null
+          : { entries: [entry("reply")], hasOlder: true, since: "found" },
+      ),
+    }));
+    const readEntryWindow = vi.fn(async () => ({
+      entries: [entry("whole")],
+      hasOlder: true,
+      since: "missing",
+    }));
+    const client = {
+      hasCapability: () => true,
+      connectionState: "open",
+      port: () => ({ readEntryWindow, readEntryWindows }),
+    } as unknown as AppClient;
+    return { client, readEntryWindow, readEntryWindows };
+  }
+
+  it("the list's changed chats are read in one go from where their copies end, and a chat never opened here whole", async () => {
+    keepWindow(A, { entries: [entry("first"), entry("old")], hasOlder: false });
+    keepWindow(B, { entries: [entry("b")], hasOlder: false });
+    const C = "chat-c" as ThreadId;
+    const { client, readEntryWindow, readEntryWindows } = server();
+    const copies = browserCopies(client);
+    const quiet = vi.fn(async () => undefined);
+
+    expect(
+      await refreshListed(client, copies, [row(A), row(B), row(C)], { beforeWhole: quiet }),
+    ).toBe(3);
+
+    expect(readEntryWindows).toHaveBeenCalledTimes(1);
+    expect(readEntryWindows.mock.calls[0]?.[0].windows).toMatchObject([
+      { sessionFile: "/chats/chat-a.jsonl", since: "old" },
+      { sessionFile: "/chats/chat-b.jsonl", since: "b" },
+    ]);
+    // A whole window waits until the link is free.
+    expect([quiet.mock.calls.length, readEntryWindow.mock.calls.length]).toEqual([1, 1]);
+    expect(await idsOf(A)).toEqual(["first", "old", "reply"]);
+    // What the server says of older entries is about what it sent: the copy still starts the chat.
+    expect((await cachedWindow(A))?.hasOlder).toBe(false);
+    expect(await idsOf(C)).toEqual(["whole"]);
+    // A chat kept already keeps its place: B was opened after A.
+    expect(db.get("order")).toEqual([A, B, C]);
+
+    // Nothing is read again until the list says a file changed.
+    expect(await refreshListed(client, copies, [row(A), row(B), row(C)])).toBe(0);
+    expect(await refreshListed(client, copies, [row(A, "3"), row(B), row(C)])).toBe(1);
+  });
+
+  it("chats that grew are read together; one the answer had no room for is asked again, one never kept is not", async () => {
     keepWindow(A, { entries: [entry("old")], hasOlder: false });
     keepWindow(B, { entries: [entry("b")], hasOlder: false });
-    const { client, readEntryWindow } = fakeClient([entry("old"), entry("reply")]);
+    const { client, readEntryWindows } = server(["/chats/chat-b.jsonl"]);
+    const grown = new GrownChats(client, browserCopies(client));
+    for (const id of [A, B, "chat-c" as ThreadId]) grown.add(row(id));
 
-    await refreshKeptWindow(client, A, file);
-
-    expect(readEntryWindow).toHaveBeenCalledWith(expect.objectContaining({ sessionFile: file }));
-    expect((await cachedWindow(A))?.entries.map((each) => each.id)).toEqual(["old", "reply"]);
-    expect((await cachedWindow(A))?.hasOlder).toBe(true);
-    // B was opened after A: A stays the one to go first.
-    expect(db.get("order")).toEqual([A, B]);
+    grown.read();
+    await vi.waitFor(async () => expect(await idsOf(A)).toEqual(["old", "reply"]));
+    await new Promise((done) => setTimeout(done, 5));
+    grown.read();
+    await vi.waitFor(() => expect(readEntryWindows).toHaveBeenCalledTimes(2));
+    expect(readEntryWindows.mock.calls.map(([args]) => args.windows.length)).toEqual([2, 1]);
+    expect(readEntryWindows.mock.calls[1]?.[0].windows).toMatchObject([{ since: "b" }]);
   });
 
-  it("reads only what came after the kept copy, and joins it", async () => {
-    keepWindow(A, { entries: [entry("first"), entry("old")], hasOlder: false });
-    const { client, readEntryWindow } = fakeClient([entry("reply")], "found");
-
-    await refreshKeptWindow(client, A, file);
-
-    expect(readEntryWindow).toHaveBeenCalledWith(expect.objectContaining({ since: "old" }));
-    const kept = await cachedWindow(A);
-    expect(kept?.entries.map((each) => each.id)).toEqual(["first", "old", "reply"]);
-    // What the server says of older entries is about what it sent: the kept copy still starts the chat.
-    expect(kept?.hasOlder).toBe(false);
-  });
-
-  it("reads nothing for a chat this browser keeps no copy of", async () => {
-    const { client, readEntryWindow } = fakeClient([entry("reply")]);
-
-    await refreshKeptWindow(client, A, file);
-
-    expect(readEntryWindow).not.toHaveBeenCalled();
-    expect(await cachedWindow(A)).toBeUndefined();
-  });
-
-  it("reads nothing for a chat this page has open: the chat reads its own again when its turn ends", async () => {
+  it("reads nothing for a chat this page has open: the chat reads its own", async () => {
     keepWindow(A, { entries: [entry("old")], hasOlder: false });
     const close = openInPage({ threadId: A });
-    const { client, readEntryWindow } = fakeClient([entry("reply")]);
-
-    await refreshKeptWindow(client, A, file);
-    expect(readEntryWindow).not.toHaveBeenCalled();
-
-    // Closed in the page, it is read again like any kept chat.
+    const { client, readEntryWindow, readEntryWindows } = server();
+    const copies = browserCopies(client);
+    expect(await refreshListed(client, copies, [row(A)])).toBe(0);
+    expect([readEntryWindow.mock.calls.length, readEntryWindows.mock.calls.length]).toEqual([0, 0]);
     close();
-    await refreshKeptWindow(client, A, file);
-    expect(readEntryWindow).toHaveBeenCalledTimes(1);
+    expect(await refreshListed(client, copies, [row(A)])).toBe(1);
   });
 
-  it("leaves out a chat forgotten while its window was read", async () => {
-    keepWindow(A, { entries: [entry("old")], hasOlder: false });
-    const { client, readEntryWindow } = fakeClient([entry("reply")]);
-    readEntryWindow.mockImplementationOnce(async () => {
-      db.delete(`chat:${A}`);
-      db.set("order", []);
-      return { entries: [entry("reply")], hasOlder: false, since: "missing" };
-    });
-
-    await refreshKeptWindow(client, A, file);
-
-    expect(await cachedWindow(A)).toBeUndefined();
+  it("what the chat kept itself meanwhile is not joined twice, and a chat deleted meanwhile stays gone", async () => {
+    const { client } = server();
+    const copies = browserCopies(client);
+    const more = {
+      entries: [{ type: "message", id: "reply" }],
+      hasOlder: true,
+      since: "found",
+    } as unknown as SessionEntryWindow;
+    keepWindow(A, { entries: [entry("old"), entry("reply")], hasOlder: false });
+    await copies.keep(A, more);
+    expect(await idsOf(A)).toEqual(["old", "reply"]);
+    await copies.keep(B, more);
+    expect(await cachedWindow(B)).toBeUndefined();
   });
 });
 

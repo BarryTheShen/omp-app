@@ -1,4 +1,5 @@
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import {
   type AccessRecord,
   accessChallengeSigningText,
@@ -312,6 +313,10 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
             transcript.locator(".tr-row--user", { hasText: "laptop's owner" }),
           ).toHaveCount(0);
           await page.screenshot({ path: realTest.info().outputPath("access-notice.png") });
+        } catch (failure) {
+          // One run in six on a busy machine never showed the notice: what the server did with it says where it went.
+          writeFileSync(realTest.info().outputPath("server.log"), realApp.log());
+          throw failure;
         } finally {
           computer.close();
         }

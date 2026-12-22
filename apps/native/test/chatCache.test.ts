@@ -6,9 +6,8 @@ import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun
 import type { FolderPath, SessionFile, ThreadId } from "@omp-app/contracts";
 import { files } from "./fakeFiles";
 
-const { chatCache, forgetLoadedChatCache, KEPT_WINDOWS, versionOf } = await import(
-  "../src/chatCache"
-);
+const { chatCache, forgetLoadedChatCache, KEPT_WINDOWS } = await import("../src/chatCache");
+const { versionOf } = await import("../../ui/src/chat/keepCurrent");
 
 const SERVER = "https://server.example";
 const FOLDER = "/work" as FolderPath;
