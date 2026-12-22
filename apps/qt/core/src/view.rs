@@ -67,7 +67,8 @@ pub struct CallResult {
     pub running: bool,
     pub partial: String,
     pub intent: Option<String>,
-    /// The window brought it cut (`outputCut`, `detailsCut`): an opened card reads it whole (`readWhole`).
+    /// The window brought it, or its call's arguments, cut (`outputCut`, `detailsCut`, `argsCut`): an opened card reads
+    /// both whole (`readWhole`).
     pub cut: bool,
 }
 
@@ -139,6 +140,13 @@ pub fn call_results(entries: &[Value], running: &[ActiveTool]) -> HashMap<String
             Some((str_of(message, "toolCallId")?.to_owned(), result))
         })
         .collect();
+    for block in entries.iter().flat_map(|entry| entry["message"]["content"].as_array().into_iter().flatten()) {
+        if block["argsCut"] == true {
+            if let Some(result) = str_of(block, "id").and_then(|id| results.get_mut(id)) {
+                result.cut = true;
+            }
+        }
+    }
     for tool in running {
         results.entry(tool.id.clone()).or_insert(CallResult {
             failed: false,
@@ -220,6 +228,10 @@ fn reply_view(message: &Value, results: &Results, pending: bool) -> Value {
     })
 }
 
+fn content_blocks(message: &Value) -> impl Iterator<Item = &Value> {
+    message["content"].as_array().into_iter().flatten()
+}
+
 fn with(mut base: Value, more: Value) -> Value {
     if let (Some(base), Value::Object(more)) = (base.as_object_mut(), more) {
         base.extend(more);
@@ -230,17 +242,18 @@ fn with(mut base: Value, more: Value) -> Value {
 /// One of omp's messages it shows, drawn from its details (`CustomBody` of the web app's transcript): a finished
 /// background job as its rows, with what it delivered to fold out; any other kind as a note under its heading, folded to
 /// a line when it is longer than a short one; a kind not known keeps its type as a chip.
-fn custom_view(key: &str, custom_type: &str, details: &Value, content: &Value) -> Value {
+/// `cut`: the entry to read for the rest of its text, when the window left it out (`contentCut`), else empty.
+fn custom_view(key: &str, custom_type: &str, details: &Value, content: &Value, cut: &str) -> Value {
     if custom_type == "async-result" {
         return json!({
             "kind": "custom", "key": key, "jobs": notices::job_rows(details), "delivered": notices::delivered_text(content),
-            "folds": true, "heading": Value::Null, "rows": [], "body": "", "start": "", "chip": "",
+            "folds": true, "heading": Value::Null, "rows": [], "body": "", "start": "", "chip": "", "cut": cut,
         });
     }
     let note = notices::describe_notice(custom_type, details, &notices::content_text(content));
     json!({
         "kind": "custom", "key": key, "jobs": [], "delivered": "",
-        "folds": notices::notice_folds(&note), "start": notices::notice_start(&note.body),
+        "folds": !cut.is_empty() || notices::notice_folds(&note), "start": notices::notice_start(&note.body), "cut": cut,
         "heading": note.heading.clone().unwrap_or_else(|| "Message".into()),
         "rows": note.rows, "body": note.body, "chip": if note.known { "" } else { custom_type },
     })
@@ -276,7 +289,7 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                     // a notice under its source's name, never the person's message.
                     let text = text_of(&message["content"]);
                     if let Some(notice) = notices::split_app_notice(&notices::content_text(&message["content"])) {
-                        return custom_view(&key, "app-notice", &json!({ "source": notice.source }), &json!(notice.text));
+                        return custom_view(&key, "app-notice", &json!({ "source": notice.source }), &json!(notice.text), "");
                     }
                     // Edit needs omp's own id for it, which a message shown from events gets once the file holds it.
                     let id = str_of(entry, "id").unwrap_or_default();
@@ -286,13 +299,20 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                     })
                 }
                 (Some("message"), Some("assistant")) => {
-                    with(json!({ "kind": "assistant", "key": key, "pending": false }), reply_view(message, results, false))
+                    // The entry to read for the thinking the window left out, once it is opened.
+                    let cut = content_blocks(message).any(|block| block["thinkingCut"] == true);
+                    let cut = if cut { str_of(entry, "id").unwrap_or_default() } else { "" };
+                    with(
+                        json!({ "kind": "assistant", "key": key, "pending": false, "thinkingCut": cut }),
+                        reply_view(message, results, false),
+                    )
                 }
                 (Some("message"), Some("custom")) if message["display"] == json!(true) => custom_view(
                     &key,
                     str_of(message, "customType").unwrap_or_default(),
                     &message["details"],
                     &message["content"],
+                    if message["contentCut"] == true { str_of(entry, "id").unwrap_or_default() } else { "" },
                 ),
                 (Some("message"), _) => Value::Null,
                 // Another person's prompt in a shared chat: their message, with who wrote it.
@@ -302,7 +322,9 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                     "from": str_of(&entry["details"], "from").unwrap_or("guest"),
                 }),
                 (Some("custom_message"), _) if entry["display"] == json!(true) => {
-                    custom_view(&key, str_of(entry, "customType").unwrap_or_default(), &entry["details"], &entry["content"])
+                    let cut = if entry["contentCut"] == true { str_of(entry, "id").unwrap_or_default() } else { "" };
+                    let custom_type = str_of(entry, "customType").unwrap_or_default();
+                    custom_view(&key, custom_type, &entry["details"], &entry["content"], cut)
                 }
                 (Some("compaction"), _) => json!({
                     "kind": "divider", "key": key,
@@ -352,9 +374,10 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                     GroupItem::Call { id, name, args, pending, intent } => {
                         json!({ "kind": "call", "call": call_view(id, name, args, *pending, results, intent.as_deref()) })
                     }
-                    GroupItem::Thinking { key, text, redacted } => {
-                        json!({ "kind": "thinking", "key": key, "text": text, "redacted": redacted })
-                    }
+                    GroupItem::Thinking { key, text, redacted, cut } => json!({
+                        "kind": "thinking", "key": key, "text": text, "redacted": redacted,
+                        "cut": cut.as_deref().unwrap_or_default(),
+                    }),
                     GroupItem::Lead { key, text } => json!({ "kind": "lead", "key": key, "text": text }),
                 })
                 .collect();

@@ -31,7 +31,7 @@ ColumnLayout {
         }
     }
     onHasPartialChanged: syncPartial()
-    // Open while its result came cut (an output's head and tail, details only an opened card draws): read it whole.
+    // Open while its result or its arguments came cut (the window brings what its closed line shows): read them whole.
     function readWholeIfCut() {
         if (open && call && call.result && call.result.cut === true && holder && holder.session)
             holder.session.readWhole(call.id)

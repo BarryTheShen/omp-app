@@ -5,7 +5,8 @@
 
 use omp_core::chat::{ChatState, CutResult};
 use omp_core::rows::{shape, transcript};
-use serde_json::Value;
+use omp_core::view::{call_results, view_row};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
 #[test]
@@ -183,11 +184,11 @@ fn an_opened_cards_cut_result_is_found_by_its_call_and_put_back_whole() {
     let user = serde_json::json!({"type": "message", "id": "u1", "message": {"role": "user", "content": [], "timestamp": 1}});
     let mut state = ChatState::new(|| 0);
     state.set_window(vec![user, result(true)], false, false);
-    assert_eq!(state.cut_result("call-1"), Some(CutResult::Entry("r1".into())));
-    assert_eq!(state.cut_result("call-2"), None);
+    assert_eq!(state.cut_parts("call-1"), [CutResult::Entry("r1".into())]);
+    assert_eq!(state.cut_parts("call-2"), []);
     assert!(state.replace_entry(result(false)));
     // Whole now: nothing more to read, and the rows carry its details.
-    assert_eq!(state.cut_result("call-1"), None);
+    assert_eq!(state.cut_parts("call-1"), []);
     let shown = state.snapshot().entries;
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[1]["message"]["details"]["phases"][0]["name"], "Build");
@@ -207,4 +208,53 @@ fn a_message_just_sent_is_known_by_its_words_among_those_that_came_after() {
     state.set_window(vec![said("u1", "yes", 1_000), said("u2", "yes\n\n<added by an extension>", 1_400)], false, false);
     assert!(state.holds_message(" yes", after));
     assert!(!state.holds_message("no", after));
+}
+
+/// A light window (`host.window-light`): a step's line only, no thinking, a long notice's start.
+#[test]
+fn what_a_light_window_left_out_is_named_for_its_row_and_comes_when_opened() {
+    let reply = |content: Value| json!({ "type": "message", "id": "a1", "message": { "role": "assistant", "content": content } });
+    let result = json!({ "type": "message", "id": "r1",
+        "message": { "role": "toolResult", "toolCallId": "c1", "toolName": "bash", "content": [], "outputCut": true } });
+    let notice = json!({ "type": "custom_message", "id": "n1", "customType": "note", "display": true,
+        "content": "The start of it", "contentCut": true });
+    let mut state = ChatState::new(|| 0);
+    state.set_window(
+        vec![
+            reply(json!([
+                { "type": "thinking", "thinking": "", "thinkingCut": true, "part": 0 },
+                { "type": "toolCall", "id": "c1", "name": "bash", "arguments": { "command": "echo" }, "argsCut": true },
+                { "type": "toolCall", "id": "c2", "name": "read", "arguments": { "path": "a.ts" } },
+            ])),
+            result,
+            notice,
+        ],
+        false,
+        false,
+    );
+    let rows = |state: &ChatState, grouping: bool| -> Vec<Value> {
+        let snapshot = state.snapshot();
+        let results = call_results(&snapshot.entries, &snapshot.active_tools);
+        let rows = transcript(&snapshot, &mut HashMap::new(), grouping);
+        rows.iter().map(|row| view_row(row, &results)).filter(|row| !row.is_null()).collect()
+    };
+    let plain = rows(&state, false);
+    assert_eq!(plain[0]["thinkingCut"], "a1");
+    assert_eq!(plain[0]["calls"][0]["result"]["cut"], true);
+    let note = plain.last().unwrap();
+    assert_eq!((&note["cut"], &note["folds"]), (&json!("n1"), &json!(true)));
+    let grouped = rows(&state, true);
+    let group = grouped.iter().find(|row| row["kind"] == "group").unwrap();
+    let thought = group["items"].as_array().unwrap().iter().find(|item| item["kind"] == "thinking").unwrap();
+    assert_eq!(thought["cut"], "a1");
+    // Its card reads the result, and the reply for the whole command.
+    assert_eq!(state.cut_parts("c1"), [CutResult::Entry("r1".into()), CutResult::Entry("a1".into())]);
+
+    assert!(state.replace_entry(reply(json!([
+        { "type": "thinking", "thinking": "First look at the files." },
+        { "type": "toolCall", "id": "c1", "name": "bash", "arguments": { "command": "echo a long command" } },
+    ]))));
+    assert_eq!(state.cut_parts("c1"), [CutResult::Entry("r1".into())]);
+    let plain = rows(&state, false);
+    assert_eq!((&plain[0]["thinkingCut"], &plain[0]["thinking"]), (&json!(""), &json!("First look at the files.")));
 }

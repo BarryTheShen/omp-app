@@ -71,7 +71,8 @@ pub fn partial_text(partial: &Value) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum GroupItem {
     Call { id: String, name: String, intent: Option<String>, args: Value, pending: bool },
-    Thinking { key: String, text: String, redacted: bool },
+    /// `cut`: the entry to read for the text, when the window left it out (`thinkingCut`).
+    Thinking { key: String, text: String, redacted: bool, cut: Option<String> },
     Lead { key: String, text: String },
 }
 
@@ -345,7 +346,7 @@ enum Piece {
 }
 
 /// The item a reply's block is in a group, or None when it breaks one.
-fn block_item(block: &Value, key: String, pending: bool, settled: bool) -> Option<GroupItem> {
+fn block_item(block: &Value, key: String, pending: bool, settled: bool, entry: Option<&str>) -> Option<GroupItem> {
     match str_of(block, "type")? {
         "toolCall" => Some(GroupItem::Call {
             id: str_of(block, "id").unwrap_or_default().to_owned(),
@@ -358,8 +359,9 @@ fn block_item(block: &Value, key: String, pending: bool, settled: bool) -> Optio
             key,
             text: str_of(block, "thinking").unwrap_or_default().to_owned(),
             redacted: false,
+            cut: entry.filter(|_| block["thinkingCut"] == true).map(str::to_owned),
         }),
-        "redactedThinking" => Some(GroupItem::Thinking { key, text: String::new(), redacted: true }),
+        "redactedThinking" => Some(GroupItem::Thinking { key, text: String::new(), redacted: true, cut: None }),
         "text" => {
             let text = str_of(block, "text").unwrap_or_default();
             (settled && is_lead_in(text)).then(|| GroupItem::Lead { key, text: text.trim().to_owned() })
@@ -410,7 +412,8 @@ fn pieces_of(at: usize, row: &Row) -> Vec<Piece> {
                 continue;
             }
             let settled = !pending || index + 1 < blocks.len();
-            let item = block_item(block, format!("{}:{index}", row.key()), pending, settled);
+            let entry = if let Row::Entry { entry, .. } = row { str_of(entry, "id") } else { None };
+            let item = block_item(block, format!("{}:{index}", row.key()), pending, settled, entry);
             pieces.push(Piece::Part { source: at, index, item });
         }
     }

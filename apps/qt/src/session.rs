@@ -318,6 +318,12 @@ pub mod qobject {
         #[cxx_name = "readWhole"]
         fn read_whole(self: Pin<&mut Session>, call_id: &QString);
 
+        /// Reads an entry of the chat's file whole (its id): its thinking or a long notice was opened, which the window
+        /// left out (`WholeEntry.qml`).
+        #[qinvokable]
+        #[cxx_name = "readEntry"]
+        fn read_entry(self: Pin<&mut Session>, id: &QString);
+
         /// Shows a long message's row (its key) with the rest it was left without (`more`).
         #[qinvokable]
         #[cxx_name = "showWhole"]
@@ -816,6 +822,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "noteActivity"]
         fn note_activity(self: &Session, kind: &QString);
+
+        /// What was written in Workbench's boxes and not sent, before the app was closed too (JSON, by box); and one box's
+        /// text as it is now (JSON, empty once it is sent or cleared).
+        #[qinvokable]
+        #[cxx_name = "keptBoxes"]
+        fn kept_boxes(self: &Session) -> QString;
+        #[qinvokable]
+        #[cxx_name = "keepBox"]
+        fn keep_box(self: &Session, name: &QString, held: &QString);
 
         /// Something the person saw waiting, and for how long (`WaitProbe.qml`): the app's log, and the server's
         /// (`tell_waits`).
@@ -1542,11 +1557,11 @@ use omp_core::inbox::{self, Inbox, InboxChat, Running};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
-use omp_core::chat::ChatState;
+use omp_core::chat::{ChatState, CutResult};
 use omp_core::chat_hub::{ChatHub, Panel, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
-    CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
+    CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, HISTORY_LOST, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
     SPARE_AFTER, SPARE_BEFORE_DEAD, WELCOME_WITHIN,
 };
 use omp_core::config::{self, ConfigView, ConfigWrite};
@@ -1679,8 +1694,10 @@ const CATCH_UP_EVERY: Duration = Duration::from_secs(60);
 enum Command {
     /// The next older window of the file.
     Older,
-    /// A call's card opened while its result came cut (its call id): its entry is read whole.
+    /// A call's card opened while its result or arguments came cut (its call id): their entries are read whole.
     Whole(String),
+    /// What the window left out of an entry was opened (its id).
+    WholeEntry(String),
     /// A dialog was answered here: its card goes.
     Answered(String),
     /// Edit one of your messages; `current` is what the message box holds.
@@ -2828,13 +2845,15 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
 }
 
 /// What a chat's open asks for besides its window, each answer independent of the others: the dialogs still open, omp's
-/// state (where it continues, the model and thinking level), the goal, the subagents, the roles and plan mode.
+/// state (where it continues, the model and thinking level), the goal, the subagents, the roles, plan mode and what its
+/// extensions show beside the box.
 type Rest = (
     Result<Vec<Value>, CallError>,
     Result<Value, CallError>,
     Result<Value, CallError>,
     Result<(Vec<Value>, Vec<Value>), CallError>,
     Result<Option<Value>, CallError>,
+    Result<Value, CallError>,
     Result<Value, CallError>,
 );
 
@@ -2846,6 +2865,7 @@ async fn read_rest(connection: &Connection, thread_id: &str, session_file: Optio
         read_agents(connection, thread_id, session_file),
         models::role_models(connection, thread_id),
         models::plan_mode(connection, thread_id),
+        connection.call("A0.chatSession", "uiState", json!({ "threadId": thread_id })),
     )
 }
 
@@ -3364,17 +3384,6 @@ fn follow_chat(
                 apply_chat(&qt, &chats, mine, vec![ChatChange::SideQuestions(btw_view(&btw, &None))]);
             }
         }
-        // With no link yet (the app just started, or the link is down) what is kept shows, and the open waits for one.
-        let Some(connection) = next_link(&shared, None, began).await else {
-            *link.lock().unwrap() = Some(Weak::new());
-            apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
-            return;
-        };
-        *link.lock().unwrap() = Some(Arc::downgrade(&connection));
-        mark("link_ms");
-        // On a server that holds a chat's requests while its open is under way (`host.open-early`), the rest of the chat
-        // is asked for beside the open: one round trip for all of it instead of three.
-        let early = connection.has_capability("host.open-early");
         // The file's window shows as soon as it is read, while the open may still wait on the chat's omp.
         let shown = |state: &ChatState| {
             if let Some((id, _)) = &existing {
@@ -3389,16 +3398,39 @@ fn follow_chat(
             );
             mark("file_window_ms");
         };
-        let (opened, early_rest) = match &existing {
-            Some((id, file)) if early => {
-                let (opened, rest) = tokio::join!(
-                    follow::open(&connection, id, file.as_deref(), &mut state, shown),
-                    read_rest(&connection, id, file.as_deref()),
-                );
-                (opened, Some((id.clone(), rest)))
+        // With no link yet (the app just started, or the link is down) what is kept shows, and the open waits for one; a
+        // link lost while it opened is no failure either: it opens over the next one (it said "Could not open this chat:
+        // Closed." over the chat's own messages).
+        let mut lost: Option<Arc<Connection>> = None;
+        let (connection, opened, early_rest) = loop {
+            *link.lock().unwrap() = None;
+            let Some(connection) = next_link(&shared, lost.as_ref(), began).await else {
+                *link.lock().unwrap() = Some(Weak::new());
+                let failed = vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())];
+                apply_chat(&qt, &chats, mine, failed);
+                return;
+            };
+            *link.lock().unwrap() = Some(Arc::downgrade(&connection));
+            mark("link_ms");
+            // On a server that holds a chat's requests while its open is under way (`host.open-early`), the rest of the
+            // chat is asked for beside the open: one round trip for all of it instead of three.
+            let early = connection.has_capability("host.open-early");
+            let (opened, early_rest) = match &existing {
+                Some((id, file)) if early => {
+                    let (opened, rest) = tokio::join!(
+                        follow::open(&connection, id, file.as_deref(), &mut state, &shown),
+                        read_rest(&connection, id, file.as_deref()),
+                    );
+                    (opened, Some((id.clone(), rest)))
+                }
+                Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state, &shown).await, None),
+                None => (follow::open_new(&connection, &folder).await, None),
+            };
+            if matches!(&opened, Err(CallError::Ended(_))) {
+                lost = Some(connection);
+                continue;
             }
-            Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state, shown).await, None),
-            None => (follow::open_new(&connection, &folder).await, None),
+            break (connection, opened, early_rest);
         };
         let Followed { thread_id, session_file, mut events } = match opened {
             Ok(followed) => followed,
@@ -3456,9 +3488,12 @@ fn follow_chat(
         let mut tool_args = HashMap::<String, Value>::new();
         // The newest event of the chat's stream that came, and the newest one drawn (`A0.app.reportShown`).
         let mut arrived = 0;
+        // The server's replay no longer held the chat's start: what was written before the events began is read again.
+        let mut history_lost = false;
         let drawn = Arc::new(AtomicU64::new(0));
         while let Ok(event) = events.try_recv() {
-            arrived = event.seq;
+            arrived = event.seq.max(arrived);
+            history_lost |= event.payload["kind"] == HISTORY_LOST;
             state.apply(&event.payload);
             asks.apply(&event.payload, false);
             details.apply(&event.payload);
@@ -3488,13 +3523,20 @@ fn follow_chat(
             }
         }
         // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
-        let (listed, omp_state, goal, agents, roles, plan) = match early_rest {
+        let (listed, omp_state, goal, agents, roles, plan, beside) = match early_rest {
             Some((asked, rest)) if asked == thread_id => rest,
             _ => read_rest(&connection, &thread_id, session_file.as_deref()).await,
         };
         mark("state_ms");
         if let Ok(listed) = listed {
             asks.restore(&listed);
+        }
+        // The server keeps the latest of what each extension shows; what the chat's events brought since stands.
+        let came: HashSet<String> = widgets.iter().filter_map(|widget| widget["key"].as_str().map(str::to_owned)).collect();
+        for event in beside.iter().flat_map(|shown| shown.as_array().into_iter().flatten()).map(|item| &item["event"]) {
+            if event["type"] == "ui_widget" && event["widgetKey"].as_str().is_some_and(|key| !came.contains(key)) {
+                apply_widget_event(&mut widgets, event);
+            }
         }
         let omp_state = omp_state.unwrap_or(Value::Null);
         // Where omp continues: an Edit made before the open moved it back from the file's end.
@@ -3577,7 +3619,7 @@ fn follow_chat(
         // Reads of the chat's file, each beside the chat: over a slow link one takes seconds, and the chat's events and
         // the reader's commands waited for it (Dec 22).
         let mut reads = tokio::task::JoinSet::<FileRead>::new();
-        let (mut newest_due, mut newest_out) = (false, false);
+        let (mut newest_due, mut newest_out) = (history_lost && file.is_some(), false);
         // The entries between a kept copy and the newest window, when more came since than one window holds.
         let (mut gap_out, mut gap_reads) = (false, 0);
         // The next older window, read ahead of the reader once the one before is shown: for the entry it is read
@@ -3732,7 +3774,8 @@ fn follow_chat(
                 }
                 event = events.recv() => {
                     let Some(event) = event else { break };
-                    arrived = event.seq;
+                    arrived = event.seq.max(arrived);
+                    newest_due |= event.payload["kind"] == HISTORY_LOST && file.is_some();
                     state.apply(&event.payload);
                     heard_person |= follow::is_the_persons(&event.payload);
                     turn_over |= follow::ends_turn(&event.payload);
@@ -3983,8 +4026,14 @@ fn follow_chat(
                             }
                             continue;
                         }
-                        Command::Whole(call_id) => {
-                            if let (Some(file), Some(cut)) = (&file, state.cut_result(&call_id)) {
+                        whole @ (Command::Whole(_) | Command::WholeEntry(_)) => {
+                            let cuts = match &whole {
+                                Command::Whole(call_id) => state.cut_parts(call_id),
+                                Command::WholeEntry(id) => vec![CutResult::Entry(id.clone())],
+                                _ => Vec::new(),
+                            };
+                            let Some(file) = &file else { continue };
+                            for cut in cuts {
                                 let (connection, file) = (Arc::clone(&connection), file.clone());
                                 reads.spawn_on(
                                     async move {
@@ -4916,6 +4965,12 @@ impl qobject::Session {
         }
     }
 
+    pub fn read_entry(self: Pin<&mut Self>, id: &QString) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::WholeEntry(id.to_string()));
+        }
+    }
+
     pub fn read_whole(self: Pin<&mut Self>, call_id: &QString) {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::Whole(call_id.to_string()));
@@ -5653,6 +5708,17 @@ impl qobject::Session {
             .to_string();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_config_said(QString::from(said.as_str())));
         });
+    }
+
+    pub fn kept_boxes(&self) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::BOXES).map(|path| omp_core::kept::boxes(&path));
+        QString::from(kept.unwrap_or_else(|| json!({})).to_string().as_str())
+    }
+
+    pub fn keep_box(&self, name: &QString, held: &QString) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::BOXES) {
+            omp_core::kept::keep_box(&path, &name.to_string(), serde_json::from_str(&held.to_string()).ok());
+        }
     }
 
     pub fn kept_expanded(&self, folder: &QString) -> QString {
@@ -8274,6 +8340,32 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
     restatus(shared);
 }
 
+/// Chats just started, here or on another device, show their first message in the list until omp writes their file, as
+/// the web's rows do; a server from before it (`firstPrompts`) refuses, and they stay "New chat" until then.
+fn name_starting(qt: &Qt, shared: &Arc<Shared>, generation: &Arc<AtomicU64>, mine: u64, connection: &Arc<Connection>) {
+    let unnamed = shared.list.lock().unwrap().unnamed();
+    if unnamed.is_empty() {
+        return;
+    }
+    let (qt, shared, generation, connection) = (qt.clone(), Arc::clone(shared), Arc::clone(generation), Arc::clone(connection));
+    runtime().spawn(async move {
+        let asked = json!({ "threadIds": unnamed });
+        let Ok(named) = connection.call("A0.chatSession", "firstPrompts", asked).await else { return };
+        if shared.list.lock().unwrap().name_starting(&named) {
+            publish_chat_list(&qt, &shared, &generation, mine);
+        }
+    });
+}
+
+/// The folder shown keeps a new chat ready on the server, so New chat opens at once there, as the web's page asks.
+fn keep_new_chat_ready(connection: &Arc<Connection>, folder: &str) {
+    if folder.is_empty() {
+        return;
+    }
+    let (connection, asked) = (Arc::clone(connection), json!({ "folderPath": folder }));
+    runtime().spawn(async move { connection.call("A0.chatSession", "prepareNew", asked).await });
+}
+
 /// The open chat's continue time or usage pause changed (the list follows them): its window's status is drawn again.
 fn restatus(shared: &Shared) {
     if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
@@ -8318,6 +8410,8 @@ async fn follow_chat_list(
     let mut folders = shared.folder.subscribe();
     let mut folder = folders.borrow_and_update().clone();
     read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+    name_starting(&qt, &shared, &generation, mine, &connection);
+    keep_new_chat_ready(&connection, &folder);
     // On a server with the status hub (`host.status`) the running chats come pushed, as the app scope's `running`
     // section: no read of the list after each change (88 reads a day on the owner's desktop, Dec 20). Followed from the
     // stream's start and read once; the stream's events up to the read's seq are in what it read.
@@ -8383,6 +8477,7 @@ async fn follow_chat_list(
                 folder = folders.borrow_and_update().clone();
                 reread = None;
                 read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+                keep_new_chat_ready(&connection, &folder);
             }
             Some(event) = files.recv() => {
                 if ours(&event.payload) {
@@ -8394,6 +8489,7 @@ async fn follow_chat_list(
                     if let (Some(id), Some(busy)) = (event.payload["id"].as_str(), event.payload["busy"].as_bool()) {
                         shared.list.lock().unwrap().running_changed(id, busy);
                         publish_chat_list(&qt, &shared, &generation, mine);
+                        name_starting(&qt, &shared, &generation, mine, &connection);
                     }
                     reread = Some(tokio::time::Instant::now() + SETTLE);
                 }

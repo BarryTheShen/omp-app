@@ -77,6 +77,29 @@ pub fn keep_model_line(path: &Path, thread: &str, line: &ModelLine) {
 /// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n}`.
 pub const FILES: &str = "files-panel.json";
 
+/// What was written in Workbench's boxes and not sent, by the box's name: a reply, a new thread, a card's answers.
+pub const BOXES: &str = "workbench-boxes.json";
+
+/// Everything kept of the boxes, as they hold it.
+pub fn boxes(path: &Path) -> Value {
+    Some(read(path)).filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
+/// Keeps one box's text; none forgets it. The others stay as they are kept: another window writes them.
+pub fn keep_box(path: &Path, name: &str, held: Option<Value>) {
+    let mut kept = boxes(path);
+    let all = kept.as_object_mut().expect("an object");
+    match held {
+        Some(held) => {
+            all.insert(name.to_owned(), held);
+        }
+        None => {
+            all.remove(name);
+        }
+    }
+    write(path, &kept);
+}
+
 /// The sidebar's chosen folder, kept on this device.
 pub const FOLDER: &str = "folder.json";
 
@@ -454,6 +477,20 @@ mod tests {
         keep_folder(&path, None);
         assert_eq!(folder(&path), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_box_keeps_its_words_until_they_are_sent_and_leaves_the_others_alone() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-boxes-{}", std::process::id()));
+        let path = dir.join(BOXES);
+        assert_eq!(boxes(&path), json!({}));
+        keep_box(&path, "reply:t1", Some(json!("half a sentence")));
+        keep_box(&path, "new:c1", Some(json!({ "title": "A bug", "kind": "bug", "text": "" })));
+        keep_box(&path, "reply:t1", None);
+        assert_eq!(boxes(&path), json!({ "new:c1": { "title": "A bug", "kind": "bug", "text": "" } }));
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(boxes(&path), json!({}));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

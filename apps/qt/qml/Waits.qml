@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import app.omp.desktop
 
 /** Who is told how long the person waited (`WaitProbe`): the app's log and the server, through a session of its own. */
 QtObject {

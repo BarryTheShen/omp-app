@@ -82,6 +82,9 @@ type Streams = HashMap<String, mpsc::UnboundedSender<Event>>;
 struct Shared {
     waiting: Mutex<Waiting>,
     streams: Mutex<Streams>,
+    /// Calls whose answer goes into a chat's stream as its events, in its place among them (`subscribe`): the call's id
+    /// and the stream.
+    catching_up: Mutex<HashMap<String, String>>,
     ended: watch::Sender<Option<Ended>>,
     /// When the link last brought anything: bytes of a frame still arriving count (`Heard`).
     heard: Arc<Mutex<std::time::Instant>>,
@@ -93,6 +96,12 @@ struct Shared {
     /// Large answers' sizes over their times since their calls went out, averaged (the web client's `kbPerSecond`).
     kb_per_second: Mutex<Option<f64>>,
 }
+
+/// What a stream brings first (its payload's `kind`) when the server no longer held what came before it: whoever follows
+/// it reads that again.
+pub const HISTORY_LOST: &str = "history_lost";
+/// A chat's stream is this and its id.
+const CHAT_EVENTS: &str = "A0.chatSession/event/";
 
 /// An answer this big (in text, before the link's compression) measures the link's speed; smaller ones measure mostly
 /// its delay. As the web client (`SPEED_SAMPLE_CHARS`).
@@ -309,6 +318,7 @@ impl Connection {
         let shared = Arc::new(Shared {
             waiting: Mutex::default(),
             streams: Mutex::default(),
+            catching_up: Mutex::default(),
             ended,
             heard,
             round_trips: Mutex::default(),
@@ -470,7 +480,9 @@ impl Connection {
     /// Follows `stream` (`<port>/<event>[/<scope>]`), from after `after_seq` when given; its events come on the channel,
     /// which ends with the connection. The server refuses a seq it no longer holds the events after (`conflict`: it keeps
     /// the newest frames only); the stream is then followed from now on, as the web client does. Unanswered, a long
-    /// chat opened from 0 had no live events at all (live test, round 7).
+    /// chat opened from 0 had no live events at all (live test, round 7). Its first event then says so (`HISTORY_LOST`),
+    /// and a chat's brings what omp has of a reply so far, which the events after it add to: a chat opened during a long
+    /// reply showed nothing of it until it ended.
     pub fn subscribe(&self, stream: &str, after_seq: Option<u64>) -> Result<mpsc::UnboundedReceiver<Event>, Ended> {
         let (events, receiver) = mpsc::unbounded_channel();
         self.shared.streams.lock().unwrap().insert(stream.to_owned(), events);
@@ -479,12 +491,29 @@ impl Connection {
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 let (done, answer) = oneshot::channel();
                 self.shared.waiting.lock().unwrap().insert(id.clone(), done);
-                let (out, shared, again, key) = (self.out.clone(), Arc::clone(&self.shared), self.id(), stream.to_owned());
+                let (out, shared, key) = (self.out.clone(), Arc::clone(&self.shared), stream.to_owned());
+                let (again, live) = (self.id(), self.id());
                 runtime.spawn(async move {
                     let Ok(Err(refused)) = answer.await else { return };
-                    if refused.code == "conflict" && shared.streams.lock().unwrap().contains_key(&key) {
-                        let frame = ClientFrame::Subscribe { id: again, stream: key, after_seq: None };
-                        let _ = out.send(Message::text(frame.to_text()));
+                    if refused.code != "conflict" {
+                        return;
+                    }
+                    let lost = Event {
+                        stream: key.clone(),
+                        seq: 0,
+                        from: None,
+                        payload: serde_json::json!({ "kind": HISTORY_LOST }),
+                    };
+                    if shared.streams.lock().unwrap().get(&key).is_none_or(|events| events.send(lost).is_err()) {
+                        return;
+                    }
+                    let frame = ClientFrame::Subscribe { id: again, stream: key.clone(), after_seq: None };
+                    let _ = out.send(Message::text(frame.to_text()));
+                    if let Some(thread_id) = key.strip_prefix(CHAT_EVENTS) {
+                        let args = serde_json::json!({ "threadId": thread_id, "method": "live_events", "params": {} });
+                        shared.catching_up.lock().unwrap().insert(live.clone(), key.clone());
+                        let (port, method) = ("A0.chatSession".into(), "request".into());
+                        let _ = out.send(Message::text(ClientFrame::Call { id: live, port, method, args }.to_text()));
                     }
                 });
             }
@@ -587,6 +616,9 @@ impl Shared {
                         self.note_round_trip(sent.elapsed());
                     }
                 }
+                if let Some(stream) = self.catching_up.lock().unwrap().remove(&id) {
+                    self.catch_up(&stream, &outcome);
+                }
                 if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
                     let _ = done.send(outcome);
                 }
@@ -601,6 +633,18 @@ impl Shared {
             }
             // A second welcome is the server's own business (it never sends one); nothing waits on it.
             ServerFrame::Welcome(_) => {}
+        }
+    }
+
+    /// Puts what omp has of a running reply (`live_events`) among the stream's events, where the answer came: the events
+    /// after it go on from there. A chat host from before it refuses the call, and nothing comes.
+    fn catch_up(&self, stream: &str, outcome: &Result<Value, AppError>) {
+        let Ok(answer) = outcome else { return };
+        let streams = self.streams.lock().unwrap();
+        let Some(events) = streams.get(stream) else { return };
+        for event in answer["events"].as_array().into_iter().flatten() {
+            let payload = serde_json::json!({ "kind": "event", "event": event });
+            let _ = events.send(Event { stream: stream.to_owned(), seq: 0, from: None, payload });
         }
     }
 }

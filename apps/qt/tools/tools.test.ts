@@ -33,6 +33,11 @@ const CALLS: Call[] = [
 	// write
 	{ name: "write", args: { path: "/home/someone/x.sh", content: "#!/bin/sh\necho hi\n" }, result: text("Wrote 2 lines", { madeExecutable: true, diagnostics: { server: "shellcheck", summary: "1 warning", messages: ["SC2086 quote it"], errored: false } }) },
 	{ name: "write", args: { file_path: "a.json", content: lines(30) }, result: text("ok", { diagnostics: { summary: "2 errors", messages: ["e1", "e2"], errored: true } }) },
+	// as a light window brings them (`lightEntry`): a long file as its start and its number of lines, an edit's lines
+	// counted without its diff
+	{ name: "write", args: { path: "src/long.ts", content: "const a = 1;", contentLines: 412 }, result: { content: [] } },
+	{ name: "edit", args: { path: "src/long.ts" }, result: { content: [], details: { diffStats: { added: 12, removed: 3 } } } },
+	{ name: "edit", args: { path: "src/long.ts" }, result: { content: [], details: { diffStats: { added: 12, removed: 3 } }, isError: true } },
 	// wait (jobs, or a peer's message as irc)
 	{ name: "wait", args: {}, result: text("snapshot text", { jobs: [
 		{ id: "bg_1", type: "bash", status: "running", label: "make", durationMs: 75_000 },

@@ -22,6 +22,10 @@ const FIRST_SLOW_WINDOW_BYTES: u64 = 32 * 1024;
 /// A closed tool card shows none of its output; an opened one reads its whole entry (`read_entry`). 2 KB as the web and the iPhone app
 /// ask: outputs were most of a long chat's older windows (Dec 21).
 const OUTPUT_BYTES: u64 = 2 * 1024;
+/// Light windows (`light`) hold several times the rows of the others, so theirs are as small as the pages' own: the one an
+/// open reads first, and the others.
+const FIRST_LIGHT_WINDOW_BYTES: u64 = 128 * 1024;
+const LIGHT_WINDOW_BYTES: u64 = 256 * 1024;
 const SESSION_FILES: &str = "A1.sessionFileStore";
 const CHAT: &str = "A0.chatSession";
 
@@ -47,8 +51,7 @@ pub async fn read_window(
 
 /// The window an open reads first: on a slow link smaller than the others, so the chat shows sooner.
 async fn read_first(connection: &Connection, session_file: &str) -> Result<(Vec<Value>, bool), CallError> {
-    let budget = if connection.slow() { FIRST_SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
-    window(connection, session_file, None, None, budget).await
+    window(connection, session_file, None, None, first_bytes(connection)).await
 }
 
 /// A read from the file's end: only the entries after the newest one shown (`since` found), or the whole window.
@@ -116,7 +119,8 @@ pub async fn read_newest_since(
     since: Option<String>,
 ) -> Result<NewestRead, CallError> {
     let read = if leaf == Leaf::End {
-        read_end(connection, session_file, since.as_deref(), WINDOW_BYTES).await?
+        let budget = if light(connection) { LIGHT_WINDOW_BYTES } else { WINDOW_BYTES };
+        read_end(connection, session_file, since.as_deref(), budget).await?
     } else {
         let (entries, has_older) = read_newest(connection, session_file, &leaf).await?;
         EndRead::Whole(entries, has_older)
@@ -146,7 +150,20 @@ pub fn put_newest(state: &mut ChatState, read: NewestRead, leaf: &Leaf) -> bool 
 }
 
 fn window_bytes(connection: &Connection) -> u64 {
-    if connection.slow() { SLOW_WINDOW_BYTES } else { WINDOW_BYTES }
+    match (connection.slow(), light(connection)) {
+        (true, _) => SLOW_WINDOW_BYTES,
+        (false, true) => LIGHT_WINDOW_BYTES,
+        (false, false) => WINDOW_BYTES,
+    }
+}
+
+/// The window an open reads first.
+fn first_bytes(connection: &Connection) -> u64 {
+    match (connection.slow(), light(connection)) {
+        (true, _) => FIRST_SLOW_WINDOW_BYTES,
+        (false, true) => FIRST_LIGHT_WINDOW_BYTES,
+        (false, false) => WINDOW_BYTES,
+    }
 }
 
 async fn window(
@@ -168,18 +185,26 @@ async fn window(
     Ok((entries, window["hasOlder"].as_bool().unwrap_or(false)))
 }
 
-/// A window read's arguments: outputs cut, and where the server can, the details only an opened card draws
-/// (`host.window-details-cut`). Both come whole when a card opens (`read_entry`). Thinking is asked whole: a thinking
-/// row does not know its entry.
+/// The server brings a chat's entries as their closed rows show them (`host.window-light`), as the pages ask: replies and
+/// the person's messages whole, of a step only its line, no thinking. What was left out is read as it is opened.
+fn light(connection: &Connection) -> bool {
+    connection.has_capability("host.window-light")
+}
+
+/// A window read's arguments: only what closed rows show where the server can (`light`), else outputs cut and, where it
+/// can, the details only an opened card draws (`host.window-details-cut`). The rest comes when a card opens
+/// (`read_entry`).
 fn window_args(connection: &Connection, session_file: &str, budget: u64) -> Value {
     let mut args = json!({ "sessionFile": session_file, "byteBudget": budget, "outputBytes": OUTPUT_BYTES });
-    if connection.has_capability("host.window-details-cut") {
+    if light(connection) {
+        args["light"] = json!(true);
+    } else if connection.has_capability("host.window-details-cut") {
         args["detailsCut"] = json!(true);
     }
     args
 }
 
-/// A cut entry whole, for an opened card (`ChatState::cut_result`): by its id in the file, or by its call for a result the
+/// A cut entry whole, for an opened card (`ChatState::cut_parts`): by its id in the file, or by its call for a result the
 /// chat's events brought while its turn still runs.
 pub async fn read_entry(connection: &Connection, session_file: &str, cut: &CutResult) -> Result<Value, CallError> {
     let mut args = json!({ "sessionFile": session_file });
@@ -272,8 +297,7 @@ pub async fn open(
     // Whether the window was read (and is in `state`): only what is after the kept copy shown already, when it can.
     let reading = async {
         let Some(file) = session_file else { return Ok(false) };
-        let budget = if connection.slow() { FIRST_SLOW_WINDOW_BYTES } else { WINDOW_BYTES };
-        read_end_into(connection, file, state, budget, false).await?;
+        read_end_into(connection, file, state, first_bytes(connection), false).await?;
         shown(state);
         Ok::<bool, CallError>(true)
     };

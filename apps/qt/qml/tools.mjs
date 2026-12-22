@@ -388,7 +388,8 @@ const write = {
     summary: (p) => {
         const path = str(p.args.file_path ?? p.args.path)
         const content = str(p.args.content)
-        const lines = content ? content.split("\n").length : 0
+        // A window brings a long file as its start and its number of lines.
+        const lines = typeof p.args.contentLines === "number" ? p.args.contentLines : content ? content.split("\n").length : 0
         const runs = path === null ? [invalid("path")] : pathRuns(path)
         if (lines > 1) runs.push(badge(`${lines} lines`))
         return runs
@@ -619,8 +620,12 @@ const edit = {
         }
         const opCount = input ? countOps(input) : 0
         const details = detailsRecord(result)
+        // A window brings an edit's lines counted, without the diff.
+        const counted = details && isRecord(details.diffStats) ? details.diffStats : null
         const diff = details && !(result && result.isError === true) ? str(details.diff) : null
-        const stats = diff ? diffStats(diff) : null
+        const stats = counted !== null && !(result && result.isError === true)
+            ? { added: Number(counted.added) || 0, removed: Number(counted.removed) || 0 }
+            : diff ? diffStats(diff) : null
         const firstLine = input ? truncate(normalizeWs(input.split("\n", 1)[0] ?? ""), 80) : ""
         let runs = paths.length > 0 ? pathRuns(paths[0]) : [run(firstLine)]
         if (paths.length > 1) runs.push(run(" "), badge(`+${paths.length - 1} more`))

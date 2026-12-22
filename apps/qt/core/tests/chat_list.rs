@@ -191,3 +191,18 @@ fn a_search_shows_the_older_chats_it_read_after_the_first_page_and_lets_them_go_
     chats.read_sessions(&json!({ "sessions": [session("new", "New one", false)], "nextCursor": null }));
     assert_eq!(chats.first_cursor(), None);
 }
+
+#[test]
+fn a_chat_just_started_shows_its_first_message_until_its_file_is_written() {
+    let mut chats = list(vec![session("a", "Saved", false)]);
+    chats.running_changed("b", true);
+    assert_eq!(chats.unnamed(), ["b"]);
+    assert_eq!(row(&chats, "b")["title"], "New chat");
+    assert!(chats.name_starting(&json!([{ "threadId": "b", "text": "Look at the logs" }])));
+    assert!(chats.unnamed().is_empty());
+    assert_eq!(row(&chats, "b")["title"], "Look at the logs");
+    // Its name once omp has written the file.
+    chats.read_sessions(&json!({ "sessions": [session("b", "Read the logs", true)] }));
+    assert_eq!(row(&chats, "b")["title"], "Read the logs");
+    assert!(!chats.name_starting(&json!([])));
+}

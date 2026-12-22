@@ -2185,11 +2185,13 @@ Rectangle {
             spacing: 8
             // Kept by the view (a streaming row is drawn anew), and Alt+T opens or folds them all.
             readonly property bool thinkingOpen: view.thinkingOpen(row.key)
+            readonly property string thinkingCut: row.thinkingCut ?? ""
+            readonly property WholeEntry rest: WholeEntry { cut: r.thinkingCut; open: r.thinkingOpen; session: view.session }
 
             // The thinking's head and, opened, its words (`.tr-think-head`, `.tr-think-body`): "thinking" in faint italics,
             // the words muted and italic beside a line of the border.
             RowLayout {
-                visible: r.row.thinking !== ""
+                visible: r.row.thinking !== "" || r.thinkingCut !== ""
                 spacing: 4
                 Icon {
                     shape: "chevron-right"
@@ -2209,7 +2211,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: -6
-                visible: r.row.thinking !== "" && r.thinkingOpen
+                visible: (r.row.thinking !== "" || r.thinkingCut !== "") && r.thinkingOpen
                 spacing: 0
                 Rectangle {
                     Layout.fillHeight: true
@@ -2221,7 +2223,8 @@ Rectangle {
                     Layout.leftMargin: 10
                     Layout.topMargin: 2
                     Layout.bottomMargin: 2
-                    text: r.row.thinking
+                    WaitProbe { name: "chat: thinking"; screen: "chat"; waiting: r.rest.reading }
+                    text: r.rest.reading ? "Reading…" : r.row.thinking
                     color: Theme.t2
                     font.pixelSize: Theme.px(12)
                     font.italic: true
@@ -2518,6 +2521,7 @@ Rectangle {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool job: r.row.jobs !== undefined && r.row.jobs.length > 0
             property bool open: false
+            readonly property WholeEntry rest: WholeEntry { cut: r.row.cut ?? ""; open: r.open; session: view.session }
             width: parent ? parent.width : 0
             spacing: 4
             RowLayout {

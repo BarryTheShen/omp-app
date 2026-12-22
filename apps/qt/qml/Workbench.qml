@@ -10,7 +10,7 @@ import "wbkeys.mjs" as WbKeys
 // at the row's end; the search with its filters; what stops the chat; each thread's row; and the message box at the
 // foot, whose text opens a thread of its own that the chat takes up. A thread opens in its place (`ThreadView`), New
 // thread shows its form. Each chat's place (the list, a thread, the form) comes back when you return to it. What the
-// boxes hold is kept while the app runs, until sent.
+// boxes hold is kept on this computer until sent (the app closed with a reply half written lost it).
 FocusScope {
     id: wb
     required property var session
@@ -79,8 +79,16 @@ FocusScope {
     property string threadProblem: ""
     property string askBusy: ""
     property var askProblems: ({})
-    // The boxes' texts and a card's answers, by key, until sent.
-    property var kept: ({})
+    // The boxes' texts and a card's answers, by key, until sent; written down a moment after they change.
+    property var kept: JSON.parse(session.keptBoxes())
+    property var unwritten: ({})
+    Timer { id: writeBoxes; interval: 400; onTriggered: wb.writeKept() }
+    Component.onDestruction: writeKept()
+    function writeKept() {
+        const keys = Object.keys(unwritten)
+        unwritten = ({})
+        for (const key of keys) session.keepBox(key, kept[key] === undefined ? "" : JSON.stringify(kept[key]))
+    }
     // The time, again each minute: rows that say how long ago something moved stay right.
     property double now: Date.now()
 
@@ -149,6 +157,8 @@ FocusScope {
         if (value === "" || value === undefined) delete next[key]
         else next[key] = value
         kept = next
+        unwritten[key] = true
+        writeBoxes.restart()
     }
 
     // —— Calls to the server: each with what to do on its answer and on a refusal ——

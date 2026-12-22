@@ -325,17 +325,27 @@ impl ChatState {
         None
     }
 
-    /// How to read a call's result whole that the window or the chat's events brought cut (`outputCut`, `detailsCut`): an
-    /// opened card shows it whole. None once it is whole, or for a call without a result.
-    pub fn cut_result(&self, call_id: &str) -> Option<CutResult> {
-        let id = self.entries.iter().find(|entry| {
+    /// What to read for a call's card to show whole: its result, when the window or the chat's events brought it cut
+    /// (`outputCut`, `detailsCut`), and the reply that made it, when its arguments came as its line shows them
+    /// (`argsCut`). Nothing once both are whole.
+    pub fn cut_parts(&self, call_id: &str) -> Vec<CutResult> {
+        let result = self.entries.iter().find(|entry| {
             let message = &entry["message"];
             message["role"] == "toolResult"
                 && message["toolCallId"] == call_id
                 && (message.get("outputCut").is_some() || message.get("detailsCut").is_some())
-        })?;
-        let id = str_of(id, "id")?;
-        Some(if id.starts_with(LIVE_ID) { CutResult::Call(call_id.to_owned()) } else { CutResult::Entry(id.to_owned()) })
+        });
+        let reply = self.entries.iter().rev().find(|entry| {
+            entry["message"]["role"] == "assistant"
+                && entry["message"]["content"].as_array().into_iter().flatten().any(|block| {
+                    block["type"] == "toolCall" && block["id"] == call_id && block["argsCut"] == true
+                })
+        });
+        let result = result.and_then(|entry| str_of(entry, "id")).map(|id| {
+            if id.starts_with(LIVE_ID) { CutResult::Call(call_id.to_owned()) } else { CutResult::Entry(id.to_owned()) }
+        });
+        let reply = reply.and_then(|entry| str_of(entry, "id")).map(|id| CutResult::Entry(id.to_owned()));
+        result.into_iter().chain(reply).collect()
     }
 
     /// Puts an entry read whole in place of the cut one: the one with its id, or the same call's result the events

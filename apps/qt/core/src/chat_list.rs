@@ -36,6 +36,9 @@ pub struct ChatList {
     saved: Vec<Saved>,
     /// Chats whose first reply runs and that have no file yet: their ids, in the order they came.
     starting: Vec<String>,
+    /// The first messages of chats whose file omp has not written yet, from the server (`firstPrompts`): their rows' names
+    /// until then.
+    first_prompts: HashMap<String, String>,
     running: HashSet<String>,
     paused: HashSet<String>,
     /// The chats the app continues after their usage limit, each with when (epoch ms).
@@ -264,6 +267,23 @@ impl ChatList {
         }
     }
 
+    /// The chats starting whose first message is not known here: the server is asked for it.
+    pub fn unnamed(&self) -> Vec<String> {
+        let saved = |id: &str| self.saved.iter().any(|saved| saved.id == id);
+        self.starting.iter().filter(|id| !saved(id) && !self.first_prompts.contains_key(*id)).cloned().collect()
+    }
+
+    /// `firstPrompts`' answer. Whether it named any.
+    pub fn name_starting(&mut self, named: &Value) -> bool {
+        let before = self.first_prompts.len();
+        for chat in named.as_array().into_iter().flatten() {
+            if let (Some(id), Some(text)) = (chat["threadId"].as_str(), chat["text"].as_str()) {
+                self.first_prompts.insert(id.to_owned(), text.to_owned());
+            }
+        }
+        self.first_prompts.len() > before
+    }
+
     /// `pauseChanged` (`pausedAt` null when it resumed).
     pub fn pause_changed(&mut self, id: &str, paused: bool) {
         if paused {
@@ -350,7 +370,7 @@ impl ChatList {
         let starting = self.starting.iter().filter(|id| !listed.contains(id.as_str())).map(|id| {
             json!({
                 "id": id,
-                "title": "New chat",
+                "title": self.first_prompts.get(id.as_str()).map_or("New chat", String::as_str),
                 "sessionFile": Value::Null,
                 "mark": self.mark(id),
                 "pinned": false,

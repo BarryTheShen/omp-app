@@ -104,6 +104,11 @@ Rectangle {
             id: thought
             readonly property var entry: parent ? parent.entry : ({})
             property bool open: false
+            readonly property WholeEntry rest: WholeEntry {
+                cut: thought.entry.cut ?? ""
+                open: thought.open
+                session: group.holder ? group.holder.session : null
+            }
             spacing: 4
             RowLayout {
                 spacing: 6
@@ -118,7 +123,9 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 visible: thought.open
-                text: thought.entry.redacted ? "(redacted by provider)" : (thought.entry.text ?? "")
+                WaitProbe { name: "chat: thinking"; screen: "chat"; waiting: thought.rest.reading }
+                text: thought.entry.redacted ? "(redacted by provider)"
+                    : thought.rest.reading ? "Reading…" : (thought.entry.text ?? "")
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap

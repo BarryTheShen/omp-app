@@ -37,6 +37,7 @@ fn main() {
         QmlFile::from("qml/SignInProgress.qml"),
         QmlFile::from("qml/PortCalls.qml"),
         QmlFile::from("qml/WaitProbe.qml"),
+        QmlFile::from("qml/WholeEntry.qml"),
         QmlFile::from("qml/McpServers.qml"),
         QmlFile::from("qml/McpEditor.qml"),
         QmlFile::from("qml/ModelsDialog.qml"),
