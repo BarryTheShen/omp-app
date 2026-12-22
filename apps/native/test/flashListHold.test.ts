@@ -3,16 +3,11 @@
  * are the owner's phone's (Dec 22, 06:10:34): 312 pt into the 994 pt of room above the first row, four rows landed that
  * were taken for 747 pt and measured 2,798, and the text moved about 2,000 pt.
  */
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createElement, useRef } from "react";
 // @ts-expect-error react-dom carries no types here; only the hook's first render is needed.
 import { renderToString } from "react-dom/server";
-
-mock.module("react-native", () => ({
-  I18nManager: { isRTL: false },
-  Linking: { openSettings: async () => undefined },
-  Platform: { OS: "ios" },
-}));
+import "./fakeReactNative";
 
 interface Row {
   readonly key: string;

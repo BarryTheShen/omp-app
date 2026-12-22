@@ -1,0 +1,11 @@
+/**
+ * One stand-in for react-native, for every test that needs it: Bun keeps the first stand-in's export names for the whole
+ * run, so a test file naming fewer of them failed the next one, in the order the build Mac lists the files.
+ */
+import { mock } from "bun:test";
+
+mock.module("react-native", () => ({
+  I18nManager: { isRTL: false },
+  Linking: { openSettings: async () => undefined },
+  Platform: { OS: "ios" },
+}));
