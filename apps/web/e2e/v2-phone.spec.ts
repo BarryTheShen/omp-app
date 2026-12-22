@@ -1572,6 +1572,11 @@ realTest.describe("new UI on a phone", () => {
       await page.getByRole("button", { name: "Send" }).tap();
       const copy = page.getByRole("button", { name: "Copy code" }).first();
       await expect(copy).toBeVisible({ timeout: 90_000 });
+      // The view follows the reply while it is written, past the block's top: the button is looked at once it stands.
+      await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, {
+        timeout: 90_000,
+      });
+      await copy.scrollIntoViewIfNeeded();
       // What a finger reaches: the button's own height and 10 px above and below it, at its middle.
       const reach = await copy.evaluate((button) => {
         const r = button.getBoundingClientRect();
