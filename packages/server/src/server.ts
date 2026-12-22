@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, deflateRawSync, gzip } from "node:zlib";
 import type {
   CapabilityMap as CapabilityMapType,
   ServerFrame,
@@ -357,21 +358,46 @@ function redirect(location: string): Response {
 /** Vite names each file it builds under `assets/` after its contents, so a browser may keep it for good. */
 const KEPT_FOR_GOOD = { "Cache-Control": "public, max-age=31536000, immutable" } as const;
 
-/** Text a browser can take gzipped: the new UI's script is about 1.8 MB, a quarter of that gzipped. */
+/** Text a browser can take compressed. */
 const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|map|txt)$/;
 
-/** Whether the request takes gzip: named in Accept-Encoding, and not with `q=0`. */
-function acceptsGzip(request: Request): boolean {
+/** Whether the request takes `encoding`: named in Accept-Encoding, and not with `q=0`. */
+function accepts(request: Request, encoding: string): boolean {
   return (request.headers.get("accept-encoding") ?? "").split(",").some((part) => {
     const [name, ...parameters] = part.split(";").map((piece) => piece.trim().toLowerCase());
-    return name === "gzip" && !parameters.some((parameter) => /^q=0(?:\.0*)?$/.test(parameter));
+    return name === encoding && !parameters.some((parameter) => /^q=0(?:\.0*)?$/.test(parameter));
   });
 }
 
 /**
+ * What a text file is compressed as, smallest first: the scripts a first load takes are 2.8 MB, 635 KB as `br` (which a
+ * browser takes over HTTPS only) and 779 KB gzipped.
+ */
+const COMPRESSORS = { br: promisify(brotliCompress), gzip: promisify(gzip) } as const;
+type Encoding = keyof typeof COMPRESSORS;
+
+/** A UI's text files compressed, each once, at its first request (2 MB for a whole build); one changed since, again. */
+const compressed = new Map<
+  string,
+  { readonly stamp: string; readonly body: Promise<Uint8Array> }
+>();
+
+function compressedFile(path: string, file: Bun.BunFile, encoding: Encoding): Promise<Uint8Array> {
+  const key = `${encoding} ${path}`;
+  const stamp = `${file.size} ${file.lastModified}`;
+  const kept = compressed.get(key);
+  if (kept?.stamp === stamp) return kept.body;
+  const body = file.arrayBuffer().then((bytes) => COMPRESSORS[encoding](bytes));
+  compressed.set(key, { stamp, body });
+  body.catch(() => compressed.delete(key));
+  return body;
+}
+
+/**
  * A file of a UI's build. index.html carries the build's asset hashes, so it is never kept; the hashed assets are kept
- * for good. Text goes gzipped, as a stream, to a browser that takes it, so a large script costs a quarter of the time
- * over a slow link and the server never holds one in memory.
+ * for good. Text goes compressed to a browser that takes it, whole, so its length is said: a script sent as a stream had
+ * none, and one cut off by the server stopping (an update) could end as if it were whole. The browser kept the empty
+ * script for good, and that part of the app stayed dead, or the page itself (Dec 2026).
  */
 async function serveStatic(
   root: string,
@@ -390,9 +416,10 @@ async function serveStatic(
       : {};
   if (!COMPRESSIBLE.test(path)) return new Response(file, { headers: { ...framing, ...cache } });
   const headers = { ...framing, ...cache, Vary: "Accept-Encoding" };
-  if (!acceptsGzip(request)) return new Response(file, { headers });
-  return new Response(file.stream().pipeThrough(new CompressionStream("gzip")), {
-    headers: { ...headers, "Content-Type": file.type, "Content-Encoding": "gzip" },
+  const encoding = (["br", "gzip"] as const).find((each) => accepts(request, each));
+  if (encoding === undefined) return new Response(file, { headers });
+  return new Response(await compressedFile(path, file, encoding), {
+    headers: { ...headers, "Content-Type": file.type, "Content-Encoding": encoding },
   });
 }
 

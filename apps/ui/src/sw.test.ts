@@ -37,13 +37,16 @@ function worker(options: { kept?: string; served: string; pageMs?: number; inBro
       this.cache = init?.cache;
     }
   }
-  const fetchFake = async (what: string | { url: string; cache?: string }): Promise<Response> => {
-    const url = typeof what === "string" ? what : what.url;
+  const fetchFake = async (
+    what: string | { url: string; cache?: string },
+    how: { cache?: string } = {},
+  ): Promise<Response> => {
+    const url = (typeof what === "string" ? what : what.url).replace(`${ORIGIN}/assets`, "/assets");
     if (typeof what !== "string" && what.cache === "only-if-cached") {
       if (!inBrowser.has(url)) throw new TypeError("not in the cache");
       return new Response("");
     }
-    asked.push(url);
+    asked.push(how.cache === "reload" ? `${url} reload` : url);
     if (url === PAGE) {
       await new Promise((resolve) => setTimeout(resolve, options.pageMs ?? 20));
       return pageOf(options.served);
@@ -75,6 +78,17 @@ function worker(options: { kept?: string; served: string; pageMs?: number; inBro
         source: { postMessage: (message: unknown) => heard.push(message) },
         waitUntil: () => undefined,
       }),
+    /** A part of the app its page loads later, as the worker answers for it. */
+    part: (path: string): Promise<Response> | undefined => {
+      let answer: Promise<Response> | undefined;
+      handlers.get("fetch")?.({
+        request: { method: "GET", mode: "cors", url: ORIGIN + path },
+        respondWith: (part: Promise<Response>) => {
+          answer = part;
+        },
+      });
+      return answer;
+    },
     /** A load of the app: the page the worker answers with, and what it goes on with after. */
     load: async () => {
       const after: Promise<unknown>[] = [];
@@ -131,10 +145,37 @@ describe("the app's page from the device", () => {
     const { after } = await sw.load();
     await vi.advanceTimersByTimeAsync(20);
     for (const [name, answer] of sw.files)
-      answer(new Response("", { status: name.endsWith(".css") ? 404 : 200 }));
+      answer(new Response("file", { status: name.endsWith(".css") ? 404 : 200 }));
     await vi.advanceTimersByTimeAsync(0);
     await Promise.all(after);
     expect([await sw.keptBuild(), sw.told]).toEqual(["old", []]);
+  });
+
+  test("a file the browser kept empty is fetched anew before the new page takes the old one's place", async () => {
+    const sw = worker({ kept: "old", served: "new", inBrowser: OLD });
+    await sw.load();
+    await vi.advanceTimersByTimeAsync(20);
+    for (const [name, answer] of sw.files)
+      answer(new Response(name.endsWith("vendor-v1.js") ? "" : "file"));
+    sw.files.clear();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await sw.keptBuild()).toBe("old");
+    expect([...sw.files.keys()]).toEqual(["/assets/vendor-v1.js"]);
+    sw.files.get("/assets/vendor-v1.js")?.(new Response("file"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await sw.keptBuild()).toBe("new");
+  });
+
+  test("a part the browser kept empty is fetched anew, and given to the page whole", async () => {
+    const sw = worker({ kept: "old", served: "old", inBrowser: OLD });
+    const part = sw.part("/assets/SettingsPage-x1.js");
+    await vi.advanceTimersByTimeAsync(0);
+    sw.files.get("/assets/SettingsPage-x1.js")?.(new Response(""));
+    await vi.advanceTimersByTimeAsync(300);
+    sw.files.get("/assets/SettingsPage-x1.js")?.(new Response("settings"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await (await part)?.text()).toBe("settings");
+    expect(sw.asked).toEqual(["/assets/SettingsPage-x1.js", "/assets/SettingsPage-x1.js reload"]);
   });
 
   test("the same build changes nothing: no file is fetched and nobody is told", async () => {
@@ -159,7 +200,7 @@ describe("the app's page from the device", () => {
     sw.say({ type: "omp-app:bring-page", path: "/" }, heard);
     await vi.advanceTimersByTimeAsync(20);
     expect([[...sw.files.keys()], heard]).toEqual([NEW, []]);
-    for (const answer of sw.files.values()) answer(new Response(""));
+    for (const answer of sw.files.values()) answer(new Response("file"));
     await vi.advanceTimersByTimeAsync(0);
     expect([await sw.keptBuild(), heard]).toEqual(["new", [{ type: "omp-app:page-changed" }]]);
     // Another tab brought it meanwhile: nothing to fetch again, and this one hears at once.
