@@ -6052,10 +6052,62 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "omp-19-8-1",
+    "title": "omp 19.8.1",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "message-box",
+        "title": "omp 19.8.1",
+        "text": "Your chats run on omp 19.8.1 now, up from 19.6.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "message-box"
+      }
+    ],
+    "supported": true
+  },
+  {
+    "id": "omp-19-8-9",
+    "title": "omp 19.8.9",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "message-box",
+        "title": "omp 19.8.9",
+        "text": "Your chats run on omp 19.8.9 now, up from 19.8.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "message-box"
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-22-omp-19-8-9",
+    "when": "2026-12-22T05:58:35Z",
+    "summary": "Your chats run on omp 19.8.9 now, up from 19.8.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    "tours": [
+      "omp-19-8-9"
+    ]
+  },
+  {
+    "id": "2026-12-19-omp-19-8-1",
+    "when": "2026-12-19T13:23:35Z",
+    "summary": "Your chats run on omp 19.8.1 now, up from 19.6.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    "tours": [
+      "omp-19-8-1"
+    ]
+  },
   {
     "id": "2026-12-16-omp-19-6-1",
     "when": "2026-12-16T07:02:39Z",
