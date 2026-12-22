@@ -149,6 +149,25 @@ realTest.describe("new UI settings", () => {
   );
 
   realTest(
+    "a setting changed on one page moves its switch on another one that is open",
+    async ({ realApp }) => {
+      const there = await realApp.open({ path: "/" });
+      const here = await realApp.open({ path: "/" });
+      const goal = (page: Page) => sheet(page).getByRole("switch", { name: "Goal Mode" });
+      for (const page of [there, here]) {
+        await openSettings(page);
+        await tab(page, "Tasks").click();
+        await expect(goal(page)).toBeChecked();
+      }
+      await goal(here).click();
+      await expect(goal(there)).not.toBeChecked({ timeout: 5_000 });
+      await goal(there).click();
+      await expect(goal(here)).toBeChecked({ timeout: 5_000 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a switch, a choice, a menu and a number are written to omp's file, marked with Reset, and kept after a restart",
     async ({ realApp }) => {
       let page = await realApp.open({ path: "/" });

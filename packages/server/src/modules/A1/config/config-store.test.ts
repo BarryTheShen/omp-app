@@ -147,6 +147,53 @@ describe("ConfigStoreService", () => {
     store.dispose();
   });
 
+  test("a change is told by the setting's own name, each one of a hand edit, a whole section as itself", async () => {
+    const root = await temporaryDirectory();
+    const agent = join(root, "agent");
+    await writeText(join(agent, "config.yml"), "goal:\n  enabled: true\ntheme: dark\n");
+    const store = new ConfigStoreService({
+      agentDir: agent,
+      appDataDir: join(root, "app"),
+      defaultValues: { "goal.enabled": true, theme: "dark", modelRoles: {} },
+      registryKeys: ["goal.enabled", "theme", "modelRoles"],
+    });
+    const changes: ConfigChanged[] = [];
+    const unsubscribe = store.subscribe(null, (change) => {
+      changes.push(change);
+    });
+    try {
+      await waitForWatchers();
+      const revision = (await store.list({ folder: null })).revision;
+      await store.write({
+        key: "goal.enabled",
+        layer: "global",
+        folder: null,
+        expectedRevision: revision,
+        value: { secret: false, value: false },
+      });
+      await waitForWatchers();
+      expect(
+        changes.map(({ key, entry }) => ({ key, value: (entry as { value?: unknown }).value })),
+      ).toEqual([{ key: "goal.enabled", value: false }]);
+
+      changes.length = 0;
+      await writeText(
+        join(agent, "config.yml"),
+        "goal:\n  enabled: true\ntheme: light\nmodelRoles:\n  default: fake/model\nmine:\n  own: 1\n",
+      );
+      await waitForWatchers();
+      expect(changes.map(({ key }) => key).sort()).toEqual([
+        "goal.enabled",
+        "mine.own",
+        "modelRoles",
+        "theme",
+      ]);
+    } finally {
+      unsubscribe();
+      store.dispose();
+    }
+  });
+
   test("redacts credential-like values in reads, lists, writes, and events", async () => {
     const root = await temporaryDirectory();
     const agent = join(root, "agent");
