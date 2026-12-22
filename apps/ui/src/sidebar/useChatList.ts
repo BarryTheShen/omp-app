@@ -12,12 +12,12 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readFirstPrompts } from "../chat/firstPrompts";
-import { refreshKeptWindow } from "../chat/prefetch";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { titleOf } from "./title";
+import { useCopiesCurrent } from "./useCopiesCurrent";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;
@@ -98,6 +98,8 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const reread = useRef<() => Promise<void>>(async () => undefined);
   /** The chats the list read last has files for: a chat starting that is not among them has its row added at once. */
   const listedIds = useRef<ReadonlySet<string>>(new Set());
+  /** The list as the server said it last, for what keeps its chats' copies current. */
+  const listedNow = useRef<readonly SessionFile[]>([]);
   /** Where the first page ended: the older chats are read from there. */
   const firstCursor = useRef<SessionListResult["nextCursor"]>(null);
   const [older, setOlder] = useState<readonly SessionFile[]>([]);
@@ -111,6 +113,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     const kept = keptChats(folder).get() ?? [];
     setSessions(kept);
     listedIds.current = new Set(kept.map((session) => session.id));
+    listedNow.current = [];
     firstCursor.current = null;
     olderRead.current += 1;
     setOlder([]);
@@ -135,19 +138,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // The same chats, drawn again with their names.
       if (active && named) setStarting((current) => [...current]);
     };
-    // The chats whose turn ended since the list was read: once it is read again (their reply is in their file then),
-    // the copies this browser keeps of them are read again too, so opening one shows the reply without the link.
-    const ended = new Set<ThreadId>();
     const read = async (): Promise<void> => {
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
-      const endedNow = new Set(ended);
-      ended.clear();
       const listed = await client.port(SessionFileStore).listSessions({ folder, limit: LIMIT });
       if (!active) return;
-      for (const session of listed.sessions)
-        if (endedNow.has(session.id))
-          void refreshKeptWindow(client, session.id, session.sessionFile);
+      listedNow.current = listed.sessions;
       keptChats(folder).set(listed.sessions.map((session) => ({ ...session, subagents: [] })));
       setSessions(listed.sessions);
       firstCursor.current = listed.nextCursor;
@@ -200,7 +196,6 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           );
           void nameStarting([chat]);
         }
-        if (!change.busy) ended.add(change.id);
         // A turn's start or end can come with a file omp has just written.
         soon();
       }),
@@ -230,6 +225,11 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       for (const stop of stops) stop();
     };
   }, [client, folder]);
+
+  useCopiesCurrent(client, folder, () => ({
+    sessions: listedNow.current,
+    pins: pinsRef.current.ids,
+  }));
 
   const readPins = useCallback(async (): Promise<void> => {
     const listed = await client.port(SessionPinStore).list({});

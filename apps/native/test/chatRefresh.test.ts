@@ -15,7 +15,8 @@ import { openChats } from "../src/openChats";
 import { files } from "./fakeFiles";
 
 const { chatCache, forgetLoadedChatCache } = await import("../src/chatCache");
-const { chatsToKeep, refreshChats, refreshGrown } = await import("../src/chatRefresh");
+const { phoneCopies, refreshChats } = await import("../src/chatRefresh");
+const { chatsToKeep, refreshGrown } = await import("../../ui/src/chat/keepCurrent");
 
 const FOLDER = "/work" as FolderPath;
 const SERVER = "https://server.example";
@@ -172,7 +173,10 @@ describe("background refresh of kept chats", () => {
     openChats(server.client).add(onScreen);
     const neverKept = session(9, "2026-12-19T09:00:00Z");
     const written = files.get("documents/chat-cache/index.json");
-    const done = await refreshGrown(server.client, cache, [...sessions, neverKept]);
+    const done = await refreshGrown(server.client, phoneCopies(server.client, cache), [
+      ...sessions,
+      neverKept,
+    ]);
     expect(server.batches).toEqual([["/s/1.jsonl", "/s/2.jsonl", "/s/4.jsonl"]]);
     expect(server.reads).toEqual([]);
     expect([...done].sort() as string[]).toEqual(["chat-1", "chat-3", "chat-4", "chat-9"]);
@@ -187,7 +191,9 @@ describe("background refresh of kept chats", () => {
     const cache = chatCache(SERVER);
     await refreshChats(server.client, cache, FOLDER);
     server.reads.length = 0;
-    expect(await refreshGrown(server.client, cache, state.sessions)).toEqual(["chat-1"] as never);
+    expect(
+      await refreshGrown(server.client, phoneCopies(server.client, cache), state.sessions),
+    ).toEqual(["chat-1"] as never);
     expect(server.reads).toEqual([]);
   });
 

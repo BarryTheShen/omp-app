@@ -2,8 +2,8 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { clear, createStore, del, get, set } from "idb-keyval";
 
 /**
- * The newest window of each recently opened chat, kept in this browser so a chat opened again shows at once, before
- * the app's server has read its file. The file's window replaces it as soon as it arrives.
+ * The newest window of each recently opened chat, and of the list's first ones (`keepCurrent.ts`), kept in this browser so
+ * a chat shows at once, before the app's server has read its file. The file's window replaces it as soon as it arrives.
  */
 const store = createStore("omp-app-ui-windows", "windows");
 
@@ -14,6 +14,8 @@ const ORDER = "order";
 export interface CachedWindow {
   readonly entries: readonly SessionEntry[];
   readonly hasOlder: boolean;
+  /** The version of the chat's file it was read at, by the chat's row (`versionOf`); not known of one kept on screen. */
+  readonly version?: string;
 }
 
 /** The window kept for a chat, if any (and nothing if this browser cannot use IndexedDB). */
@@ -33,13 +35,17 @@ export function keepWindow(threadId: string, window: CachedWindow): void {
   writing = writing
     .then(async () => {
       await set(`chat:${threadId}`, { entries: window.entries, hasOlder: window.hasOlder }, store);
-      const order = ((await get<string[]>(ORDER, store)) ?? []).filter((id) => id !== threadId);
-      order.push(threadId);
-      for (const gone of order.splice(0, Math.max(0, order.length - KEPT_CHATS)))
-        await del(`chat:${gone}`, store);
-      await set(ORDER, order, store);
+      await putLast(threadId);
     })
     .catch(() => undefined);
+}
+
+async function putLast(threadId: string): Promise<void> {
+  const order = ((await get<string[]>(ORDER, store)) ?? []).filter((id) => id !== threadId);
+  order.push(threadId);
+  for (const gone of order.splice(0, Math.max(0, order.length - KEPT_CHATS)))
+    await del(`chat:${gone}`, store);
+  await set(ORDER, order, store);
 }
 
 /**
@@ -60,27 +66,28 @@ export function isOpenInPage(threadId: string): boolean {
   return false;
 }
 
-/** Whether a window is kept for a chat, once the writes asked for before are done. */
-export async function keptNow(threadId: string): Promise<boolean> {
+/** The window kept for a chat once the writes asked for before are done. */
+export async function writtenWindow(threadId: string): Promise<CachedWindow | undefined> {
   await writing;
-  try {
-    return ((await get<string[]>(ORDER, store)) ?? []).includes(threadId);
-  } catch {
-    return false;
-  }
+  return cachedWindow(threadId);
 }
 
 /**
- * Writes a chat's newer window over the one kept, when one is still kept (a chat not opened in this browser, or forgotten
- * since, is left out). Its place in the order stays: a chat whose turns end often does not push out the ones opened
+ * Writes what `next` makes of the window kept for a chat, undefined when none is; it gives undefined to leave things as
+ * they are. A chat kept already keeps its place in the order: one whose turns end often does not push out the ones opened
  * since. Resolves once written.
  */
-export function refreshWindow(threadId: string, window: CachedWindow): Promise<void> {
+export function updateWindow(
+  threadId: string,
+  next: (kept: CachedWindow | undefined) => CachedWindow | undefined,
+): Promise<void> {
   writing = writing
     .then(async () => {
+      const window = next(await get<CachedWindow>(`chat:${threadId}`, store));
+      if (window === undefined) return;
+      await set(`chat:${threadId}`, window, store);
       const order = (await get<string[]>(ORDER, store)) ?? [];
-      if (!order.includes(threadId)) return;
-      await set(`chat:${threadId}`, { entries: window.entries, hasOlder: window.hasOlder }, store);
+      if (!order.includes(threadId)) await putLast(threadId);
     })
     .catch(() => undefined);
   return writing;
