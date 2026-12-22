@@ -1572,20 +1572,30 @@ realTest.describe("new UI on a phone", () => {
       await page.getByRole("button", { name: "Send" }).tap();
       const copy = page.getByRole("button", { name: "Copy code" }).first();
       await expect(copy).toBeVisible({ timeout: 90_000 });
-      // The view follows the reply while it is written, past the block's top: the button is looked at once it stands.
+      // The view follows the reply while it is written, past the block's top, and the block is drawn anew from the file
+      // once it is done: what a finger reaches is the button's own height and 10 px above and below it, at its middle.
       await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, {
         timeout: 90_000,
       });
-      await copy.scrollIntoViewIfNeeded();
-      // What a finger reaches: the button's own height and 10 px above and below it, at its middle.
-      const reach = await copy.evaluate((button) => {
-        const r = button.getBoundingClientRect();
-        const x = r.left + r.width / 2;
-        const hits = (y: number) => document.elementFromPoint(x, y)?.closest("button") === button;
-        return { drawn: Math.round(r.height), above: hits(r.top - 10), below: hits(r.bottom + 10) };
-      });
-      expect(reach.drawn).toBeLessThan(44);
-      expect(reach).toMatchObject({ above: true, below: true });
+      await expect
+        .poll(
+          async () => {
+            await copy.scrollIntoViewIfNeeded();
+            return copy.evaluate((button) => {
+              const r = button.getBoundingClientRect();
+              const x = r.left + r.width / 2;
+              const hits = (y: number) =>
+                document.elementFromPoint(x, y)?.closest("button") === button;
+              return {
+                small: r.height > 0 && r.height < 44,
+                above: hits(r.top - 10),
+                below: hits(r.bottom + 10),
+              };
+            });
+          },
+          { timeout: 15_000 },
+        )
+        .toEqual({ small: true, above: true, below: true });
       expect(realApp.problems).toEqual([]);
       await context.close();
     },
