@@ -11,7 +11,6 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import { partWords, spendWords } from "../panels/usage/usage-words";
-import { useWaitProbe } from "../perf/waits";
 import { useHistory, useShares } from "./chatsUsage";
 import { seriesColor } from "./palette";
 
@@ -23,7 +22,6 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-d
  */
 export function WindowsOverTheDay({ client }: { readonly client: AppClient }): ReactNode {
   const history = useHistory(client);
-  useWaitProbe(client, "dashboard: windows over the day", history === null, "dashboard");
   if (history === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   const windows = history.windows.filter((window) => window.readings.length >= 2);
   if (windows.length === 0) {
@@ -129,7 +127,6 @@ export function ChatParts({
   readonly running: readonly RunningChat[];
 }): ReactNode {
   const shares = useShares(client);
-  useWaitProbe(client, "dashboard: chat parts", shares === null, "dashboard");
   if (shares === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   if (shares.providers.length === 0) {
     return (

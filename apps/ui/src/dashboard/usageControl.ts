@@ -9,19 +9,30 @@ import {
   type ThreadId,
   USAGE_BUDGET_HOLD_RULE,
   type UsageActivityEntry,
-  type UsageActivityResult,
+  UsageActivityResult,
   UsageLimitStore,
-  type UsagePaceResult,
+  UsagePaceResult,
   type UsagePauseHold,
   type UsagePauseReason,
-  type UsageQueueResult,
+  UsageQueueResult,
   type UsageRule,
   type UsageRuleScope,
-  type UsageRulesResult,
+  UsageRulesResult,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { follow } from "../follow";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
+
+/** Each part as this device saw it last: shown at once, after a reload or a launch too, while it is read again. */
+const keptRules = lastSeen<UsageRulesResult>("usage-rules", checkedBy(UsageRulesResult));
+const keptQueue = lastSeen<UsageQueueResult>("usage-queue", checkedBy(UsageQueueResult));
+const keptActivity = lastSeen<UsageActivityResult>(
+  "usage-activity",
+  checkedBy(UsageActivityResult),
+);
+const keptPace = lastSeen<UsagePaceResult>("usage-pace", checkedBy(UsagePaceResult));
 
 export const RULES_LATER = "Rules come with the next server update.";
 export const QUEUE_LATER = "The queue comes with the next server update.";
@@ -74,7 +85,7 @@ export function usePace(client: AppClient): {
   readonly pace: UsagePaceResult | null;
   readonly problem: string | null;
 } {
-  const [pace, setPace] = useState<UsagePaceResult | null>(null);
+  const [pace, showPace] = useLastSeen(keptPace);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -84,7 +95,7 @@ export function usePace(client: AppClient): {
         .pace({})
         .then((found) => {
           if (!alive) return;
-          setPace(found);
+          showPace(found);
           setProblem(null);
         })
         .catch(
@@ -98,7 +109,8 @@ export function usePace(client: AppClient): {
       alive = false;
       stop();
     };
-  }, [client]);
+  }, [client, showPace]);
+  useWaitProbe(client, "dashboard: pace", pace === null && problem === null, "dashboard");
   return { pace, problem };
 }
 
@@ -195,9 +207,9 @@ export const ACTIVITY_SHOWN = 20;
 
 /** The rules, the queue and the activity, read together, again every 30 seconds and whenever the running chats change. */
 export function useUsageControl(client: AppClient, running: readonly RunningChat[]) {
-  const [rules, setRules] = useState<UsageRulesResult | null>(null);
-  const [queue, setQueue] = useState<UsageQueueResult | null>(null);
-  const [activity, setActivity] = useState<UsageActivityResult | null>(null);
+  const [rules, showRules] = useLastSeen(keptRules);
+  const [queue, showQueue] = useLastSeen(keptQueue);
+  const [activity, showActivity] = useLastSeen(keptActivity);
   const [rulesProblem, setRulesProblem] = useState<string | null>(null);
   const [queueProblem, setQueueProblem] = useState<string | null>(null);
   const [activityProblem, setActivityProblem] = useState<string | null>(null);
@@ -211,7 +223,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       .usageRules({})
       .then((found) => {
         if (!alive) return;
-        setRules(found);
+        showRules(found);
         setRulesProblem(null);
       })
       .catch(
@@ -222,7 +234,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       .usageQueue({})
       .then((found) => {
         if (!alive) return;
-        setQueue(found);
+        showQueue(found);
         setQueueProblem(null);
       })
       .catch(
@@ -233,7 +245,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       .usageActivity({})
       .then((found) => {
         if (!alive) return;
-        setActivity(found);
+        showActivity(found);
         setActivityProblem(null);
       })
       .catch(
@@ -245,6 +257,10 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       alive = false;
       clearTimeout(timer);
     };
-  }, [client, round, running, reload]);
+  }, [client, round, running, reload, showRules, showQueue, showActivity]);
+  const waits = (value: unknown, problem: string | null) => value === null && problem === null;
+  useWaitProbe(client, "dashboard: usage rules", waits(rules, rulesProblem), "dashboard");
+  useWaitProbe(client, "dashboard: usage queue", waits(queue, queueProblem), "dashboard");
+  useWaitProbe(client, "dashboard: usage activity", waits(activity, activityProblem), "dashboard");
   return { rules, queue, activity, rulesProblem, queueProblem, activityProblem, reload };
 }

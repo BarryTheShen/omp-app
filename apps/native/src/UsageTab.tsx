@@ -10,16 +10,14 @@ import {
   type StatsChat,
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
-  UsageLimitStore,
-  type UsageLimitsResult,
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
-import { follow } from "../../ui/src/follow";
 import {
   barPercent,
   combinedShare,
@@ -43,7 +41,6 @@ const WHOLE_DURING_TURN_EVERY_MS = 60_000;
 const WHOLE_AFTER_TURN_AGAIN_MS = 20_000;
 /** A chat's own budget, as the web app offers it first (`UsagePanel.tsx`). */
 const BUDGET_DEFAULT_PERCENT = 40;
-const CLOCK_EVERY_MS = 60_000;
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -541,49 +538,9 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   );
 }
 
-/**
- * Your accounts' usage limits, followed as omp reads them again; `now` moves every minute, so "resets in" words stay
- * true.
- */
-export function useLimits(client: AppClient): {
-  result: UsageLimitsResult | null;
-  problem: string | null;
-  now: Date;
-} {
-  const [result, setResult] = useState<UsageLimitsResult | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    let alive = true;
-    const show = (found: UsageLimitsResult) => {
-      if (!alive) return;
-      setResult(found);
-      setProblem(null);
-      setNow(new Date());
-    };
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), show);
-    client
-      .port(UsageLimitStore)
-      .read({})
-      .then(show)
-      .catch(
-        (failure: unknown) =>
-          alive && setProblem(`Could not read your accounts' usage: ${say(failure)}`),
-      );
-    const timer = setInterval(() => setNow(new Date()), CLOCK_EVERY_MS);
-    return () => {
-      alive = false;
-      stop();
-      clearInterval(timer);
-    };
-  }, [client]);
-  return { result, problem, now };
-}
-
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
 export function AccountsSection({ client }: { client: AppClient }) {
-  const { result, problem, now } = useLimits(client);
-  useWaitProbe(client, "usage: your accounts", result === null, "usage");
+  const { result, problem, now } = useLimits(client, "usage");
   if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
   const fetched = new Date(result.fetchedAt);

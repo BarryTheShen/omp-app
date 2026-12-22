@@ -16,7 +16,8 @@ export function useStatusSection<T>(
   keep?: StatusKeep,
 ): StatusView<T> {
   const [state, setState] = useState<StatusView<T>>(() => ({
-    value: undefined,
+    // The kept copy from the first frame: read in the effect below, the panel said "Reading…" for one frame first.
+    value: scope === null ? undefined : (keep?.load(scope)?.[name] as T | undefined),
     live: false,
     hub: client.hasCapability("host.status") || client.connectionState !== "open",
   }));

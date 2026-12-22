@@ -4,6 +4,8 @@
  */
 import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
 import { inflateSync, strFromU8 } from "fflate";
+import { keepLastSeenIn } from "../../ui/src/lastSeen";
+import { lastSeenFiles } from "./lastSeenFiles";
 import type { SavedServer } from "./saved";
 import { watchSmoothness } from "./smoothness";
 
@@ -23,6 +25,7 @@ export function serverOrigin(): string {
 
 export function connect(server: SavedServer): AppClient {
   connectedOrigin = server.origin;
+  keepLastSeenIn(lastSeenFiles(server.origin));
   const Socket = WebSocket as unknown as NativeWebSocket;
   const client = createAppClient({
     url: `${server.origin.replace(/^http/, "ws")}/ws`,

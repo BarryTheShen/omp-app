@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
 
@@ -71,6 +72,7 @@ export function useTasks(client: AppClient): {
       stop();
     };
   }, [client]);
+  useWaitProbe(client, "dashboard: tasks", tasks === null && problem === null, "dashboard");
   return { tasks, problem };
 }
 

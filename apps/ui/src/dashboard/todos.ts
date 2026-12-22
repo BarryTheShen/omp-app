@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
 import { useStatusSection } from "../status/useStatus";
 import { problemWords } from "./problems";
 
@@ -85,6 +86,7 @@ export function useTodos(client: AppClient): {
       stop();
     };
   }, [client, hub.hub]);
+  useWaitProbe(client, "dashboard: to-dos", board === null && problem === null, "dashboard");
   return { board, changes, problem };
 }
 

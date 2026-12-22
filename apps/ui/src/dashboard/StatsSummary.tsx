@@ -1,11 +1,11 @@
 import type { AppClient } from "@omp-app/client";
-import { StatsPort, type StatsRange, type StatsSummary } from "@omp-app/contracts";
+import type { StatsRange } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { seriesColor } from "./palette";
-import { problemWords } from "./problems";
+import { useStats } from "./stats";
 import {
   axisCost,
   bucketWords,
@@ -16,34 +16,6 @@ import {
   STATS_RANGES as RANGES,
   whole,
 } from "./words";
-
-const LATER = "omp's statistics in brief come with the next server update.";
-
-/** The summary for a range, read when the section first shows, and again for each range picked. */
-function useStatsSummary(client: AppClient, range: StatsRange, shown: boolean) {
-  const [summary, setSummary] = useState<StatsSummary | null>(null);
-  const [reading, setReading] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!shown) return;
-    let active = true;
-    setReading(true);
-    setProblem(null);
-    client
-      .port(StatsPort)
-      .summary({ range })
-      .then(
-        (read) => active && setSummary(read),
-        (failure: unknown) =>
-          active && setProblem(problemWords(failure, LATER, "read omp's statistics")),
-      )
-      .finally(() => active && setReading(false));
-    return () => {
-      active = false;
-    };
-  }, [client, range, shown]);
-  return { summary, reading, problem };
-}
 
 /** One number of the totals: its name above, its value below. */
 function Figure({ name, value }: { readonly name: string; readonly value: string }): ReactNode {
@@ -73,7 +45,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
     watch.observe(element);
     return () => watch.disconnect();
   }, [shown]);
-  const { summary, reading, problem } = useStatsSummary(client, range, shown);
+  const { summary, reading, problem } = useStats(client, range, shown);
   const chosen = RANGES.find((each) => each.id === range) ?? {
     id: range,
     label: range,

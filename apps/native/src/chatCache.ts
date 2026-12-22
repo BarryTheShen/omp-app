@@ -70,7 +70,7 @@ function server(origin: string): KeptServer {
 const saveIndex = (): void => writeJson(indexFile(), all());
 
 /** A short stable name for a server's address, for file names. */
-function nameOf(origin: string): string {
+export function serverName(origin: string): string {
   let hash = 5381;
   for (let at = 0; at < origin.length; at++) hash = ((hash * 33) ^ origin.charCodeAt(at)) >>> 0;
   return hash.toString(36);
@@ -83,7 +83,7 @@ export const versionOf = (session: Pick<SessionFile, "updatedAt" | "sizeBytes">)
 /** What the phone keeps of one server's chats (`origin`: its address). */
 export function chatCache(origin: string) {
   const windowFile = (threadId: ThreadId) =>
-    new File(cacheDir, `${nameOf(origin)}-${encodeURIComponent(threadId)}.json`);
+    new File(cacheDir, `${serverName(origin)}-${encodeURIComponent(threadId)}.json`);
   const row = (threadId: ThreadId): SessionFile | undefined => {
     for (const list of Object.values(server(origin).lists ?? {}))
       for (const session of list.sessions) if (session.id === threadId) return session;

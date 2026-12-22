@@ -7,7 +7,6 @@ import {
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
   UsageLimitStore,
-  UsageLimitsResult,
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
@@ -18,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
+import { useLimits } from "../../dashboard/limits";
 import { follow } from "../../follow";
 import { lastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
@@ -43,12 +43,6 @@ const failureText = (failure: unknown): string =>
 /** A chat's numbers as the panel showed them last, for this page: a panel opened during a turn shows them. */
 const keptUsage = (threadId: string) => lastSeen<ChatUsage>(`usage:${threadId}`);
 
-/** The accounts' limits as the panel showed them last, also after a reload: they carry the time they were read. */
-const lastAccounts = lastSeen<UsageLimitsResult>("accounts", (stored) => {
-  const parsed = UsageLimitsResult.safeParse(stored);
-  return parsed.success ? parsed.data : undefined;
-});
-
 const FILL: Record<LimitTone, string> = {
   normal: "bg-accent-ink",
   warning: "bg-warn",
@@ -56,12 +50,6 @@ const FILL: Record<LimitTone, string> = {
 };
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
-/**
- * How often the panel's "resets in" words move on. The limits themselves come from the server, which reads them every
- * 5 minutes and every minute near a limit, and sends each read (`changed`, #2781).
- */
-const CLOCK_EVERY_MS = 60_000;
 
 function Section({
   title,
@@ -590,36 +578,7 @@ function ProviderLimits({
  * dashboard shows them too (#2836).
  */
 export function AccountsSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [result, setResult] = useState<UsageLimitsResult | null>(() => lastAccounts.get() ?? null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    let alive = true;
-    const show = (found: UsageLimitsResult): void => {
-      lastAccounts.set(found);
-      if (!alive) return;
-      setResult(found);
-      setProblem(null);
-      setNow(new Date());
-    };
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), show);
-    client
-      .port(UsageLimitStore)
-      .read({})
-      .then(show)
-      .catch(
-        (failure: unknown) =>
-          alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
-      );
-    const timer = setInterval(() => setNow(new Date()), CLOCK_EVERY_MS);
-    return () => {
-      alive = false;
-      stop();
-      clearInterval(timer);
-    };
-  }, [client]);
-
-  useWaitProbe(client, "usage: your accounts", result === null, "usage");
+  const { result, problem, now } = useLimits(client, "usage");
   if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (result.state === "unavailable")
     return <p className="text-[0.8125rem] text-t3">{result.reason}</p>;

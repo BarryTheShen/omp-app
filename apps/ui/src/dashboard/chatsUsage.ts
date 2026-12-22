@@ -8,12 +8,18 @@ import {
   ChatSessionPort,
   type RunningChat,
   type ThreadId,
-  type UsageHistoryResult,
+  UsageHistoryResult,
   UsageLimitStore,
-  type UsageSharesResult,
+  UsageSharesResult,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
+
+/** Each part as this device saw it last: shown at once, after a reload or a launch too, while it is read again. */
+const keptShares = lastSeen<UsageSharesResult>("usage-shares", checkedBy(UsageSharesResult));
+const keptHistory = lastSeen<UsageHistoryResult>("usage-history", checkedBy(UsageHistoryResult));
 
 /** Each running chat's model, read again as the running chats change. */
 export function useModels(
@@ -52,48 +58,34 @@ export function useModels(
 
 /** Each provider's 5-hour window split among the chats, read again at each fresh reading of the limits. */
 export function useShares(client: AppClient): UsageSharesResult | null {
-  const [shares, setShares] = useState<UsageSharesResult | null>(null);
+  const [shares, show] = useLastSeen(keptShares);
   useEffect(() => {
-    let alive = true;
     const read = (): void => {
       client
         .port(ChatSessionPort)
         .usageShares({})
-        .then(
-          (found) => alive && setShares(found),
-          () => undefined,
-        );
+        .then(show, () => undefined);
     };
     read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
+    return follow(client.subscribe(UsageLimitStore, "changed"), read);
+  }, [client, show]);
+  useWaitProbe(client, "dashboard: chat parts", shares === null, "dashboard");
   return shares;
 }
 
 /** Each window's readings over the day, read once and again at each fresh reading of the limits. */
 export function useHistory(client: AppClient): UsageHistoryResult | null {
-  const [history, setHistory] = useState<UsageHistoryResult | null>(null);
+  const [history, show] = useLastSeen(keptHistory);
   useEffect(() => {
-    let alive = true;
     const read = (): void => {
       client
         .port(UsageLimitStore)
         .history({})
-        .then(
-          (found) => alive && setHistory(found),
-          () => undefined,
-        );
+        .then(show, () => undefined);
     };
     read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client]);
+    return follow(client.subscribe(UsageLimitStore, "changed"), read);
+  }, [client, show]);
+  useWaitProbe(client, "dashboard: windows over the day", history === null, "dashboard");
   return history;
 }

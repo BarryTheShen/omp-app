@@ -23,7 +23,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ChatTarget } from "../chat/controller";
 import { fromLocalInput, inAnHour, localInput } from "../chat/taskTime";
 import { WhenPicker } from "../chat/WhenPicker";
-import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
 import { problemWords } from "./problems";
 import {
@@ -255,7 +254,6 @@ export function TasksSection({
   const [editing, setEditing] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const port = client.port(TasksPort);
-  useWaitProbe(client, "dashboard: tasks", tasks === null && problem === null, "dashboard");
   const act = (work: Promise<unknown>): void => {
     setFailure(null);
     work.catch((caught: unknown) => setFailure(problemWords(caught, LATER, "change the task")));
