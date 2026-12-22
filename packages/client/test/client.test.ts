@@ -1499,9 +1499,166 @@ describe("createAppClient", () => {
     expect(server.connections[0]?.socket.closed).toBe(false);
     expect(client.connectionState).toBe("open");
     server.emit(LINK_BEAT_STREAM, 1, null, server.connections[0]); // the link was only slow
+    await turns(10);
     expect(server.connections[1]?.socket.closed).toBe(true);
     expect(server.connections[0]?.socket.closed).toBe(false);
     client.dispose();
+  });
+
+  test("a spare whose handshake gets nowhere is made anew, each time after twice as long", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    const first = server.connections[0] as (typeof server.connections)[number];
+    server.silent.add(first);
+    const look = async (seconds: number) => {
+      for (let at = 0; at < seconds; at += 1) {
+        clock.now += 1_000;
+        fire();
+        await turns(20);
+      }
+    };
+    stallNext({ opens: false });
+    stallNext({ opens: false });
+    await look(7); // silent: a spare goes out into a dead line
+    expect(server.connections).toHaveLength(2);
+    await look(2);
+    expect(server.connections).toHaveLength(2);
+    await look(1); // three seconds: another in its place
+    expect(server.connections).toHaveLength(3);
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    await look(5);
+    expect(server.connections).toHaveLength(3);
+    await look(1); // six more: another, and the line is back
+    expect(server.connections).toHaveLength(4);
+    await look(1);
+    expect(first.socket.closed).toBe(true);
+    expect(server.connections[3]?.socket.closed).toBe(false);
+    expect(client.connectionState).toBe("open");
+    client.dispose();
+  });
+
+  describe("a link that works one way only", () => {
+    const beats = async () => {
+      const server = new FakeServer();
+      server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+      const stallable = await openStallable(server);
+      const { fire, clock } = stallable;
+      const first = server.connections[0] as (typeof server.connections)[number];
+      let beat = 0;
+      /** Time goes by, a second at a time; the server's beats keep coming on the first link. */
+      const look = async (seconds: number) => {
+        for (let at = 0; at < seconds; at += 1) {
+          clock.now += 1_000;
+          beat += 1;
+          server.emit(LINK_BEAT_STREAM, beat, null, first);
+          fire();
+          await turns(20);
+        }
+      };
+      return { ...stallable, server, first, look };
+    };
+    /** What a connection was asked, by method. */
+    const asked = (connection: { readonly received: readonly object[] } | undefined) =>
+      connection?.received.flatMap((frame) => ("method" in frame ? [String(frame.method)] : []));
+
+    test("its calls go over a new one once it does not answer, though the server's beats keep coming", async () => {
+      const { client, server, first, look } = await beats();
+      const reports: OutageReport[] = [];
+      client.onOutage((report) => reports.push(report));
+      const states: string[] = [];
+      client.onConnectionState((event) => states.push(event.state));
+      // What the page sends gets nowhere from here on; what the server sends still comes.
+      server.silent.add(first);
+      const answered = settle(client.port(AppPort).serverInfo({}));
+      await turns(10);
+      await look(2);
+      expect(asked(first)).toEqual(["serverInfo"]);
+      await look(1); // three seconds without an answer: the link is asked whether it carries
+      expect(asked(first)).toEqual(["serverInfo", "health"]);
+      expect(server.connections).toHaveLength(1);
+      await look(3); // nor does that get an answer: a spare, which is the link once it is welcomed
+      expect(server.connections).toHaveLength(2);
+      expect(first.socket.closed).toBe(true);
+      await look(1);
+      expect(asked(server.connections[1])).toEqual(["serverInfo"]);
+      expect(answered.settled).toBe(true);
+      expect(reports[0]).toMatchObject({ cause: "no-answer", spare: true });
+      expect(states).not.toContain("reconnecting");
+      client.dispose();
+    });
+
+    test("one that answers is kept, however long a call of its own takes", async () => {
+      const { client, server, first, look } = await beats();
+      // The fake server never answers this one: a slow read. The link answers what it is asked meanwhile.
+      const slow = settle(client.port(AppPort).capabilities({}));
+      await look(30);
+      expect(asked(first)).toEqual(["capabilities", "health"]);
+      expect(server.connections).toHaveLength(1);
+      expect(slow.settled).toBe(false);
+      client.dispose();
+    });
+
+    test("a late answer from before does not keep it while what was asked since has none", async () => {
+      const { client, server, first, fire, stallNext, look, clock } = await beats();
+      server.holdNextHealth = true;
+      const before = settle(client.port(AppPort).health({}));
+      await turns(10);
+      server.silent.add(first);
+      const since = settle(client.port(AppPort).serverInfo({}));
+      await turns(10);
+      // The line is dead: the spare gets nowhere either.
+      stallNext();
+      for (let at = 0; at < 8; at += 1) {
+        clock.now += 1_000;
+        fire();
+        await turns(20);
+      }
+      expect(server.connections).toHaveLength(2);
+      const spare = server.connections[1] as (typeof server.connections)[number];
+      // It is back, on its way here first: the answer that waited in it comes, and the spare is kept.
+      server.answerHeldHealth();
+      await turns(10);
+      expect(before.settled).toBe(true);
+      expect(spare.socket.closed).toBe(false);
+      // The spare's welcome makes it the link at once.
+      server.silent.delete(spare);
+      spare.socket.deliver({
+        type: "welcome",
+        protocol: APP_PROTOCOL,
+        instanceId: server.instanceId,
+        serverVersion: "test-server",
+        omp: null,
+        capabilities: server.capabilities,
+      } as ServerFrame);
+      await turns(20);
+      expect(first.socket.closed).toBe(true);
+      await look(1);
+      expect(asked(spare)).toEqual(["serverInfo"]);
+      expect(since.settled).toBe(true);
+      client.dispose();
+    });
+
+    test("is kept while a call that is not made twice waits on it, and while a large one is still going out", async () => {
+      const { client, server, first, look } = await beats();
+      server.silent.add(first);
+      const once = settle(client.port(AppPort).requestOmpUpdate({}));
+      await look(12);
+      expect(server.connections).toHaveLength(1);
+      expect(first.socket.closed).toBe(false);
+      expect(once.settled).toBe(false);
+      client.dispose();
+
+      const large = await beats();
+      large.server.silent.add(large.first);
+      // 200 KB up a slow line take 25 s: until then nothing says that it is stuck.
+      settle(
+        large.client.port(AppPort).reportClientLog({ lines: ["x".repeat(200 * 1024)] } as never),
+      );
+      await large.look(24);
+      expect(asked(large.first)?.filter((method) => method === "health")).toEqual([]);
+      large.client.dispose();
+    });
   });
 
   test("nudge sends a reconnect that waits for its next try at once, and leaves an open link alone", async () => {
