@@ -105,6 +105,8 @@ Item {
         const out = []
         if (wide === 0) return out
         for (const token of tokens) {
+            // The text was just emptied or cut: these are the references it had.
+            if (token.end > box.length) continue
             let line = null
             for (let at = token.start; at <= token.end; at++) {
                 const place = box.positionToRectangle(at)

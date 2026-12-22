@@ -2389,10 +2389,16 @@ impl Shared {
         self.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone()).filter(|id| !id.is_empty())
     }
 
-    /// The open chat's folder, or where a new chat starts.
+    /// The open chat's folder, or where a new chat starts. One opened before the chat list was read (the app's start)
+    /// did not know its folder: it is the list's once that is here.
     fn chat_folder(&self) -> String {
-        self.chat.lock().unwrap().as_ref().map(|chat| chat.folder.clone())
-            .unwrap_or_else(|| self.folder.borrow().clone())
+        let opened = self.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.folder.clone()));
+        match opened {
+            Some((_, folder)) if !folder.is_empty() => folder,
+            Some((id, _)) => self.list.lock().unwrap().chat_folder(&id).map(str::to_owned)
+                .unwrap_or_else(|| self.folder.borrow().clone()),
+            None => self.folder.borrow().clone(),
+        }
     }
 
     /// Whether the open chat's tool runs are drawn as groups.
@@ -3852,7 +3858,8 @@ fn follow_chat(
                         if !shared.window_active.load(Ordering::SeqCst) {
                             open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
                         }
-                        runtime().spawn(settled_notice(qt.clone(), folder.clone(), Arc::clone(&connection), attention));
+                        let folder = if folder.is_empty() { shared.chat_folder() } else { folder.clone() };
+                        runtime().spawn(settled_notice(qt.clone(), folder, Arc::clone(&connection), attention));
                     }
                     if models::changes_model(&event.payload) {
                         let (qt, chats) = (qt.clone(), Arc::clone(&chats));

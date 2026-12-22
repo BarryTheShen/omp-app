@@ -842,7 +842,12 @@ Rectangle {
                 else if (rewrapping) rewrapSoon.restart()
             }
             onCountChanged: if (follow) Qt.callLater(toEnd)
-            onHeightChanged: placeBarSoon.restart()
+            // A box that grows a line, or a window made lower, takes its room from the view's foot: the last answer stays in
+            // sight for a reader at the end (it went under the box, Dec 22).
+            onHeightChanged: {
+                placeBarSoon.restart()
+                if (follow) Qt.callLater(toEnd)
+            }
             // The bar (`view.placeBar`, `view.scrollToShare`): shown while it is hovered or pressed and for a moment after
             // the reader scrolls, as the web's; wheel scrolling sets contentY itself, so ListView never counted as moving
             // and the bar showed only under the pointer (round 5).

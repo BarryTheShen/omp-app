@@ -709,6 +709,8 @@ FocusScope {
                 }
             }
             onContentHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
+            // The reply box grows by a line: the newest entry stays above it.
+            onHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
             onMovementEnded: view.atEnd = atYEnd
             onCountChanged: {
                 if (count === 0) return
