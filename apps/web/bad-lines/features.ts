@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   type App,
   chatRow,
@@ -348,7 +348,8 @@ async function openTasksSettings(page: Page): Promise<void> {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: /^Tasks(,|$)/ })
     .click();
-  await goalMode(page).waitFor({ timeout: 60_000 });
+  // The first time in this browser the list has to come first; from then on it is kept.
+  await expect(goalMode(page)).toBeEnabled({ timeout: 60_000 });
 }
 
 const threadRows = (page: Page, title: string): Locator =>
