@@ -468,7 +468,8 @@ export interface TailLost {
 /**
  * How many of the rows shown newest in `before` the list `after` lost: counted from the newest down to the first one
  * `after` still has (the same entry, or the same message under the file's id). The message shown since Send is left out:
- * it goes by itself once omp sends it back.
+ * it goes by itself once omp sends it back. None when `after` ends with something newer than all of them: the chat went
+ * on past the copy shown, which its newest messages took the place of.
  */
 function tailLost(
   before: readonly SessionEntry[],
@@ -485,7 +486,12 @@ function tailLost(
     if (ids.has(entry.id) || (key !== null && keys.has(key))) break;
     lost += 1;
   }
-  return lost;
+  const newest = (some: readonly SessionEntry[]): number =>
+    some.reduce((latest, entry) => {
+      if (entry === pending) return latest;
+      return Math.max(latest, timeOf(entry) ?? 0, Date.parse(entry.timestamp) || 0);
+    }, 0);
+  return lost > 0 && newest(after) > newest(before) ? 0 : lost;
 }
 
 /** A message's role and time: how a message from the live stream is matched with the same message read from the file. */

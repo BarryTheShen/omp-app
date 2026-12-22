@@ -154,6 +154,9 @@ describe("ChatStore", () => {
     // An older window put in place of it: the question and the reply went from the screen.
     store.setWindow([fileEntry("o1", { ...user, timestamp: T })], false);
     expect(heard).toEqual([{ lost: 2, before: 3, after: 1, window: 1, liveKept: 0 }]);
+    // The chat went on past what is shown (a copy kept from yesterday): its newest messages take that one's place.
+    store.setWindow([fileEntry("n1", { ...user, timestamp: T + 9_000 })], true);
+    expect(heard).toHaveLength(1);
   });
 
   test("a message the file already holds is not added again when the live stream ends it", () => {
