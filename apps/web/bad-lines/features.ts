@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from "node:zlib";
 import type { Locator, Page } from "@playwright/test";
 import {
   type App,
@@ -176,7 +177,7 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     (page) => section(page, "App settings"),
-    /This server runs omp-app[\s\S]*Theme/,
+    /This server runs (omp-app|a development build)[\s\S]*Theme/,
     openSettings,
   ),
   ...[
@@ -219,8 +220,7 @@ const chat = (name: string, words: RegExp): Feature => ({
   act: ({ page }) => chatRow(page, name).click(),
   reacts: ({ page }) => stands(chats(page).locator("[aria-current]"), new RegExp(name)),
   done: async ({ page }) =>
-    (await stands(transcript(page), words)) &&
-    (await boxOf(page).getAttribute("placeholder")) === "Message omp",
+    (await stands(transcript(page), words)) && (await boxOf(page).isEditable()),
   back: async ({ page }) => {
     await chatRow(page, "hello").click();
     await page.getByText("hello", { exact: true }).last().waitFor({ timeout: 60_000 });
@@ -268,6 +268,8 @@ export const OPENED: Readonly<Record<string, readonly Feature[]>> = {
 /** Something a person sends or changes: the box is free and it shows at once, and it arrives exactly once. */
 export interface Sent {
   readonly name: string;
+  /** What has to be so first, and is not timed. */
+  before?(app: App, text: string): Promise<void>;
   /** Sends `text`, a text of its own. */
   act(app: App, text: string): Promise<void>;
   /** The box is free again, and the text shows where it belongs. */
@@ -276,9 +278,79 @@ export interface Sent {
   done(app: App, text: string): Promise<boolean>;
   /** How many of it the server has. */
   arrived(app: App, text: string): Promise<number>;
+  /** Puts away what the step opened, also after one that failed. */
+  after?(app: App): Promise<void>;
 }
 
 const empty = async (box: Locator): Promise<boolean> => (await box.inputValue()) === "";
+/** How many times the chat `name` says `text`, on the page beside the server. */
+async function saidIn({ near }: App, name: string, text: string): Promise<number> {
+  await chatRow(near, name).click();
+  const said = near
+    .getByRole("region", { name: "Transcript" })
+    .last()
+    .getByText(text, { exact: true });
+  await said.first().waitFor({ timeout: 60_000 });
+  await near.waitForTimeout(1_000);
+  return said.count();
+}
+const write = async (page: Page, text: string): Promise<void> => {
+  await boxOf(page).fill(text);
+  await boxOf(page).press("Enter");
+};
+/** The box is free, and the message stands in the chat. */
+const saidAtOnce = async ({ page }: App, text: string): Promise<boolean> =>
+  (await empty(boxOf(page))) && (await there(transcript(page).getByText(text, { exact: true })));
+/** omp answered it: "pong" stands under it. */
+const answered = async ({ page }: App, text: string): Promise<boolean> =>
+  /pong/.test((await transcript(page).innerText()).split(text).at(-1) ?? "");
+const stopButton = (page: Page): Locator => page.getByRole("button", { name: "Stop", exact: true });
+/** A reply runs in the chat in front, over a minute long. */
+async function longReply({ page }: App): Promise<void> {
+  await write(page, "stream_steady");
+  await stopButton(page).last().waitFor({ timeout: 60_000 });
+}
+/** The chat in front is quiet again. */
+async function quiet({ page }: App): Promise<void> {
+  if (await there(stopButton(page))) await stopButton(page).last().click();
+  await stopButton(page).last().waitFor({ state: "hidden", timeout: 120_000 });
+}
+/** A picture of about 60 KB that nothing makes smaller. */
+const picture = (): Buffer => {
+  const pixels = Buffer.alloc(3 * 142 * 142 + 142);
+  for (let at = 0; at < pixels.length; at += 1) pixels[at] = (at * 2654435761) >>> 24;
+  for (let row = 0; row < 142; row += 1) pixels[row * (3 * 142 + 1)] = 0;
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const framed = Buffer.alloc(body.length + 8);
+    framed.writeUInt32BE(data.length, 0);
+    body.copy(framed, 4);
+    framed.writeUInt32BE(crc32(body), body.length + 4);
+    return framed;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(142, 0);
+  head.writeUInt32BE(142, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+};
+/** Whether omp's setting "Goal Mode" is on, in the settings of `page`. */
+const goalMode = (page: Page): Locator =>
+  settingsDialog(page).getByRole("switch", { name: "Goal Mode" });
+async function openTasksSettings(page: Page): Promise<void> {
+  if (!(await there(settingsDialog(page)))) await openSettings(page);
+  await settingsDialog(page)
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: /^Tasks(,|$)/ })
+    .click();
+  await goalMode(page).waitFor({ timeout: 60_000 });
+}
+
 const threadRows = (page: Page, title: string): Locator =>
   panel(page, "Workbench").getByRole("button", { name: new RegExp(`^${title}, `) });
 
@@ -291,27 +363,131 @@ async function toList(page: Page): Promise<void> {
 export const SENT: readonly Sent[] = [
   {
     name: "Send a message",
+    act: ({ page }, text) => write(page, text),
+    reacts: saidAtOnce,
+    done: answered,
+    arrived: (app, text) => saidIn(app, "hello", text),
+  },
+  {
+    name: "Send right after a reload",
+    before: async ({ page }) => {
+      await page.reload({ waitUntil: "commit" });
+      await boxOf(page).waitFor({ timeout: 60_000 });
+      await page.getByText("pong", { exact: true }).last().waitFor({ timeout: 60_000 });
+    },
+    act: ({ page }, text) => write(page, text),
+    reacts: saidAtOnce,
+    done: answered,
+    arrived: (app, text) => saidIn(app, "hello", text),
+  },
+  {
+    name: "Send a picture with it",
+    before: async ({ page }, text) => {
+      await page
+        .getByLabel("Files to attach")
+        .last()
+        .setInputFiles({ name: `${text}.png`, mimeType: "image/png", buffer: picture() });
+      await page.getByRole("list", { name: "Attachments" }).last().waitFor({ timeout: 10_000 });
+    },
     act: async ({ page }, text) => {
-      await boxOf(page).fill(text);
+      await boxOf(page).press("Control+End");
+      await boxOf(page).pressSequentially(` ${text}`);
       await boxOf(page).press("Enter");
     },
     reacts: async ({ page }, text) =>
-      (await empty(boxOf(page))) &&
-      (await there(transcript(page).getByText(text, { exact: true }))),
-    // omp answered it: "pong" stands under it.
-    done: async ({ page }, text) => {
-      const said = (await transcript(page).innerText()).split(text).at(-1) ?? "";
-      return /pong/.test(said);
-    },
+      (await empty(boxOf(page))) && (await there(transcript(page).getByText(text))),
+    done: answered,
     arrived: async ({ near }, text) => {
       await chatRow(near, "hello").click();
-      await near.getByText(text, { exact: true }).first().waitFor({ timeout: 30_000 });
-      await near.waitForTimeout(1_000);
-      return near
-        .getByRole("region", { name: "Transcript" })
-        .last()
-        .getByText(text, { exact: true })
-        .count();
+      const said = near.getByRole("region", { name: "Transcript" }).last().getByText(text);
+      await said.first().waitFor({ timeout: 60_000 });
+      return said.count();
+    },
+  },
+  {
+    name: "Send while omp works",
+    before: longReply,
+    act: ({ page }, text) => write(page, text),
+    reacts: async ({ page }, text) =>
+      (await empty(boxOf(page))) && (await there(page.getByText(text, { exact: true }))),
+    // omp has it: it waits in the queue, or is in the chat, and nothing says that it is still on its way.
+    done: async ({ page }, text) =>
+      (await there(page.getByText(text, { exact: true }))) &&
+      (await page.getByText("Sending…").count()) === 0 &&
+      (await page.getByRole("button", { name: "Edit queued message" }).count()) +
+        (await transcript(page).getByText(text, { exact: true }).count()) >
+        0,
+    arrived: async (app, text) => {
+      const { near } = app;
+      await chatRow(near, "hello").click();
+      await near.getByText(text, { exact: true }).first().waitFor({ timeout: 60_000 });
+      const times = await near.getByText(text, { exact: true }).count();
+      await quiet(app);
+      // What Stop took out of the queue is in the box again.
+      await boxOf(app.page).fill("");
+      return times;
+    },
+  },
+  {
+    name: "First message of a new chat",
+    before: async ({ page }) => {
+      await page.keyboard.press("Control+o");
+      await page.getByText("What are we working on?").waitFor({ timeout: 60_000 });
+    },
+    act: ({ page }, text) => write(page, text),
+    reacts: saidAtOnce,
+    done: answered,
+    arrived: async (app, text) => {
+      await app.page.keyboard.press("Control+Shift+W");
+      return saidIn(app, text, text);
+    },
+  },
+  {
+    name: "Stop a reply",
+    before: longReply,
+    act: ({ page }) => stopButton(page).last().click(),
+    reacts: ({ page }) => there(page.getByText(/^Stopping/)),
+    done: async ({ page }) => !(await there(stopButton(page))),
+    arrived: async ({ near }) => {
+      await chatRow(near, "hello").click();
+      await stopButton(near).last().waitFor({ state: "hidden", timeout: 30_000 });
+      return 1;
+    },
+  },
+  {
+    name: "Rename a chat",
+    before: async ({ page }) => {
+      const row = chats(page).getByRole("listitem").filter({ hasText: "Seeded chat" }).first();
+      await row.hover();
+      await row.getByRole("button", { name: "More" }).click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+    },
+    act: async ({ page }, text) => {
+      const field = chats(page).getByRole("textbox", { name: "Chat title" });
+      await field.fill(text);
+      await field.press("Enter");
+    },
+    reacts: ({ page }, text) => there(chatRow(page, text)),
+    done: async ({ page, near }, text) =>
+      (await there(chatRow(near, text))) &&
+      (await chatRow(page, text).getAttribute("aria-busy")) !== "true",
+    arrived: ({ near }, text) => chatRow(near, text).count(),
+  },
+  {
+    name: "Change a setting",
+    before: async ({ page, near }) => {
+      await openTasksSettings(near);
+      await openTasksSettings(page);
+    },
+    act: ({ page }) => goalMode(page).click(),
+    reacts: async ({ page, near }) =>
+      (await goalMode(page).isChecked()) !== (await goalMode(near).isChecked()),
+    done: async ({ page, near }) =>
+      (await goalMode(page).isChecked()) === (await goalMode(near).isChecked()),
+    arrived: () => Promise.resolve(1),
+    after: async ({ page, near }) => {
+      for (const shown of [page, near])
+        if (await there(settingsDialog(shown))) await shown.keyboard.press("Escape");
     },
   },
   {

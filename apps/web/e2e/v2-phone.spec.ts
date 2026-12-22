@@ -1234,9 +1234,11 @@ realTest.describe("new UI on a phone", () => {
       // Tapped at once: before the chat is open, which the button does not wait for.
       await page.getByRole("button", { name: "Send" }).tap({ force: true });
       await expect(box(page)).toHaveValue("", { timeout: 1_000 });
-      await expect(page.getByText("count_reply early", { exact: true })).toBeVisible({
-        timeout: 1_000,
-      });
+      await expect(
+        page
+          .getByRole("region", { name: "Transcript" })
+          .getByText("count_reply early", { exact: true }),
+      ).toBeVisible({ timeout: 1_000 });
       await expect(box(page)).toHaveAttribute("data-live", "false");
       await expect(page.getByText(/count-\d+ early/)).toBeVisible({ timeout: 60_000 });
       expect(realApp.problems).toEqual([]);

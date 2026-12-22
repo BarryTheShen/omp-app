@@ -46,6 +46,9 @@ export const panel = (page: Page, name: string): Locator =>
   page
     .getByRole("complementary", { name: "Side panel" })
     .getByRole("tabpanel", { name, exact: true });
+/** The chat in front is connected: what happens in it comes in. */
+export const isLive = async (page: Page): Promise<boolean> =>
+  (await messageBox(page).last().getAttribute("data-live")) === "true";
 export const workbenchBox = (page: Page): Locator =>
   panel(page, "Workbench").getByRole("textbox", { name: "Message the Workbench" });
 export const thread = (page: Page, title: string): Locator =>
@@ -150,10 +153,6 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await expect(thread(near, THREAD)).toBeVisible({ timeout: 30_000 });
   await thread(near, THREAD).getByRole("button", { name: "Threads", exact: true }).click();
 
-  const busy = await realApp.open({ path: "/" });
-  await newChat(busy, "busy");
-  pourOut(busy);
-
   let heard: () => string = () => "";
   const page = await realApp.open({
     path: "/",
@@ -162,6 +161,20 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
       heard = listen(opened);
     },
   });
+  // The page has been here before: its other screens' files, which it brings once nothing else goes on, are in the
+  // browser. Beside a chat that never rests they came half a minute later, in the middle of what is measured.
+  await page.waitForFunction(
+    () =>
+      ["SettingsPage", "DashboardPage"].every((screen) =>
+        performance.getEntriesByType("resource").some(({ name }) => name.includes(screen)),
+      ),
+    undefined,
+    { timeout: 60_000 },
+  );
+
+  const busy = await realApp.open({ path: "/" });
+  await newChat(busy, "busy");
+  pourOut(busy);
   await chatRow(page, "busy").click();
   await expect(page.getByRole("figure", { name: /^Shell run: for i in/ })).toBeVisible({
     timeout: 60_000,
@@ -173,8 +186,7 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await expect(messageBox(page).last()).toHaveAttribute("data-live", "true", {
     timeout: 60_000,
   });
-  // What the app loads by itself once it has nothing else to do (its other screens) is there.
-  await page.waitForTimeout(4_000);
+  await page.waitForTimeout(2_000);
   line.become(LINES[name]);
   return { page, line, name, near, heard };
 }
@@ -219,21 +231,42 @@ export interface Took {
   readonly kilobytes: number;
 }
 
-/** Does something and times it, waiting for its content for at most `most` ms. */
+/** A step that shows nothing for this long is pictured as it stands then. */
+const LATE_MS = 1_500;
+
+/**
+ * Does something and times it, waiting for its content for at most `most` ms. `late` is called once when it has shown
+ * nothing for a while: what stands on the page then says why.
+ */
 export async function timed(
   line: BadLine,
   act: () => Promise<void>,
   reacts: () => Promise<boolean>,
   done: () => Promise<boolean>,
   most: number,
+  late?: () => Promise<void>,
 ): Promise<Took> {
   const started = Date.now();
   const before = line.bytes.down;
   const brought = () => Math.round((line.bytes.down - before) / 1024);
   let reacted: number | null = null;
-  await act();
+  // Beside the act itself: a click on what cannot be pressed yet waits in it.
+  let pictured: Promise<void> | undefined;
+  const timer = setTimeout(() => {
+    pictured = late?.().catch(() => undefined);
+  }, LATE_MS);
+  try {
+    await act();
+  } catch (error) {
+    clearTimeout(timer);
+    await pictured;
+    throw error;
+  }
   for (;;) {
-    if (reacted === null && (await reacts())) reacted = Date.now() - started;
+    if (reacted === null && (await reacts())) {
+      reacted = Date.now() - started;
+      clearTimeout(timer);
+    }
     if (reacted !== null && (await done()))
       return { reacts: reacted, content: Date.now() - started, kilobytes: brought() };
     if (Date.now() - started > most)
