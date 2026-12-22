@@ -70,7 +70,7 @@ export interface ExternalOmpOptions {
   readonly sessionFile: string;
   /** omp's lease for the chat (`sessionLeaseProbe`). */
   readonly lease: SessionLeaseProbeFunction;
-  /** The pid of the rename host this server started; it is not another omp. */
+  /** The pid of the host this server opened the chat with; it is not another omp. */
   readonly ownPid?: number;
   /** Defaults to `readProcessTable()`; injected by tests. */
   readonly readTable?: () => Promise<string | undefined>;
@@ -80,9 +80,13 @@ export interface ExternalOmpOptions {
  * Whether another omp is writing the chat. The lease decides: an omp that has written the chat holds
  * it. The process list is a second look, for an omp that names the file. Without the process list, or
  * when omp could not tell about the lease, the answer is `unknown`.
+ *
+ * With the chat open here (`ownPid`) the lease says nothing: omp has taken it when it opens a chat since 19.8, so it is
+ * this server's own, and omp does not say whose. The open looked at it before it started its host. Read as another
+ * omp's, it refused every rename of a chat that was not open (2026-12-20 to 22).
  */
 export async function findExternalOmp(options: ExternalOmpOptions): Promise<ExternalOmpState> {
-  const lease = await options.lease(options.sessionId);
+  const lease = options.ownPid === undefined ? await options.lease(options.sessionId) : "inactive";
   if (lease === "active") return "running";
   const table = await (options.readTable ?? readProcessTable)();
   if (table === undefined) return "unknown";

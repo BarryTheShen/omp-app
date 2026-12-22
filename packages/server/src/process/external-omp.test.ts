@@ -88,16 +88,17 @@ describe("findExternalOmp", () => {
     ).resolves.toBe("running");
   });
 
-  test("the rename host this server started does not make the chat look held", async () => {
-    await expect(
+  test("the host this server opened the chat with does not make it look held: the lease is its own", async () => {
+    const open = (table: string) =>
       findExternalOmp({
         sessionId,
         sessionFile,
-        lease: lease("inactive"),
+        lease: lease("active"),
         ownPid: 4107,
-        readTable: async () => `4107 omp --resume ${sessionFile}`,
-      }),
-    ).resolves.toBe("none");
+        readTable: async () => table,
+      });
+    await expect(open(`4107 omp --resume ${sessionFile}`)).resolves.toBe("none");
+    await expect(open(`4108 omp --resume ${sessionFile}`)).resolves.toBe("running");
   });
 
   test("no lease and no omp naming the chat is none", async () => {
