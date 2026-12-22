@@ -19,7 +19,7 @@ const IPV4 = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{
  * The address in its canonical form when it is a Tailscale one (IPv4 in 100.64.0.0/10, IPv6 in fd7a:115c:a1e0::/48),
  * else undefined. Only such an address is ever handed to `whois`.
  */
-function tailnetAddress(candidate: string): string | undefined {
+export function tailnetAddress(candidate: string): string | undefined {
   const v4 = IPV4.exec(candidate);
   if (v4 !== null) {
     const [first = 0, second = 0, third = 0, fourth = 0] = v4.slice(1).map(Number);
@@ -36,6 +36,17 @@ function tailnetAddress(candidate: string): string | undefined {
     return undefined;
   }
   return canonical.startsWith("fd7a:115c:a1e0:") ? canonical : undefined;
+}
+
+/**
+ * The tailnet address a proxy (Tailscale Serve) marked the request with: the header's last, the one the proxy added, as
+ * a client can send addresses of its own before it. Undefined for any other address, and without the header.
+ */
+export function forwardedTailnetAddress(request: Request): string | undefined {
+  const forwarded = request.headers.get("x-forwarded-for");
+  return forwarded === null
+    ? undefined
+    : tailnetAddress((forwarded.split(",").at(-1) ?? "").trim());
 }
 
 const checked = (name: string | undefined): string | null =>
@@ -86,15 +97,14 @@ export function createMachineNames(deps: MachineNamesDeps): MachineNamer {
   };
 
   return async (request) => {
-    const forwarded = request.headers.get("x-forwarded-for");
-    if (forwarded === null) {
+    if (!request.headers.has("x-forwarded-for")) {
       try {
         return checked(deps.hostname());
       } catch {
         return null;
       }
     }
-    const address = tailnetAddress((forwarded.split(",").at(-1) ?? "").trim());
+    const address = forwardedTailnetAddress(request);
     return address === undefined ? null : named(address);
   };
 }

@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { NetLog, PING_LOST_MS } from "./netlog";
+import type { TailnetPaths } from "./devices/tailnet-paths";
+import { NetLog, PING_EVERY_MS, PING_LOST_MS } from "./netlog";
 
 /** A network log on a clock the test moves, writing to memory. */
-function logOnClock() {
+function logOnClock(paths?: () => Promise<TailnetPaths>) {
   let now = Date.parse("2026-12-20T10:00:00Z");
   const written: { file: string; text: string }[] = [];
   const log = new NetLog({
     dir: "/net",
     now: () => now,
     write: async (file, text) => void written.push({ file, text }),
+    ...(paths === undefined ? {} : { paths }),
   });
   const lines = async () => {
     await log.flush();
@@ -75,6 +77,45 @@ describe("the network log", () => {
       expect.objectContaining({ ms: 250, buffered: 1_024 }),
     ]);
     expect(logged.filter((each) => each.ev === "rtt_miss")).toHaveLength(1);
+  });
+
+  test("each link says how its device reaches this computer, and when that changes; a moment is told as it was then", async () => {
+    let path = "relay tok";
+    let asked = 0;
+    const { log, lines, tick } = logOnClock(async () => {
+      asked += 1;
+      return new Map([["100.64.0.7", path]]);
+    });
+    const start = log.now();
+    const fields = { client: "phone", device: "d1", deflate: true, wsDeflate: false };
+    // One that did not come over the tailnet has no path to look for.
+    log.opened("local", { ...fields, client: "browser" });
+    expect(asked).toBe(0);
+    const link = log.opened("abc", fields, "100.64.0.7");
+    await Promise.resolve();
+    tick(PING_EVERY_MS);
+    link.ping();
+    await Promise.resolve();
+    tick(PING_EVERY_MS);
+    path = "direct";
+    link.ping();
+    // Both links' pings come together: Tailscale is asked once for them.
+    link.ping();
+    await Promise.resolve();
+    expect(asked).toBe(3);
+    const logged = await lines();
+    expect(logged.filter((each) => each.ev === "path")).toEqual([
+      { t: "2026-12-20T10:00:00.000Z", ev: "path", id: "abc", path: "relay tok" },
+      { t: "2026-12-20T10:00:10.000Z", ev: "path", id: "abc", path: "direct" },
+    ]);
+    // Its address is only looked up by.
+    expect(JSON.stringify(logged)).not.toContain("100.64.0.7");
+    const owner = log.ownerOf("abc");
+    if (owner === undefined) throw new Error("the link is open");
+    expect(log.pathAt(owner, start + 6_000)).toBe("relay tok");
+    expect(log.pathAt(owner, start + 11_000)).toBe("direct");
+    expect(log.pathAt(owner, start - 60_000)).toBe("relay tok");
+    expect(log.pathAt({ client: "browser", device: "d1" }, start)).toBeUndefined();
   });
 
   test("a closed link says what it carried by kind, the biggest first, into the day's file", async () => {

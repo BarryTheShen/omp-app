@@ -22,6 +22,7 @@ import {
   deviceCookie,
   deviceKeyOf,
   deviceKeyOfProtocols,
+  forwardedTailnetAddress,
   type MachineNamer,
   offeredProtocols,
   pairingRoute,
@@ -433,6 +434,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly deviceId: string | null;
     /** The client's user agent, for the log. */
     readonly client: string;
+    /** Its address on the tailnet, when Tailscale Serve brought it: how it reaches this computer is looked up by it. */
+    readonly tailnetAddress?: string;
     /** For a refused connection's log line: where its page was, and whether it brought a device key and a token. */
     readonly origin: string;
     readonly hadKey: boolean;
@@ -571,9 +574,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           });
           return new Response("Unknown WebSocket protocol", { status: 400 });
         }
+        const address = forwardedTailnetAddress(request);
         const data: SocketData = {
           id: randomId(),
           client: (request.headers.get("user-agent") ?? "none").slice(0, CLIENT_CHARACTERS),
+          ...(address === undefined ? {} : { tailnetAddress: address }),
           origin: request.headers.get("origin") ?? "none",
           hadKey:
             deviceKeyOf(request) !== undefined ||
@@ -699,12 +704,16 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           backpressured: 0,
         };
         socket.data.traffic = traffic;
-        const link = options.netLog?.opened(socket.data.id.slice(0, 8), {
-          client: socket.data.client,
-          device: socket.data.deviceId?.slice(0, 8) ?? null,
-          deflate: socket.data.deflateFrames,
-          wsDeflate: socket.data.wsDeflate,
-        });
+        const link = options.netLog?.opened(
+          socket.data.id.slice(0, 8),
+          {
+            client: socket.data.client,
+            device: socket.data.deviceId?.slice(0, 8) ?? null,
+            deflate: socket.data.deflateFrames,
+            wsDeflate: socket.data.wsDeflate,
+          },
+          socket.data.tailnetAddress,
+        );
         if (link !== undefined) {
           socket.data.link = link;
           socket.data.pinging = setInterval(() => socket.ping(link.ping()), PING_EVERY_MS);

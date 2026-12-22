@@ -199,9 +199,11 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           return null;
         }
         const owner = context.netLog?.ownerOf(call.connectionId.slice(0, 8));
-        context.moments.add(report, owner?.device ?? null, (id, kind) =>
-          owner === undefined ? undefined : context.netLog?.answerTo(owner, id, kind),
-        );
+        context.moments.add(report, owner?.device ?? null, {
+          answer: (id, kind) =>
+            owner === undefined ? undefined : context.netLog?.answerTo(owner, id, kind),
+          path: (at) => (owner === undefined ? undefined : context.netLog?.pathAt(owner, at)),
+        });
         for (const trace of report.traces ?? []) logTrace(trace);
         return null;
       },

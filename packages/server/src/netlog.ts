@@ -9,6 +9,8 @@
  *   WebSocket compresses them).
  * - `rtt`: one round trip of a WebSocket ping the server sent on the link (`ms`, `buffered`: bytes still queued for it).
  * - `rtt_miss`: a ping with no answer within {@link PING_LOST_MS}.
+ * - `path`: how the link's device reaches this computer over Tailscale, when first known and when it changes (`path`:
+ *   `direct`, `relay tok`, `peer relay`).
  * - `call`: one call (`kind`, `in`: request bytes, `out`/`sent`: answer bytes before and after the app's deflate,
  *   `server_ms`: from its arrival to its answer, `ok`).
  * - `close`: the link ended (`code`, `open_ms`, totals, and `kinds`: frames and bytes out by kind).
@@ -16,17 +18,22 @@
  */
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { TailnetPaths } from "./devices/tailnet-paths";
 
 /** How often a link is pinged for its round trip. */
 export const PING_EVERY_MS = 5_000;
 /** A ping unanswered this long counts as lost. */
 export const PING_LOST_MS = 30_000;
+/** The most changes of path kept for one device: a path that flaps every few seconds still covers minutes. */
+const MOST_PATHS = 60;
 const KEEP_DAYS = 7;
 const FLUSH_MS = 2_000;
 
 export interface NetLogOptions {
   readonly dir: string;
   readonly now?: () => number;
+  /** How the tailnet's devices reach this computer now; without it no path is known. */
+  readonly paths?: () => Promise<TailnetPaths>;
   /** Writes the lines (tests); the day's file by default. */
   readonly write?: (file: string, text: string) => Promise<void>;
 }
@@ -34,10 +41,12 @@ export interface NetLogOptions {
 /** The answers whose times are kept for the moments their apps tell afterwards (`verdict.ts`). */
 const MOST_ANSWERS = 6_000;
 
-/** Whose link it is: the paired device's key (its start) and its client's name. */
+/** Whose link it is: the paired device's key (its start), its client's name, and its tailnet address, if it has one. */
 export interface LinkOwner {
   readonly client: string;
   readonly device: string | null;
+  /** Only to look its path up by: never written. */
+  readonly address?: string;
 }
 
 /** One link's counters, kept from its open to its close. */
@@ -48,6 +57,8 @@ export class LinkStats {
   readonly owner: LinkOwner;
   /** Calls waiting for their answer: id → kind, arrival, request bytes. */
   readonly #calls = new Map<string, { kind: string; at: number; bytes: number }>();
+  /** How its device reached this computer when last looked. */
+  path?: string;
   /** Frames and bytes out by kind (`result:<port>.<method>`, `event:<type>`, `welcome`). */
   readonly kinds = new Map<string, [number, number]>();
   /** Pings out: payload → sent at. */
@@ -124,6 +135,7 @@ export class LinkStats {
         this.#pings.delete(payload);
         this.#log.line({ ev: "rtt_miss", id: this.id });
       }
+    void this.#log.lookAtPaths();
     this.#pingSeq += 1;
     const payload = `p${this.#pingSeq}`;
     this.#pings.set(payload, now);
@@ -154,10 +166,15 @@ export class NetLog {
   readonly #links = new Map<string, LinkStats>();
   /** The newest answers' times, oldest first, by whose they were, their call's id and its kind. */
   readonly #answers = new Map<string, { readonly serverMs: number; readonly bytes: number }>();
+  readonly #readPaths: (() => Promise<TailnetPaths>) | undefined;
+  /** By tailnet address, how it was reached and since when, oldest first. */
+  readonly #paths = new Map<string, { readonly at: number; readonly path: string }[]>();
+  #pathsAskedAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: NetLogOptions) {
     this.#dir = options.dir;
     this.now = options.now ?? Date.now;
+    this.#readPaths = options.paths;
     this.#write = options.write ?? ((file, text) => appendFile(file, text));
     this.#ready =
       options.write === undefined ? this.#prepare().catch(() => undefined) : Promise.resolve();
@@ -175,14 +192,44 @@ export class NetLog {
   opened(
     id: string,
     fields: { client: string; device: string | null; deflate: boolean; wsDeflate: boolean },
+    address?: string,
   ): LinkStats {
     this.line({ ev: "open", id, ...fields });
     const link = new LinkStats(this, id, this.now(), {
       client: fields.client,
       device: fields.device,
+      ...(address === undefined ? {} : { address }),
     });
     this.#links.set(id, link);
+    void this.lookAtPaths();
     return link;
+  }
+
+  /** Looks how the open links' devices reach this computer, at most once a ping's time; each link's change is a line. */
+  async lookAtPaths(): Promise<void> {
+    const now = this.now();
+    if (this.#readPaths === undefined || now - this.#pathsAskedAt < PING_EVERY_MS / 2) return;
+    if (![...this.#links.values()].some((link) => link.owner.address !== undefined)) return;
+    this.#pathsAskedAt = now;
+    const paths = await this.#readPaths();
+    for (const link of this.#links.values()) {
+      const { address } = link.owner;
+      const path = address === undefined ? undefined : paths.get(address);
+      if (address === undefined || path === undefined || path === link.path) continue;
+      link.path = path;
+      this.line({ ev: "path", id: link.id, path });
+      const known = this.#paths.get(address) ?? [];
+      if (known.at(-1)?.path !== path) known.push({ at: now, path });
+      if (known.length > MOST_PATHS) known.shift();
+      this.#paths.set(address, known);
+    }
+  }
+
+  /** How this owner's device reached this computer at `at`; undefined when that is not known. */
+  pathAt(owner: LinkOwner, at: number): string | undefined {
+    const known = owner.address === undefined ? undefined : this.#paths.get(owner.address);
+    // One from before its path was first looked at was reached as it was then.
+    return (known?.findLast((each) => each.at <= at) ?? known?.[0])?.path;
   }
 
   /** Whose link has this id, while it is open. */

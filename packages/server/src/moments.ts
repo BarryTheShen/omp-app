@@ -8,7 +8,8 @@
  *
  * Lines (`ev`):
  * - `moment`: `t` when it began, the device and its app's version, what it was (`type`, `name`, `ms`, `px`), the screen
- *   and chat, `noticed` (past its line, and someone there to see it), `blame`, `why`, `parts`, and its `steps`.
+ *   and chat, `noticed` (past its line, and someone there to see it), `blame`, `why`, `parts`, `path` (how the device
+ *   reached this computer over Tailscale then: `direct`, `relay tok`, `peer relay`), and its `steps`.
  * - `use`: how long the app was used since its last report (`ms`).
  */
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
@@ -29,6 +30,13 @@ interface Told {
   readonly teller: Teller;
   readonly event: DeviceEvent;
   readonly verdict: Verdict;
+}
+
+/** What the server knows of the app's link itself, to tell whose a moment was. */
+export interface LinkFacts {
+  readonly answer: CallOf;
+  /** How the device reached this computer at a time; undefined when that is not known. */
+  readonly path: (at: number) => string | undefined;
 }
 
 export interface MomentsOptions {
@@ -73,7 +81,7 @@ export class Moments {
   }
 
   /** A device's report: its moments, each with whose it was, and how long it was used. */
-  add(report: EventsReport, id: string | null, callOf: CallOf): void {
+  add(report: EventsReport, id: string | null, link: LinkFacts): void {
     this.#known.add(report.device);
     const teller: Teller = {
       device: report.device,
@@ -89,7 +97,13 @@ export class Moments {
     }
     for (const event of report.events) {
       if (!pastLine(event)) continue;
-      const verdict = verdictOf(event, callOf);
+      const path = link.path(event.at ?? this.#now());
+      const found = verdictOf(event, link.answer);
+      // The network's own: which way it went is the next thing asked.
+      const verdict =
+        found.blame !== "network" || path === undefined
+          ? found
+          : { ...found, why: `${found.why} (${path})` };
       const seen = noticed(event);
       if (seen) this.#held.push({ teller, event, verdict });
       const { steps, at, ...what } = event;
@@ -100,6 +114,7 @@ export class Moments {
         ...what,
         noticed: seen,
         ...verdict,
+        path,
         steps,
       });
     }

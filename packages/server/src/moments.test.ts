@@ -20,11 +20,10 @@ function setup() {
     );
   };
   const phone = (report: Partial<EventsReport>) =>
-    moments.add(
-      { device: "iphone", app: "7d32953 1797931105234", events: [], ...report },
-      "215a",
-      (call) => (call === "7" ? { serverMs: 20, bytes: 9_000 } : undefined),
-    );
+    moments.add({ device: "iphone", app: "7d32953 1797931105234", events: [], ...report }, "215a", {
+      answer: (call) => (call === "7" ? { serverMs: 20, bytes: 9_000 } : undefined),
+      path: (at) => (at < now - 1_000 ? "relay tok" : "direct"),
+    });
   return { moments, written, lines, phone, now };
 }
 
@@ -72,8 +71,9 @@ describe("the moments a person could notice", () => {
         chat: "01a1",
         noticed: true,
         blame: "network",
-        why: "a ping beside it took 1.9 s; waited on A1.sessionFileStore.readEntryWindow",
+        why: "a ping beside it took 1.9 s; waited on A1.sessionFileStore.readEntryWindow (relay tok)",
         parts: { server: 20, network: 2_980 },
+        path: "relay tok",
         steps: [
           { at: 10, what: "answer A1.sessionFileStore.readEntryWindow", took: 2_900, call: "7" },
           { at: 700, what: "ping", took: 1_900 },

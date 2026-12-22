@@ -37,6 +37,7 @@ import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
 import { createMachineNames, openDevicePairing, tailscaleWhois } from "../src/devices";
 import { chatScopeOf } from "../src/devices/access/paths";
 import { openDeviceAccess } from "../src/devices/access/routes";
+import { readTailnetPaths } from "../src/devices/tailnet-paths";
 import {
   FRAME_ANCESTORS_ENV,
   liteFrameAncestors,
@@ -546,7 +547,7 @@ export async function createCompositionServer(
   const netLog =
     options.logger === undefined
       ? undefined
-      : new NetLog({ dir: join(dirname(logger.path), "netlog") });
+      : new NetLog({ dir: join(dirname(logger.path), "netlog"), paths: readTailnetPaths });
   // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
   const moments =
     options.logger === undefined
