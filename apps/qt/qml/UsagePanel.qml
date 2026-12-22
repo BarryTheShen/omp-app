@@ -52,12 +52,15 @@ ScrollView {
         if (file !== "") session.readWholeChat(file)
         now = Date.now()
     }
-    onShownChanged: if (shown) readAll()
+    // Hidden, the panel lets go of the chat's numbers it follows on a server with the status hub.
+    onShownChanged: shown ? readAll() : session.stopUsage()
     onFileChanged: if (shown && file !== "") session.readWholeChat(file)
     Connections {
         target: panel.session
         function onChatIdChanged() {
-            if (panel.shown) panel.readAll()
+            if (!panel.shown) return
+            if (!panel.open) panel.session.stopUsage()
+            panel.readAll()
         }
         function onModelChanged() {
             if (panel.shown && panel.open) panel.session.readUsage()

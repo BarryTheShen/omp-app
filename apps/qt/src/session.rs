@@ -649,10 +649,16 @@ pub mod qobject {
         #[cxx_name = "pauseAll"]
         fn pause_all(self: Pin<&mut Session>, paused: bool);
 
-        /// Reads the open chat's numbers (omp's `/session` figures and the last reply's speed) into `chatUsage`.
+        /// Reads the open chat's numbers (omp's `/session` figures and the last reply's speed) into `chatUsage`; on a
+        /// server with the status hub, follows them instead until `stopUsage`.
         #[qinvokable]
         #[cxx_name = "readUsage"]
         fn read_usage(self: Pin<&mut Session>);
+
+        /// Stops following the chat's numbers (the Usage panel closed).
+        #[qinvokable]
+        #[cxx_name = "stopUsage"]
+        fn stop_usage(self: Pin<&mut Session>);
 
         /// Reads a chat's whole history from omp's statistics (its session file) into `wholeChat`.
         #[qinvokable]
@@ -2049,6 +2055,8 @@ pub struct SessionRust {
     chat_generation: Arc<AtomicU64>,
     /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
     file_generation: Arc<AtomicU64>,
+    /// The status hub stream the Usage panel follows (`readUsage` on a server with `host.status`), and which follow.
+    usage_follow: Arc<Mutex<UsageFollow>>,
     shared: Arc<Shared>,
     close_after: u64,
 }
@@ -2107,6 +2115,25 @@ fn start_kept_relay(server: String, qt: Qt) {
 }
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
+
+/// The stream the Usage panel follows, and the number of its follow (a follow that ended clears only its own).
+#[derive(Default)]
+struct UsageFollow {
+    stream: Option<String>,
+    turn: u64,
+}
+
+/// The chat's numbers as the Usage panel shows them, read now: omp's `/session` figures and the last reply's speed.
+async fn read_usage_now(connection: &Connection, thread_id: &str) -> Value {
+    let (stats, state) = tokio::join!(
+        models::request(connection, thread_id, "get_session_stats", json!({})),
+        models::request(connection, thread_id, "get_state", json!({}))
+    );
+    match (stats, state) {
+        (Ok(stats), Ok(state)) => json!({ "usage": { "stats": stats, "tokensPerSecond": state["tokensPerSecond"] } }),
+        (Err(error), _) | (_, Err(error)) => json!({ "problem": format!("Could not read this chat's usage: {error}") }),
+    }
+}
 
 /// One change for the Qt thread to make.
 enum Change {
@@ -5644,24 +5671,89 @@ impl qobject::Session {
         });
     }
 
+    /// On a server with the status hub (`host.status`) the chat's numbers are followed, not read: its `stats` section is
+    /// read once and then pushed when it changes (the server reads it locally each second while followed). Asking for
+    /// the chat's whole state every 10 s while it worked cost 37 KB a call over the owner's link (Dec 21) for one
+    /// figure. A later call for the same chat does nothing; one after the link reopened follows again.
     pub fn read_usage(self: Pin<&mut Self>) {
-        self.chat_read(
-            |thread_id, connection| async move {
-                let (stats, state) = tokio::join!(
-                    models::request(&connection, &thread_id, "get_session_stats", json!({})),
-                    models::request(&connection, &thread_id, "get_state", json!({}))
-                );
-                match (stats, state) {
-                    (Ok(stats), Ok(state)) => {
-                        json!({ "usage": { "stats": stats, "tokensPerSecond": state["tokensPerSecond"] } })
+        let Some((thread_id, connection)) = self.chat_link() else { return };
+        if connection.has_capability("host.status") {
+            self.follow_usage(thread_id, connection);
+        } else {
+            self.chat_read(
+                |thread_id, connection| async move { read_usage_now(&connection, &thread_id).await },
+                |session, shown| session.set_chat_usage(shown),
+            );
+        }
+    }
+
+    pub fn stop_usage(self: Pin<&mut Self>) {
+        let stream = self.rust().usage_follow.lock().unwrap().stream.take();
+        if let (Some(stream), Some(connection)) = (stream, self.rust().shared.connection()) {
+            connection.unsubscribe(&stream);
+        }
+    }
+
+    fn follow_usage(self: Pin<&mut Self>, thread_id: String, connection: Arc<Connection>) {
+        let stream = format!("A0.status/changed/chat:{thread_id}");
+        let follow = Arc::clone(&self.rust().usage_follow);
+        let turn = {
+            let mut state = follow.lock().unwrap();
+            if state.stream.as_deref() == Some(stream.as_str()) {
+                return;
+            }
+            if let Some(old) = state.stream.replace(stream.clone()) {
+                connection.unsubscribe(&old);
+            }
+            state.turn += 1;
+            state.turn
+        };
+        let Ok(mut events) = connection.subscribe(&stream, None) else {
+            follow.lock().unwrap().stream = None;
+            return;
+        };
+        let qt = self.qt_thread();
+        let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
+        runtime().spawn(async move {
+            let show = |shown: Value| {
+                let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
+                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                    if chats.load(Ordering::SeqCst) == mine {
+                        session.set_chat_usage(QString::from(shown.as_str()));
                     }
-                    (Err(error), _) | (_, Err(error)) => {
-                        json!({ "problem": format!("Could not read this chat's usage: {error}") })
+                });
+            };
+            // A null section: the chat's omp is not running, so the hub has no numbers; read them as before.
+            let take = |value: Value| {
+                let (connection, thread_id) = (&connection, &thread_id);
+                async move {
+                    if value.is_null() {
+                        read_usage_now(connection, thread_id).await
+                    } else {
+                        json!({ "usage": value })
                     }
                 }
-            },
-            |session, shown| session.set_chat_usage(shown),
-        );
+            };
+            let mut seq = 0;
+            match connection.call("A0.status", "read", json!({ "scope": format!("chat:{thread_id}") })).await {
+                Ok(read) => {
+                    seq = read["seq"].as_u64().unwrap_or(0);
+                    show(take(read["sections"]["stats"].clone()).await);
+                }
+                Err(_) => show(read_usage_now(&connection, &thread_id).await),
+            }
+            // Ends when the stream is let go (`stopUsage`, another chat's follow) or the link closes.
+            while let Some(event) = events.recv().await {
+                if event.seq > seq && event.payload["section"] == "stats" {
+                    seq = event.seq;
+                    show(take(event.payload["value"].clone()).await);
+                }
+            }
+            let mut state = follow.lock().unwrap();
+            if state.turn == turn {
+                state.stream = None;
+            }
+        });
     }
 
     pub fn read_whole_chat(self: Pin<&mut Self>, file: &QString) {
