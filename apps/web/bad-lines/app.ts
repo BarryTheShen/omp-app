@@ -55,7 +55,7 @@ export const thread = (page: Page, title: string): Locator =>
 async function newChat(page: Page, text: string): Promise<void> {
   await startNewChat(page);
   const box = messageBox(page).last();
-  await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   await box.fill(text);
   await box.press("Enter");
   await expect(page.getByText("pong", { exact: true }).last()).toBeVisible({ timeout: 90_000 });
@@ -170,7 +170,7 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await page.keyboard.press("Control+Shift+O");
   await chatRow(page, "hello").click();
   await expect(messageBox(page)).toHaveCount(2);
-  await expect(messageBox(page).last()).toHaveAttribute("placeholder", "Message omp", {
+  await expect(messageBox(page).last()).toHaveAttribute("data-live", "true", {
     timeout: 60_000,
   });
   // What the app loads by itself once it has nothing else to do (its other screens) is there.

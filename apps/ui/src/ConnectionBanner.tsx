@@ -28,14 +28,16 @@ const PLACE =
  */
 export const BANNER_AFTER_MS = 2_000;
 /**
- * Right after the page comes back (a phone back from another app, a laptop awake again), the banner waits this long
- * from that moment: the phone's new link took 1 to 5 seconds on Nov 7 (its network wakes first), which the dot shows.
+ * Right after the page comes back (a phone back from another app, a laptop awake again) or loads, the banner waits this
+ * long from that moment: the phone's new link took 1 to 5 seconds on Nov 7 (its network wakes first), which the dot
+ * shows.
  */
 export const BANNER_AFTER_RETURN_MS = 6_000;
 
 /**
- * One banner while the link to the app's server is lost (reconnecting for 2 seconds or more and 6 seconds after the
- * page came back, refused, or closed), or, while it is fine, once the app was updated after this page loaded (#2787):
+ * One banner while the link to the app's server is down (not up yet 6 seconds after the page loaded, which shows what
+ * this browser kept meanwhile; reconnecting for 2 seconds or more and 6 seconds after the page came back; refused, or
+ * closed), or, while it is fine, once the app was updated after this page loaded (#2787):
  * the page runs its own build until it reloads. While the link is lost, `onChangeServer` (the full app's) offers Change
  * server, which opens Settings → App → Server.
  */
@@ -49,7 +51,8 @@ export function ConnectionBanner({
   const [state, setState] = useState<ConnectionStateEvent | null>(null);
   useEffect(() => client.onConnectionState(setState), [client]);
   const updated = useAppUpdated(client);
-  const reconnecting = state?.state === "reconnecting";
+  const first = state?.state === "connecting";
+  const reconnecting = first || state?.state === "reconnecting";
   const [long, setLong] = useState(false);
   const [returns, setReturns] = useState(0);
   useEffect(() => onReturn(() => setReturns((count) => count + 1)), []);
@@ -64,7 +67,7 @@ export function ConnectionBanner({
     reconnectingSince.current ??= Date.now();
     const back = lastReturnAt();
     const showAt = Math.max(
-      reconnectingSince.current + BANNER_AFTER_MS,
+      reconnectingSince.current + (first ? BANNER_AFTER_RETURN_MS : BANNER_AFTER_MS),
       back === null ? Number.NEGATIVE_INFINITY : back + BANNER_AFTER_RETURN_MS,
     );
     const wait = showAt - Date.now();
@@ -72,13 +75,8 @@ export function ConnectionBanner({
     if (wait <= 0) return;
     const timer = window.setTimeout(() => setLong(true), wait);
     return () => window.clearTimeout(timer);
-  }, [reconnecting, returns]);
-  if (
-    state === null ||
-    state.state === "open" ||
-    state.state === "connecting" ||
-    (reconnecting && !long)
-  ) {
+  }, [reconnecting, first, returns]);
+  if (state === null || state.state === "open" || (reconnecting && !long)) {
     if (updated.kind === "none") return null;
     return (
       <div role="status" className={PLACE}>
@@ -96,14 +94,14 @@ export function ConnectionBanner({
       <span className={`size-1.5 shrink-0 rounded-full ${reconnecting ? "bg-warn" : "bg-bad"}`} />
       <span className="min-w-0">
         {reconnecting
-          ? "Reconnecting to the app…"
+          ? `${first ? "Connecting" : "Reconnecting"} to the app…`
           : state.refusal !== undefined
             ? REFUSED_WORDS[state.refusal]
             : "The connection to the app has closed."}
       </span>
       {reconnecting && (
         <Button size="xs" variant="secondary" onClick={() => reconnectOrReload(client)}>
-          Reconnect now
+          {first ? "Try now" : "Reconnect now"}
         </Button>
       )}
       {!reconnecting && state.refusal === undefined && (

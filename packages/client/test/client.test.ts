@@ -348,6 +348,22 @@ describe("createAppClient", () => {
     return { client, offered };
   };
 
+  test("until the welcome the server is taken for what it was at its last one; then for what it says", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.window-since": { state: "available", via: "host" } };
+    const client = createAppClient({
+      url: "ws://localhost/ws",
+      webSocketFactory: server.connectFactory(),
+      knownCapabilities: ["host.window-light", "host.window-since"],
+    });
+    expect(client.hasCapability("host.window-light")).toBe(true);
+    expect(client.hasCapability("host.windows-batch")).toBe(false);
+    await client.port(AppPort).health({});
+    expect(client.hasCapability("host.window-light")).toBe(false);
+    expect(client.capabilityKeys).toEqual(["host.window-since"]);
+    client.dispose();
+  });
+
   test("a panel's key goes in the socket's protocols, at every connection, never in the address", async () => {
     const server = new FakeServer();
     const key = "aB3_-".repeat(8).concat("xyz");

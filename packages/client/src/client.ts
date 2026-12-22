@@ -173,6 +173,12 @@ export interface CreateAppClientOptions {
   /** The app's version and its update's, for the same reports: whether a change helped shows by it. */
   readonly timesApp?: string;
   /**
+   * What the server could do at its last welcome, as this device kept it (`AppClient.capabilityKeys`): `hasCapability`
+   * goes by it until this link is welcomed. An app that shows what it kept before its link is up decides then how it
+   * asks for things; knowing nothing, it asked the way the oldest servers take it, whole windows included.
+   */
+  readonly knownCapabilities?: readonly CapabilityKey[];
+  /**
    * Asks the server something tiny beside the link (`PING_PATH`), settling once it answered: timed while a call waits,
    * to tell a slow network from an app in its own way (`Pings`). It goes out only while the app is used (`noteUse`).
    */
@@ -201,8 +207,13 @@ export interface AppClientSubscription<Payload> {
 export interface AppClient {
   readonly connectionState: ConnectionState;
   readonly instanceId: string | undefined;
-  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
+  /**
+   * Whether the server's last welcome said `key` is available (an older server's does not list it: false). Before the
+   * link's first welcome: what the app kept from the one before it (`knownCapabilities`), else false.
+   */
   hasCapability(key: CapabilityKey): boolean;
+  /** All of them, for the app to keep for its next start. */
+  readonly capabilityKeys: readonly CapabilityKey[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
   onResync(listener: (event: ResyncEvent) => void): () => void;
   port<P extends Port>(port: P): PortClient<P>;
@@ -541,6 +552,14 @@ function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
 }
 
+/** What a welcome says is available. */
+function availableIn(capabilities: CapabilityMap): ReadonlySet<CapabilityKey> {
+  const available = new Set<CapabilityKey>();
+  for (const [key, status] of Object.entries(capabilities))
+    if (status?.state === "available") available.add(key as CapabilityKey);
+  return available;
+}
+
 /** A second link opened beside the current one or its try; the first of them the server welcomes is kept. */
 interface Spare {
   readonly socket: WebSocketLike;
@@ -598,8 +617,8 @@ class AppClientImpl implements AppClient {
   private reconnectTimer: TimerHandle | undefined;
   private _connectionState: ConnectionState = "connecting";
   private _instanceId: string | undefined;
-  /** What the server said it can do in its last welcome; empty until one came. */
-  private capabilities: CapabilityMap = {};
+  /** What the server said it can do in its last welcome; until one came, what the app kept (`knownCapabilities`). */
+  private capabilities: ReadonlySet<CapabilityKey>;
   /** The link check that runs (`checkLink`): new calls wait until it settles. */
   private linkCheck: Promise<boolean> | undefined;
   /** The current try: when it started and when its socket opened; its time limit, and how long that is now. */
@@ -638,6 +657,7 @@ class AppClientImpl implements AppClient {
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
+    this.capabilities = new Set(options.knownCapabilities);
     this.reconnect = {
       baseDelayMs: Math.max(0, options.reconnect?.baseDelayMs ?? 100),
       maxDelayMs: Math.max(0, options.reconnect?.maxDelayMs ?? 5000),
@@ -741,9 +761,12 @@ class AppClientImpl implements AppClient {
     return this._instanceId;
   }
 
-  /** Whether the server's last welcome said `key` is available (an older server's does not list it: false). */
   hasCapability(key: CapabilityKey): boolean {
-    return this.capabilities[key]?.state === "available";
+    return this.capabilities.has(key);
+  }
+
+  get capabilityKeys(): readonly CapabilityKey[] {
+    return [...this.capabilities];
   }
 
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void {
@@ -1495,7 +1518,7 @@ class AppClientImpl implements AppClient {
     const instanceChanged =
       previousInstanceId !== undefined && previousInstanceId !== frame.instanceId;
     this._instanceId = frame.instanceId;
-    this.capabilities = frame.capabilities;
+    this.capabilities = availableIn(frame.capabilities);
     this.welcomeReceived = true;
     this.everOpen = true;
     this.reconnectAttempt = 0;

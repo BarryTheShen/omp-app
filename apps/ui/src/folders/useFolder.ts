@@ -1,5 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { type FolderPath, HostMetadataPort } from "@omp-app/contracts";
+import {
+  AppFailure,
+  type FolderPath,
+  type HostMetadata,
+  HostMetadataPort,
+} from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { homeOf, storedFolder, storeFolder } from "./folder";
 
@@ -15,6 +20,44 @@ export interface FolderChoice {
 }
 
 /**
+ * What the server says of `folder`; `gone` when it cannot open it. A read whose link went down under it is made again on
+ * the next one: a drop just after the start took the folder the person chose for one that could not be opened, and the
+ * app went back to the launch folder. Returns the stop.
+ */
+function readFolder(
+  client: AppClient,
+  folder: FolderPath,
+  read: (shown: HostMetadata) => void,
+  gone: () => void = () => undefined,
+): () => void {
+  let active = true;
+  let answered = false;
+  const ask = (): void => {
+    if (answered) return;
+    client
+      .port(HostMetadataPort)
+      .read({ folder })
+      .then(
+        (shown) => {
+          answered = true;
+          if (active) read(shown);
+        },
+        (failure: unknown) => {
+          if (failure instanceof AppFailure && failure.appError.retryable) return;
+          answered = true;
+          if (active) gone();
+        },
+      );
+  };
+  ask();
+  const stopOutages = client.onOutage(ask);
+  return () => {
+    active = false;
+    stopOutages();
+  };
+}
+
+/**
  * The folder chosen last in this browser (a launch link's folder counts as a choice), else the server's launch folder.
  * A chosen folder that can no longer be opened gives way to the launch folder, and a notice says so.
  */
@@ -23,37 +66,28 @@ export function useFolder(client: AppClient, launchFolder: FolderPath): FolderCh
   const [home, setHome] = useState<FolderPath | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    client
-      .port(HostMetadataPort)
-      .read({ folder: launchFolder })
-      .then((shown) => {
-        if (active) setHome(homeOf(launchFolder, shown.displayPath));
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [client, launchFolder]);
+  useEffect(
+    () =>
+      readFolder(client, launchFolder, (shown) => {
+        setHome(homeOf(launchFolder, shown.displayPath));
+      }),
+    [client, launchFolder],
+  );
 
   useEffect(() => {
     if (folder === launchFolder) return;
-    let active = true;
-    client
-      .port(HostMetadataPort)
-      .read({ folder })
-      .catch(() => {
-        if (!active) return;
+    return readFolder(
+      client,
+      folder,
+      () => undefined,
+      () => {
         storeFolder(null);
         setFolder(launchFolder);
         setNotice(
           `The folder chosen before, ${folder}, could not be opened. This is ${launchFolder}.`,
         );
-      });
-    return () => {
-      active = false;
-    };
+      },
+    );
   }, [client, folder, launchFolder]);
 
   const choose = useCallback((next: FolderPath) => {
