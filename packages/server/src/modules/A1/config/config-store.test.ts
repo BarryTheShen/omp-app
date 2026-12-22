@@ -513,6 +513,30 @@ describe("credential names and value types", () => {
   });
 });
 
+describe("a list of only what differs from omp's defaults", () => {
+  test("has what a file, a variable or a lower layer gives, and nothing that is as omp has it", async () => {
+    const root = await temporaryDirectory();
+    const agent = join(root, "agent");
+    await writeText(join(agent, "config.yml"), "model: mine\napiKey: a-secret\n");
+    const store = createConfigStore({
+      agentDir: agent,
+      appDataDir: join(root, "app"),
+      defaultValues: { model: "omp-default", steps: 3, apiKey: null },
+    });
+    try {
+      const all = await store.list({ folder: null });
+      expect(all.entries.map((entry) => entry.key).sort()).toEqual(["apiKey", "model", "steps"]);
+      const changed = await store.list({ folder: null, changedOnly: true });
+      expect(changed.entries).toEqual(all.entries.filter((entry) => entry.key !== "steps"));
+      // A write is compared against the same revision, and the names of all settings stay out.
+      expect(changed.revision).toBe(all.revision);
+      expect(changed.availableKeys).toBeUndefined();
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
 describe("ConfigStoreService defaults handed over after creation", () => {
   test("omits registry keys until defaults load, including an empty loaded registry", async () => {
     const root = await temporaryDirectory();

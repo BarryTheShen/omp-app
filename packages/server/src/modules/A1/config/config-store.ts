@@ -106,7 +106,11 @@ export interface ConfigStoreOptions {
 export type ConfigChangeListener = (change: ConfigChanged) => void | Promise<void>;
 
 type ConfigReadRequest = Omit<ConfigReadArgs, "folder"> & { readonly folder: string | null };
-type ConfigListRequest = { readonly prefix?: string; readonly folder: string | null };
+type ConfigListRequest = {
+  readonly prefix?: string;
+  readonly folder: string | null;
+  readonly changedOnly?: boolean;
+};
 type ConfigWriteRequest = Omit<ConfigWriteArgs, "folder"> & { readonly folder: string | null };
 type ConfigUnsetRequest = Omit<ConfigWriteRequest, "value">;
 
@@ -442,6 +446,10 @@ function sourceIsSetting(source: ConfigSource): source is SettingSource {
   return source !== "app";
 }
 
+/** Whether anything but omp's default gives a setting its value. */
+const differsFromDefault = (entry: ConfigEntry): boolean =>
+  entry.source !== "default" || entry.overrides.length > 0 || entry.overriddenBy !== undefined;
+
 export class ConfigStoreService {
   readonly agentDir: string;
   readonly appDataDir: string;
@@ -483,6 +491,8 @@ export class ConfigStoreService {
     const folder = this.validateFolder(args.folder);
     const scope = await this.readScope(folder);
     const entries = this.entriesForScope(scope, args.prefix);
+    if (args.changedOnly === true)
+      return { entries: entries.filter(differsFromDefault), revision: scope.revision };
     return {
       entries,
       revision: scope.revision,

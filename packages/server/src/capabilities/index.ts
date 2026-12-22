@@ -55,6 +55,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.checkpoints",
   "host.command-gateway",
   "host.config",
+  /** `A1.configStore.list` with `changedOnly` brings only the settings that are not as omp has them. */
+  "host.config-changed-only",
   "host.drafts",
   "host.extension-catalog",
   "host.file-search",
@@ -90,6 +92,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.window-light",
   /** `A0.app.reportEvents` takes a moment's recording, how long the app was used, and the app's traces (`EventsReport`). */
   "host.moments",
+  /** The slow moments of the person's apps can be looked at (`A0.moments`). */
+  "host.moments-log",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",
