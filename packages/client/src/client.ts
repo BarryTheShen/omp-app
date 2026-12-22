@@ -1884,7 +1884,7 @@ class AppClientImpl implements AppClient {
       this.waitForOpen(options?.signal).then(() =>
         this.askOpen(port.name, methodName, method.result, parsedArgs.data, options),
       );
-    return askedAgain(port.name, methodName)
+    return askedAgain(port.name, methodName, parsedArgs.data)
       ? this.untilAnswered(ask, goneIsDone(port.name, methodName))
       : ask();
   }

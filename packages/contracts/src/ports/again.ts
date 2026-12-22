@@ -125,6 +125,10 @@ const GONE_IS_DONE: ReadonlySet<string> = new Set([
   "A0.shares.stop",
 ]);
 
+/** Of what a chat asks omp (`A0.chatSession.request`), made again too: what reads, and what sets something. */
+const CHAT_AGAIN =
+  /^(?:(?:get|set|inspect|preview)_|extension_completions$|assign_model_role$|clear_model_role$)/;
+
 /** The calls made once, by why: the person, or what sent them, decides what a lost answer means. */
 const ONCE: readonly { readonly why: string; readonly calls: readonly string[] }[] = [
   {
@@ -236,8 +240,12 @@ const again: ReadonlySet<string> = new Set([
   ...GONE_IS_DONE,
 ]);
 
-/** Whether a call whose answer the link lost is made again by itself. */
-export const askedAgain = (port: string, method: string): boolean => again.has(`${port}.${method}`);
+/** Whether a call whose answer the link lost is made again by itself; `args` tell what a chat asks. */
+export function askedAgain(port: string, method: string, args?: unknown): boolean {
+  if (port !== "A0.chatSession" || method !== "request") return again.has(`${port}.${method}`);
+  const asked = (args as { readonly method?: unknown } | undefined)?.method;
+  return typeof asked === "string" && CHAT_AGAIN.test(asked);
+}
 
 /** Whether one made again that finds nothing there (`not_found`) was done by the one whose answer was lost. */
 export const goneIsDone = (port: string, method: string): boolean =>
