@@ -7,6 +7,7 @@
  * follows the same switch as the box's (Settings → App → Debug log, on unless turned off).
  */
 import type { AppClient } from "@omp-app/client";
+import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { View } from "react-native";
 import {
@@ -18,7 +19,7 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
-import { isSlide } from "./slides";
+import { STILL, watchMove } from "./slides";
 
 /** A move or a change of size this much in one frame is a jump. */
 const JUMP_PT = 12;
@@ -54,7 +55,7 @@ export function useViewJumps(
 ): ViewJumps {
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
-  const dxBefore = useSharedValue(0);
+  const watch = useSharedValue(STILL);
 
   const report = useCallback(
     (dx: number, dy: number, dw: number, dh: number) => {
@@ -79,7 +80,7 @@ export function useViewJumps(
     const shape = placeOf(ref);
     if (shape === null) {
       last.value = { x: 0, y: 0, width: -1, height: -1 };
-      dxBefore.value = 0;
+      watch.value = STILL;
       return;
     }
     const was = last.value;
@@ -89,21 +90,21 @@ export function useViewJumps(
     const dy = shape.pageY - was.y;
     const dw = shape.width - was.width;
     const dh = shape.height - was.height;
-    const slides = isSlide({ dx, dy, dw, dh }, dxBefore.value);
-    dxBefore.value = dx;
-    if (slides) return;
-    if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)) > JUMP_PT)
-      runOnJS(report)(dx, dy, dw, dh);
+    const seen = watchMove(watch.value, { dx, dy, dw, dh }, JUMP_PT);
+    if (seen.watch !== watch.value) watch.value = seen.watch;
+    if (seen.jump !== null) runOnJS(report)(seen.jump.dx, seen.jump.dy, seen.jump.dw, seen.jump.dh);
   }, false);
 
   const on = useBoxJumpsOn();
   const [laidOut, setLaidOut] = useState(false);
-  const watching = on && laidOut;
+  // A page over this one (a thread's) hides the part: its screen is moved about under it.
+  const inFront = useIsFocused();
+  const watching = on && laidOut && inFront;
   useEffect(() => {
     last.value = { x: 0, y: 0, width: -1, height: -1 };
-    dxBefore.value = 0;
+    watch.value = STILL;
     frames.setActive(watching);
-  }, [watching, frames, last, dxBefore]);
+  }, [watching, frames, last, watch]);
   const onLayout = useCallback(() => setLaidOut(true), []);
   return useMemo(() => ({ ref, onLayout }), [ref, onLayout]);
 }
