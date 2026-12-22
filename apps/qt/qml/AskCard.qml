@@ -114,7 +114,7 @@ Rectangle {
         contentHeight: content.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
+        ScrollBar.vertical: AppScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
 
         ColumnLayout {
             id: content
@@ -776,7 +776,8 @@ Rectangle {
                     columnSpacing: 12
                     rowSpacing: 4
                     Repeater {
-                        model: block.rows.flatMap((row, rowIndex) => row.map((cell) => ({ cell: cell, header: rowIndex < block.headerRows })))
+                        model: block.rows.reduce((cells, row, rowIndex) => cells.concat(row.map((cell) =>
+                            ({ cell: cell, header: rowIndex < block.headerRows }))), [])
                         delegate: Label {
                             required property var modelData
                             textFormat: Text.StyledText
@@ -821,7 +822,7 @@ Rectangle {
                         font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
-                    ComboBox {
+                    AppSelect {
                         Layout.fillWidth: true
                         visible: field.select
                         model: field.options.map((option) => card.plain(option.label)).concat(field.other ? ["Other…"] : [])

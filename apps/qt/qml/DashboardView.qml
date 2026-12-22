@@ -105,11 +105,23 @@ Item {
         const part = parts[id]
         scroll.contentY = Math.max(0, body.y + (part === undefined ? 0 : part.mapToItem(body, 0, 0).y) - 8)
     }
+    /** Shows a thread, as it was read last at first; the one shown stays as it is until it is read again. */
     function readWorkThread(threadId) {
+        const again = threadId === selectedWorkThread && workThreadDetail !== null
+        const show = (answer) => {
+            if (threadId !== dashboard.selectedWorkThread) return
+            dashboard.workThreadDetail = answer
+            dashboard.stamp++
+        }
+        const fail = (words) => dashboard.workThreadProblem = words
         selectedWorkThread = threadId
-        workThreadDetail = null
         workThreadProblem = ""
-        calls.call("A0.threads", "read", { id: threadId }, (answer) => { dashboard.workThreadDetail = answer; dashboard.stamp++ }, (words) => dashboard.workThreadProblem = words)
+        if (again) {
+            calls.call("A0.threads", "read", { id: threadId }, show, fail)
+            return
+        }
+        workThreadDetail = null
+        calls.open("A0.threads", "read", { id: threadId }, show, fail)
     }
     function openWorkThread(threadId) {
         showTab("workbench")
@@ -272,7 +284,12 @@ Item {
         calls.call("A0.threads", "list", {}, (answer) => { dashboard.workThreads = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
     }
     function readStatsDetail() {
-        calls.call("A0.stats", "summary", { range: dashboard.statsRange }, (answer) => { dashboard.statsDetail = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        const range = statsRange
+        calls.open("A0.stats", "summary", { range: range }, (answer) => {
+            if (range !== dashboard.statsRange) return
+            dashboard.statsDetail = answer
+            dashboard.stamp++
+        }, (words) => dashboard.problem = words)
     }
     function todoMirrorWords() {
         if (todoMirror === null || todoMirror.target === null) return "Off."
@@ -518,7 +535,7 @@ Item {
             contentHeight: body.height + 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: AppScrollBar {}
             ColumnLayout {
                 id: body
                 x: Math.max(0, (scroll.width - 1400) / 2) + 16
@@ -732,7 +749,7 @@ Item {
                                                 checked: dashboard.workThreadWaitingOnly
                                                 onTriggered: dashboard.workThreadWaitingOnly = checked
                                             }
-                                            MenuSeparator {}
+                                            AppMenuLine {}
                                             AppMenuItem {
                                                 text: "Bug"
                                                 checkable: true
@@ -953,7 +970,7 @@ Item {
                                         contentHeight: threadEntries.implicitHeight + 24
                                         clip: true
                                         boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        ScrollBar.vertical: AppScrollBar {}
                                         ColumnLayout {
                                             id: threadEntries
                                             x: 12
@@ -1024,7 +1041,7 @@ Item {
                                         spacing: 4
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            TextArea {
+                                            AppArea {
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 56
                                                 placeholderText: "Reply in the thread…"
@@ -1779,14 +1796,14 @@ Item {
                                     onClicked: dashboard.calls.call("A0.todos", "remove", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
                                 }
                             }
-                            TextField {
+                            AppField {
                                 visible: dashboard.editingTodo === modelData.id
                                 Layout.fillWidth: true
                                 text: dashboard.editingTodo === modelData.id ? dashboard.todoEditTitle : modelData.title
                                 Accessible.name: "To-do title"
                                 onTextChanged: if (dashboard.editingTodo === modelData.id) dashboard.todoEditTitle = text
                             }
-                            TextArea {
+                            AppArea {
                                 visible: dashboard.editingTodo === modelData.id
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 72
@@ -1795,7 +1812,7 @@ Item {
                                 text: dashboard.todoEditNotes
                                 onTextChanged: dashboard.todoEditNotes = text
                             }
-                            TextField {
+                            AppField {
                                 visible: dashboard.editingTodo === modelData.id
                                 Layout.fillWidth: true
                                 placeholderText: "List"
@@ -1803,7 +1820,7 @@ Item {
                                 text: dashboard.todoEditList
                                 onTextChanged: dashboard.todoEditList = text
                             }
-                            TextField {
+                            AppField {
                                 visible: dashboard.editingTodo === modelData.id
                                 Layout.fillWidth: true
                                 placeholderText: "Due (YYYY-MM-DD)"
@@ -2450,6 +2467,7 @@ Item {
                             }
                         }
                         Label {
+                            WaitProbe { name: "dashboard: statistics of a span"; screen: "dashboard"; waiting: dashboard.statsDetail === null }
                             Layout.fillWidth: true
                             visible: dashboard.statsDetail === null
                             text: "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."

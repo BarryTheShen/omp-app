@@ -342,7 +342,7 @@ Popup {
                 rightMargin: 20
                 model: sheet.lines
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: AppScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: sheet.needle !== "" ? "Search results" : "Settings"
                 header: Item {

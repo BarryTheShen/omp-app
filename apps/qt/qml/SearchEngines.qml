@@ -180,7 +180,7 @@ ColumnLayout {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 contentHeight: orderRows.implicitHeight
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: AppScrollBar {}
                 ColumnLayout {
                     id: orderRows
                     width: parent.width
@@ -285,7 +285,7 @@ ColumnLayout {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         contentHeight: engineColumn.implicitHeight
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: AppScrollBar {}
         ColumnLayout {
             id: engineColumn
             width: parent.width

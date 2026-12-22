@@ -207,7 +207,7 @@ ToolButton {
                 clip: true
                 model: chip.rows
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
+                ScrollBar.vertical: AppScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
                 currentIndex: chip.pickable[chip.cursorRow] ?? -1
                 highlightFollowsCurrentItem: false
                 onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)

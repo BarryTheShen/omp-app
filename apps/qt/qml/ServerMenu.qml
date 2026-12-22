@@ -163,12 +163,7 @@ ColumnLayout {
                 onTriggered: if (!chosen) session.switchServer(modelData.origin)
             }
         }
-        MenuSeparator {
-            padding: 0
-            topPadding: 4
-            bottomPadding: 4
-            contentItem: Rectangle { implicitHeight: 1; color: Theme.l2 }
-        }
+        AppMenuLine {}
         AppMenuItem { text: "Add a server…"; onTriggered: addServer.open() }
         AppMenuItem {
             text: "Manage servers…"

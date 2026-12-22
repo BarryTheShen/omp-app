@@ -100,7 +100,7 @@ FocusScope {
 
     onHereChanged: {
         setShown(places[here] ?? { kind: "list" })
-        compose.text = keptValue("compose:" + here) ?? ""
+        compose.show(keptValue("compose:" + here) ?? "")
         rowProblem = ""
     }
 
@@ -214,7 +214,7 @@ FocusScope {
             const held = wb.keptValue(from) ?? ""
             const text = held.trim() === "" ? words : words + "\n\n" + held
             wb.keep(from, text)
-            if (from === "compose:" + wb.here) compose.text = text
+            if (from === "compose:" + wb.here) compose.show(text)
             const problem = "Not sent: " + why.replace(/\.$/, "") + ". Your words are back in the box."
             if (from.startsWith("reply:")) {
                 threadView.takeBack(from, text)
@@ -455,19 +455,19 @@ FocusScope {
                         implicitWidth: 32
                         implicitHeight: 32
                         onClicked: filterMenu.popup()
-                        Menu {
+                        AppMenu {
                             id: filterMenu
-                            MenuItem {
+                            AppMenuItem {
                                 text: "Waiting on me"
                                 checkable: true
                                 checked: T.hasFilter(wb.searchText, "is:waiting")
                                 onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "is:waiting")
                             }
-                            MenuSeparator {}
-                            MenuItem { text: "Kind"; enabled: false }
+                            AppMenuLine {}
+                            AppMenuTitle { text: "Kind" }
                             Repeater {
                                 model: [["bug", "Bug"], ["feature", "Feature"], ["task", "Task"], ["question", "Question"], ["new", "New (not sorted)"]]
-                                MenuItem {
+                                AppMenuItem {
                                     required property var modelData
                                     text: modelData[1]
                                     checkable: true
@@ -475,16 +475,17 @@ FocusScope {
                                     onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "kind:" + modelData[0])
                                 }
                             }
-                            MenuSeparator {}
-                            MenuItem { text: "Tags"; enabled: false }
-                            MenuItem {
+                            AppMenuLine {}
+                            AppMenuTitle { text: "Tags" }
+                            AppMenuTitle {
                                 text: "No tags yet: add one in a thread."
-                                enabled: false
+                                font.weight: Font.Normal
                                 visible: T.tagsInUse(wb.own).length === 0
+                                height: visible ? implicitHeight : 0
                             }
                             Repeater {
                                 model: T.tagsInUse(wb.own)
-                                MenuItem {
+                                AppMenuItem {
                                     required property string modelData
                                     text: "#" + modelData
                                     checkable: true
@@ -514,7 +515,7 @@ FocusScope {
                     }
                     Keys.onReturnPressed: openKeyed()
                     Keys.onEnterPressed: openKeyed()
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+                    ScrollBar.vertical: AppScrollBar {}
                     header: ColumnLayout {
                         width: threadList.width
                         spacing: 4
@@ -572,7 +573,7 @@ FocusScope {
                     hint: "Opens a thread"
                     sendLabel: "Open a thread for it"
                     problem: wb.messageProblem
-                    onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
+                    onWholeChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, whole)
                     onGoing: (text, images, typed) => wb.openFromBox(text, images, typed)
                 }
             }

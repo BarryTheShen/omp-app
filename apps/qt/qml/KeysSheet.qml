@@ -27,7 +27,7 @@ Popup {
         contentHeight: content.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+        ScrollBar.vertical: AppScrollBar {}
         ColumnLayout {
             id: content
             width: parent.width

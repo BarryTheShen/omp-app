@@ -60,7 +60,7 @@ FocusScope {
 
     function focusReply() { reply.focusText() }
     /** A message that did not go is back in its box, `key`'s, which is this one while its thread shows. */
-    function takeBack(key, text) { if (key === replyKey) reply.text = text }
+    function takeBack(key, text) { if (key === replyKey) reply.show(text) }
     /** The thread is on its way to the server: it has nothing to rename, close or tag yet. */
     readonly property bool sending: summary !== null && summary.sending === true
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
@@ -74,9 +74,9 @@ FocusScope {
         target: Qt.application
         function onStateChanged() { view.markSeen() }
     }
-    onReplyKeyChanged: reply.text = bench.keptValue(replyKey) ?? ""
+    onReplyKeyChanged: reply.show(bench.keptValue(replyKey) ?? "")
     Component.onCompleted: {
-        reply.text = bench.keptValue(replyKey) ?? ""
+        reply.show(bench.keptValue(replyKey) ?? "")
         syncEntries()
     }
 
@@ -313,15 +313,14 @@ FocusScope {
                     trailing: enabled ? "chevron-down" : ""
                     tip: "Kind"
                     onClicked: kindMenu.popup()
-                    Menu {
+                    AppMenu {
                         id: kindMenu
                         Repeater {
                             model: T.SORTED_KINDS
-                            MenuItem {
+                            AppMenuItem {
                                 required property string modelData
                                 text: T.kindLabel(modelData)
-                                icon.source: "icons/" + view.bench.kindIcon(modelData) + ".svg"
-                                icon.color: Theme.t2
+                                shape: view.bench.kindIcon(modelData)
                                 checkable: true
                                 checked: view.summary !== null && view.summary.kind === modelData
                                 onTriggered: if (modelData !== view.summary.kind) view.bench.threadEdit("setKind", { id: view.threadId, kind: modelData })
@@ -513,7 +512,7 @@ FocusScope {
             // took memory at 100–200 MB a second (the owner's desktop app, 2026-12-20; reproduced in a test window).
             cacheBuffer: 4000
             model: entryRows
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            ScrollBar.vertical: AppScrollBar {}
             // The wheel and touchpad as the chat scrolls (`SmoothScroll`, Zen's feel): Qt's own wheel moved a thread in
             // steps that jumped (the owner, 2026-12-20). Its moves are no Flickable movement, so whether the reader is at
             // the end (`atEnd`) is taken when one settles, as `onMovementEnded` takes it after a drag.
@@ -736,7 +735,7 @@ FocusScope {
             label: "Write in the thread"
             placeholder: "Reply in the thread…"
             problem: view.bench.threadProblem
-            onTextChanged: view.bench.keep(view.replyKey, text)
+            onWholeChanged: view.bench.keep(view.replyKey, whole)
             onGoing: (text, images, typed) => view.bench.reply(view.threadId, text.trim(), typed, images)
         }
     }

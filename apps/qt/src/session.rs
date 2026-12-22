@@ -1174,6 +1174,21 @@ pub mod qobject {
         #[cxx_name = "searchFiles"]
         fn search_files(self: Pin<&mut Session>, query: &QString);
 
+        /// The files a bare `@` listed last in the chat's folder (JSON), for a menu whose own answer has not come.
+        #[qinvokable]
+        #[cxx_name = "keptFiles"]
+        fn kept_files(self: &Session) -> QString;
+
+        /// Asks omp's extensions for their rows (a note app's pages, say) at the caret of an `@` mention; `asked` (JSON)
+        /// holds the text and caret as `asked`, and comes back in `extensionRows` with its `rows`.
+        #[qinvokable]
+        #[cxx_name = "askExtensions"]
+        fn ask_extensions(self: Pin<&mut Session>, asked: &QString);
+
+        #[qsignal]
+        #[cxx_name = "extensionRows"]
+        fn extension_rows(self: Pin<&mut Session>, answer: QString);
+
         /// Runs a `!` command (bash) or `$` code (`python` true) in the open chat, as omp's shell prefixes; `excluded`
         /// (`!!`, `$$`) keeps it out of the model's context.
         #[qinvokable]
@@ -2321,6 +2336,11 @@ fn panel_shown(panel: Panel, thread_id: &str) -> String {
         Panel::Usage => format!("usage {thread_id}"),
         Panel::Jobs => format!("jobs {thread_id}"),
     }
+}
+
+/// The name the files a bare `@` lists in a folder are kept under.
+fn mention_files(folder: &str) -> String {
+    format!("mention files {folder}")
 }
 
 /// Asks the server something whose last answer is kept (`answers.rs`), and keeps the new one.
@@ -5404,16 +5424,23 @@ impl qobject::Session {
 
     pub fn host_request(mut self: Pin<&mut Self>, tag: &QString, method: &QString, params: &QString) {
         let tag = tag.to_string();
-        let Some((thread_id, connection)) = self.chat_link() else {
+        let shared = Arc::clone(&self.rust().shared);
+        let Some(thread_id) = shared.chat_id() else {
             let words = QString::from("Open a chat first: omp answers this inside a chat.");
             self.as_mut().host_answered(QString::from(tag.as_str()), true, words);
             return;
         };
-        let method = method.to_string();
         let params: Value = serde_json::from_str(&params.to_string()).unwrap_or(json!({}));
+        let asked = json!({ "threadId": thread_id, "method": method.to_string(), "params": params });
+        let server = self.server().to_string();
+        // What it said last shows at once, also without a link; the new answer takes its place.
+        if let Some(last) = last_answer(&server, "A0.chatSession", "request", &asked) {
+            let last = last.to_string();
+            self.as_mut().host_answered(QString::from(tag.as_str()), false, QString::from(last.as_str()));
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let (failed, answer) = match models::request(&connection, &thread_id, &method, params).await {
+            let (failed, answer) = match ask_keeping(&shared, &server, "A0.chatSession", "request", asked).await {
                 Ok(answer) => (false, answer.to_string()),
                 Err(error) => (true, error.to_string()),
             };
@@ -7091,19 +7118,47 @@ impl qobject::Session {
 
     pub fn search_files(self: Pin<&mut Self>, query: &QString) {
         let query = query.to_string();
-        let shared = &self.rust().shared;
+        let (qt, shared, last) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.last_shown());
         let folder = shared.chat_folder();
-        let Some(connection) = shared.connection() else { return };
-        let qt = self.qt_thread();
         runtime().spawn(async move {
             let args = json!({ "folder": folder, "query": query, "limit": 30 });
-            let found = match connection.call("A1.fileSearch", "search", args).await {
-                Ok(answer) => answer["results"].clone(),
+            let found = match ask(&shared, "A1.fileSearch", "search", args).await {
+                Ok(answer) => {
+                    if query.is_empty() {
+                        last.keep(&mention_files(&folder), &answer["results"]);
+                    }
+                    answer["results"].clone()
+                }
                 Err(_) => json!([]),
             };
             let text = json!({ "query": query, "found": found }).to_string();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 session.set_found_files(QString::from(text.as_str()));
+            });
+        });
+    }
+
+    pub fn kept_files(&self) -> QString {
+        let name = mention_files(&self.rust().shared.chat_folder());
+        self.last_shown().get(&name).unwrap_or_else(|| QString::from("[]"))
+    }
+
+    pub fn ask_extensions(self: Pin<&mut Self>, asked: &QString) {
+        let Ok(mut asked) = serde_json::from_str::<Value>(&asked.to_string()) else { return };
+        let (qt, shared) = (self.qt_thread(), Arc::clone(&self.rust().shared));
+        runtime().spawn(async move {
+            // None before the chat has begun, and none from an older host: the menu then shows the files alone.
+            let mut rows = json!([]);
+            if let Some(thread_id) = shared.chat_id() {
+                let request = json!({ "threadId": thread_id, "method": "extension_completions", "params": asked["asked"] });
+                if let Ok(answer) = ask(&shared, "A0.chatSession", "request", request).await {
+                    rows = answer["items"].clone();
+                }
+            }
+            asked["rows"] = rows;
+            let text = asked.to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                session.extension_rows(QString::from(text.as_str()));
             });
         });
     }
@@ -7665,9 +7720,6 @@ impl qobject::Session {
     // Folder menu.
     pub fn choose_folder(mut self: Pin<&mut Self>, folder: &QString) {
         let folder = folder.to_string();
-        if self.state().to_string() != "connected" {
-            return;
-        }
         if let Some(path) = kept::state_file(kept::FOLDER) {
             kept::keep_folder(&path, Some(&folder));
         }
@@ -7678,11 +7730,13 @@ impl qobject::Session {
         }
     }
 
+    /// Another folder shows the chats it listed last, until the server's list of it comes.
     fn show_folder(mut self: Pin<&mut Self>, folder: &str) {
         if self.folder().to_string() != folder {
+            let last = self.last_shown().value(&chats_of(folder)).unwrap_or(Value::Null);
             self.as_mut().set_folder(QString::from(folder));
-            self.as_mut().set_chat_list(QString::from("[]"));
-            self.as_mut().set_chats(QString::default());
+            self.as_mut().set_chat_list(QString::from(last["sections"].as_str().unwrap_or("[]")));
+            self.as_mut().set_chats(QString::from(last["chats"].as_str().unwrap_or_default()));
         }
     }
     // Browser panel: follow status while visible, and only the selected tab's live frame.
@@ -7767,7 +7821,11 @@ const LIMITS_SHOWN: &str = "limits";
 const SECRETS_SHOWN: &str = "secrets";
 const SPEECH_SHOWN: &str = "speech";
 const THREADS_SHOWN: &str = "threads";
+/// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
+fn chats_of(folder: &str) -> String {
+    format!("chats {folder}")
+}
 const MENU_SHOWN: &str = "models";
 /// omp's saved secrets: their names and placeholders, a value only on request.
 const SECRETS: &str = "A1.secretStore";
@@ -8332,7 +8390,9 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
     drop(selected);
     if chats != "[]" {
         let shown = json!({ "folder": folder, "sections": sections, "chats": chats });
-        shared.last_shown().keep(CHATS_SHOWN, &shown);
+        let last = shared.last_shown();
+        last.keep(CHATS_SHOWN, &shown);
+        last.keep(&chats_of(folder), &shown);
     }
     apply(qt, generation, mine, vec![
         Change::ChatList { folder: folder.to_owned(), sections, chats: Some(chats) },
@@ -8874,11 +8934,18 @@ async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
 }
 
 async fn read_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection) {
-    let all = shared.workbench.lock().unwrap().all;
-    match threads::list(connection, all).await {
-        Ok(list) => {
+    let asked = {
+        let workbench = shared.workbench.lock().unwrap();
+        threads::asked(workbench.list.as_ref(), workbench.all, connection.has_capability("host.threads-since"))
+    };
+    match connection.call(threads::PORT, "list", asked).await {
+        Ok(answer) => {
+            let mut workbench = shared.workbench.lock().unwrap();
+            let news = workbench.list.as_ref().filter(|_| answer["since"] == "found");
+            let list = news.and_then(|held| threads::with_news(held, &answer)).unwrap_or(answer);
             shared.last_shown().keep(THREADS_SHOWN, &list);
-            shared.workbench.lock().unwrap().list = Some(list);
+            workbench.list = Some(list);
+            drop(workbench);
             apply(qt, generation, mine, vec![Change::Threads(list_shown(shared)), Change::ThreadsProblem(String::new())]);
         }
         Err(error) => apply(qt, generation, mine, vec![Change::ThreadsProblem(error.to_string())]),

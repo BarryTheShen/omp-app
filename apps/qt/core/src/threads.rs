@@ -1,7 +1,8 @@
 //! Workbench's threads (`A0.threads`), kept current as the web app's panel keeps them (`panels/workbench/threads.ts`):
-//! the list is read once per connection, then each `changed` puts the thread's new summary in its place, or the list is
-//! read again when the change cannot be placed; a thread shown is read, then kept with the new summary when no entry was
-//! added, else read again. `tests/threads.rs` holds `with_change` and `after_change` to the web app's own functions.
+//! the list is read once per connection (only what changed since the one held, from a server that can say), then each
+//! `changed` puts the thread's new summary in its place, or the list is read again when the change cannot be placed; a thread shown is read, then kept with the new summary when no entry was
+//! added, else read again. `tests/threads.rs` holds `with_change`, `with_news` and `after_change` to the web app's own
+//! functions.
 
 use std::cmp::Ordering;
 
@@ -28,9 +29,28 @@ pub fn with_change(list: &Value, change: &Value) -> Option<Value> {
             return None;
         }
     }
-    let mut threads: Vec<Value> =
-        list["threads"].as_array()?.iter().filter(|thread| thread["id"] != summary["id"]).cloned().collect();
-    threads.push(summary.clone());
+    with_threads(list.clone(), std::slice::from_ref(summary))
+}
+
+/// The list held with what the server says changed since its stamp (an answer with `since: "found"`; the web's
+/// `withNews`).
+pub fn with_news(list: &Value, news: &Value) -> Option<Value> {
+    let mut next = list.clone();
+    let fields = next.as_object_mut()?;
+    for (name, value) in news.as_object()? {
+        if name != "threads" && name != "since" {
+            fields.insert(name.clone(), value.clone());
+        }
+    }
+    with_threads(next, news["threads"].as_array()?)
+}
+
+/// The list with these threads as they are now, in the server's order: the latest entry first.
+fn with_threads(mut next: Value, moved: &[Value]) -> Option<Value> {
+    let is_moved = |id: &Value| moved.iter().any(|thread| thread["id"] == *id);
+    let mut threads = std::mem::take(next.get_mut("threads")?.as_array_mut()?);
+    threads.retain(|thread| !is_moved(&thread["id"]));
+    threads.extend(moved.iter().cloned());
     // Newest first; the same time, the greater id first (as the web app sorts them).
     threads.sort_by(|left, right| {
         let (left_at, right_at) = (left["updatedAt"].as_f64().unwrap_or(0.0), right["updatedAt"].as_f64().unwrap_or(0.0));
@@ -39,14 +59,13 @@ pub fn with_change(list: &Value, change: &Value) -> Option<Value> {
             if right_id < left_id { Ordering::Less } else { Ordering::Greater }
         })
     });
-    let mut next = list.clone();
     next["threads"] = Value::Array(threads);
     // A thread named only by id (closed long ago) that moved is listed whole from now on. `get_mut`: indexing a list
     // without `left` would add `"left": null` to it.
     if let Some(groups) = next.get_mut("left").and_then(Value::as_array_mut) {
         for group in groups {
             if let Some(ids) = group["ids"].as_array_mut() {
-                ids.retain(|id| *id != summary["id"]);
+                ids.retain(|id| !is_moved(id));
             }
         }
     }
@@ -73,12 +92,17 @@ pub fn after_change(shown: Option<&Value>, change: &Value) -> Option<Value> {
     Some(serde_json::json!({ "summary": summary, "entries": grown }))
 }
 
-/// The list: the threads, the main chat, the owning chats' names and the briefing. Unless `all`, the start list: open
-/// threads and closed ones active lately, the other closed ones only by id (`left`), as the web app reads it at start
-/// (a whole list was 256 KB, 304 of its 353 threads closed).
-pub async fn list(connection: &Connection, all: bool) -> Result<Value, CallError> {
-    let args = if all { serde_json::json!({}) } else { serde_json::json!({ "closed": "recent" }) };
-    connection.call(PORT, "list", args).await
+/// What the list is asked with: the threads, the main chat, the owning chats' names and the briefing. Unless `all`, the
+/// start list: open threads and closed ones active lately, the other closed ones only by id (`left`), as the web app
+/// reads it at start (a whole list was 256 KB, 304 of its 353 threads closed). From a server that can say what changed
+/// (`host.threads-since`), only that, by the stamp of the list `held`; empty when that one lacks what is asked for.
+pub fn asked(held: Option<&Value>, all: bool, says_changes: bool) -> Value {
+    let mut args = if all { serde_json::json!({}) } else { serde_json::json!({ "closed": "recent" }) };
+    if says_changes {
+        let whole = |list: &&Value| !all || list.get("left").is_none();
+        args["since"] = held.filter(whole).and_then(|list| list["stamp"].as_str()).unwrap_or_default().into();
+    }
+    args
 }
 
 /// One thread: its summary and every entry.

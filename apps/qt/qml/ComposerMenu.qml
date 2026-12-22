@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The message box's `/` and `@` menu (`ComposerMenu.tsx`): omp's commands, or the folder's files and folders to
-// mention, over the box. The box keeps the keys: Up and Down move the highlight, Enter or Tab take the row, Esc puts the
-// menu away (`ChatView`); a click takes a row too.
+// The message box's `/` and `@` menu (`ComposerMenu.tsx`): omp's commands, or the folder's files and folders and omp's
+// extensions' rows to mention, over the box. The box keeps the keys: Up and Down move the highlight, Enter or Tab take
+// the row, Esc puts the menu away (`BoxMenu.qml`); a click takes a row too.
 Rectangle {
     id: menu
     objectName: "composer-menu"
@@ -67,14 +67,13 @@ Rectangle {
                     anchors.rightMargin: 8
                     spacing: 10
                     Icon {
-                        visible: row.modelData.kind === "directory" || row.modelData.kind === "file"
-                        shape: row.modelData.kind === "directory" ? "folder" : "file"
+                        shape: ({ command: "square-slash", directory: "folder", extension: "puzzle" })[row.modelData.kind] ?? "file"
                         color: Theme.t3
                     }
                     Label {
                         text: row.modelData.label
                         color: Theme.t1
-                        font.family: row.modelData.kind === "command" ? Theme.sans : Theme.mono
+                        font.family: Theme.mono
                         font.pixelSize: Theme.px(13)
                         elide: Text.ElideMiddle
                         Layout.maximumWidth: row.width * 0.6

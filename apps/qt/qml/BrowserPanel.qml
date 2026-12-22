@@ -425,7 +425,7 @@ ScrollView {
                 PanelButton { text: "‹"; tip: "Back"; enabled: panel.shownId !== ""; onClicked: panel.navigate({ kind: "back" }) }
                 PanelButton { text: "›"; tip: "Forward"; enabled: panel.shownId !== ""; onClicked: panel.navigate({ kind: "forward" }) }
                 PanelButton { text: "↻"; tip: "Reload"; enabled: panel.shownId !== ""; onClicked: panel.navigate({ kind: "reload" }) }
-                TextField {
+                AppField {
                     id: addressField
                     Layout.fillWidth: true
                     text: panel.address
@@ -522,7 +522,7 @@ ScrollView {
                 Layout.leftMargin: 8
                 Layout.rightMargin: 8
                 Layout.bottomMargin: 6
-                TextField {
+                AppField {
                     Layout.fillWidth: true
                     text: panel.typing
                     placeholderText: "Type into the page, then Enter"

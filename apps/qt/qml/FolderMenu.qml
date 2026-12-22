@@ -29,7 +29,7 @@ ColumnLayout {
         id: trigger
         Layout.fillWidth: true
         Layout.maximumWidth: implicitWidth
-        enabled: session.state === "connected" && session.folder !== ""
+        enabled: session.folder !== ""
         implicitHeight: 32
         leftPadding: 8
         rightPadding: 8
@@ -70,12 +70,12 @@ ColumnLayout {
         Accessible.role: Accessible.AlertMessage
     }
 
-    Menu {
+    AppMenu {
         id: menu
         objectName: "folder-menu"
+        autoWidth: false
         width: 288
         height: Math.min(implicitHeight, 320)
-        background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
         onAboutToShow: {
             const request = ++picker.listRequest
             picker.calls.call("A1.sessionFileStore", "listFolders", { limit: 50 }, (result) => {
@@ -84,14 +84,7 @@ ColumnLayout {
                 if (request === picker.listRequest) picker.folders = []
             })
         }
-        Label {
-            text: "Folders with chats"
-            leftPadding: 8
-            topPadding: 6
-            bottomPadding: 4
-            color: Theme.t3
-            font.pixelSize: Theme.small
-        }
+        AppMenuTitle { text: "Folders with chats" }
         Instantiator {
             model: session.folder === "" ? [] : Array.from(new Set([session.folder, ...picker.folders]))
             delegate: FolderItem {
@@ -104,7 +97,7 @@ ColumnLayout {
             onObjectAdded: (index, item) => menu.insertItem(index + 1, item)
             onObjectRemoved: (index, item) => menu.removeItem(item)
         }
-        MenuSeparator {}
+        AppMenuLine {}
         FolderItem {
             shape: "folder-open"
             text: "Open a folder…"
@@ -117,14 +110,14 @@ ColumnLayout {
         property string shape: ""
         property string detail: ""
         Accessible.name: detail === "" ? text : text + ", " + detail
-        leftPadding: 8
-        rightPadding: 8
-        topPadding: 5
-        bottomPadding: 5
+        leftPadding: 6
+        rightPadding: 6
+        topPadding: 4
+        bottomPadding: 4
         indicator: null
-        background: Rectangle { radius: Theme.radius(6); color: entry.highlighted ? Theme.l2 : "transparent" }
+        background: Rectangle { radius: Theme.radius(6); color: entry.highlighted ? Theme.l1 : "transparent" }
         contentItem: RowLayout {
-            spacing: 8
+            spacing: 6
             Icon { shape: entry.shape; size: 16; Layout.alignment: Qt.AlignTop; color: Theme.t2 }
             ColumnLayout {
                 Layout.fillWidth: true

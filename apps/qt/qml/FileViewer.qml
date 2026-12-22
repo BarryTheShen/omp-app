@@ -668,8 +668,8 @@ Rectangle {
             contentWidth: shown.width + 10
             contentHeight: shown.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
-            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded; height: 8 }
+            ScrollBar.vertical: AppScrollBar {}
+            ScrollBar.horizontal: AppScrollBar {}
             Loader {
                 id: shown
                 // Unwrapped source and a picture at 100% are as wide as they are; the rest as wide as the panel.
@@ -770,7 +770,7 @@ Rectangle {
                     Layout.fillWidth: true
                 }
             }
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            ScrollBar.vertical: AppScrollBar {}
         }
     }
     Component {

@@ -251,7 +251,7 @@ RowLayout {
             keyNavigationEnabled: true
             Accessible.role: Accessible.List
             Accessible.name: "Models"
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: AppScrollBar {}
             Keys.onLeftPressed: listsView.forceActiveFocus()
             Keys.onReturnPressed: if (currentIndex >= 0) browser.chosen = browser.owner.keyOf(browser.models[currentIndex])
             Keys.onSpacePressed: if (currentIndex >= 0) browser.chosen = browser.owner.keyOf(browser.models[currentIndex])

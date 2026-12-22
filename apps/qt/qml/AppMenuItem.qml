@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // An item of an `AppMenu`, as the web's `DropdownMenuItem`: its 16 px icon and words 6 px apart, 6 by 4 inside, 13 px
-// text; the pointed-at one on l1, a destructive one in the bad colour on its tint.
+// text; the pointed-at one on l1, a destructive one in the bad colour on its tint. A `checkable` one keeps room at its
+// right for its check, there while it is `checked` (the web's checkbox and radio items).
 MenuItem {
     id: item
     /** The web's icon (`Icon.qml`), or none. */
@@ -11,10 +12,18 @@ MenuItem {
     property bool danger: false
     implicitHeight: 26
     leftPadding: 6
-    rightPadding: 6
+    rightPadding: checkable ? 32 : 6
     topPadding: 4
     bottomPadding: 4
     opacity: enabled ? 1 : 0.5
+    indicator: Icon {
+        visible: item.checkable && item.checked
+        x: item.width - width - 8
+        y: (item.height - height) / 2
+        shape: "check"
+        size: 16
+        color: Theme.t1
+    }
     contentItem: RowLayout {
         spacing: 6
         Icon { visible: item.shape !== ""; shape: item.shape; size: 16; color: item.danger ? Theme.bad : Theme.t1 }

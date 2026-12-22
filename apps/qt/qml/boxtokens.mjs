@@ -5,7 +5,8 @@
 // expressions have no `\p{L}`: letters and digits after a mention are those of the Latin, Greek, Cyrillic and CJK ranges.)
 
 const PATTERNS = ["\\[Image #([1-9]\\d*)(?:,[^\\]\\n]*)?\\]", "\\$\\$(?:([A-Z0-9]+)_)?[A-Z0-9]{8,}(?::[ULCM])?\\$\\$"];
-const WORD =
+/** What follows a mention and makes it part of a longer word, as a character class's inside. */
+export const WORD =
   "0-9A-Za-z_\\-\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u03FF\\u0400-\\u052F\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF";
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

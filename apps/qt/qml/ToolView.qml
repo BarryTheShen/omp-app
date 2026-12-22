@@ -231,7 +231,7 @@ ColumnLayout {
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentWidth > width
                     clip: true
-                    ScrollBar.horizontal: ScrollBar { policy: outFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    ScrollBar.horizontal: AppScrollBar { policy: outFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                     TextEdit {
                         id: outText
                         width: out.block.code ? Math.max(outFlick.width, implicitWidth) : outFlick.width
@@ -285,7 +285,7 @@ ColumnLayout {
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentWidth > width
                     clip: true
-                    ScrollBar.horizontal: ScrollBar { policy: diffFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    ScrollBar.horizontal: AppScrollBar { policy: diffFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                     Column {
                         id: diffRows
                         width: diffFlick.contentWidth

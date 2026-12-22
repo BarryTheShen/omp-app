@@ -471,7 +471,7 @@ Item {
             activeFocusOnTab: true
             boundsBehavior: Flickable.StopAtBounds
             model: itemsModel
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: AppScrollBar {}
             Accessible.role: Accessible.Tree
             Accessible.name: "Files"
             delegate: Loader {
@@ -715,9 +715,10 @@ Item {
                     onClicked: rowMenu.popup(moreButton, 0, moreButton.height)
                 }
             }
-            Menu {
+            AppMenu {
                 id: rowMenu
-                background: Rectangle { implicitWidth: 192; radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
+                autoWidth: false
+                width: 192
                 readonly property string here: F.directoryOf(rowBox.info)
                 // One list, so the entries keep the web's order (two Repeaters in a Menu put theirs out of order).
                 Repeater {
@@ -788,7 +789,7 @@ Item {
         Item { implicitHeight: 4 }
     }
 
-    // A row's menu entry, as the chat list's: `{text, act, off}`; `{separator: true}` is the line between the groups.
+    // A row's menu entry, as an `AppMenuItem`: `{text, act, off}`; `{separator: true}` is the line between the groups.
     component FileMenuItem: MenuItem {
         id: entry
         required property var modelData
@@ -796,18 +797,18 @@ Item {
         text: modelData.text
         enabled: !line && modelData.off !== true
         onTriggered: modelData.act()
-        // 30 px an entry with the item's own padding, as the chat list's menu; the line a few px.
-        topPadding: line ? 4 : 7
-        bottomPadding: line ? 4 : 7
+        leftPadding: line ? 0 : 6
+        rightPadding: line ? 0 : 6
+        topPadding: 4
+        bottomPadding: 4
         contentItem: Item {
             implicitHeight: entry.line ? 1 : 16
             Rectangle { visible: entry.line; anchors.centerIn: parent; width: parent.width; height: 1; color: Theme.l2 }
             Label {
                 visible: !entry.line
                 anchors.fill: parent
-                leftPadding: 4
                 text: entry.text
-                color: entry.text === "Delete" ? Theme.bad : Theme.t1
+                color: Theme.t1
                 opacity: entry.enabled ? 1 : 0.5
                 font.pixelSize: Theme.px(13)
                 verticalAlignment: Text.AlignVCenter
@@ -815,9 +816,9 @@ Item {
         }
         background: Rectangle {
             implicitWidth: 192
-            implicitHeight: entry.line ? 9 : 30
+            implicitHeight: entry.line ? 9 : 26
             radius: Theme.radius(6)
-            color: entry.highlighted && !entry.line ? Theme.l2 : "transparent"
+            color: entry.highlighted && !entry.line ? Theme.l1 : "transparent"
         }
     }
 

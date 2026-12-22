@@ -206,15 +206,14 @@ Rectangle {
             shape: row.bench.kindIcon(row.thread.kind)
             tip: "Kind"
             onClicked: kindMenu.popup()
-            Menu {
+            AppMenu {
                 id: kindMenu
                 Repeater {
                     model: T.SORTED_KINDS
-                    MenuItem {
+                    AppMenuItem {
                         required property string modelData
                         text: T.kindLabel(modelData)
-                        icon.source: "icons/" + row.bench.kindIcon(modelData) + ".svg"
-                        icon.color: Theme.t2
+                        shape: row.bench.kindIcon(modelData)
                         checkable: true
                         checked: row.thread.kind === modelData
                         onTriggered: if (modelData !== row.thread.kind) row.bench.edit("setKind", { id: row.thread.id, kind: modelData })

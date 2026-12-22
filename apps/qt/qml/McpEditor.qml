@@ -85,7 +85,7 @@ Popup {
         contentWidth: width
         contentHeight: content.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: AppScrollBar {}
         ColumnLayout {
             id: content
             width: parent.width

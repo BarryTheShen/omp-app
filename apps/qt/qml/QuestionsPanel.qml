@@ -171,7 +171,7 @@ Item {
             currentIndex: panel.records === null || panel.current === undefined ? -1 : panel.records.indexOf(panel.current)
             Accessible.role: Accessible.List
             Accessible.name: "Side questions"
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: AppScrollBar {}
             Keys.onPressed: (event) => {
                 const at = currentIndex
                 const to = event.key === Qt.Key_Down ? at + 1 : event.key === Qt.Key_Up ? at - 1
@@ -253,7 +253,7 @@ Item {
             contentWidth: width
             contentHeight: turnsColumn.implicitHeight + 24
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: AppScrollBar {}
             onContentHeightChanged: if (following) contentY = Math.max(0, contentHeight - height)
             onMovementEnded: following = contentHeight - contentY - height < 48
             ColumnLayout {

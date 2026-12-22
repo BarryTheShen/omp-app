@@ -1,15 +1,18 @@
 import QtQuick
 import "boxtokens.mjs" as Tokens
+import "mentions.mjs" as Mentions
 
-// What a message box points to, as one block each: a picture's `[Image #N, WxH]`, a secret's placeholder, a file from the
-// `@` menu. Each is drawn as a chip behind the box's own text, deleted, selected and stepped over whole, and nothing is
+// What a message box points to, as one block each: a picture's `[Image #N, WxH]`, a secret's placeholder, a file or an
+// extension's row (a note app's page) from the `@` menu. Each is drawn as a chip behind the box's own text, deleted, selected and stepped over whole, and nothing is
 // typed inside one (the web's `boxMarks.tsx` and `boxTokens.ts`). Put it inside the box's text field, as its `box`.
 Item {
     id: pointers
     /** The text field it guards and stands behind. */
     required property var box
-    /** The mentions the box put in itself (`@src/app.ts`); others are plain text. */
+    /** The mentions the box put in itself (`@src/app.ts`, `@Birthday menu`); others are plain text. */
     property var known: []
+    /** The link each label of an extension's mention stands for (`mentions.mjs`): the text goes out with it. */
+    property var links: ({})
     /** The text before the edit under way, and whether a change is this item's own. */
     property string before: ""
     property bool mending: false
@@ -20,6 +23,25 @@ Item {
     anchors.fill: parent
 
     readonly property var tokens: Tokens.tokensIn(box.text, known)
+
+    /**
+     * What the `@` menu puts in (`{text, caret, mention}`), known before the text has it, so it is a block from its first
+     * moment: a file's mention, and an extension's link as its label. The box's new text and caret.
+     */
+    function learn(next) {
+        const short = Mentions.shortenMentions(next.text, next.caret)
+        const labels = Object.keys(short.links)
+        if (labels.length > 0) links = Object.assign({}, links, short.links)
+        const more = labels.concat(next.mention ? [next.mention] : []).filter((label) => known.indexOf(label) < 0)
+        if (more.length > 0) known = known.concat(more)
+        return short
+    }
+    /** A text of the box as it goes out: each label its link again. */
+    function expanded(text) { return Mentions.expandMentions(text, links) }
+    function forget() {
+        known = []
+        links = ({})
+    }
 
     function mend() {
         if (mending) return

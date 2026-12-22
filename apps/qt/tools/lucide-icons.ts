@@ -86,6 +86,8 @@ export const ICONS = [
   "trash",
   "grip-vertical",
   "image-plus",
+  "square-slash",
+  "puzzle",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */

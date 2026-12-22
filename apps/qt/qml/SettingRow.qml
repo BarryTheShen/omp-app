@@ -332,7 +332,9 @@ Item {
                     required property int index
                     Layout.fillWidth: true
                     spacing: 4
-                    CheckBox {
+                    AppCheck {
+                        implicitWidth: 14
+                        implicitHeight: 28
                         checked: modelData.on
                         enabled: row.variable === ""
                         Accessible.name: modelData.label

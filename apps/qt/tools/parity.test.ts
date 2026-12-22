@@ -93,9 +93,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     web: "A page downloads a file over plain HTTP.",
     desktop: "It downloads a file over plain HTTP.",
   },
-  "omp extension_completions": {
-    desktop: "Not built: an extension's own command completes its name only, not its arguments.",
-  },
   "omp set_host_tools": { desktop: EMBEDDED },
   "host.config-changed-only": {
     desktop: "It follows one scope's changes, one setting at a time.",
@@ -103,9 +100,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   "host.link-rest": { desktop: RESTS },
   "host.moments": {
     desktop: "Not built: it tells what was slow and for how long, without the steps before it.",
-  },
-  "host.threads-since": {
-    desktop: "Not built: a new link reads the whole list of threads again.",
   },
   "host.window-thinking-cut": { desktop: LIGHT },
   "host.windows-batch": {

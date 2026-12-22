@@ -100,7 +100,7 @@ function inTypeScript(texts: ReadonlyMap<string, string>, port: string, method: 
   );
   const own = COMMON.has(method) ? null : new RegExp(`\\.\\s*${method}\\s*\\(`);
   for (const [file, text] of texts) {
-    if (own !== null && own.test(text) && !file.includes("/contracts/")) return true;
+    if (own?.test(text) && !file.includes("/contracts/")) return true;
     if (!text.includes(constant)) continue;
     if (onPort.test(text)) return true;
     for (const [, holder = ""] of text.matchAll(held))

@@ -17,6 +17,14 @@ QtObject {
     function call(port, method, args, then, fail) {
         send(false, port, method, args, then, fail)
     }
+    /**
+     * As `call`, for what a page opens anew (a thread picked again, another span of days): its last answer comes first
+     * each time, also when another part of the page asked the same.
+     */
+    function open(port, method, args, then, fail) {
+        delete shown[port + "." + method + JSON.stringify(args)]
+        call(port, method, args, then, fail)
+    }
     function forChat(port, method, args, then, fail) {
         send(true, port, method, args, then, fail)
     }

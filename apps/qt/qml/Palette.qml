@@ -157,7 +157,7 @@ Popup {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: paletteBox.lines
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+            ScrollBar.vertical: AppScrollBar {}
             delegate: Item {
                 id: line
                 required property var modelData

@@ -276,12 +276,14 @@ Rectangle {
             view.panelWanted("questions")
         }
     }
-    // The box takes a text that is not typed (a chat's kept text, another window's): not written back as typing.
+    // The box takes a text that is not typed (a chat's kept text, another window's): not written back as typing. A kept
+    // text holds each mention as its link, and the box shows its label.
     property bool settingDraft: false
     function setBox(text) {
+        const shown = pointers.learn({ text: text, caret: text.length })
         settingDraft = true
-        box.text = text
-        box.cursorPosition = text.length
+        box.text = shown.text
+        box.cursorPosition = shown.caret
         settingDraft = false
     }
 
@@ -320,62 +322,14 @@ Rectangle {
         return true
     }
 
-    // The `/` and `@` menu (`triggers.mjs`, as the web's `useComposerMenu`): omp's commands while the box's first word
-    // starts with `/` in an open chat, the folder's files while the caret is in an `@` mention. Esc puts it away until
-    // the caret leaves that trigger.
-    property string menuDismissed: ""
-    property int menuActive: 0
-    readonly property var menuTrigger: {
-        const found = Triggers.findTrigger(box.text, box.cursorPosition, pointers.known)
-        return found !== null && found.kind === "command" && session.chatId === "" ? null : found
-    }
-    readonly property string menuTriggerId: menuTrigger === null ? "" : menuTrigger.kind + ":" + menuTrigger.start
-    readonly property bool menuOpen: menuTrigger !== null && menuTriggerId !== menuDismissed
-    readonly property var commandList: {
-        try {
-            return session.commands === "" ? null : Triggers.withBtwCommand(JSON.parse(session.commands))
-        } catch (error) {
-            return []
-        }
-    }
-    readonly property var fileAnswer: {
-        try {
-            return session.foundFiles === "" ? null : JSON.parse(session.foundFiles)
-        } catch (error) {
-            return null
-        }
-    }
-    readonly property string fileQuery: menuOpen && menuTrigger.kind === "file" ? menuTrigger.query.trim() : ""
-    readonly property var menuRows: menuOpen ? Triggers.menuRows(menuTrigger, commandList, fileAnswer ? fileAnswer.found : []) : []
-    onMenuTriggerIdChanged: {
-        menuActive = 0
-        if (menuDismissed !== "" && menuTriggerId !== menuDismissed) menuDismissed = ""
-        if (menuOpen && menuTrigger.kind === "file") fileSearch.restart()
-    }
-    // The menu opens after its trigger shows (`menuOpen` follows `menuTrigger`): a file menu searches from here too, as
-    // the trigger's own change can come while `menuOpen` is still false.
-    onMenuOpenChanged: {
-        if (!menuOpen) return
-        if (menuTrigger.kind === "command" && session.commands === "") session.readCommands()
-        if (menuTrigger.kind === "file") fileSearch.restart()
-    }
-    onFileQueryChanged: if (menuOpen && menuTrigger.kind === "file") fileSearch.restart()
-    Timer {
-        id: fileSearch
-        interval: 120
-        onTriggered: if (view.menuOpen && view.menuTrigger.kind === "file") view.session.searchFiles(view.fileQuery)
-    }
-    function moveMenu(step) {
-        if (menuRows.length > 0) menuActive = (menuActive + step + menuRows.length) % menuRows.length
-    }
-    function takeMenuRow(index) {
-        const row = menuRows[index]
-        if (row === undefined) return
-        const next = Triggers.takeRow(box.text, menuTrigger, row)
-        if (next.mention && pointers.known.indexOf(next.mention) < 0) pointers.known = pointers.known.concat([next.mention])
-        box.text = next.text
-        box.cursorPosition = next.caret
-        box.forceActiveFocus()
+    // The `/` and `@` menu: omp's commands in an open chat, the folder's files and omp's extensions' rows.
+    BoxMenu {
+        id: boxMenu
+        session: view.session
+        box: box
+        pointers: pointers
+        name: "chat"
+        commands: view.session.chatId !== ""
     }
 
     // Takes files by path (picked, dropped or copied): pictures go in at the caret as their markers, others upload.
@@ -437,7 +391,7 @@ Rectangle {
                 view.panelWanted("questions")
             } else if (view.btwSent === "") {
                 view.btwSent = box.text
-                view.session.askBtw(aside, "")
+                view.session.askBtw(pointers.expanded(aside), "")
             }
             return
         }
@@ -446,7 +400,7 @@ Rectangle {
         if (run !== null) {
             view.session.runShell(run.method === "python", run.input, run.excludeFromContext)
         } else if (!view.holding) {
-            view.session.send(box.text, behind)
+            view.session.send(pointers.expanded(box.text), behind)
         } else {
             if (view.uploading) {
                 view.waitingToSend = true
@@ -455,7 +409,7 @@ Rectangle {
             }
             const compacted = Attach.compactImageMarkers(box.text.trim(), view.held.pictures.length)
             const files = view.held.files.map((file) => ({ name: file.name, size: file.size }))
-            view.session.sendWith(Attach.withAttached(compacted.text, files), JSON.stringify(compacted.keep), behind)
+            view.session.sendWith(Attach.withAttached(pointers.expanded(compacted.text), files), JSON.stringify(compacted.keep), behind)
         }
         view.waitingToSend = false
         if (view.paused && run === null) view.heldMessages = view.heldMessages.concat([box.text])
@@ -735,12 +689,13 @@ Rectangle {
             addSecret.insertHere = false
             addSecret.close()
             view.setBox("")
+            pointers.links = ({})
         }
         function onDraftLoaded(text) {
             if (box.text === "") view.setBox(text)
         }
         function onDraftFollowed(before, next) {
-            if (box.text === before) view.setBox(next)
+            if (pointers.expanded(box.text) === before) view.setBox(next)
         }
         // A message that could not be sent (the link went down): its text is back in the box, after what was typed since.
         function onNotSent(messages) { onRestored(messages, box.text) }
@@ -761,8 +716,9 @@ Rectangle {
             }
             if (files.length > 0) view.session.holdFiles(JSON.stringify(files))
             const text = view.session.restoredText(JSON.stringify(texts), current)
-            box.text = text
-            box.cursorPosition = text.length
+            const shown = pointers.learn({ text: text, caret: text.length })
+            box.text = shown.text
+            box.cursorPosition = shown.caret
             box.forceActiveFocus()
         }
     }
@@ -890,7 +846,7 @@ Rectangle {
             // The bar (`view.placeBar`, `view.scrollToShare`): shown while it is hovered or pressed and for a moment after
             // the reader scrolls, as the web's; wheel scrolling sets contentY itself, so ListView never counted as moving
             // and the bar showed only under the pointer (round 5).
-            ScrollBar {
+            AppScrollBar {
                 id: bar
                 parent: transcript
                 anchors.right: parent.right
@@ -1309,19 +1265,17 @@ Rectangle {
 
                 // The `/` and `@` menu, over the box.
                 ComposerMenu {
-                    visible: voiceRecorder.phase === "idle" && view.menuOpen
+                    visible: voiceRecorder.phase === "idle" && boxMenu.open
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.top
                     anchors.bottomMargin: 6
                     z: 20
-                    rows: view.menuRows
-                    active: view.menuActive
-                    label: view.menuOpen ? Triggers.menuWords(view.menuTrigger, view.commandList,
-                        view.fileAnswer === null || view.fileAnswer.query !== view.fileQuery).label : ""
-                    empty: view.menuOpen ? Triggers.menuWords(view.menuTrigger, view.commandList,
-                        view.fileAnswer === null || view.fileAnswer.query !== view.fileQuery).empty : ""
-                    onPicked: (index) => view.takeMenuRow(index)
+                    rows: boxMenu.rows
+                    active: boxMenu.active
+                    label: boxMenu.words.label
+                    empty: boxMenu.words.empty
+                    onPicked: (index) => boxMenu.take(index)
                 }
 
                 // Files dropped on the box are attached, as the web box takes them.
@@ -1456,7 +1410,7 @@ Rectangle {
                             placeholderText: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
-                                if (!view.settingDraft) view.session.draftChanged(text)
+                                if (!view.settingDraft) view.session.draftChanged(pointers.expanded(text))
                                 // Typing leaves the history where it is.
                                 if (!view.browsingSets) view.browsing = null
                             }
@@ -1501,11 +1455,11 @@ Rectangle {
                                     event.accepted = true
                                     return
                                 }
-                                if (view.menuOpen && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                                    view.moveMenu(event.key === Qt.Key_Down ? 1 : -1)
+                                if (boxMenu.open && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                                    boxMenu.move(event.key === Qt.Key_Down ? 1 : -1)
                                     event.accepted = true
-                                } else if (view.menuOpen && event.key === Qt.Key_Tab && view.menuRows.length > 0) {
-                                    view.takeMenuRow(view.menuActive)
+                                } else if (boxMenu.open && event.key === Qt.Key_Tab && boxMenu.rows.length > 0) {
+                                    boxMenu.take(boxMenu.active)
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Tab && !modified && !alt && !shift) {
                                     // Tab goes to the next control, as the web's box does; it typed a tab character,
@@ -1535,13 +1489,13 @@ Rectangle {
                             }
                             Keys.onReturnPressed: (event) => {
                                 // Enter in the empty box of a paused chat goes on, as in omp.
-                                if (view.paused && box.text.trim() === "" && !view.holding && !view.menuOpen) {
+                                if (view.paused && box.text.trim() === "" && !view.holding && !boxMenu.open) {
                                     view.session.resumeChat()
                                     return
                                 }
                                 // Enter takes the menu's row while it is open.
-                                if (view.menuOpen && view.menuRows.length > 0 && !(event.modifiers & Qt.ShiftModifier)) {
-                                    view.takeMenuRow(view.menuActive)
+                                if (boxMenu.open && boxMenu.rows.length > 0 && !(event.modifiers & Qt.ShiftModifier)) {
+                                    boxMenu.take(boxMenu.active)
                                     return
                                 }
                                 // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does; else
@@ -1569,7 +1523,7 @@ Rectangle {
                             // Esc puts the menu away, else it denies the tool omp asks about. It never stops omp's
                             // reply: a stray Esc stopped chats; the Stop button does that.
                             Keys.onEscapePressed: (event) => {
-                                if (view.menuOpen) view.menuDismissed = view.menuTriggerId
+                                if (boxMenu.open) boxMenu.dismiss()
                                 else if (view.approval !== null) askCard.answered("deny")
                                 else event.accepted = false
                             }
@@ -1733,11 +1687,11 @@ Rectangle {
                                     saving = true
                                     problem = ""
                                     const sent = box.text
-                                    laterCalls.call("A0.tasks", "add", { text: text, target: { kind: "chat", threadId: view.session.chatId }, when: goes }, () => {
+                                    laterCalls.call("A0.tasks", "add", { text: pointers.expanded(text), target: { kind: "chat", threadId: view.session.chatId }, when: goes }, () => {
                                         saving = false
                                         // What was typed since stays in the box, as the web's `queueLater`.
                                         const now = box.text
-                                        box.text = now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now
+                                        box.text = now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now
                                         laterPopup.close()
                                     }, (words) => {
                                         saving = false

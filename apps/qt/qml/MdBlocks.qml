@@ -349,7 +349,7 @@ ColumnLayout {
             interactive: contentWidth > width
             clip: true
             // The web's `overflow-x: auto` bar, so a cut-off equation shows that it goes on.
-            ScrollBar.horizontal: ScrollBar { policy: shown.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; height: 6 }
+            ScrollBar.horizontal: AppScrollBar { policy: shown.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; height: 6 }
             // A click shows its LaTeX with Copy (`showTex`), as an inline formula's.
             TapHandler {
                 cursorShape: Qt.PointingHandCursor

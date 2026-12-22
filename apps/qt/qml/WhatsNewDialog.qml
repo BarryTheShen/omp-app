@@ -46,7 +46,7 @@ Popup {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: Tours.updatesNewestFirst(Tours.UPDATES)
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: AppScrollBar {}
             // Each update (`px-5 py-3`, a line under it): its time, what changed, and its tours with Take the tour.
             delegate: Item {
                 id: updateRow

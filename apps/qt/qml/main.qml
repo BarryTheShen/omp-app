@@ -32,7 +32,19 @@ ApplicationWindow {
     palette.link: Theme.accentInk
     palette.highlight: Theme.accentFill
     palette.highlightedText: "#ffffff"
-    // Tooltips in the theme (Qt's own style draws them light).
+    // What Qt draws of its own (a scroll view's bars, a spinner, a tooltip) in the theme: it drew them light.
+    palette.window: Theme.pop
+    palette.windowText: Theme.t1
+    palette.base: Theme.card
+    palette.alternateBase: Theme.card
+    palette.text: Theme.t1
+    palette.button: Theme.l1
+    palette.buttonText: Theme.t1
+    palette.light: Theme.l1
+    palette.midlight: Theme.l2
+    palette.mid: Theme.l3
+    palette.dark: Theme.t3
+    palette.placeholderText: Theme.t3
     palette.toolTipBase: Theme.raise
     palette.toolTipText: Theme.t1
 
@@ -160,7 +172,10 @@ ApplicationWindow {
     }
     onChatsChanged: noteChatNames(root.chats)
     // The older chats a search read are rows of the Chats section only (`older`), not of `chats`.
-    onChatSectionsChanged: noteChatNames(root.chatSections.flatMap((section) => section.rows.filter((row) => row.older)))
+    function olderChats() {
+        return root.chatSections.reduce((older, section) => older.concat(section.rows.filter((row) => row.older)), [])
+    }
+    onChatSectionsChanged: noteChatNames(olderChats())
     /** The chats with a name, as the window's headers and workspaces look them up: `chatNames` as rows. */
     readonly property var namedChats: Object.keys(root.chatNames).map((id) => ({ id: id, title: root.chatNames[id] }))
     // What the side panels show of the open chat (todos, goal, subagents), or null.
@@ -744,9 +759,7 @@ ApplicationWindow {
         // The chats by title, then the ones whose talk is closest in meaning.
         const titled = new Set()
         // The older chats a search read (`searchOlderChats`, marked `older` in the Chats section) join for the words.
-        const older = query === "" ? [] : root.chatSections.filter((section) => section.label === "Chats")
-            .flatMap((section) => section.rows.filter((row) => row.older))
-        for (const chat of root.chats.concat(older)) {
+        for (const chat of root.chats.concat(query === "" ? [] : root.olderChats())) {
             const title = chat.title === "" ? "Untitled chat" : chat.title
             if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
             rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.openChat(chat.id, chat.sessionFile || "") })
@@ -1253,7 +1266,7 @@ ApplicationWindow {
                     onWantedChanged: take()
                     Component.onCompleted: take()
                     model: shown
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 8 }
+                    ScrollBar.vertical: AppScrollBar {}
                     // The tours' "tabs": the Workspaces section (its header and rows, the web's `WorkspaceList`), an
                     // empty item over them, placed again while a tour runs (rows are made and moved as the list scrolls).
                     Item {

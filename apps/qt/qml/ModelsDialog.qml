@@ -870,7 +870,7 @@ Popup {
                     highlightFollowsCurrentItem: true
                     Accessible.role: Accessible.List
                     Accessible.name: "Models"
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.vertical: AppScrollBar {}
                     Keys.onLeftPressed: rolesList.forceActiveFocus()
                     Keys.onReturnPressed: if (currentIndex >= 0) hubDialog.assign(hubDialog.models[currentIndex])
                     Keys.onSpacePressed: if (currentIndex >= 0) hubDialog.assign(hubDialog.models[currentIndex])

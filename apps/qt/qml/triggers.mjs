@@ -1,5 +1,6 @@
 // The message box's `/` and `@` menu and omp's `!`/`$` runs, as the web app's box reads its text
-// (`apps/ui/src/chat/triggers.ts`, `apps/ui/src/btw/btw.ts`), held to them by `tools/triggers.test.ts`.
+// (`apps/ui/src/chat/triggers.ts`, `useComposerMenu.ts`, `apps/ui/src/btw/btw.ts`), held to them by
+// `tools/triggers.test.ts`. `BoxMenu.qml` is the menu.
 
 /** `@"` and a name in quotes, open up to the caret. */
 const QUOTED = /(?:^|\s)@"([^"\n]*)$/;
@@ -119,29 +120,105 @@ export function withBtwCommand(commands) {
 }
 
 /**
- * The menu's rows for a trigger: `{key, kind: "command"|"file"|"directory", label, detail}`; at most 50 commands.
- * `found` is the folder's search answer for a mention (`[{path, kind}]`).
+ * The box as omp's extensions are asked about a mention: as it is, or for words with spaces their quoted form
+ * (`@"lecture 3`, the caret one further), the way omp's terminal gives them a name with spaces.
  */
-export function menuRows(trigger, commands, found) {
+export function askedAs(text, caret, trigger) {
+  if (trigger.kind !== "file" || trigger.form !== "spaced") return { text: text, caret: caret };
+  const at = trigger.start + 1;
+  return { text: `${text.slice(0, at)}"${text.slice(at)}`, caret: caret + 1 };
+}
+
+/**
+ * An extension's row answered for an earlier keystroke of a mention, put on the box as it is now: its insertion replaces
+ * the mention from `start` up to the caret, so what was typed since goes too. Null when the row also changed text before
+ * `start` or after the caret it was asked at.
+ */
+export function rebaseRow(row, asked, start, now) {
+  const head = asked.text.slice(0, start);
+  const tail = asked.text.slice(asked.caret);
+  if (row.text.length < head.length + tail.length || !row.text.startsWith(head) || !row.text.endsWith(tail)) return null;
+  const inserted = row.text.slice(start, row.text.length - tail.length);
+  const text = now.text.slice(0, start) + inserted + now.text.slice(now.caret);
+  return { text: text, caret: Math.min(row.caret, text.length) };
+}
+
+/**
+ * The extensions' rows to show for the box now (`{label, detail, result: {text, caret}}`): the answer for this text and
+ * caret as it came, or the latest one for the same mention put on the box as it is now, so rows stay until the new
+ * answer comes. `answer`: `{start, asked, box, rows}`, what was asked and the box then.
+ */
+export function offeredRows(answer, start, box) {
+  if (answer === null || answer.start !== start) return [];
+  const current = answer.box.text === box.text && answer.box.caret === box.caret;
+  const offered = [];
+  for (const row of answer.rows) {
+    const result = current ? { text: row.text, caret: row.caret } : rebaseRow(row, answer.asked, start, box);
+    if (result !== null) offered.push({ label: row.label, detail: row.detail, result: result });
+  }
+  return offered;
+}
+
+/**
+ * The folder's files a mention lists: those found for it (`files`: `{start, query, found}`); for a word or a name in
+ * quotes also the latest found, and with none found yet those of the last bare `@` that match (`kept`).
+ */
+export function listedFiles(trigger, files, kept) {
+  const word = trigger.form !== "spaced";
+  if (files !== null && (word || files.start === trigger.start)) return files.found;
+  if (!word) return [];
+  const needle = trigger.query.trim().toLowerCase();
+  return kept.filter((candidate) => candidate.path.toLowerCase().includes(needle));
+}
+
+/** Whether a mention of words that found nothing (`{start, query}`) goes on: more is typed after those words. */
+export function stillEnded(ended, found) {
+  return (
+    ended !== null &&
+    found !== null &&
+    found.kind === "file" &&
+    found.form === "spaced" &&
+    found.start === ended.start &&
+    found.query.startsWith(ended.query)
+  );
+}
+
+/**
+ * The menu's rows for a trigger: `{key, kind: "command"|"file"|"directory"|"extension", label, detail}`; at most 50
+ * commands. `found` is the folder's search answer for a mention (`[{path, kind}]`), `offered` the extensions' rows
+ * (`offeredRows`), which follow the files.
+ */
+export function menuRows(trigger, commands, found, offered) {
   if (trigger === null) return [];
   if (trigger.kind === "command") {
     return matchCommands(commands ?? [], trigger.query)
       .slice(0, 50)
       .map((command) => ({ key: `/${command.name}`, kind: "command", label: `/${command.name}`, detail: command.description ?? "" }));
   }
-  return (found ?? []).map((candidate) => ({
+  const files = (found ?? []).map((candidate) => ({
     key: candidate.path,
     kind: candidate.kind,
     label: candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
     detail: "",
   }));
+  return files.concat(
+    (offered ?? []).map((row, index) => ({
+      key: `extension:${index}:${row.label}`,
+      kind: "extension",
+      label: row.label,
+      detail: row.detail ?? "",
+      result: row.result,
+    })),
+  );
 }
 
 /**
  * The box once a row is taken: a command as `/name ` (its argument follows), a file as its mention, a folder as its
- * mention that keeps the menu open in it. `{text, caret, mention}`, `mention` the file's mention for a kept chip.
+ * mention that keeps the menu open in it, an extension's row as the extension wrote the box. `{text, caret, mention}`,
+ * `mention` the file's mention for a kept chip.
  */
 export function takeRow(text, trigger, row) {
+  if (row.kind === "extension") return { text: row.result.text, caret: row.result.caret };
   if (row.kind === "command") return replaceTrigger(text, trigger, `${row.label} `);
   if (row.kind === "directory") return replaceTrigger(text, trigger, folderMention(`${row.key}/`));
   const mention = mentionText(row.key);
@@ -150,9 +227,13 @@ export function takeRow(text, trigger, row) {
 }
 
 /** The menu's heading, and what it says with no row: as the web's (`useComposerMenu`). */
-export function menuWords(trigger, commands, searching) {
+export function menuWords(trigger, commands, searching, rows) {
   if (trigger.kind === "command") {
     return { label: "omp's commands", empty: commands === null ? "Reading omp's commands…" : "No command matches." };
   }
-  return { label: "Files to mention", empty: searching ? "Searching the folder…" : "No file matches." };
+  const more = (rows ?? []).some((row) => row.kind === "extension");
+  return {
+    label: more ? "Files and more to mention" : "Files to mention",
+    empty: searching ? "Searching the folder…" : "No file matches.",
+  };
 }

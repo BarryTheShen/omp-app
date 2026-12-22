@@ -4,17 +4,19 @@ import QtQuick.Layouts
 import "attach.mjs" as Attach
 import "keys.mjs" as KeyTable
 import "threads.mjs" as T
-import "triggers.mjs" as Triggers
 
 // A Workbench text box, the list's and a thread's alike, as the web's (`WorkbenchBox.tsx`): Enter sends, Shift+Enter
 // starts a line, and it grows with its text. Pictures come in too (pasted, dropped, or Add images), each named in the text
-// at the caret and shown under it; `@` opens the folder's files; what the text points to is one block each
+// at the caret and shown under it; `@` opens the folder's files and what omp's extensions offer (a note app's pages);
+// what the text points to is one block each
 // (`WholePointers.qml`); and the microphone writes into it. The text, the pictures and the foot's hint start at one left
 // edge. One that does not go comes back whole (`takeBack`).
 ColumnLayout {
     id: threadBox
     required property var session
     property alias text: area.text
+    /** The text with each mention as its link: what is kept of it until it goes (`Workbench.qml`). */
+    readonly property string whole: pointers.expanded(area.text)
     readonly property bool active: area.activeFocus
     property string placeholder: ""
     property string label: ""
@@ -29,60 +31,31 @@ ColumnLayout {
     spacing: 4
 
     function focusText() { area.forceActiveFocus() }
+    /** Shows a kept text, a mention's link as its label. */
+    function show(text) { area.text = pointers.learn({ text: text, caret: 0 }).text }
     /** What was typed at `typed` went: the box keeps what came after it, and starts afresh. */
     function clearSent(typed) {
         area.text = T.afterSend(area.text, typed)
         pictures.clear()
-        pointers.known = []
+        pointers.forget()
     }
     function send() {
         const typed = area.text
         if (typed.trim() === "" && pictures.pictures.length === 0) return
         const sent = pictures.payload(typed)
-        going(sent.text, sent.images, typed)
+        going(pointers.expanded(sent.text), sent.images, typed)
     }
     /** For the recorder: what is dropped on it, and its words sent at once. */
     function attachPaths(paths) { pictures.addPaths(paths) }
 
-    // The `@` menu: the folder's files, while the caret is in a mention. Esc puts it away until the caret leaves it.
-    property string dismissed: ""
-    property int menuActive: 0
-    readonly property var trigger: {
-        const found = Triggers.findTrigger(area.text, area.cursorPosition, pointers.known)
-        return found !== null && found.kind === "file" && area.activeFocus ? found : null
-    }
-    readonly property string triggerId: trigger === null ? "" : trigger.kind + ":" + trigger.start
-    readonly property bool menuOpen: trigger !== null && triggerId !== dismissed
-    readonly property string query: menuOpen ? trigger.query.trim() : ""
-    readonly property var answer: {
-        try {
-            return session.foundFiles === "" ? null : JSON.parse(session.foundFiles)
-        } catch (error) {
-            return null
-        }
-    }
-    readonly property var rows: menuOpen ? Triggers.menuRows(trigger, [], answer ? answer.found : []) : []
-    onTriggerIdChanged: {
-        menuActive = 0
-        if (dismissed !== "" && triggerId !== dismissed) dismissed = ""
-        if (menuOpen) search.restart()
-    }
-    onMenuOpenChanged: if (menuOpen) search.restart()
-    onQueryChanged: if (menuOpen) search.restart()
-    Timer {
-        id: search
-        interval: 120
-        onTriggered: if (threadBox.menuOpen) threadBox.session.searchFiles(threadBox.query)
-    }
-    function takeRow(index) {
-        const row = rows[index]
-        if (row === undefined) return
-        const next = Triggers.takeRow(area.text, trigger, row)
-        // Known before the text has it, so it is a block from its first moment.
-        if (next.mention && pointers.known.indexOf(next.mention) < 0) pointers.known = pointers.known.concat([next.mention])
-        area.text = next.text
-        area.cursorPosition = next.caret
-        area.forceActiveFocus()
+    // The `@` menu: the folder's files and omp's extensions' rows.
+    BoxMenu {
+        id: menu
+        session: threadBox.session
+        box: area
+        pointers: pointers
+        name: "thread"
+        listening: area.activeFocus
     }
 
     readonly property var voiceSettings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
@@ -109,22 +82,19 @@ ColumnLayout {
         color: Theme.card
         border.color: area.activeFocus || drop.containsDrag ? Theme.l4 : Theme.l3
         // Over the list above it while its menu is open.
-        z: threadBox.menuOpen ? 20 : 0
+        z: menu.open ? 20 : 0
 
         ComposerMenu {
-            visible: threadBox.menuOpen
+            visible: menu.open
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.top
             anchors.bottomMargin: 6
-            rows: threadBox.rows
-            active: threadBox.menuActive
-            readonly property var words: threadBox.menuOpen
-                ? Triggers.menuWords(threadBox.trigger, [], threadBox.answer === null || threadBox.answer.query !== threadBox.query)
-                : ({ label: "", empty: "" })
-            label: words.label
-            empty: words.empty
-            onPicked: (index) => threadBox.takeRow(index)
+            rows: menu.rows
+            active: menu.active
+            label: menu.words.label
+            empty: menu.words.empty
+            onPicked: (index) => menu.take(index)
         }
         // Pictures dropped on the box go in at the caret.
         DropArea {
@@ -183,16 +153,15 @@ ColumnLayout {
                         pointers.key(event)
                         const plain = !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
                         const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                        const some = threadBox.menuOpen && threadBox.rows.length > 0
+                        const some = menu.open && menu.rows.length > 0
                         if (some && plain && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                            const count = threadBox.rows.length
-                            threadBox.menuActive = (threadBox.menuActive + (event.key === Qt.Key_Up ? -1 : 1) + count) % count
+                            menu.move(event.key === Qt.Key_Up ? -1 : 1)
                             event.accepted = true
                         } else if (some && plain && (event.key === Qt.Key_Tab || enter)) {
-                            threadBox.takeRow(threadBox.menuActive)
+                            menu.take(menu.active)
                             event.accepted = true
-                        } else if (threadBox.menuOpen && event.key === Qt.Key_Escape) {
-                            threadBox.dismissed = threadBox.triggerId
+                        } else if (menu.open && event.key === Qt.Key_Escape) {
+                            menu.dismiss()
                             event.accepted = true
                         } else if (enter && !(event.modifiers & Qt.ShiftModifier)) {
                             threadBox.send()
