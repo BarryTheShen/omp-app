@@ -220,7 +220,8 @@ const THREAD_NOTICE_CHROME = /^(?:The person sent an? |Reply in the thread|Threa
 
 /**
  * A folded notice's line: its first line with words, without Markdown marks. A Workbench notice's first line is the
- * app's ("Thread <id> "<title>": the person wrote:"), so it reads as the thread's title and the first of their words.
+ * app's ("Thread <id> "<title>": the person wrote:"), so it reads as the thread's title and the first of their words;
+ * where those are a question they answered, with the answer.
  */
 export function noticeStart(body: string): string {
 	const lines = body
@@ -230,6 +231,7 @@ export function noticeStart(body: string): string {
 	const first = lines[0] ?? "";
 	const thread = /^Thread \S+ "([^"]*)"/.exec(first);
 	if (thread === null) return first;
-	const said = lines.slice(1).find(line => !THREAD_NOTICE_CHROME.test(line));
-	return said === undefined ? thread[1] : `${thread[1]}: ${said}`;
+	const [said, answer] = lines.slice(1).filter(line => !THREAD_NOTICE_CHROME.test(line));
+	if (said === undefined) return thread[1];
+	return `${thread[1]}: ${said}${said.endsWith(":") && answer !== undefined ? ` ${answer}` : ""}`;
 }

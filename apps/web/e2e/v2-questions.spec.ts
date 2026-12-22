@@ -123,11 +123,9 @@ realTest.describe("questions that wait for you", () => {
       // Answered here: the recommended choice is picked, and the answer reaches the chat from the thread.
       await expect(card.getByRole("radio", { name: "SQLite" })).toBeChecked();
       await card.getByRole("button", { name: "Send answers" }).click();
-      await expect(transcript(page)).toContainText(
-        `Thread ${id} "Notes store": the person's answer to your question:`,
-        { timeout: 60_000 },
-      );
-      await expect(transcript(page)).toContainText("SQLite");
+      // It stands there folded to one line: which thread, what was asked, and the answer.
+      const notice = transcript(page).getByText(/^Notes store: .*SQLite/);
+      await expect(notice).toBeVisible({ timeout: 60_000 });
       await expect(card).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { deliveredText, describeNotice, jobRows } from "./notices";
+import { deliveredText, describeNotice, jobRows, noticeStart } from "./notices";
 
 describe("background job rows", () => {
 	test("one row per job of a batch, in omp's words, with its type, id and how long it ran", () => {
@@ -107,5 +107,21 @@ describe("omp's other messages (#2827)", () => {
 			rows: [],
 			body: "Hello.",
 		});
+	});
+});
+
+describe("a folded notice's line", () => {
+	test("a Workbench thread's says which thread and the first of what was written there", () => {
+		expect(
+			noticeStart('Thread mx1 "Notes store": the person wrote:\n\nUse the **small** one\nand tell me'),
+		).toBe("Notes store: Use the small one");
+	});
+
+	test("an answered question's says the answer with it", () => {
+		expect(
+			noticeStart(
+				'Thread mx1 "Notes store": the person\'s answer to your question:\n\n"Which database?" (store):\nSQLite',
+			),
+		).toBe('Notes store: "Which database?" (store): SQLite');
 	});
 });
