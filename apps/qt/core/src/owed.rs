@@ -6,13 +6,13 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// A call without an answer this long, with nothing asked after it answered either, has the link asked at once whether it
-/// still carries what is sent on it.
+/// No answer to anything for this long, while a call waits that nothing shows to have got there, has the link asked at
+/// once whether it still carries what is sent on it.
 const OWED_ASKS_AFTER: Duration = Duration::from_millis(2_500);
 /// That question without an answer this long: a spare goes beside the link.
 const ASKED_SPARE_AFTER: Duration = Duration::from_millis(2_500);
-/// Both wait this many of the link's usual round trips (of two seconds at most) when that is longer: on a far link nothing
-/// answers sooner.
+/// Both wait this many of the link's round trips (its quickest of late, two seconds at most) when that is longer: on a far
+/// link nothing answers sooner. The usual one will not do: on a slow link small answers wait behind large ones.
 const ROUND_TRIPS: u32 = 4;
 const ROUND_TRIP_MOST: Duration = Duration::from_secs(2);
 /// What is sent is taken to go up at this speed at least, in KB a second: a large call (a picture) is on its way that long,
@@ -57,6 +57,8 @@ pub struct Owed {
     /// Since when the link is asked, without an answer, and as which call.
     link_asked: Option<(Instant, u64)>,
     sending_until: Option<Instant>,
+    /// When the last answer came: those to what was asked later stand behind it.
+    answered: Option<Instant>,
 }
 
 impl Owed {
@@ -79,6 +81,7 @@ impl Owed {
     pub fn answered(&mut self, id: &str, now: Instant) -> Option<Took> {
         let sent = self.waiting.remove(id)?;
         let usual = self.link_asked.is_none_or(|(_, order)| sent.order >= order);
+        self.answered = Some(now);
         self.carried = self.carried.max(sent.order);
         if self.since().is_none() {
             self.link_asked = None;
@@ -100,11 +103,15 @@ impl Owed {
         self.waiting.values().filter(|sent| sent.order > self.carried).map(|sent| sent.at).min()
     }
 
-    pub fn look(&self, now: Instant, usual_round_trip: Duration) -> Look {
+    /// `round_trip`: the quickest answer of late.
+    pub fn look(&self, now: Instant, round_trip: Duration) -> Look {
         let Some(since) = self.since() else { return Look::Nothing };
-        let trips = usual_round_trip.min(ROUND_TRIP_MOST) * ROUND_TRIPS;
-        // What is still going up is not owed yet.
-        let waited = |from: Instant| now.saturating_duration_since(self.sending_until.map_or(from, |until| until.max(from)));
+        let trips = round_trip.min(ROUND_TRIP_MOST) * ROUND_TRIPS;
+        // What is still going up is not owed yet, and what stands behind an answer just come is on its way.
+        let waited = |from: Instant| {
+            let from = [self.sending_until, self.answered].into_iter().flatten().fold(from, Instant::max);
+            now.saturating_duration_since(from)
+        };
         let Some((asked, _)) = self.link_asked else {
             return if waited(since) >= OWED_ASKS_AFTER.max(trips) { Look::AskLink } else { Look::Waits };
         };
@@ -151,10 +158,11 @@ mod tests {
         // What had been asked before comes late: it says nothing of what was asked since, nor of the usual round trip.
         let late = owed.answered("before", after(start, 4_000)).unwrap();
         assert_eq!(late, Took { whole: Duration::from_secs(4), usual: false });
-        assert_eq!(owed.look(after(start, 6_000), QUICK), Look::Unanswered);
+        assert_eq!(owed.look(after(start, 6_000), QUICK), Look::Waits, "it may stand right behind that one");
+        assert_eq!(owed.look(after(start, 6_500), QUICK), Look::Unanswered);
         // The link answers: the slow call is the server's to answer, however long it takes.
-        let link = owed.answered("health", after(start, 6_100)).unwrap();
-        assert_eq!(link, Took { whole: Duration::from_millis(3_100), usual: true });
+        let link = owed.answered("health", after(start, 6_600)).unwrap();
+        assert_eq!(link, Took { whole: Duration::from_millis(3_600), usual: true });
         assert_eq!(owed.look(after(start, 60_000), QUICK), Look::Nothing);
         owed.went("next", after(start, 60_000), 100, true);
         assert_eq!(owed.look(after(start, 63_000), QUICK), Look::AskLink, "asked again for what comes later");

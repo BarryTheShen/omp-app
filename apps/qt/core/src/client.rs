@@ -584,10 +584,10 @@ impl Connection {
     /// Whether what was asked on the link gets there (`owed.rs`), looked at each second: a link that owes an answer too
     /// long is asked at once (its answer tells), and one that does not answer is to be replaced.
     pub fn look_at_owed(self: &Arc<Self>) -> Look {
-        let usual = self.shared.usual_round_trip().unwrap_or_default();
+        let quickest = self.shared.round_trips.lock().unwrap().iter().min().copied().unwrap_or_default();
         let mut owed = self.shared.owed.lock().unwrap();
         let now = std::time::Instant::now();
-        let look = owed.look(now, usual);
+        let look = owed.look(now, quickest);
         if look == Look::AskLink {
             owed.asks_link(now);
             drop(owed);
