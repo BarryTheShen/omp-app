@@ -366,3 +366,143 @@ describe("Workbench's tools, as the server answers them", () => {
     });
   });
 });
+
+describe("a thread one chat's agent opens for another", () => {
+  async function relayed() {
+    const { store } = await setup();
+    const told: { to: string; text: string }[] = [];
+    const relay = {
+      tell: async (threadId: ThreadId, text: string) => {
+        if (threadId === "chat-gone") throw new Error("that chat ended");
+        told.push({ to: threadId, text });
+      },
+      known: async (threadId: ThreadId) => threadId !== "chat-none",
+      titleOf: async (threadId: ThreadId) => (threadId === OWNER.threadId ? "omp-app" : null),
+    };
+    const call = (
+      chat: typeof OWNER | typeof OTHER,
+      tool: string,
+      params: unknown,
+      agent = "main",
+    ) => answerThreadCall(store, chat, { tool, agent, params }, relay);
+    return { store, call, told };
+  }
+
+  test("is the other chat's, which is told at once with the work and who asked", async () => {
+    const { store, call, told } = await relayed();
+    const opened = await call(OWNER, "thread_open", {
+      title: "Check the backup",
+      kind: "task",
+      text: "Did last night's backup run?",
+      chat: OTHER.threadId,
+    });
+    expect(words(opened)).toContain(
+      'Opened thread thread1 "Check the backup" for chat chat-other; it was told.',
+    );
+    expect(store.read(WorkThreadId.parse("thread1"))?.summary.owner).toBe(OTHER.threadId);
+    expect(told).toHaveLength(1);
+    expect(told[0]?.to).toBe(OTHER.threadId);
+    expect(told[0]?.text).toStartWith('<app-notice source="chat-thread">');
+    expect(told[0]?.text).toContain('opened for this chat by chat "omp-app" (chat-owner)');
+    expect(told[0]?.text).toContain("Did last night");
+  });
+
+  test("the owner's updates, questions and close reach the opener; the opener's updates reach the owner", async () => {
+    const { call, told } = await relayed();
+    await call(OWNER, "thread_open", { title: "T", kind: "task", text: "x", chat: OTHER.threadId });
+    told.length = 0;
+    await call(OTHER, "thread_update", { id: "thread1", text: "It ran at 03:00." });
+    await call(OTHER, "thread_ask", {
+      id: "thread1",
+      questions: [{ id: "q", question: "Keep it?" }],
+    });
+    await call(OWNER, "thread_update", { id: "thread1", text: "Also check the logs." });
+    await call(OTHER, "thread_update", { id: "thread1", kind: "bug" });
+    await call(OTHER, "thread_state", { id: "thread1", state: "closed" });
+    await call(OTHER, "thread_state", { id: "thread1", state: "closed" });
+    expect(told.map((one) => one.to)).toEqual([
+      OWNER.threadId,
+      OWNER.threadId,
+      OTHER.threadId,
+      OWNER.threadId,
+    ]);
+    expect(told[0]?.text).toContain(
+      "which this chat opened for chat chat-other: it posted an update:",
+    );
+    expect(told[0]?.text).toContain("It ran at 03:00.");
+    expect(told[1]?.text).toContain("it asks the user");
+    expect(told[2]?.text).toContain('which chat "omp-app" (chat-owner) opened for this chat');
+    expect(told[3]?.text).toContain("it closed the thread");
+  });
+
+  test("a chat's own threads tell no one", async () => {
+    const { call, told } = await relayed();
+    await call(OWNER, "thread_open", { title: "Mine", kind: "task", text: "x" });
+    await call(OWNER, "thread_update", { id: "thread1", text: "done" });
+    await call(OWNER, "thread_state", { id: "thread1", state: "closed" });
+    expect(told).toEqual([]);
+  });
+
+  test("refuses itself, a chat there is not, a parent, and a subagent; a chat that cannot be told keeps the thread", async () => {
+    const { store, call } = await relayed();
+    expect(
+      words(
+        await call(OWNER, "thread_open", {
+          title: "T",
+          kind: "task",
+          text: "x",
+          chat: OWNER.threadId,
+        }),
+      ),
+    ).toContain("Leave `chat` out");
+    expect(
+      words(
+        await call(OWNER, "thread_open", {
+          title: "T",
+          kind: "task",
+          text: "x",
+          chat: "chat-none",
+        }),
+      ),
+    ).toContain("There is no chat chat-none");
+    expect(
+      (
+        await call(
+          OWNER,
+          "thread_open",
+          { title: "T", kind: "task", text: "x", chat: OTHER.threadId },
+          "sub",
+        )
+      ).isError,
+    ).toBe(true);
+    const gone = await call(OWNER, "thread_open", {
+      title: "Late",
+      kind: "task",
+      text: "x",
+      chat: "chat-gone",
+    });
+    expect(words(gone)).toContain("but it could not be told: that chat ended");
+    expect(store.list().map((one) => one.title)).toEqual(["Late"]);
+  });
+
+  test("a server without the relay opens threads for this chat only", async () => {
+    const { call } = await setup();
+    const answer = await call(OWNER, "thread_open", {
+      title: "T",
+      kind: "task",
+      text: "x",
+      chat: OTHER.threadId,
+    });
+    expect(words(answer)).toContain("This server opens threads for this chat only.");
+  });
+
+  test("the list names the other chats with threads, for their ids", async () => {
+    const { call } = await relayed();
+    await call(OWNER, "thread_open", { title: "Mine", kind: "task", text: "x" });
+    await call(OTHER, "thread_open", { title: "Theirs", kind: "task", text: "y" });
+    const list = words(await call(OTHER, "thread_read", {}));
+    expect(list).toContain("Other chats (thread_open with `chat` opens a thread for one of them):");
+    expect(list).toContain('- chat "omp-app" (chat-owner)');
+    expect(list).not.toContain("- chat chat-other");
+  });
+});

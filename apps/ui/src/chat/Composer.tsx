@@ -12,7 +12,7 @@ import type {
   GoalAnswer,
   PlanModeStatus,
 } from "@omp-app/contracts/chat-host";
-import { ArrowUp, FileText, KeyRound, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, FileText, KeyRound, LoaderCircle, Mic, Paperclip, Square, X } from "lucide-react";
 import {
   type KeyboardEvent,
   memo,
@@ -614,6 +614,16 @@ export const Composer = memo(function Composer({
     setError(null);
     // The files go as a paragraph after the text that names each by its `local://` address (#2830).
     const message = withAttached(value, attachedFiles);
+    // What is sent leaves the box at once: on a slow link the server's answer can take many seconds, and a box still
+    // holding the message looked unsent. One that fails comes back, before anything typed or attached since.
+    const mentions = [...fileMentions.current];
+    const gone = new Set(held.map((attachment) => attachment.id));
+    const goneFiles = new Set(attachedFiles.map((file) => file.id));
+    update("");
+    if (run === null) {
+      attach(attachmentsRef.current.filter((attachment) => !gone.has(attachment.id)));
+      attachFiles(filesRef.current.filter((file) => !goneFiles.has(file.id)));
+    }
     (run === null
       ? controller.send(
           message,
@@ -625,17 +635,26 @@ export const Composer = memo(function Composer({
       .then(() => {
         // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
         if (run === null && pausedAt !== null) controller.store.holdMessage(message);
-        // Only what was sent leaves the box; anything typed or attached since stays.
-        const now = textRef.current;
-        update(now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
-        if (run === null) {
-          const gone = new Set(held.map((attachment) => attachment.id));
-          attach(attachmentsRef.current.filter((attachment) => !gone.has(attachment.id)));
-          const goneFiles = new Set(attachedFiles.map((file) => file.id));
-          attachFiles(filesRef.current.filter((file) => !goneFiles.has(file.id)));
-        }
       })
-      .catch((failure: unknown) => setError(`Not sent: ${errorText(failure)}`))
+      .catch((failure: unknown) => {
+        // Pictures attached since follow the sent ones, so the markers typed since move along with them.
+        const later = attachmentsRef.current.filter((attachment) => !gone.has(attachment.id));
+        update(
+          withRestored(
+            [sent],
+            renumberImageMarkers(textRef.current, (n) => n + (run === null ? held.length : 0)),
+          ),
+        );
+        for (const mention of mentions) fileMentions.current.add(mention);
+        if (run === null) {
+          attach([...held, ...later]);
+          attachFiles([
+            ...attachedFiles,
+            ...filesRef.current.filter((file) => !goneFiles.has(file.id)),
+          ]);
+        }
+        setError(`Not sent: ${errorText(failure)}`);
+      })
       .finally(() => setSending(false));
   };
   /** Queue for later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
@@ -1038,14 +1057,17 @@ export const Composer = memo(function Composer({
     attachments.length === 0 &&
     files.length === 0 &&
     controller.threadId !== null;
+  /** Queue, not Send: omp works, and no message of this box is still on its way (the chat works for it already). */
+  const queueing = working && !sending;
   /**
    * The button beside the text, a full-size target on a phone. Send while omp is idle. While omp works: Stop for an
    * empty box, and Queue once something is typed, which hands the message to omp as Enter does (omp takes it in at once
    * or after its current step, by its Interrupt Mode) without ending the reply, so a phone, whose return key adds a
-   * line, queues without stopping omp.
+   * line, queues without stopping omp. A message on its way (the box is empty already) keeps the button, turning, until
+   * the server has it: Stop shows only then.
    */
   const sendOrStop =
-    working && !typed && !justQueued ? (
+    working && !typed && !justQueued && !sending ? (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -1070,10 +1092,10 @@ export const Composer = memo(function Composer({
           render={
             <Button
               type="submit"
-              variant={working ? "outline" : "default"}
+              variant={queueing ? "outline" : "default"}
               size={phone ? "icon" : "icon-sm"}
-              className={`${phone ? PHONE_BOX_KEY : "tablet:size-11"}${working ? " text-accent-ink" : ""}`}
-              aria-label={working ? "Queue" : "Send"}
+              className={`${phone ? PHONE_BOX_KEY : "tablet:size-11"}${queueing ? " text-accent-ink" : ""}`}
+              aria-label={queueing ? "Queue" : "Send"}
               data-tour="send-button"
               // While the chat opens, Send waits for it ("Sends once the chat is open"), as Enter does: a phone has
               // only this button to send with.
@@ -1081,10 +1103,15 @@ export const Composer = memo(function Composer({
             />
           }
         >
-          <ArrowUp />
+          {/* A send still on its way (a slow link): the box is empty already, and the button says it goes. */}
+          {sending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
         </TooltipTrigger>
         <TooltipContent>
-          {working ? "Queue (Enter): omp takes it in without stopping" : "Send (Enter)"}
+          {sending
+            ? "Sending…"
+            : queueing
+              ? "Queue (Enter): omp takes it in without stopping"
+              : "Send (Enter)"}
         </TooltipContent>
       </Tooltip>
     );
@@ -1417,6 +1444,11 @@ export const Composer = memo(function Composer({
                 />
               </div>
               {phone && tall && <span aria-hidden className="flex-1" />}
+              {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): the mic in a place
+                of its own, then ⚡ and Send/Stop always at the end, so nothing moves when a reply starts, text is
+                typed or voice input turns out to be on. */}
+              {phone &&
+                (micButton ?? <span aria-hidden className={`${PHONE_BOX_KEY} invisible`} />)}
               {phone && (
                 <QuickPromptsKey
                   open={panel}
@@ -1432,19 +1464,7 @@ export const Composer = memo(function Composer({
                   }}
                 />
               )}
-              {/* One key while idle (the mic for an empty box, else Send); while omp works with an empty box, the mic
-                beside Stop, so a message can be spoken while the reply runs (it queues, as a typed one does). */}
-              {phone &&
-                (typed || micButton === null ? (
-                  sendOrStop
-                ) : working ? (
-                  <>
-                    {micButton}
-                    {sendOrStop}
-                  </>
-                ) : (
-                  micButton
-                ))}
+              {phone && sendOrStop}
             </div>
             {!phone && (
               // One row at any width, Send at its end (#2845's narrow side panels): the row is a container, so when it
@@ -1467,6 +1487,7 @@ export const Composer = memo(function Composer({
                 >
                   {error === null ? status : null}
                 </span>
+                {/* Queue for later shows while something is typed, left of the keys that always keep their place. */}
                 {canQueue && (
                   <QueueLater phone={false} disabled={closed || sending} onQueue={queueLater} />
                 )}

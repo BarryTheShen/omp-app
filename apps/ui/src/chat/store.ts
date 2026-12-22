@@ -22,6 +22,22 @@ import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
 
 /**
+ * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
+ * window read `since` the last and would otherwise keep every entry the chat ever showed.
+ */
+export function keptTail(entries: readonly SessionEntry[], bytes: number): readonly SessionEntry[] {
+  let used = 0;
+  let from = entries.length;
+  while (from > 0) {
+    const size = JSON.stringify(entries[from - 1]).length;
+    if (from < entries.length && used + size > bytes) break;
+    used += size;
+    from -= 1;
+  }
+  return entries.slice(from);
+}
+
+/**
  * A chat's usage pause (#2781 part 3): the share of its provider's 5-hour window it is marked to pause at (null when it
  * is not marked and a usage rule holds it, #2836), and the hold on it.
  */
@@ -410,6 +426,41 @@ type MessageUpdate = Extract<ChatEvent, { type: "message_update" }>;
 type StreamDelta = Extract<MessageUpdate, { messageId: string }>["assistantMessageEvent"];
 type ContentBlock = AssistantMessage["content"][number];
 
+/** A window that took the newest rows off the screen (`ChatStore.onTailLost`). */
+export interface TailLost {
+  /** Rows shown before, newest first, that the new list has neither as themselves nor as the same message. */
+  readonly lost: number;
+  readonly before: number;
+  readonly after: number;
+  /** The window's own entries. */
+  readonly window: number;
+  /** Rows that came by events, kept after the window. */
+  readonly liveKept: number;
+}
+
+/**
+ * How many of the rows shown newest in `before` the list `after` lost: counted from the newest down to the first one
+ * `after` still has (the same entry, or the same message under the file's id). The message shown since Send is left out:
+ * it goes by itself once omp sends it back.
+ */
+function tailLost(
+  before: readonly SessionEntry[],
+  after: readonly SessionEntry[],
+  pending: SessionEntry | undefined,
+): number {
+  const ids = new Set(after.map((entry) => entry.id));
+  const keys = new Set(after.map(messageKey).filter((key) => key !== null));
+  let lost = 0;
+  for (let index = before.length - 1; index >= 0; index -= 1) {
+    const entry = before[index];
+    if (entry === undefined || entry === pending) continue;
+    const key = messageKey(entry);
+    if (ids.has(entry.id) || (key !== null && keys.has(key))) break;
+    lost += 1;
+  }
+  return lost;
+}
+
 /** A message's role and time: how a message from the live stream is matched with the same message read from the file. */
 function messageKey(entry: SessionEntry): string | null {
   if (entry.type !== "message") return null;
@@ -530,6 +581,35 @@ export class ChatStore {
     return this.#entries[0]?.id ?? null;
   }
 
+  /** The entries shown that came from the session file (not by events, not the message shown since Send), oldest first. */
+  get fileEntries(): readonly SessionEntry[] {
+    const pending = this.#pending?.entry;
+    return this.#entries.filter((entry) => entry !== pending && !entry.id.startsWith(LIVE_ID));
+  }
+
+  /** The newest entry shown from the session file: a window read `since` it brings only what the file has after it. */
+  get newestFileId(): string | null {
+    return this.fileEntries.at(-1)?.id ?? null;
+  }
+
+  /**
+   * Hears a window that left out the rows shown newest before it: the chat's end went from the screen (the owner saw his
+   * newest messages vanish after coming back to the app, 2026-12-22). A probe only; the rows are not put back.
+   */
+  onTailLost: ((lost: TailLost) => void) | null = null;
+
+  /**
+   * The file's entries after `after` (a window read `since` it), in place of what is shown after it: as `setWindow` with
+   * the whole window, but only what is new came over the link. False when `after` is no longer shown (read it whole).
+   */
+  extendWindow(after: string, entries: readonly SessionEntry[]): boolean {
+    const shown = this.fileEntries;
+    const at = shown.findIndex((entry) => entry.id === after);
+    if (at === -1) return false;
+    this.setWindow([...shown.slice(0, at + 1), ...entries], this.#hasOlder, true);
+    return true;
+  }
+
   /**
    * Replaces the transcript with the newest window of the session file (or a branch's), oldest first. Older entries
    * shown already in front of its first entry stay in front of it: a window read again after a turn ended keeps what the
@@ -541,6 +621,7 @@ export class ChatStore {
    * new chat's file not written yet, would otherwise take a reply already shown off the screen until the next read.
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
+    const before = this.#entries;
     const live = keepLive ? this.#liveAfter(entries) : [];
     const first = entries[0]?.id;
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
@@ -549,6 +630,17 @@ export class ChatStore {
     // The message shown since Send is in no file yet (omp writes it with its turn): it stays below the window.
     const pending = this.#pending?.entry;
     if (pending !== undefined) this.#entries = [...this.#entries, pending];
+    if (this.onTailLost !== null) {
+      const lost = tailLost(before, this.#entries, pending);
+      if (lost > 0)
+        this.onTailLost({
+          lost,
+          before: before.length,
+          after: this.#entries.length,
+          window: entries.length,
+          liveKept: live.length,
+        });
+    }
     // A plan waiting for review is in the file too, which a page opened after the server restarted has to go by.
     if (this.#proposal === null) {
       const waiting = waitingProposal(this.#entries);

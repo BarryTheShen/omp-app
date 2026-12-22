@@ -1,0 +1,58 @@
+/**
+ * An in-memory `expo-file-system` for tests of what the phone keeps in its documents. Bun's module mocks reach every
+ * test file of a run and the last one registered wins, so every test file that needs it imports this one.
+ */
+import { mock } from "bun:test";
+
+export const files = new Map<string, string>();
+
+const pathOf = (parent: unknown): string =>
+  parent instanceof FakeDirectory ? parent.key : String(parent);
+
+export class FakeDirectory {
+  readonly key: string;
+  readonly name: string;
+  constructor(parent: unknown, name: string) {
+    this.name = name;
+    this.key = `${pathOf(parent)}/${name}`;
+  }
+  get exists(): boolean {
+    return [...files.keys()].some((key) => key.startsWith(`${this.key}/`));
+  }
+  create(): void {}
+  list(): FakeFile[] {
+    return [...files.keys()]
+      .filter((key) => key.startsWith(`${this.key}/`))
+      .map((key) => new FakeFile(this, key.slice(this.key.length + 1)));
+  }
+}
+
+export class FakeFile {
+  readonly key: string;
+  readonly name: string;
+  constructor(parent: unknown, name: string) {
+    this.name = name;
+    this.key = `${pathOf(parent)}/${name}`;
+  }
+  get exists(): boolean {
+    return files.has(this.key);
+  }
+  textSync(): string {
+    return files.get(this.key) ?? "";
+  }
+  async text(): Promise<string> {
+    return this.textSync();
+  }
+  write(text: string): void {
+    files.set(this.key, text);
+  }
+  delete(): void {
+    files.delete(this.key);
+  }
+}
+
+mock.module("expo-file-system", () => ({
+  Directory: FakeDirectory,
+  File: FakeFile,
+  Paths: { document: "documents" },
+}));

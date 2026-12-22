@@ -7,12 +7,15 @@ import {
   AppFailure,
   CapabilityMap,
   FolderPath,
+  RunningChatsPort,
   SessionFilePath,
+  streamKey,
   ThreadId,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
+import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
 import {
@@ -84,6 +87,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
+import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import {
   type A0PortContext,
@@ -97,6 +101,7 @@ import {
   createRunningChatsRuntime,
   createSharesRuntime,
   createStatsRegistration,
+  createStatusRuntime,
   createTasksRuntime,
   createTodosRuntime,
   createWorkThreadsRuntime,
@@ -139,7 +144,7 @@ import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
 import { type AppServer, createAppServer } from "../src/server";
-import { answerThreadCall } from "../src/threads/agent";
+import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
 import { startIdleQuestionCloser } from "../src/threads/idle";
@@ -535,9 +540,50 @@ export async function createCompositionServer(
       findById: (id) => sessionFileStore.findSession(id),
       display: sessionDisplayTitle,
     }).catch(() => null);
+  // The network log beside the server's log (`netlog/`): each link's round trips, calls and bytes, for measuring the
+  // owner's real links. Only in a run that keeps a log.
+  const netLog =
+    options.logger === undefined
+      ? undefined
+      : new NetLog({ dir: join(dirname(logger.path), "netlog") });
+  // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
+  // gets one report of what is new every hour, none when nothing is.
+  const alertReport = new AlertReport();
+  const alerts = new AlertWatch({
+    logged: (alert) => {
+      logger?.warn("alert", { ...alert });
+      alertReport.add(alert);
+    },
+    timed: (device, open) => alertReport.opened(device, open),
+  });
+  const alertReportTimer = setInterval(() => {
+    const words = alertReport.take(REPORT_EVERY_MS);
+    const main = workThreadStore.mainChat();
+    if (words === null || main === null) return;
+    void threadRelay
+      .tell(main, withAppNotice("slow", words))
+      .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
+  }, REPORT_EVERY_MS);
+  alertReportTimer.unref?.();
+  // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
+  const threadRelay: ThreadRelay = {
+    tell: async (threadId, text) => {
+      const target = { kind: "chat", threadId } as const;
+      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true });
+      if (delivery.outcome === "sent") return;
+      if (delivery.outcome === "gone") throw new Error(delivery.problem);
+      await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
+    },
+    known: async (threadId) =>
+      a0Runtime.sessionFileOf(threadId) !== undefined ||
+      (await sessionFileStore.findSession(threadId)) !== undefined,
+    titleOf: chatTitle,
+  };
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
+    alerts,
+    ...(netLog === undefined ? {} : { netLog }),
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -561,7 +607,12 @@ export async function createCompositionServer(
     },
     threads: {
       agentCall: async (chat, call) =>
-        answerThreadCall(workThreadStore, { ...chat, title: await chatTitle(chat.threadId) }, call),
+        answerThreadCall(
+          workThreadStore,
+          { ...chat, title: await chatTitle(chat.threadId) },
+          call,
+          threadRelay,
+        ),
     },
     leaseProbe,
     replay,
@@ -931,6 +982,67 @@ export async function createCompositionServer(
     onProblem: (problem) => logger.warn("todos.siyuan_copy", { problem }),
   });
   const todos = createTodosRuntime({ store: todoStore, mirror: siyuanCopy, publish });
+  // The status hub (A0.status): what panels show of the app and of each chat, sent only when it changes, and read only
+  // while a page follows it. The running list is read on its port's own `changed` event (the changes of a turn's end
+  // coalesced: read at the bare busy signal, the list still said running), the to-dos on their store's; a chat's jobs
+  // and subagents come from its host, each second while followed.
+  const runningChanged = streamKey(RunningChatsPort.name, "changed");
+  const status = createStatusRuntime({
+    sections: [
+      {
+        name: "running",
+        scope: "app",
+        read: () =>
+          Promise.resolve(
+            runningChats.registration.handlers.list?.({}, undefined as never) as Promise<unknown>,
+          ),
+        watch: (_threadId, changed) => replay.subscribe(runningChanged, () => changed()),
+      },
+      {
+        name: "todos",
+        scope: "app",
+        read: async () => todoStore.board(),
+        watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
+      },
+      {
+        name: "jobs",
+        scope: "chat",
+        read: async (threadId) =>
+          (await a0Runtime.hostRead(ThreadId.parse(threadId), "get_jobs", {}))?.jobs ?? null,
+      },
+      {
+        name: "subagents",
+        scope: "chat",
+        read: async (threadId) =>
+          (await a0Runtime.hostRead(ThreadId.parse(threadId), "get_subagents", {}))?.subagents ??
+          null,
+      },
+      {
+        // The Usage panels' numbers of the chat (omp's /session figures and the last reply's speed), as they read them.
+        name: "stats",
+        scope: "chat",
+        read: async (threadId) => {
+          const id = ThreadId.parse(threadId);
+          const [stats, state] = await Promise.all([
+            a0Runtime.hostRead(id, "get_session_stats", {}),
+            a0Runtime.hostRead(id, "get_state", {}),
+          ]);
+          return stats === undefined || state === undefined
+            ? null
+            : { stats, tokensPerSecond: state.tokensPerSecond };
+        },
+      },
+    ],
+    publish,
+    latestSeq: (stream) => replay.latestSeq(stream),
+    registerStreamActivity: (prefix, listener) => replay.registerStreamActivity(prefix, listener),
+    failed: (section, scope, error) =>
+      logger.warn("status.read_failed", {
+        section,
+        scope,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+  });
   // The queue of messages for chats (#14), kept in the app's data folder: each goes when its chat is free.
   const taskQueue = new TaskQueue({
     now: Date.now,
@@ -1156,6 +1268,7 @@ export async function createCompositionServer(
     shares.registration,
     runningChats.registration,
     todos.registration,
+    status.registration,
     tasks.registration,
     workThreads.registration,
     questions.registration,
@@ -1179,6 +1292,8 @@ export async function createCompositionServer(
     uiRoot,
     registry,
     logger,
+    ...(netLog === undefined ? {} : { netLog }),
+    timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),
     ...(frameAncestors.length === 0 ? {} : { frameAncestors }),
@@ -1257,6 +1372,7 @@ export async function createCompositionServer(
           usageLimitStore.dispose();
           runningChats.stop();
           todos.stop();
+          status.stop();
           stopBriefings();
           stopIdleCloser();
           workThreads.stop();

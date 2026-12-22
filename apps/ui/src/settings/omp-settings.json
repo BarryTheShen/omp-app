@@ -1,5 +1,5 @@
 {
-  "omp": "19.6.1",
+  "omp": "19.8.9",
   "tabs": [
     {
       "id": "appearance",
@@ -132,7 +132,8 @@
         "Tiny Model",
         "Protocol",
         "Timeouts",
-        "Privacy"
+        "Privacy",
+        "Beta"
       ]
     }
   ],
@@ -225,6 +226,145 @@
       "label": "Provider Icon",
       "description": "In the native composer bar, lead the model name with the provider's icon: the one set in the /model hub (`providerIcons` in models.yml), else Tern's logo for it.",
       "default": false
+    },
+    {
+      "key": "composer.bar",
+      "tab": "appearance",
+      "group": "Composer",
+      "type": "array",
+      "label": "Composer Bar",
+      "description": "What the native composer bar (Tern's) shows beside the model, effort and Send. The folder, branch and pull request keep their place before the rest and the cost its place after them; the rest show left to right in this order, and when the bar is too narrow, the last ones go first",
+      "default": [
+        "mode",
+        "path",
+        "git",
+        "pr",
+        "collab",
+        "stream",
+        "cost"
+      ],
+      "choices": [
+        {
+          "value": "mode",
+          "label": "Mode",
+          "description": "Plan, a goal and its budget, a loop and its limit"
+        },
+        {
+          "value": "path",
+          "label": "Folder",
+          "description": "Where the session works; click to move it"
+        },
+        {
+          "value": "git",
+          "label": "Branch",
+          "description": "The branch and what changed"
+        },
+        {
+          "value": "pr",
+          "label": "Pull request",
+          "description": "The branch's pull request"
+        },
+        {
+          "value": "cost",
+          "label": "Cost",
+          "description": "What the session spent"
+        },
+        {
+          "value": "usage",
+          "label": "Plan usage",
+          "description": "Your subscription's limits"
+        },
+        {
+          "value": "tree",
+          "label": "Session tree",
+          "description": "Where you are when off the latest turn"
+        },
+        {
+          "value": "cache",
+          "label": "Prompt cache",
+          "description": "Whether the next message reads from cache"
+        },
+        {
+          "value": "cache_hit",
+          "label": "Cache hit rate"
+        },
+        {
+          "value": "cache_read",
+          "label": "Cache reads"
+        },
+        {
+          "value": "cache_write",
+          "label": "Cache writes"
+        },
+        {
+          "value": "token_total",
+          "label": "Tokens"
+        },
+        {
+          "value": "token_in",
+          "label": "Input tokens"
+        },
+        {
+          "value": "token_out",
+          "label": "Output tokens"
+        },
+        {
+          "value": "time_spent",
+          "label": "Time spent",
+          "description": "How long the agent worked"
+        },
+        {
+          "value": "time",
+          "label": "Clock"
+        },
+        {
+          "value": "status",
+          "label": "Extension status",
+          "description": "What extensions report, as one item"
+        },
+        {
+          "value": "collab",
+          "label": "Collab",
+          "description": "Who shares the session"
+        },
+        {
+          "value": "stream",
+          "label": "Stream",
+          "description": "Viewers of a streamed session"
+        },
+        {
+          "value": "hostname",
+          "label": "Host"
+        },
+        {
+          "value": "session",
+          "label": "Session ID"
+        }
+      ],
+      "items": [
+        "mode",
+        "path",
+        "git",
+        "pr",
+        "cost",
+        "usage",
+        "tree",
+        "cache",
+        "cache_hit",
+        "cache_read",
+        "cache_write",
+        "token_total",
+        "token_in",
+        "token_out",
+        "time_spent",
+        "time",
+        "status",
+        "collab",
+        "stream",
+        "hostname",
+        "session"
+      ],
+      "ordered": true
     },
     {
       "key": "statusLine.preset",
@@ -425,6 +565,37 @@
       "description": "Render images inline in the terminal",
       "default": true,
       "terminalOnly": true
+    },
+    {
+      "key": "images.evictionStep",
+      "tab": "appearance",
+      "group": "Images",
+      "type": "number",
+      "label": "Image and Audio Eviction Step",
+      "description": "When a conversation holds more images, image bytes or decoded audio than the provider accepts, drop the oldest ones in steps of this percent of the limit. Larger steps drop more at once but rewrite the cached prompt less often; 0 drops exactly what is over, which breaks the prompt cache on every new image or recording past the limit.",
+      "default": 25,
+      "choices": [
+        {
+          "value": "0",
+          "label": "0%",
+          "description": "Drop exactly what is over; a cache break per new image or recording"
+        },
+        {
+          "value": "10",
+          "label": "10%",
+          "description": "Small steps"
+        },
+        {
+          "value": "25",
+          "label": "25%",
+          "description": "Default"
+        },
+        {
+          "value": "50",
+          "label": "50%",
+          "description": "Large steps; fewest cache breaks"
+        }
+      ]
     },
     {
       "key": "images.noAutoResize",
@@ -1125,6 +1296,37 @@
       "terminalOnly": true
     },
     {
+      "key": "display.requestStatusDelaySeconds",
+      "tab": "appearance",
+      "group": "Display",
+      "type": "number",
+      "label": "Request Status Delay",
+      "description": "Seconds a reply may show no progress before a line under it explains what its provider request is doing (waiting, retrying, or receiving no data)",
+      "default": 60,
+      "choices": [
+        {
+          "value": "20",
+          "label": "20 seconds"
+        },
+        {
+          "value": "30",
+          "label": "30 seconds"
+        },
+        {
+          "value": "60",
+          "label": "1 minute"
+        },
+        {
+          "value": "120",
+          "label": "2 minutes"
+        },
+        {
+          "value": "300",
+          "label": "5 minutes"
+        }
+      ]
+    },
+    {
       "key": "display.shellVisualization",
       "tab": "appearance",
       "group": "Display",
@@ -1243,22 +1445,28 @@
       "group": "Prompt",
       "type": "enum",
       "label": "Model Role Storage",
-      "description": "Where model selector role assignments are saved",
+      "description": "Where model role edits apply and whether preset switches change the startup preset",
       "default": "global",
       "values": [
         "global",
-        "project"
+        "project",
+        "session"
       ],
       "choices": [
         {
           "value": "global",
           "label": "Global",
-          "description": "Save role models in the active profile config (current behavior)"
+          "description": "Save role models and the startup preset in the active profile config"
         },
         {
           "value": "project",
           "label": "Per-project",
-          "description": "Save project role models in .omp/config.yml; missing project roles use global defaults"
+          "description": "Choose project or global roles; save the startup preset globally"
+        },
+        {
+          "value": "session",
+          "label": "Session only",
+          "description": "Keep role edits and preset switches in this session without changing config"
         }
       ]
     },
@@ -1460,6 +1668,15 @@
       "type": "boolean",
       "label": "Progress updates instead of summaries",
       "description": "Show the short progress notes a model writes between tool calls instead of thinking summaries (Claude Fable 5, Mythos 5.1+, Opus 5.5, Sonnet 5.5)",
+      "default": false
+    },
+    {
+      "key": "thinkingTitles",
+      "tab": "model",
+      "group": "Thinking",
+      "type": "boolean",
+      "label": "Thinking titles instead of summaries",
+      "description": "Show short live titles of what the model is working on instead of thinking summaries (Claude 4 and later on the Anthropic API; beta, rejected for HIPAA-enabled organizations)",
       "default": false
     },
     {
@@ -3016,6 +3233,19 @@
       "terminalOnly": true
     },
     {
+      "key": "steeringTarget",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "enum",
+      "label": "Steering Target",
+      "description": "What Enter does while the agent works: steer sends the message to the agent; aside answers it right away in the agent's voice, from one side conversation per run, and steers the agent only with requests it must act on",
+      "default": "steer",
+      "values": [
+        "steer",
+        "aside"
+      ]
+    },
+    {
       "key": "tui.vimMode",
       "tab": "interaction",
       "group": "Input",
@@ -3453,7 +3683,7 @@
       "group": "Input",
       "type": "number",
       "label": "Large Paste Menu",
-      "description": "When a paste reaches this many lines, offer a menu to wrap it in a code block, wrap it in XML tags, or save it to a file. 0 disables the menu (large pastes still collapse to a chip).",
+      "description": "When a paste reaches this many lines, offer a menu to wrap it in a code block, wrap it in XML tags, or save it to a file. 0 disables the menu (large pastes still collapse to a chip); pastes over paste.autoFileThreshold lines skip the menu and save to a local:// file.",
       "default": 100,
       "choices": [
         {
@@ -3478,6 +3708,37 @@
         }
       ],
       "terminalOnly": true
+    },
+    {
+      "key": "paste.autoFileThreshold",
+      "tab": "interaction",
+      "group": "Input",
+      "type": "number",
+      "label": "Auto-file Large Pastes",
+      "description": "Pastes over this many lines skip the large-paste menu and save straight to a local:// file. 0 disables auto-saving.",
+      "default": 2000,
+      "choices": [
+        {
+          "value": "0",
+          "label": "Never"
+        },
+        {
+          "value": "500",
+          "label": "500 lines"
+        },
+        {
+          "value": "1000",
+          "label": "1000 lines"
+        },
+        {
+          "value": "2000",
+          "label": "2000 lines"
+        },
+        {
+          "value": "5000",
+          "label": "5000 lines"
+        }
+      ]
     },
     {
       "key": "startup.quiet",
@@ -4174,6 +4435,15 @@
       "condition": "contextFilesExtraNotProject"
     },
     {
+      "key": "context.applyToolChangesImmediately",
+      "tab": "context",
+      "group": "General",
+      "type": "boolean",
+      "label": "Apply Tool Changes Immediately",
+      "description": "Enabling, disabling or connecting tools and MCP servers reaches the model at once. Each change rewrites the cached prompt prefix, so the next request pays full input price (a prompt cache break). Off holds changes while the cache is warm and tells the model what changed; they apply at the next refresh, compaction, or /reload. Models whose prompt cache does not expire apply changes immediately either way.",
+      "default": false
+    },
+    {
       "key": "contextPromotion.enabled",
       "tab": "context",
       "group": "General",
@@ -4471,7 +4741,7 @@
       "group": "Compaction",
       "type": "array",
       "label": "Idle Compaction Method Order",
-      "description": "Preferred fallback order for idle compaction; prefix-free methods (spotlight, shake, smolscan, snapcompact) defer to cold resumption while warm-prefix methods (remote, handoff, soft) run on the idle timer",
+      "description": "Preferred fallback order for idle compaction; prefix-free methods (such as shake, smolscan, snapcompact) defer to cold resumption while warm-prefix methods (remote, handoff, soft) run on the idle timer",
       "default": [
         "spotlight",
         "shake"
@@ -4646,7 +4916,8 @@
           "value": "128000",
           "label": "128K tokens"
         }
-      ]
+      ],
+      "condition": "spotlightEnabled"
     },
     {
       "key": "snapcompact.systemPrompt",
@@ -4687,6 +4958,15 @@
       "label": "Snapcompact Tool Results",
       "description": "Experimental: render large tool results, the newest one included, as dense PNG image(s) instead of text (vision models only). Saves tokens on accumulated search and command output; read results stay text unless the model is known to edit exactly from images.",
       "default": false
+    },
+    {
+      "key": "tools.textToolCalls",
+      "tab": "context",
+      "group": "Experimental",
+      "type": "boolean",
+      "label": "Run Tool Calls Written As Text",
+      "description": "Recover tool calls a model writes as text instead of calling the tool: DeepSeek, Kimi K2 and Qwen-on-Ollama calls, tool calling for models without tool support (see Tool Calling Mode), and edit payloads written in a reply. Warning: this recovery is not sound. A call the model repeats from a file, a web page or an image cannot always be told from one it meant, and may run. Turn it off to have such calls reported as failed instead; only the models above are affected",
+      "default": true
     },
     {
       "key": "tools.format",
@@ -5625,7 +5905,7 @@
       "group": "Editing",
       "type": "boolean",
       "label": "Recover Inline Edit Payloads",
-      "description": "Execute edit payloads the model emits as plain text by converting them into edit tool calls",
+      "description": "For models that write tool calls as text, run edit payloads the model writes as plain text by converting them into edit tool calls. Follows Run Tool Calls Written As Text, and shares its warning",
       "default": true
     },
     {
@@ -6844,6 +7124,40 @@
       "default": 2400
     },
     {
+      "key": "tools.agentCursorStyle",
+      "tab": "tools",
+      "group": "Computer",
+      "type": "enum",
+      "label": "Agent Cursor Style",
+      "description": "Arrow style for computer use and the Chrome relay, independent of the terminal theme",
+      "default": "raster",
+      "values": [
+        "raster",
+        "umbra"
+      ],
+      "choices": [
+        {
+          "value": "raster",
+          "label": "Raster",
+          "description": "Light arrow with a dark outline"
+        },
+        {
+          "value": "umbra",
+          "label": "Umbra",
+          "description": "Dark arrow with a light tip and a bright inner edge"
+        }
+      ]
+    },
+    {
+      "key": "computer.agentCursor",
+      "tab": "tools",
+      "group": "Computer",
+      "type": "boolean",
+      "label": "Computer Agent Cursor",
+      "description": "Show a separate animated cursor where the agent points, clicks and drags (never moves your pointer; hidden from screenshots). Applies to the next desktop session",
+      "default": true
+    },
+    {
       "key": "computer.takeover",
       "tab": "tools",
       "group": "Computer",
@@ -7654,8 +7968,17 @@
       "group": "Discovery & MCP",
       "type": "boolean",
       "label": "MCP Eval Namespaces",
-      "description": "Expose each MCP server as an eval global (github.create_issue(...)) instead of top-level tools or tool commands",
+      "description": "Expose each MCP server as an eval global (github.create_issue(...)) instead of top-level tools or tool commands; servers over the namespace threshold get a namespace regardless",
       "default": false
+    },
+    {
+      "key": "mcp.namespaceThreshold",
+      "tab": "tools",
+      "group": "Discovery & MCP",
+      "type": "number",
+      "label": "MCP Namespace Threshold",
+      "description": "Present an MCP server with more than this many tools as one namespace — an eval global and an mcp-<server> bash command — grouping its tools by shared name prefixes (auth_*, cloud_*); 0 disables",
+      "default": 12
     },
     {
       "key": "mcp.builtinTransforms",
@@ -7700,8 +8023,28 @@
       "group": "Developer",
       "type": "boolean",
       "label": "Spotlight Experiment",
-      "description": "Shape tool output and rank find results with Stencil Spotlight, and log each shaped result to the session",
+      "description": "Shape tool output, rank find results, and compact context with Stencil Spotlight, logging each shaped result to the session. Off, nothing calls Spotlight",
       "default": false
+    },
+    {
+      "key": "spotlight.model",
+      "tab": "tools",
+      "group": "Developer",
+      "type": "string",
+      "label": "Spotlight Model",
+      "description": "Ranker used by Spotlight. For a custom endpoint, set its model ID in spotlight.model.",
+      "default": "whiskers-latest",
+      "choices": [
+        {
+          "value": "whiskers-latest",
+          "label": "whiskers-latest"
+        },
+        {
+          "value": "whiskers-1.0.0",
+          "label": "whiskers-1.0.0"
+        }
+      ],
+      "condition": "spotlightEnabled"
     },
     {
       "key": "dev.perfSampling",
@@ -8404,6 +8747,15 @@
       ]
     },
     {
+      "key": "task.capEffortAtParent",
+      "tab": "tasks",
+      "group": "Subagents",
+      "type": "boolean",
+      "label": "Cap Subagent Effort at Parent",
+      "description": "Keep subagents from thinking harder than the session that spawned them: the parent's thinking level caps the child's own level, `effort` hints and later effort changes, also after a revive, and a parent thinking `off` spawns its subagents with thinking off. Disable to let each subagent think at its own configured level. A user's `^model:level` tag is never capped.",
+      "default": true
+    },
+    {
       "key": "task.disabledAgents",
       "tab": "tasks",
       "group": "Subagents",
@@ -8438,6 +8790,15 @@
       "label": "Agent Compaction Threshold Overrides",
       "description": "Set a token count or percentage threshold for each agent.",
       "default": {}
+    },
+    {
+      "key": "task.promptCacheFanout",
+      "tab": "tasks",
+      "group": "Subagents",
+      "type": "boolean",
+      "label": "Share Subagent Prompt Cache Head",
+      "description": "Subagents started together on OpenAI GPT-5.6+ let the first one write their shared system prompt to the prompt cache; the others wait for its first output, then read it",
+      "default": false
     },
     {
       "key": "task.agentPrewalk",
@@ -8636,7 +8997,13 @@
       "label": "Unpaused Providers",
       "description": "Turn providers we paused back on: login, token refresh and stored credentials work again. Each pause names the account risk you accept. Project settings cannot set this",
       "default": [],
-      "choices": [],
+      "choices": [
+        {
+          "value": "yolo-auto",
+          "label": "Yolo-Auto",
+          "description": "Yolo-Auto shut down on 2026-12-18."
+        }
+      ],
       "condition": "unpausedProvidersNotProject"
     },
     {
@@ -9037,12 +9404,30 @@
       "default": false
     },
     {
+      "key": "providers.deltaTunnel",
+      "tab": "providers",
+      "group": "Protocol",
+      "type": "boolean",
+      "label": "Delta Tunnel",
+      "description": "Send omp pass and auth-gateway requests over one WebSocket per session, uploading only what changed since the previous request; falls back to HTTP when the server refuses it",
+      "default": true
+    },
+    {
       "key": "providers.openaiLiveSteering",
       "tab": "providers",
       "group": "Protocol",
       "type": "boolean",
       "label": "OpenAI Live Steering",
       "description": "Deliver messages typed while a GPT-6 response streams into that response over the Codex WebSocket, instead of waiting for the next tool boundary",
+      "default": false
+    },
+    {
+      "key": "providers.geminiStreamToolArguments",
+      "tab": "providers",
+      "group": "Protocol",
+      "type": "boolean",
+      "label": "Gemini Streamed Tool Arguments",
+      "description": "Stream Gemini 3+ tool-call arguments as they are generated (Vertex AI, Google AI Ultra). Long calls show progress instead of a silent stream, but fail as malformed far more often",
       "default": false
     },
     {
@@ -9106,7 +9491,7 @@
       "group": "Protocol",
       "type": "enum",
       "label": "Cache Warming",
-      "description": "Refresh the last request's prompt-cache entry shortly before it expires (Anthropic max_tokens 0 pre-warm, else a one-token replay)",
+      "description": "Refresh the last request's prompt-cache entry shortly before it expires (Anthropic max_tokens 0 pre-warm, else a capped replay)",
       "default": "idle",
       "values": [
         "off",
@@ -9334,119 +9719,218 @@
       ]
     },
     {
+      "key": "live.provider",
+      "tab": "providers",
+      "group": "Services",
+      "type": "enum",
+      "label": "Live Provider",
+      "description": "Service that runs live voice calls; live.endpoint overrides it",
+      "default": "auto",
+      "values": [
+        "auto",
+        "codex",
+        "stencil"
+      ],
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "description": "Codex with an OpenAI Codex login, else Stencil Cloud with a Stencil account"
+        },
+        {
+          "value": "codex",
+          "label": "Codex",
+          "description": "GPT-Live through your OpenAI Codex (ChatGPT) login"
+        },
+        {
+          "value": "stencil",
+          "label": "Stencil Cloud",
+          "description": "GPT-Live through Stencil Cloud, billed to your omp pass"
+        }
+      ]
+    },
+    {
+      "key": "live.model",
+      "tab": "providers",
+      "group": "Services",
+      "type": "enum",
+      "label": "Live Model",
+      "description": "Voice model of live calls on Stencil Cloud; Codex and a custom live endpoint use their own",
+      "default": "openai/gpt-live-1.1",
+      "values": [
+        "openai/gpt-live-1.1",
+        "xai/grok-voice-3.0"
+      ],
+      "choices": [
+        {
+          "value": "openai/gpt-live-1.1",
+          "label": "GPT-Live 1.1",
+          "description": "Speaks and listens at once"
+        },
+        {
+          "value": "xai/grok-voice-3.0",
+          "label": "Grok Voice 3.0",
+          "description": "Takes turns; uses this machine's microphone and speaker, never a remote viewer's"
+        }
+      ]
+    },
+    {
       "key": "live.voice",
       "tab": "providers",
       "group": "Services",
       "type": "string",
       "label": "Live Voice",
-      "description": "Voice of realtime voice sessions; a custom live endpoint may take other names (set in config)",
-      "default": "sol",
+      "description": "Voice of realtime voice sessions, by id or name; empty uses the voice selected in your ChatGPT account (Stencil Cloud: marin, Grok Voice: eve). Stencil Cloud and a custom live endpoint take other names (set in config); Grok Voice speaks as eve under a name it lacks",
+      "default": "",
       "choices": [
         {
-          "value": "arbor",
+          "value": "fathom",
           "label": "Arbor"
-        },
-        {
-          "value": "aube",
-          "label": "Aube"
-        },
-        {
-          "value": "breeze",
-          "label": "Breeze"
-        },
-        {
-          "value": "bubbie",
-          "label": "Bubbie"
-        },
-        {
-          "value": "cove",
-          "label": "Cove"
-        },
-        {
-          "value": "ember",
-          "label": "Ember"
-        },
-        {
-          "value": "haetsal",
-          "label": "Haetsal"
-        },
-        {
-          "value": "hanul",
-          "label": "Hanul"
-        },
-        {
-          "value": "himari",
-          "label": "Himari"
-        },
-        {
-          "value": "juniper",
-          "label": "Juniper"
-        },
-        {
-          "value": "leher",
-          "label": "Leher"
-        },
-        {
-          "value": "maple",
-          "label": "Maple"
-        },
-        {
-          "value": "marin",
-          "label": "Marin"
-        },
-        {
-          "value": "miko",
-          "label": "Miko"
-        },
-        {
-          "value": "neer",
-          "label": "Neer"
-        },
-        {
-          "value": "porto",
-          "label": "Porto"
-        },
-        {
-          "value": "rindo",
-          "label": "Rindo"
-        },
-        {
-          "value": "rio",
-          "label": "Rio"
-        },
-        {
-          "value": "rivage",
-          "label": "Rivage"
-        },
-        {
-          "value": "selva",
-          "label": "Selva"
-        },
-        {
-          "value": "sol",
-          "label": "Sol"
-        },
-        {
-          "value": "sonna",
-          "label": "Sonna"
-        },
-        {
-          "value": "spruce",
-          "label": "Spruce"
-        },
-        {
-          "value": "tinta",
-          "label": "Tinta"
         },
         {
           "value": "vale",
           "label": "Vale"
         },
         {
+          "value": "juniper",
+          "label": "Juniper"
+        },
+        {
+          "value": "bubbie",
+          "label": "Bubbie"
+        },
+        {
+          "value": "breeze",
+          "label": "Breeze"
+        },
+        {
+          "value": "orbit",
+          "label": "Spruce"
+        },
+        {
+          "value": "maple",
+          "label": "Maple"
+        },
+        {
+          "value": "ember",
+          "label": "Ember"
+        },
+        {
+          "value": "cove",
+          "label": "Cove"
+        },
+        {
+          "value": "glimmer",
+          "label": "Sol"
+        },
+        {
+          "value": "aube",
+          "label": "Aube"
+        },
+        {
+          "value": "rivage",
+          "label": "Rivage"
+        },
+        {
+          "value": "miko",
+          "label": "Miko"
+        },
+        {
+          "value": "sonna",
+          "label": "Sonna"
+        },
+        {
+          "value": "leher",
+          "label": "Leher"
+        },
+        {
+          "value": "neer",
+          "label": "Neer"
+        },
+        {
+          "value": "himari",
+          "label": "Himari"
+        },
+        {
+          "value": "rindo",
+          "label": "Rindō"
+        },
+        {
+          "value": "hanul",
+          "label": "Hanul"
+        },
+        {
+          "value": "haetsal",
+          "label": "Haetsal"
+        },
+        {
           "value": "viola",
           "label": "Viola"
+        },
+        {
+          "value": "rio",
+          "label": "Rio"
+        },
+        {
+          "value": "tonada",
+          "label": "Tonada"
+        },
+        {
+          "value": "faro",
+          "label": "Faro"
+        },
+        {
+          "value": "tinta",
+          "label": "Tinta"
+        },
+        {
+          "value": "arrullo",
+          "label": "Arrullo"
         }
       ]
+    },
+    {
+      "key": "live.inputDevice",
+      "tab": "providers",
+      "group": "Services",
+      "type": "string",
+      "label": "Live Microphone",
+      "description": "Microphone of live voice sessions on this machine, by device id; empty uses the system default"
+    },
+    {
+      "key": "live.outputDevice",
+      "tab": "providers",
+      "group": "Services",
+      "type": "string",
+      "label": "Live Speaker",
+      "description": "Speaker of live voice sessions on this machine, by device id; empty uses the system default"
+    },
+    {
+      "key": "live.echoCancellation",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Echo Cancellation",
+      "description": "Remove the call's own voice from this machine's microphone, so speakers work without headphones",
+      "default": true
+    },
+    {
+      "key": "live.noiseSuppression",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Noise Suppression",
+      "description": "Suppress steady background noise in this machine's microphone during live calls",
+      "default": true
+    },
+    {
+      "key": "live.autoGain",
+      "tab": "providers",
+      "group": "Services",
+      "type": "boolean",
+      "label": "Live Auto Gain",
+      "description": "Level this machine's microphone volume automatically during live calls",
+      "default": true
     },
     {
       "key": "live.endpoint",
@@ -9454,7 +9938,7 @@
       "group": "Services",
       "type": "string",
       "label": "Live Endpoint",
-      "description": "Base URL of an OpenAI Realtime WebRTC-compatible server (e.g. http://127.0.0.1:8080/v1) used for live voice instead of Codex; empty uses Codex"
+      "description": "Base URL of an OpenAI Realtime WebRTC-compatible server (e.g. http://127.0.0.1:8080/v1) used for live voice instead of Codex or Stencil Cloud; empty uses live.provider"
     },
     {
       "key": "live.apiKey",
@@ -9493,6 +9977,45 @@
           "value": "display",
           "label": "Prevent Display Sleep",
           "description": "Also keep the display from idle-sleeping (macOS `caffeinate -i -d`)"
+        }
+      ]
+    },
+    {
+      "key": "live.idleStopMinutes",
+      "tab": "providers",
+      "group": "Services",
+      "type": "number",
+      "label": "Live Idle Stop",
+      "description": "End a live call whose audio runs on this machine or a Tern viewer after this many minutes without speech or agent work (a muted call still bills by the minute); 0 keeps calls open until you end them",
+      "default": 10,
+      "choices": [
+        {
+          "value": "0",
+          "label": "Never"
+        },
+        {
+          "value": "2",
+          "label": "2 minutes"
+        },
+        {
+          "value": "5",
+          "label": "5 minutes"
+        },
+        {
+          "value": "10",
+          "label": "10 minutes"
+        },
+        {
+          "value": "15",
+          "label": "15 minutes"
+        },
+        {
+          "value": "30",
+          "label": "30 minutes"
+        },
+        {
+          "value": "60",
+          "label": "1 hour"
         }
       ]
     },
@@ -9619,7 +10142,7 @@
       "group": "Services",
       "type": "boolean",
       "label": "Cloud Speech Vocalization",
-      "description": "Vocalize through the configured cloud speech models (openai-speech/xai-tts) in modelRoles.speech and its fallbacks, sending each spoken segment to that endpoint. Off keeps vocalization on local Phonon",
+      "description": "Vocalize through the configured cloud speech models (openai-speech/xai-tts/xiaomi-tts) in modelRoles.speech and its fallbacks, sending each spoken segment to that endpoint. Off keeps vocalization on local Phonon",
       "default": false
     },
     {
@@ -10046,37 +10569,6 @@
       "label": "Claude Reset Salvage Horizon",
       "description": "With auto-redeem enabled, use a server-selected Cedar reset within this many hours of expiry when its covered windows have meaningful usage. 0 disables early salvage; eligible Cedar or Juniper resets expiring within 5 minutes are still attempted regardless of usage or reserve. Provider limit requirements still apply.",
       "default": 12
-    },
-    {
-      "key": "provider.appendOnlyContext",
-      "tab": "providers",
-      "group": "Protocol",
-      "type": "enum",
-      "label": "Append-Only Context",
-      "description": "Cache system prompt + tool specs and keep an append-only message log so provider prefix caches (DeepSeek, Xiaomi/SGLang, Anthropic) hit at maximum rate. Auto enables for known prefix-cache providers.",
-      "default": "auto",
-      "values": [
-        "auto",
-        "on",
-        "off"
-      ],
-      "choices": [
-        {
-          "value": "auto",
-          "label": "Auto",
-          "description": "Enable for known prefix-cache providers (recommended)"
-        },
-        {
-          "value": "on",
-          "label": "On",
-          "description": "Always enable append-only context"
-        },
-        {
-          "value": "off",
-          "label": "Off",
-          "description": "Disable append-only context"
-        }
-      ]
     },
     {
       "key": "telemetry.otlpExportEnabled",

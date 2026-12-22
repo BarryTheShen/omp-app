@@ -57,6 +57,16 @@ export const DEVICE_KEY_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 export const SOCKET_PROTOCOL = "omp-app";
 export const SOCKET_DEVICE_PROTOCOL_PREFIX = "omp-app.device.";
 
+/**
+ * A client whose WebSocket cannot negotiate permessage-deflate (the iPhone app's: React Native's SocketRocket has none)
+ * asks for compressed frames with this query parameter on the socket's address (`?frames=deflate`). The server then
+ * sends each frame of at least `DEFLATED_FRAME_MIN_BYTES` as a binary message holding the frame's JSON, raw-deflated
+ * (RFC 1951); smaller frames stay text. A server that does not know the parameter sends every frame as text.
+ */
+export const FRAMES_PARAM = "frames";
+export const FRAMES_DEFLATE = "deflate";
+export const DEFLATED_FRAME_MIN_BYTES = 512;
+
 /** A device's request is answered within this time, or it ends. */
 export const PAIRING_REQUEST_MS = 5 * 60_000;
 /** A one-time code works once, within this time. */

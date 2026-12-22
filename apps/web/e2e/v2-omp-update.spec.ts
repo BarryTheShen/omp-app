@@ -6,6 +6,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
   writeSync,
@@ -70,6 +71,25 @@ class Maintenance {
   close(): void {
     rmSync(this.#home, { recursive: true, force: true });
   }
+}
+
+/**
+ * The program omp's daemon of this run runs (the hosts start it; its environment names the run's agent folder), or
+ * undefined while none runs. omp 19.5+ replaces its daemon in place with a newer build only while no chat holds a
+ * session lease, so after a switch it tells whether the chats were restarted together.
+ */
+function daemonProgram(agentDir: string): string | undefined {
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      if (!readFileSync(`/proc/${name}/cmdline`, "utf8").includes("__omp_worker_daemon")) continue;
+      if (!readFileSync(`/proc/${name}/environ`, "utf8").includes(agentDir)) continue;
+      return readlinkSync(`/proc/${name}/exe`);
+    } catch {
+      // Gone, or another user's.
+    }
+  }
+  return undefined;
 }
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
@@ -147,6 +167,8 @@ realTest.describe("an omp update: the switch", () => {
         expect(before.chats.every((chat) => chat.ompVersion === oldOmp)).toBe(true);
         const keptPaused = before.chats.filter((chat) => chat.paused).map((chat) => chat.threadId);
         expect(keptPaused).toHaveLength(1);
+        // omp's daemon runs the old build, the hosts' own.
+        expect(daemonProgram(realApp.agentDir)).toBe(OTHER_HOST);
         update.run("pause");
 
         for (const chat of [idle, pausedBefore, working]) await chat.page.close();
@@ -173,6 +195,17 @@ realTest.describe("an omp update: the switch", () => {
         // Another omp than before: otherwise nothing moved.
         expect(after.server.omp).not.toBe(oldOmp);
         expect(after.hold.held).toBe(true);
+        // The chats restarted together, so no lease held omp's daemon on the old build: it moved to the new one.
+        await expect
+          .poll(
+            () => {
+              const program = daemonProgram(realApp.agentDir);
+              return program !== undefined && program !== OTHER_HOST;
+            },
+            { timeout: 60_000, intervals: [1_000] },
+          )
+          .toBe(true);
+        console.log(`UPDATE_SWITCH daemon ${daemonProgram(realApp.agentDir)}`);
 
         const toResume = after.chats
           .map((chat) => chat.threadId)

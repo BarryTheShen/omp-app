@@ -63,7 +63,8 @@ realTest.describe("new UI chats running in other folders", () => {
       });
       await expect(row).toContainText(home);
 
-      // A click opens it in the focused window, the blank one; Esc ends its turn, and its mark goes.
+      // A click opens it in the focused window, the blank one; its Stop button ends its turn (Esc no longer stops a
+      // reply), and its mark goes.
       await row.click();
       await expect(blank(page)).toHaveCount(0);
       await expect(page.getByRole("main").getByText("stream_steady", { exact: true })).toBeVisible({
@@ -72,7 +73,7 @@ realTest.describe("new UI chats running in other folders", () => {
       await expect(row).toHaveAccessibleName(
         `Seeded chat 1, in ${home}, running, open in a window`,
       );
-      await box(page).press("Escape");
+      await page.getByRole("main").getByRole("button", { name: "Stop" }).click();
       await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, open in a window`, {
         timeout: 60_000,
       });

@@ -35,6 +35,7 @@ import {
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { follow } from "../../ui/src/follow";
 import { baseName } from "../../ui/src/panels/files/names";
+import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
@@ -52,6 +53,7 @@ import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { lastChat, rememberChat } from "./lastChat";
 import { PairPrompt } from "./PairPrompt";
+import { paced } from "./paced";
 import { SettingsScreen } from "./SettingsScreen";
 import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
@@ -65,14 +67,22 @@ import {
   useSideSwipeScrollState,
   useSwipeTrack,
 } from "./sideSwipeScroll";
+import { smoothScreen } from "./smoothness";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
+import { phoneThreadKeep } from "./threadKeep";
 import { TourProvider } from "./tours/TourOverlay";
 import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
 import { WorkbenchScreen } from "./WorkbenchScreen";
+
+/** How often the widget and watch read Workbench again while it changes (each read is a connection of their own). */
+const GLANCE_EVERY_MS = 2 * 60_000;
+
+// The threads a chat read ahead are kept on the phone between launches (`preloadOpenThreads`).
+setThreadKeep(phoneThreadKeep);
 
 type Screens = {
   Chat: undefined;
@@ -162,6 +172,7 @@ function existing(row: ChatRow, listFolder: FolderPath | null): Current {
       kind: "existing",
       threadId: row.id,
       folder: row.file?.folder ?? row.elsewhere ?? listFolder,
+      sessionFile: row.file?.sessionFile ?? null,
     },
     threadId: row.id,
   };
@@ -221,7 +232,7 @@ export function Navigator({
   // waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
   const running = useRunningChats(client);
-  useInboxFeed(running, current?.threadId ?? null, banner.tell);
+  useInboxFeed(client, running, current?.threadId ?? null, banner.tell);
   // The chat shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChat);
   // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
@@ -303,11 +314,16 @@ export function Navigator({
     const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
     return () => watch.remove();
   }, []);
-  // The widget and the watch follow Workbench while the app is open (their native side reads it from the server).
-  useEffect(
-    () => follow(client.subscribe(WorkThreadsPort, "changed"), () => Glance.refresh()),
-    [client],
-  );
+  // The widget and the watch follow Workbench while the app is open (their native side reads it from the server, over
+  // a connection of its own): at most once every 2 minutes, so a busy Workbench does not fill a thin link (`paced`).
+  useEffect(() => {
+    const glance = paced(() => Glance.refresh(), GLANCE_EVERY_MS);
+    const stop = follow(client.subscribe(WorkThreadsPort, "changed"), glance.poke);
+    return () => {
+      stop();
+      glance.stop();
+    };
+  }, [client]);
 
   // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
   // row until its first reply ends), else the newest chat, or a new one in a folder with none.
@@ -423,7 +439,9 @@ export function Navigator({
               setDrawerOpen(drawerOpen);
               // The flight recorder's line: where the app is (a crash report says what it was doing last).
               const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
-              crumb(`screen ${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`);
+              const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
+              crumb(`screen ${shown}`);
+              smoothScreen(shown);
             }}
           >
             <Drawer.Navigator
@@ -683,7 +701,10 @@ export function Navigator({
                               navigation.push("SettingsTab", { tabId, title })
                             }
                             onApp={(section) =>
-                              navigation.push("SettingsApp", section === undefined ? undefined : { section })
+                              navigation.push(
+                                "SettingsApp",
+                                section === undefined ? undefined : { section },
+                              )
                             }
                           />,
                         )

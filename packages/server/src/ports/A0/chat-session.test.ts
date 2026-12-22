@@ -627,6 +627,76 @@ describe("the chat session runtime: opening a chat", () => {
     expect(events).toEqual(["prompt_result", "session_settled"]);
   });
 
+  test("a message sent again with its id after a lost answer reaches omp once; the repeat gets the first one's answer (host.send-once)", async () => {
+    const created: FakeChatHost[] = [];
+    const handlers = handlersFor(context(created));
+    const opened = (await getHandler(handlers, "open")(
+      { folderPath: folder, start: "new" },
+      call("one"),
+    )) as { threadId: ThreadId };
+    const send = (connection: string, sendId: string) =>
+      getHandler(handlers, "request")(
+        { ...request(opened.threadId, "prompt", { text: "hello" }), sendId },
+        call(connection),
+      );
+    // The first went over a link that died before its answer; the repeat comes over the new link.
+    const first = await send("one", "send-aaaaaaaa");
+    const repeat = await send("two", "send-aaaaaaaa");
+    expect(repeat).toEqual(first);
+    const prompts = () =>
+      (created[0]?.requests ?? []).filter((one) => one.method === "prompt").length;
+    expect(prompts()).toBe(1);
+    // Another message, with its own id, goes.
+    await send("two", "send-bbbbbbbb");
+    expect(prompts()).toBe(2);
+  });
+
+  test("requests sent beside an open by the chat's id wait for it, so a page opens in one round trip (host.open-early)", async () => {
+    const created: FakeChatHost[] = [];
+    const base = context(created);
+    let resolve: () => void = () => undefined;
+    const resolving = new Promise<void>((done) => {
+      resolve = done;
+    });
+    // The open is held where it finds the chat's file, before it holds the chat.
+    const runtimeContext: A0PortContext = {
+      ...base,
+      resolveThread: async (threadId, signal) => {
+        await resolving;
+        return base.resolveThread(threadId, signal);
+      },
+    };
+    const handlers = handlersFor(runtimeContext);
+    const opening = getHandler(handlers, "open")(
+      { threadId: authorityThread },
+      call("one"),
+    ) as Promise<{ threadId: ThreadId }>;
+    const state = getHandler(handlers, "request")(
+      request(authorityThread, "get_state"),
+      call("one"),
+    ) as Promise<unknown>;
+    const options = getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "delta" },
+      call("one"),
+    ) as Promise<unknown>;
+    const dialogs = getHandler(handlers, "openRequests")(
+      { threadId: authorityThread },
+      call("one"),
+    ) as Promise<unknown>;
+    const agents = getHandler(handlers, "setSubagentSubscription")(
+      { threadId: authorityThread, level: "progress" },
+      call("one"),
+    ) as Promise<unknown>;
+    await ticks();
+    resolve();
+    expect((await opening).threadId).toBe(authorityThread);
+    expect(await state).toEqual(expect.objectContaining({}));
+    expect(await options).toEqual(expect.objectContaining({}));
+    expect(await dialogs).toEqual([]);
+    expect(await agents).toEqual(expect.objectContaining({}));
+    expect(created).toHaveLength(1);
+  });
+
   test("an open of a chat the app already runs under another key is not refused, though its lease reads held", async () => {
     const created: FakeChatHost[] = [];
     const probed: string[] = [];
@@ -751,10 +821,11 @@ describe("the chat session runtime: opening a chat", () => {
       { text: "the person's answer", streamingBehavior: "steer" },
     ]);
 
-    // No turn runs: the notice starts one, as any message does.
+    // No turn runs by the state read: the notice still goes as a steer, which omp starts a turn with when none runs
+    // and queues when one started since the read (two notices told at once).
     host.extraState = { ...host.extraState, isStreaming: false };
     await runtime.tasks.deliver(target, "later", { steer: true });
-    expect(paramsOf(host, "prompt").at(-1)).toEqual({ text: "later" });
+    expect(paramsOf(host, "prompt").at(-1)).toEqual({ text: "later", streamingBehavior: "steer" });
     // Compacting: nothing joins, steer or not.
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
@@ -2666,6 +2737,55 @@ describe("the chat session runtime: a host that crashed", () => {
 
     expect(created).toHaveLength(2);
     expect(paramsOf(created[1], "set_event_options")).toEqual([{ messageUpdates: "full" }]);
+  });
+
+  test("a viewer that asked for deltas gets a whole message update cut to its increment, others get it whole", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const registration = createA0Runtime(runtimeContext).registrations[0];
+    if (registration?.shapeEvent === undefined) throw new Error("missing shapeEvent");
+    const handlers = registration.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("phone"));
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("desktop"));
+    await getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "delta" },
+      call("phone"),
+    );
+    // The Qt desktop app asks for whole messages, so the chat's host sends them whole to everyone.
+    await getHandler(handlers, "setEventOptions")(
+      { threadId: authorityThread, messageUpdates: "full" },
+      call("desktop"),
+    );
+    const soFar = { role: "assistant", content: [{ type: "text", text: "Hello world" }] };
+    created[0]?.emitEvent({
+      type: "message_update",
+      messageId: "msg-1",
+      message: soFar,
+      assistantMessageEvent: {
+        type: "text_delta",
+        contentIndex: 0,
+        delta: " world",
+        partial: soFar,
+      },
+    });
+    await until(() => replayed(runtimeContext, authorityThread).length > 0);
+    const whole = replayed(runtimeContext, authorityThread).at(-1);
+    const stream = chatSessionEventStream(authorityThread);
+
+    const phone = registration.shapeEvent("phone", stream, whole);
+    expect(phone).toEqual({
+      kind: "event",
+      event: {
+        type: "message_update",
+        messageId: "msg-1",
+        message: { role: "assistant" },
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: " world" },
+      },
+    });
+    // One cut form for every delta viewer, not one per connection.
+    expect(registration.shapeEvent("phone", stream, whole)).toBe(phone);
+    expect(registration.shapeEvent("desktop", stream, whole)).toBe(whole);
+    expect(registration.shapeEvent("no-preference", stream, whole)).toBe(whole);
   });
 
   test("a chat whose host stopped before the chat was saved is not started again, and says why", async () => {

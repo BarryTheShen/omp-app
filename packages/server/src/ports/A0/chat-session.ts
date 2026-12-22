@@ -99,6 +99,7 @@ import { newestCopy } from "../../modules/A1/sessions/continuation";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
+import { lightEvent } from "./agent-end";
 import type { A0PortContext, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { startupReason } from "./startup-reason";
@@ -220,6 +221,8 @@ const USAGE_HOLD_MS = 60_000;
 
 /** How long one chat's host may take to answer an omp update's question (its state, a pause) before it counts as silent. */
 const HOST_ANSWER_MS = 5_000;
+/** How many sends (`sendId`) are remembered, across chats, for their repeats: a client repeats within minutes. */
+export const REMEMBERED_SENDS = 512;
 
 /** What `promise` gives within `ms` on `timer`; undefined when it takes longer (it goes on, unheard). */
 function within<T>(promise: Promise<T>, ms: number, timer: ProcessTimer): Promise<T | undefined> {
@@ -498,22 +501,81 @@ function requestFailure(method: string, error: unknown): AppFailure {
 /**
  * How a chat event stands in a replay: a streamed message's updates are pieces of the message its end carries whole, so
  * a page that opens the chat after the message ended gets the end without them (its store keeps nothing of them past
- * the end).
+ * the end); a tool's updates likewise of the tool's end (a background job's reports after the end stay); the chat's
+ * commands only as the newest list (91 KB each, and a chat that ran a while held three: 270 KB of a page's open from
+ * China, Dec 19). A turn's messages and tools are its (`turn: "in"`) and `agent_end` ends it, so a page opening the chat
+ * gets no finished turn its file holds (`TURN_SETTLED_MS`); a tool's updates are not, as a background job reports after
+ * its turn.
  */
 function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
   if (payload.kind !== "event") return undefined;
   const { event } = payload;
   if (event.type === "message_update" && "messageId" in event)
-    return { key: event.messageId, whole: false };
+    return { key: event.messageId, whole: false, turn: "in" };
   if (event.type === "message_end" && "messageId" in event)
-    return { key: event.messageId, whole: true };
+    return { key: event.messageId, whole: true, turn: "in" };
+  if (event.type === "tool_execution_update")
+    return { key: `tool:${event.toolCallId}`, whole: false };
+  if (event.type === "tool_execution_end")
+    return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
+  if (event.type === "available_commands")
+    return { key: "available_commands", whole: true, latest: true };
+  if (
+    event.type === "agent_start" ||
+    event.type === "turn_start" ||
+    event.type === "turn_end" ||
+    event.type === "message_start" ||
+    event.type === "tool_execution_start"
+  )
+    return { turn: "in" };
+  if (event.type === "agent_end") return { turn: "end" };
   return undefined;
+}
+
+/** The delta forms already made, one per whole `message_update`: every connection that asked for deltas shares it. */
+const deltaForms = new WeakMap<object, ChatSessionEvent>();
+
+/**
+ * A `message_update` in the whole form (the message so far, and omp's `partial` beside the increment) cut to the delta
+ * form, as the chat host itself sends it when every viewer asked for deltas (`chat-host/events.ts`); undefined for any
+ * other payload.
+ */
+function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {
+  if (payload.kind !== "event") return undefined;
+  const { event } = payload;
+  if (event.type !== "message_update" || !("messageId" in event) || !("content" in event.message))
+    return undefined;
+  const known = deltaForms.get(payload);
+  if (known !== undefined) return known;
+  const { partial: _partial, ...increment } =
+    event.assistantMessageEvent as typeof event.assistantMessageEvent & {
+      readonly partial?: unknown;
+    };
+  const slim = {
+    ...payload,
+    event: {
+      type: "message_update",
+      messageId: event.messageId,
+      message: { role: event.message.role },
+      assistantMessageEvent: increment,
+    },
+  } as ChatSessionEvent;
+  deltaForms.set(payload, slim);
+  return slim;
 }
 
 /** A0's stateful bridge between the chat session port and one chat host process per chat. */
 export class ChatSessionPortRuntime {
   readonly #context: A0PortContext;
   readonly #entries = new Map<ThreadId, ChatEntry>();
+  /** Each send with a `sendId` and its answer, for its repeats (`request`); the oldest go first. */
+  readonly #sends = new Map<string, Promise<unknown>>();
+  /**
+   * The opens of chats by their id still under way: a page sends its chat's requests (the subscription's setup, omp's
+   * state) beside the open, one round trip instead of two (`host.open-early`), and each waits here until the chat is
+   * held. Ends, ok or failed, with its open.
+   */
+  readonly #opening = new Map<ThreadId, Promise<void>>();
   /** A chat's earlier ids, after a session switch moved it: each names the id it moved to. */
   readonly #aliases = new Map<ThreadId, ThreadId>();
   /** The connections a refused delete's chat is opening again for, until that open ends: `closed` once they close. */
@@ -635,8 +697,10 @@ export class ChatSessionPortRuntime {
     close: (args, call) => this.close(args as { threadId: ThreadId }, call),
     rename: (args, call) => this.rename(args as SessionRenameArgs, call),
     answer: (args, call) => this.answer(args as AnswerHostRequestArgs, call),
-    openRequests: (args) => this.openRequests(args as { threadId: ThreadId }),
-    uiState: (args) => this.uiState(args as { threadId: ThreadId }),
+    // A page asks for these beside the chat's open (`host.open-early`): they wait for it, and answer at once otherwise.
+    openRequests: (args) =>
+      this.#afterOpen(args, () => this.openRequests(args as { threadId: ThreadId })),
+    uiState: (args) => this.#afterOpen(args, () => this.uiState(args as { threadId: ThreadId })),
     setSubagentSubscription: (args, call) =>
       this.setSubagentSubscription(args as SetSubagentSubscriptionArgs, call),
     setEventOptions: (args, call) => this.setEventOptions(args as SetEventOptionsArgs, call),
@@ -959,7 +1023,41 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  async open(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
+  /**
+   * Opens a chat. An open by the chat's id is known at once (before its first wait), so the requests a page sends beside
+   * it in the same connection find it under way and wait for it (`#whenOpened`).
+   */
+  open(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
+    const opening = this.#openNow(args, call);
+    if (!("threadId" in args) || this.#opening.has(args.threadId)) return opening;
+    const threadId = args.threadId;
+    const settled = opening.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#opening.set(threadId, settled);
+    void settled.then(() => {
+      if (this.#opening.get(threadId) === settled) this.#opening.delete(threadId);
+    });
+    return opening;
+  }
+
+  /** A request for a chat whose open is still under way waits until the chat is held (or its open failed). */
+  async #whenOpened(threadId: ThreadId): Promise<void> {
+    const pending = this.#opening.get(threadId);
+    if (pending !== undefined && this.#entryOrUndefined(threadId) === undefined) await pending;
+  }
+
+  /** `answer()` once the open of the chat `args` names is through; at once when none is under way. */
+  #afterOpen<T>(args: unknown, answer: () => T): T | Promise<T> {
+    const { threadId } = args as { threadId: ThreadId };
+    const pending = this.#opening.get(threadId);
+    return pending === undefined || this.#entryOrUndefined(threadId) !== undefined
+      ? answer()
+      : pending.then(answer);
+  }
+
+  async #openNow(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
     const registry = this.#context.processRegistry;
     // A slow open says where its time went (#2768): when each step ended, from the open's start.
     const began = Date.now();
@@ -1290,8 +1388,38 @@ export class ChatSessionPortRuntime {
   /**
    * A request by a method's name: its params are checked against the method before the host sees them. A host tool or
    * URI scheme registration is merged with every other owner's; only a viewer of the chat may make one.
+   *
+   * A request with a `sendId` (`host.send-once`) is taken once: a repeat of it (the client's link died before the answer
+   * came back, so it sent it again) gets the first one's answer, and omp gets the message once. A first one that failed
+   * is forgotten, so its repeat goes through.
    */
-  async request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+  request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+    const sendId = args.sendId;
+    if (sendId === undefined) return this.#requestNow(args, call);
+    const key = `${args.threadId}\u0000${sendId}`;
+    const known = this.#sends.get(key);
+    if (known !== undefined) {
+      this.#context.logger?.info("chat_session.send_repeated", {
+        threadId: args.threadId,
+        method: args.method,
+        connection: call.connectionId,
+      });
+      return known;
+    }
+    const answer = this.#requestNow(args, call);
+    this.#sends.set(key, answer);
+    while (this.#sends.size > REMEMBERED_SENDS) {
+      const oldest = this.#sends.keys().next();
+      if (oldest.done) break;
+      this.#sends.delete(oldest.value);
+    }
+    answer.catch(() => {
+      if (this.#sends.get(key) === answer) this.#sends.delete(key);
+    });
+    return answer;
+  }
+
+  async #requestNow(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
     // Stop also stops the app's own continue after a usage limit (#2781). Who asked is logged, as for a pause: a chat
     // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
     if (args.method === "abort" || args.method === "abort_and_restore_queue") {
@@ -1314,6 +1442,7 @@ export class ChatSessionPortRuntime {
       });
       return { pausedAt: await this.#setPause(held, args.method) };
     }
+    await this.#whenOpened(args.threadId);
     // A chat no host here serves may still be open in another omp: the request is refused with the sentence that says so.
     if (this.#entryOrUndefined(args.threadId) === undefined) {
       await this.#refuseWhenHeldElsewhere(args.threadId, call.signal);
@@ -1425,6 +1554,7 @@ export class ChatSessionPortRuntime {
     args: SetSubagentSubscriptionArgs,
     call: PortHandlerContext,
   ): Promise<SetSubagentSubscriptionResult> {
+    await this.#whenOpened(args.threadId);
     const entry = this.#entry(args.threadId);
     await this.#ensureRunning(entry);
     entry.preferences.set(call.connectionId, {
@@ -1440,6 +1570,7 @@ export class ChatSessionPortRuntime {
     args: SetEventOptionsArgs,
     call: PortHandlerContext,
   ): Promise<SetEventOptionsResult> {
+    await this.#whenOpened(args.threadId);
     const entry = this.#entry(args.threadId);
     await this.#ensureRunning(entry);
     entry.preferences.set(call.connectionId, {
@@ -1700,6 +1831,20 @@ export class ChatSessionPortRuntime {
         };
       }),
     };
+  }
+
+  /**
+   * Asks a running chat's host a read (`get_jobs`, `get_subagents`, `get_session_stats`) for the status hub, over the
+   * loopback; undefined for a chat with no running host here, which is never started for it.
+   */
+  async hostRead<M extends ChatHostMethod>(
+    threadId: ThreadId,
+    method: M,
+    params: ChatHostMethodMap[M]["params"],
+  ): Promise<ChatHostMethodMap[M]["result"] | undefined> {
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry === undefined || !this.#isRunning(entry)) return undefined;
+    return entry.client.request(method, params);
   }
 
   /** The model each running chat answers with now (#15), from its omp's state; a chat that does not say is left out. */
@@ -2049,12 +2194,15 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  #receive(entry: ChatEntry, payload: ChatSessionEvent): void {
+  #receive(entry: ChatEntry, received: ChatSessionEvent): void {
     // The events of a process that is stopping, its exit among them, reach no viewer and no replay.
     if (this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) return;
+    let payload = received;
     if (payload.kind === "event") {
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       if (payload.event.type === "pause_changed") entry.pausedAt = payload.event.pausedAt;
+      // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
+      payload = { ...payload, event: lightEvent(payload.event) };
     }
     if (!entry.rekeyed) {
       entry.startupEvents.push(payload);
@@ -2476,9 +2624,14 @@ export class ChatSessionPortRuntime {
         options.images !== undefined && options.images.length > 0
           ? { images: [...options.images] }
           : {};
+      // A steer goes as one whatever the state read said: omp takes it into a running turn, or starts a turn when none
+      // runs. Notices told together (a burst of alerts) each read "idle", and the second, sent plain, met the turn the
+      // first had started: "Agent is already processing" (Dec 19).
       await entry.client.send(
         "prompt",
-        state.isStreaming ? { text, ...images, streamingBehavior: "steer" } : { text, ...images },
+        options.steer === true
+          ? { text, ...images, streamingBehavior: "steer" }
+          : { text, ...images },
       ).answer;
       this.#context.logger?.info("chat_session.task_sent", { threadId });
       return { outcome: "sent", threadId };
@@ -2801,6 +2954,21 @@ export class ChatSessionPortRuntime {
         "Another omp has this chat open, so nothing was sent. Close that omp, then reload this page.",
       retryable: true,
     });
+  }
+
+  /**
+   * What one connection gets of a chat event (the port's `shapeEvent`). While another viewer has the chat's host send
+   * whole messages (the Qt desktop app asks for them), a connection that asked for deltas gets each `message_update`
+   * cut to its increment, as when every viewer asks for deltas: a whole message per streamed token is more than a slow
+   * link carries (a long reply resent itself with every update, 18 MB in four minutes to a test device in China).
+   */
+  shapeEvent(connectionId: string, stream: StreamKey, payload: unknown): unknown {
+    const slim = deltaForm(payload as ChatSessionEvent);
+    if (slim === undefined) return payload;
+    for (const entry of this.#entries.values())
+      if (entry.stream === stream)
+        return this.#preference(entry, connectionId).messageUpdates === "delta" ? slim : payload;
+    return payload;
   }
 
   #preference(entry: ChatEntry, connectionId: string): Preference {

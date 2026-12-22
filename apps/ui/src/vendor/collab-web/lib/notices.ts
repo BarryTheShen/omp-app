@@ -125,6 +125,7 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	wake: "Scheduled wake-up",
 	"agent-access": "Agent access",
 	thread: "From Workbench",
+	"chat-thread": "From another chat's agent",
 };
 
 export function describeNotice(customType: string, details: unknown, text: string): NoticeView {

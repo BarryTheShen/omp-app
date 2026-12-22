@@ -7,20 +7,18 @@
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
+import { modelKey } from "../../ui/src/models/menu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { serverOrigin } from "./connection";
+import { modelCache } from "./modelCache";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
+import { useViewJumps } from "./viewJumps";
 
 export function ModelChip({
   chat,
@@ -40,32 +38,47 @@ export function ModelChip({
   const [open, setOpen] = useState(false);
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   const inUse = rolesInUse(roles, model, thinking);
-  const words = [
+  // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`view-jump`).
+  const jumps = useViewJumps(chat.client, "model-chip");
+  const live = [
     inUse[0]?.role,
     model?.name ?? "…",
     thinking === null || thinking === "off" ? undefined : thinking,
   ]
     .filter((part) => part !== undefined)
     .join(" · ");
+  // Until the chat's model and thinking level are in, the line the chat last showed whole: it came in two or three
+  // steps ("…", the model, the role and level), and the box changed under the owner's eyes each time (282 chip jumps,
+  // 45 to 210 px wide, Dec 21).
+  const whole = model !== null && thinking !== null;
+  const thread = chat.threadId;
+  const kept = modelCache(serverOrigin()).chip(thread);
+  useEffect(() => {
+    if (whole && live !== kept) modelCache(serverOrigin()).keepChip(thread, live);
+  }, [whole, live, kept, thread]);
+  const words = whole ? live : (kept ?? live);
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
-        onPress={() => {
-          void Haptics.selectionAsync();
-          setOpen(true);
-        }}
-        hitSlop={6}
-        style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-      >
-        <Text style={styles.chipText} numberOfLines={1}>
-          {words}
-        </Text>
-        <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
-      </Pressable>
+      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setOpen(true);
+          }}
+          hitSlop={6}
+          style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+        >
+          <Text style={styles.chipText} numberOfLines={1}>
+            {words}
+          </Text>
+          <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
+        </Pressable>
+      </Animated.View>
       <ModelMenu
         chat={chat}
+        model={model}
         open={open}
         roles={roles}
         inUse={inUse}
@@ -86,6 +99,7 @@ export function ModelChip({
 
 function ModelMenu({
   chat,
+  model,
   open,
   roles,
   inUse,
@@ -95,6 +109,7 @@ function ModelMenu({
   onRoles,
 }: {
   chat: NativeChat;
+  model: ChatModel | null;
   open: boolean;
   roles: readonly RoleModel[];
   inUse: readonly RoleModel[];
@@ -104,16 +119,28 @@ function ModelMenu({
   onRoles: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // The menu grows or shrinks as the roles and levels read again replace those kept (`view-jump`).
+  const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
     setProblem(null);
-    // Read again each time: another chat or the terminal may have changed the roles, and a new model its levels.
+    // The levels the server named for this model last show at once (over a slow link its answer takes seconds); read
+    // again each time: another chat or the terminal may have changed the roles, and a new model its levels.
+    const cache = modelCache(serverOrigin());
+    const kept = model === null ? null : modelKey(model);
+    setLevels(cache.levels(kept));
     chat.refreshRoles().catch(() => undefined);
-    chat.thinkingLevels().then(setLevels, () => setLevels([]));
-  }, [open, chat]);
+    chat.thinkingLevels().then(
+      (read) => {
+        setLevels(read);
+        if (kept !== null) cache.keepLevels(kept, read);
+      },
+      () => setLevels((shown) => shown ?? []),
+    );
+  }, [open, chat, model]);
   const act = (run: () => Promise<void>, close: boolean): void => {
     setBusy(true);
     setProblem(null);
@@ -129,91 +156,93 @@ function ModelMenu({
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       {/* Any touch outside the menu puts it away as it lands: a tap, and a touch that starts to scroll the chat too. */}
       <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
-        <Pressable
-          style={[styles.menu, { marginBottom: insets.bottom + 72 }]}
-          onPress={() => undefined}
-        >
-          {roles.length > 0 ? (
-            <>
-              <Text style={styles.label}>Role</Text>
-              {/* Every role at once, two to a row: one tap, no scrolling sideways to reach one. */}
-              <View style={styles.pills}>
-                {roles.map((role) => {
-                  const on = inUse.includes(role);
+        <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
+          <Pressable
+            style={[styles.menu, { marginBottom: insets.bottom + 72 }]}
+            onPress={() => undefined}
+          >
+            {roles.length > 0 ? (
+              <>
+                <Text style={styles.label}>Role</Text>
+                {/* Every role at once, two to a row: one tap, no scrolling sideways to reach one. */}
+                <View style={styles.pills}>
+                  {roles.map((role) => {
+                    const on = inUse.includes(role);
+                    return (
+                      <Pressable
+                        key={role.role}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${role.role}: ${role.name}`}
+                        accessibilityState={{ selected: on, disabled: busy }}
+                        disabled={busy}
+                        onPress={() => act(() => chat.applyRole(role), true)}
+                        style={({ pressed }) => [
+                          styles.pill,
+                          on && styles.pillOn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={[styles.pillRole, on && styles.pillTextOn]}>{role.role}</Text>
+                        <Text style={[styles.pillModel, on && styles.pillTextOn]} numberOfLines={1}>
+                          {role.name}
+                          {role.thinkingLevel === null ? "" : ` · ${role.thinkingLevel}`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            ) : null}
+            <Text style={styles.label}>Thinking</Text>
+            {levels === null ? (
+              <ActivityIndicator color={colors.muted} style={styles.wait} />
+            ) : levels.length === 0 ? (
+              <Text style={styles.muted}>This model has no thinking levels.</Text>
+            ) : (
+              <View style={styles.segments} accessibilityRole="radiogroup">
+                {levels.map((level) => {
+                  const on = level === thinking;
                   return (
                     <Pressable
-                      key={role.role}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${role.role}: ${role.name}`}
+                      key={level}
+                      accessibilityRole="radio"
                       accessibilityState={{ selected: on, disabled: busy }}
                       disabled={busy}
-                      onPress={() => act(() => chat.applyRole(role), true)}
-                      style={({ pressed }) => [
-                        styles.pill,
-                        on && styles.pillOn,
-                        pressed && styles.pressed,
-                      ]}
+                      onPress={() => act(() => chat.setThinking(level as never), false)}
+                      style={[styles.segment, on && styles.segmentOn]}
                     >
-                      <Text style={[styles.pillRole, on && styles.pillTextOn]}>{role.role}</Text>
-                      <Text style={[styles.pillModel, on && styles.pillTextOn]} numberOfLines={1}>
-                        {role.name}
-                        {role.thinkingLevel === null ? "" : ` · ${role.thinkingLevel}`}
+                      <Text
+                        style={[styles.segmentText, on && styles.segmentTextOn]}
+                        numberOfLines={1}
+                      >
+                        {level}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            </>
-          ) : null}
-          <Text style={styles.label}>Thinking</Text>
-          {levels === null ? (
-            <ActivityIndicator color={colors.muted} style={styles.wait} />
-          ) : levels.length === 0 ? (
-            <Text style={styles.muted}>This model has no thinking levels.</Text>
-          ) : (
-            <View style={styles.segments} accessibilityRole="radiogroup">
-              {levels.map((level) => {
-                const on = level === thinking;
-                return (
-                  <Pressable
-                    key={level}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: on, disabled: busy }}
-                    disabled={busy}
-                    onPress={() => act(() => chat.setThinking(level as never), false)}
-                    style={[styles.segment, on && styles.segmentOn]}
-                  >
-                    <Text
-                      style={[styles.segmentText, on && styles.segmentTextOn]}
-                      numberOfLines={1}
-                    >
-                      {level}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            )}
+            <View style={styles.links}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onAllModels}
+                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+              >
+                <Icon name="list.bullet" size={14} color={colors.text} />
+                <Text style={styles.linkText}>All models…</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onRoles}
+                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+              >
+                <Icon name="slider.horizontal.3" size={14} color={colors.text} />
+                <Text style={styles.linkText}>Roles and models…</Text>
+              </Pressable>
             </View>
-          )}
-          <View style={styles.links}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onAllModels}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-            >
-              <Icon name="list.bullet" size={14} color={colors.text} />
-              <Text style={styles.linkText}>All models…</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onRoles}
-              style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-            >
-              <Icon name="slider.horizontal.3" size={14} color={colors.text} />
-              <Text style={styles.linkText}>Roles and models…</Text>
-            </Pressable>
-          </View>
-          {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-        </Pressable>
+            {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+          </Pressable>
+        </Animated.View>
       </Pressable>
     </Modal>
   );
@@ -231,6 +260,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   chipText: { color: colors.muted, fontSize: 13, flexShrink: 1 },
+  // The chip's watcher (`viewJumps.ts`) takes the chip's place in the row, shrinking as the chip does.
+  chipWatch: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
   scrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.35)" },
   menu: {
@@ -243,7 +274,13 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: 4 },
-  pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 8, paddingVertical: 2 },
+  pills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+    paddingVertical: 2,
+  },
   pill: {
     width: "48.5%",
     minHeight: 48,

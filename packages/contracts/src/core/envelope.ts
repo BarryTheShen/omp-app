@@ -246,3 +246,31 @@ export type PortEventPayload<P extends Port, E extends keyof P["events"]> = z.ou
  * page away longer than this (hidden, or its device asleep) holds a link the server has already closed.
  */
 export const LINK_SILENCE_LIMIT_SECONDS = 120;
+
+/**
+ * A link the server sent nothing on for this long gets a beat: an event on `LINK_BEAT_STREAM`, which no client subscribes
+ * to (clients pass over events of streams they did not subscribe to). A client of a server that says it beats
+ * (`host.link-beat`) then knows a link that stays silent past a few beats is dead, without asking it and waiting for an
+ * answer that never comes (15 s, then 30 s until the next ask: a China link noticed a dead link after 15 to 60 s).
+ */
+export const LINK_BEAT_EVERY_MS = 5_000;
+export const LINK_BEAT_STREAM = "A0.app/beat";
+/**
+ * A message at least this long (characters of its JSON) is announced first by a beat whose payload is `{ coming }`, its
+ * length: a client sees a message only once all of it has come, so over a slow link a large one looked like silence,
+ * and the link was dropped for dead while it carried it, the answer asked for again, and dropped again (a desktop page
+ * on a cross-border link, 3.1 MB chat windows, every 30 to 60 s, 2026-12-20).
+ */
+export const LINK_COMING_MIN_BYTES = 64 * 1024;
+
+/** The size a beat announces (`LINK_COMING_MIN_BYTES`), or undefined for a plain beat. */
+export function linkBeatComing(payload: unknown): number | undefined {
+  if (typeof payload !== "object" || payload === null) return undefined;
+  const coming = (payload as { coming?: unknown }).coming;
+  return typeof coming === "number" && Number.isFinite(coming) && coming > 0 ? coming : undefined;
+}
+
+/** How long a link of a server that beats may stay silent before it is taken for dead: two beats and the way back. */
+export function linkSilentTooLongMs(roundTripMs: number | undefined): number {
+  return 2 * LINK_BEAT_EVERY_MS + 2 * Math.min(roundTripMs ?? 500, 5_000);
+}

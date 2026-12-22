@@ -8,8 +8,7 @@ import {
   LiveSessionController,
   type LiveSessionControllerOptions,
 } from "@oh-my-pi/pi-coding-agent/live/controller";
-import { cfgLiveVoice } from "@oh-my-pi/pi-coding-agent/live/settings";
-import { DEFAULT_LIVE_VOICE } from "@oh-my-pi/pi-coding-agent/live/voices";
+import { resolveLiveVoice } from "@oh-my-pi/pi-coding-agent/live/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { LiveEvent, LiveStartParams } from "@omp-app/contracts/chat-host";
 
@@ -55,10 +54,10 @@ export class LiveVoice {
   }
 
   /** Connects a live session; resolves once it records. */
-  async start(params: LiveStartParams): Promise<{ voice: string }> {
+  async start(params: LiveStartParams): Promise<{ voice?: string }> {
     if (this.#controller) throw new Error("A live session is already active");
-    const voice =
-      params.voice?.trim() || cfgLiveVoice.get(this.#session.settings) || DEFAULT_LIVE_VOICE;
+    // The voice asked for, else `live.voice`, else none: the one picked in the ChatGPT account (omp 19.8's rpc-live).
+    const voice = resolveLiveVoice(this.#session.settings, params.voice);
     let ended = false;
     const controller = this.#createController({
       session: this.#session,
@@ -91,7 +90,7 @@ export class LiveVoice {
       await this.#retire(controller);
       throw cause instanceof Error ? cause : new Error(String(cause));
     }
-    return { voice };
+    return voice === undefined ? {} : { voice };
   }
 
   /** Stops the live session; resolves once it has stopped. Nothing without one. */

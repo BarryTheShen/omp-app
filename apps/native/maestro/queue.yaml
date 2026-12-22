@@ -1,5 +1,7 @@
-# A new chat: a reply that streams for a minute; a message typed meanwhile is queued; Stop ends the reply and
-# brings the queued message back into the box.
+# A new chat: a turn that runs for four minutes (a slow command); a message typed meanwhile is queued; Stop ends the turn
+# and brings the queued message back into the box. Four minutes, not the minute of a streamed reply: on a slow runner
+# the steps from Send to the queued line took 56 s, the reply had ended, and "After this reply" rightly sent at once
+# (2026-12-21, three runs).
 appId: app.ompapp.native
 ---
 # Each flow starts from a fresh launch: the app opens into its newest chat.
@@ -11,7 +13,7 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
-- inputText: "stream_steady please"
+- inputText: "slow_tool 240 please"
 - tapOn: "Send"
 # With nothing typed while omp works, the box's button is Stop.
 - extendedWaitUntil:

@@ -41,12 +41,13 @@ import { runUndoKeys } from "./desktop/undo";
 import { keptZoom, setDesktopZoom, stepZoom } from "./desktop/zoom";
 import { DownloadsTray } from "./downloads/DownloadsTray";
 import { FolderMenu } from "./folders/FolderMenu";
-import { keepLinkFolder } from "./folders/folder";
+import { keepLaunchFolder, keepLinkFolder, keptLaunchFolder } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
 import { watchLink } from "./linkCheck";
+import { whenLinkQuiet } from "./linkQuiet";
 import { watchStuckLink } from "./linkRescue";
 import { LinkEngine } from "./links/LinkEngine";
 import { embed } from "./lite/embed";
@@ -66,13 +67,20 @@ import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { SidePaneContext } from "./panels/SidePane";
 import { useShowThread } from "./panels/workbench/showThread";
-import { newIn, useWorkbenchWaiting, useWorkThreadList } from "./panels/workbench/threads";
+import { browserThreadKeep } from "./panels/workbench/threadKeep";
+import {
+  newIn,
+  setThreadKeep,
+  usePreloadThreads,
+  useWorkbenchWaiting,
+  useWorkThreadList,
+} from "./panels/workbench/threads";
 import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
 import { isPhone, usePhone, useShort } from "./phone";
-import { registerWorker, useNotificationOpens } from "./push/push";
+import { useNotificationOpens } from "./push/push";
 import { SecretNotice } from "./secrets/SecretNotice";
 import { loadSettingsData } from "./settings/data";
 import type { SettingsPlace } from "./settings/SettingsPage";
@@ -113,16 +121,17 @@ const dashboardPage = loadable(() =>
 );
 const DashboardPage = dashboardPage.Component;
 
-/** How long after the app is ready Settings and the dashboard load in the background, when the page is idle. */
-const PRELOAD_AFTER_MS = 2_000;
+/** How long the page may wait for an idle moment once the link is quiet. */
+const PRELOAD_IDLE_MS = 2_000;
 
 /**
  * Loads Settings, omp's settings (about 260 kB) and the dashboard in the background once the app has settled, so that
  * their first open draws at once instead of fetching them first (about 400 ms on a fast network, more over a slower
  * one, and again after every release, which renames the files) and then waiting out React's hold on content that was
- * loading (`loadable`). Returns what cancels it.
+ * loading (`loadable`). They wait for the link to go quiet (`whenLinkQuiet`): on a slow one the 140 kB they download
+ * went beside the chat's open. Returns what cancels it.
  */
-function preloadPages(): () => void {
+function preloadPages(client: AppClient): () => void {
   const load = (): void => {
     void settingsPage.preload().catch(() => undefined);
     void import("./settings/data").then((data) => data.loadSettingsData()).catch(() => undefined);
@@ -130,13 +139,13 @@ function preloadPages(): () => void {
     void dashboardBody.preload().catch(() => undefined);
   };
   let idle: number | undefined;
-  const timer = window.setTimeout(() => {
+  const stop = whenLinkQuiet(client, () => {
     if (typeof window.requestIdleCallback === "function")
-      idle = window.requestIdleCallback(load, { timeout: PRELOAD_AFTER_MS });
+      idle = window.requestIdleCallback(load, { timeout: PRELOAD_IDLE_MS });
     else load();
-  }, PRELOAD_AFTER_MS);
+  });
   return () => {
-    window.clearTimeout(timer);
+    stop();
     if (idle !== undefined) window.cancelIdleCallback(idle);
   };
 }
@@ -164,6 +173,7 @@ export function App(): ReactNode {
 
   useEffect(() => {
     keepLinkFolder();
+    setThreadKeep(browserThreadKeep);
     scannedCode.current ??= takePairingCode();
     const token = readToken();
     let active = true;
@@ -185,16 +195,38 @@ export function App(): ReactNode {
           return { kind: "refused", refusal };
         });
       });
+      // The launch folder this browser heard last: the app shows as soon as the link is welcomed (a refusal comes before
+      // that, and the server's capabilities with it), not a round trip later; `serverInfo` below only corrects it.
+      const kept = keptLaunchFolder();
+      const stopEarly =
+        kept === null
+          ? () => undefined
+          : client.onConnectionState(({ state }) => {
+              if (!active || state !== "open") return;
+              setConnection((now) =>
+                now.kind === "connecting" ? { kind: "ready", client, folder: kept } : now,
+              );
+            });
       void (async () => {
         try {
           const info = await client.port(AppPort).serverInfo({});
-          if (active) setConnection({ kind: "ready", client, folder: info.launchFolder });
-        } catch (error) {
-          // The call fails when the server refuses the page: the screen the refusal chose (pairing, no link, its words)
-          // stays. A refusal that comes after the failure replaces it (above).
+          keepLaunchFolder(info.launchFolder);
           if (active)
             setConnection((now) =>
-              now.kind === "refused" || now.kind === "pairing" || now.kind === "no-link"
+              now.kind === "ready" && now.folder === info.launchFolder
+                ? now
+                : { kind: "ready", client, folder: info.launchFolder },
+            );
+        } catch (error) {
+          // The call fails when the server refuses the page: the screen the refusal chose (pairing, no link, its words)
+          // stays. A refusal that comes after the failure replaces it (above). An app shown already stays: its link
+          // comes back by itself.
+          if (active)
+            setConnection((now) =>
+              now.kind === "refused" ||
+              now.kind === "pairing" ||
+              now.kind === "no-link" ||
+              now.kind === "ready"
                 ? now
                 : {
                     kind: "failed",
@@ -206,6 +238,7 @@ export function App(): ReactNode {
       stop = () => {
         setPageErrorSink(undefined);
         stopWatching();
+        stopEarly();
         client.dispose();
       };
     };
@@ -232,8 +265,8 @@ export function App(): ReactNode {
   }, []);
 
   // Settings and the dashboard load in the background once the full app is up, so they open at once.
-  const fullAppReady = connection.kind === "ready" && !isLiteView();
-  useEffect(() => (fullAppReady ? preloadPages() : undefined), [fullAppReady]);
+  const readyClient = connection.kind === "ready" && !isLiteView() ? connection.client : null;
+  useEffect(() => (readyClient === null ? undefined : preloadPages(readyClient)), [readyClient]);
 
   if (connection.kind === "pairing") {
     return <PairingScreen linkRefused={connection.linkRefused} scannedCode={scannedCode.current} />;
@@ -267,9 +300,18 @@ export function App(): ReactNode {
     return <Note>Connecting…</Note>;
   }
   // The lite view (#2843): one chat for another app's side panel, on the same connection and sign-in.
+  // Keyed by the launch folder: one the server corrects (it was started in another folder since) starts afresh.
   if (isLiteView())
-    return <LiteShell client={connection.client} launchFolder={connection.folder} />;
-  return <Shell client={connection.client} launchFolder={connection.folder} />;
+    return (
+      <LiteShell
+        key={connection.folder}
+        client={connection.client}
+        launchFolder={connection.folder}
+      />
+    );
+  return (
+    <Shell key={connection.folder} client={connection.client} launchFolder={connection.folder} />
+  );
 }
 
 /**
@@ -439,8 +481,7 @@ function Shell({
       send();
     });
   }, [openChat, folder]);
-  // The app's own notifications: the worker that shows them, and a tap while the app is open opens its chat here.
-  useEffect(registerWorker, []);
+  // A tap on one of the app's own notifications while the app is open opens its chat here.
   useNotificationOpens(
     useCallback(
       (id: ThreadId) => {
@@ -615,6 +656,8 @@ function Shell({
   /** What of the focused chat waits on you: on a phone its Details button carries it (the rail is a computer's). */
   const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads);
   const focusedNew = newIn(focusedChat?.threadId ?? null, workThreads);
+  // Once the focused chat is live, its open threads are read and kept current: any of them opens at once.
+  usePreloadThreads(client, focusedChat);
   // On a desktop the side panel is a pane of the shown tab. What the rail, the palette, the message box and the key ask
   // of the panel state goes to the workspace; a pane closed with its ×, or a tab with or without one, comes back to it.
   // Each acts only when the two differ, so neither undoes the other; neither acts before the workspace has said what its

@@ -28,8 +28,12 @@ import {
   resetsInWords,
   spendWords,
 } from "../../ui/src/panels/usage/usage-words";
+import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useStatusSection } from "../../ui/src/status/useStatus";
 import type { NativeChat } from "./chat";
+import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
+import { keepUsage, keptUsage } from "./usageCache";
 
 /** How often the chat's numbers are read again while its turn runs. */
 const DURING_TURN_EVERY_MS = 10_000;
@@ -113,17 +117,36 @@ export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warn
   );
 }
 
-/** The chat's numbers: read when shown, every 10 s while a turn runs, and when the turn ends or the model changes. */
+/**
+ * The chat's numbers: from the server's status hub, sent when they change; from a server without one, read when shown,
+ * every 10 s while a turn runs, and when the turn ends or the model changes.
+ */
 function ChatUsageSection({ chat }: { chat: NativeChat }) {
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   const live = snapshot.phase === "live";
   const working = snapshot.working;
   const model = snapshot.model === null ? "" : `${snapshot.model.provider}/${snapshot.model.id}`;
-  const [usage, setUsage] = useState<ChatUsage | null>(null);
+  // The numbers kept from the last read show at once; omp's answer replaces them.
+  const [usage, setUsage] = useState<ChatUsage | null>(() =>
+    chat.threadId === null ? null : keptUsage<ChatUsage>(chat.threadId),
+  );
   const [problem, setProblem] = useState<string | null>(null);
+  const hub = useStatusSection<ChatUsage | null>(
+    chat.client,
+    chat.threadId === null ? null : `chat:${chat.threadId}`,
+    "stats",
+    statusKeep,
+  );
+  const fromHub = hub.hub && chat.threadId !== null;
+  useEffect(() => {
+    if (!fromHub || hub.value === undefined || hub.value === null) return;
+    setUsage(hub.value);
+    setProblem(null);
+    if (chat.threadId !== null) keepUsage(chat.threadId, hub.value);
+  }, [chat, fromHub, hub.value]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed model is read again too
   useEffect(() => {
-    if (!live) return;
+    if (!live || fromHub) return;
     let alive = true;
     let reading = false;
     const read = () => {
@@ -136,6 +159,7 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
             if (!alive) return;
             setUsage(found);
             setProblem(null);
+            if (chat.threadId !== null) keepUsage(chat.threadId, found);
           },
           (failure: unknown) =>
             alive && setProblem(`Could not read this chat's usage: ${say(failure)}`),
@@ -150,8 +174,9 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [chat, live, working, model]);
+  }, [chat, live, working, model, fromHub]);
   const whole = useWholeChat(chat, usage?.stats.sessionFile, working);
+  useWaitProbe(chat.client, "usage: this chat", usage === null, "usage");
   if (usage === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   const { stats, tokensPerSecond } = usage;
   const context = stats.contextUsage;
@@ -558,6 +583,7 @@ export function useLimits(client: AppClient): {
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
 export function AccountsSection({ client }: { client: AppClient }) {
   const { result, problem, now } = useLimits(client);
+  useWaitProbe(client, "usage: your accounts", result === null, "usage");
   if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
   const fetched = new Date(result.fetchedAt);

@@ -1,0 +1,146 @@
+/**
+ * omp's models as the server last told them, kept on the phone for each server: the model menu, the role pills, a
+ * model's thinking levels (by `modelKey`) and the roles and models settings show them at once, and the server's answer
+ * replaces them when it comes. Over a slow link that answer takes seconds, and the menu stood empty with a spinner
+ * meanwhile.
+ */
+import type { ModelHub, RoleModel } from "@omp-app/contracts/chat-host";
+import { File, Paths } from "expo-file-system";
+import type { ChatModel } from "../../ui/src/chat/store";
+import type { NativeChat } from "./chat";
+
+export interface KeptMenu {
+  readonly models: readonly ChatModel[];
+  readonly recent: readonly string[];
+}
+
+interface KeptServer {
+  /** When the server last answered for the roles or the menu (ms since the epoch): a chat reads them again after an hour. */
+  readonly readAt?: number;
+  readonly roles?: readonly RoleModel[];
+  readonly menu?: KeptMenu;
+  readonly hub?: ModelHub;
+  /** By model (`provider/id`), and under `LAST` the levels read last, whatever the model. */
+  readonly levels?: Readonly<Record<string, readonly string[]>>;
+  /** The box's model line as each chat last showed it whole (by thread id, `NEW` for a new chat), oldest first. */
+  readonly chips?: Readonly<Record<string, string>>;
+}
+
+/** The most chats whose model line is kept: the oldest goes first. */
+const CHIPS_KEPT = 300;
+const NEW = "*new";
+
+const file = () => new File(Paths.document, "model-cache.json");
+const LAST = "*";
+let kept: Record<string, KeptServer> | null = null;
+
+function all(): Record<string, KeptServer> {
+  if (kept !== null) return kept;
+  try {
+    const on = file();
+    kept = on.exists ? (JSON.parse(on.textSync()) as Record<string, KeptServer>) : {};
+  } catch {
+    kept = {};
+  }
+  return kept;
+}
+
+function keep(server: string, change: Omit<KeptServer, "readAt">, read: boolean): void {
+  const now = all();
+  now[server] = { ...now[server], ...change, ...(read ? { readAt: Date.now() } : {}) };
+  try {
+    file().write(JSON.stringify(now));
+  } catch {
+    // Kept for this launch only: the next one waits for the server, as before.
+  }
+}
+
+/** What the phone keeps of one server's models (`server`: its address). */
+export function modelCache(server: string) {
+  return {
+    roles: (): readonly RoleModel[] | null => all()[server]?.roles ?? null,
+    keepRoles: (roles: readonly RoleModel[]): void => keep(server, { roles }, true),
+    menu: (): KeptMenu | null => all()[server]?.menu ?? null,
+    keepMenu: (menu: KeptMenu): void => keep(server, { menu }, true),
+    hub: (): ModelHub | null => all()[server]?.hub ?? null,
+    keepHub: (hub: ModelHub): void => keep(server, { hub }, false),
+    /**
+     * The levels the server named last for `model`; for null (a new chat whose model is not known yet), those it named
+     * last for any model.
+     */
+    levels: (model: string | null): readonly string[] | null =>
+      all()[server]?.levels?.[model ?? LAST] ?? null,
+    keepLevels: (model: string, levels: readonly string[]): void =>
+      keep(
+        server,
+        { levels: { ...all()[server]?.levels, [model]: levels, [LAST]: levels } },
+        false,
+      ),
+    /** The model line `thread` (null: a new chat) last showed whole, for its box's first frame. */
+    chip: (thread: string | null): string | null => all()[server]?.chips?.[thread ?? NEW] ?? null,
+    keepChip: (thread: string | null, line: string): void => {
+      const key = thread ?? NEW;
+      const { [key]: _old, ...others } = all()[server]?.chips ?? {};
+      const names = Object.keys(others);
+      const kept = Object.fromEntries(
+        names.slice(Math.max(0, names.length - (CHIPS_KEPT - 1))).flatMap((name) => {
+          const line = others[name];
+          return line === undefined ? [] : [[name, line] as const];
+        }),
+      );
+      keep(server, { chips: { ...kept, [key]: line } }, false);
+    },
+    /** Whether the server's roles and menu were read within `ms` (never read: false). */
+    freshWithin: (ms: number): boolean => {
+      const at = all()[server]?.readAt;
+      return at !== undefined && Date.now() - at < ms;
+    },
+  };
+}
+
+/** How long the kept roles and menu count as current: an open chat older than this reads them again by itself. */
+const FRESH_MS = 60 * 60 * 1000;
+
+/**
+ * Ties a chat to its server's kept models: the kept roles show in its store at once (the chip names its role, the menu
+ * shows the pills) and every roles answer the store takes is kept. `warm`, once the chat is open, reads roles and menu
+ * kept more than an hour ago again in the background, so the next menu opens on a current list.
+ */
+export function keepModelsOf(
+  chat: NativeChat,
+  server: string,
+): { readonly warm: () => void; readonly stop: () => void } {
+  const cache = modelCache(server);
+  const roles = cache.roles();
+  if (roles !== null && chat.store.getSnapshot().roles.length === 0)
+    chat.store.setRole(null, roles);
+  let last = chat.store.getSnapshot().roles;
+  const stop = chat.store.subscribe(() => {
+    const now = chat.store.getSnapshot().roles;
+    if (now === last) return;
+    last = now;
+    if (now.length > 0) cache.keepRoles(now);
+  });
+  let stopped = false;
+  return {
+    warm: () => {
+      if (stopped || cache.freshWithin(FRESH_MS)) return;
+      chat.refreshRoles().catch(() => undefined);
+      chat.modelMenu().then(
+        (menu) => {
+          if (!stopped) cache.keepMenu(menu);
+        },
+        () => undefined,
+      );
+    },
+    stop: () => {
+      stopped = true;
+      stop();
+    },
+  };
+}
+
+/** Forgets what was read this launch, for tests. */
+export function forgetLoadedModelCache(): void {
+  kept = null;
+}

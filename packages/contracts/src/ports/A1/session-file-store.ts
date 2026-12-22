@@ -168,6 +168,18 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   outputBytes: z.int().min(1024).max(65_536).optional(),
   /**
+   * A reply's thinking over this many characters comes cut to its start, its part marked `thinkingCut`
+   * (`host.window-thinking-cut`): a closed thinking block shows none of it, and an opened one reads the whole entry with
+   * `readEntryOutput`.
+   */
+  thinkingBytes: z.int().min(256).max(65_536).optional(),
+  /**
+   * Leave out a tool result's `details` that only an opened card draws (a to-do call's whole list, an edit's per-file
+   * results), the result marked `detailsCut` (`host.window-details-cut`): an opened card reads the whole entry with
+   * `readEntryOutput`, as for `outputCut`.
+   */
+  detailsCut: z.boolean().optional(),
+  /**
    * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
    * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
    * gets a field it does not know.
@@ -178,6 +190,12 @@ export const SessionEntryWindowArgs = z.strictObject({
    * meanwhile (a long chat's file takes a moment to index). A chat list reading its chats' first windows does not ask.
    */
   prepareOlder: z.boolean().optional(),
+  /**
+   * The newest entry of the window this device kept from before (`host.window-since`): when the branch from the file's
+   * end reaches it within the budget, only the entries after it come (`since: "found"`, often none), else the usual
+   * window (`since: "missing"`). A chat reopened over a slow link then costs what is new, not its whole window again.
+   */
+  since: EntryId.optional(),
 });
 export type SessionEntryWindowArgs = z.infer<typeof SessionEntryWindowArgs>;
 
@@ -193,6 +211,8 @@ export const SessionEntryWindow = z.strictObject({
   hasOlder: z.boolean(),
   /** The branch's entries older than this window: only when asked (`countOlder`). */
   olderEntries: z.int().min(0).optional(),
+  /** Only when asked (`since`): "found", the entries are those after it; "missing", this is the usual window. */
+  since: z.enum(["found", "missing"]).optional(),
 });
 export type SessionEntryWindow = z.infer<typeof SessionEntryWindow>;
 

@@ -9,6 +9,8 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
+# A new chat's unsent draft is kept (f17 leaves its secret's placeholder there): start from an empty box.
+- eraseText: 200
 - inputText: "stream_steady banner test"
 - tapOn: "Send"
 - extendedWaitUntil:

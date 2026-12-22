@@ -292,6 +292,12 @@ export async function createChatSession(
     const pendingToolWarning = describePendingToolCalls(sessionManager.getBranch());
     if (pendingToolWarning) notice(pendingToolWarning);
   }
+  // omp claims a chat's lease at its first write (`SessionManager#sessionOwnedElsewhere`), so a chat the host opened that
+  // has not written since was owned by nobody: an `omp-app tui` opened on it took the lease, and the app's next write
+  // moved the chat to a new file. The host claims it as it opens, as a write would; held elsewhere, omp's own rule stands.
+  if (sessionManager?.isOwnedElsewhere()) {
+    notice("Another omp has this chat open: this chat's next message goes to a copy of it.");
+  }
   await pluginPreload;
   scheduleMarketplaceAutoUpdate({
     autoUpdate: cfgMarketplaceAutoUpdate.get(settings),

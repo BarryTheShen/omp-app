@@ -324,6 +324,10 @@ export class SiyuanMirror {
       body: JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(CALL_MS),
+      // A new connection each call: SiYuan closes an idle one after 60 s, the reads come every 60 s, and a read sent on
+      // the kept one as SiYuan closed it failed ("socket connection was closed unexpectedly", about 2 % of reads,
+      // Dec 16-21). Bun closes the connection after the answer with this.
+      keepalive: false,
     });
     if (response.status === 401) throw new Error("SiYuan refused the API token");
     if (!response.ok) throw new Error(`SiYuan answered ${response.status}`);

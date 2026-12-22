@@ -46,6 +46,14 @@ const WEB_TOKENS: readonly (readonly [string, readonly string[]])[] = [
   ["--bg-raised", ["--card"]],
   ["--bg-inset", ["--code-bg"]],
   ["--panel", ["--panel"]],
+  // The web app's own tokens too, for the code that reads them rather than the names above: the chart under a table
+  // (`WEB_CHART_COLORS`) drew its labels with `--t1` and `--t3`, unset here, so in black on a dark chat (2026-12-20).
+  ["--t1", ["--t1"]],
+  ["--t2", ["--t2", "--t3"]],
+  ["--t3", ["--t3"]],
+  ["--l2", ["--l2", "--l3"]],
+  ["--l3", ["--l3", "--l2"]],
+  ["--live", ["--live"]],
   ...SYNTAX.map((kind) => [`--syn-${kind}`, [`--syn-${kind}`]] as const),
 ];
 

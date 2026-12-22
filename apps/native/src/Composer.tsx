@@ -79,6 +79,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { ModelChip } from "./ModelChip";
 import { PausedRow, QueueRows } from "./QueueRows";
 import { QuickPanel } from "./QuickPanel";
+import { smoothKey } from "./smoothness";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
@@ -219,10 +220,18 @@ export function Composer({
   /** Recent recordings, from ＋'s panel while voice input is on. */
   const [recent, setRecent] = useState(false);
   const voiceOn = voiceUsable(useSpeechSettings(client));
-  /** A saved secret's placeholder, in the box where the caret is. */
+  /**
+   * A saved secret's placeholder or a picture's marker, in the box where the caret is now: a picture comes seconds after
+   * Photos was tapped (a large or iCloud one), and the box as it was then lost what was typed meanwhile (the simulator's
+   * f2-attach flow, 2026-12-20).
+   */
   function insertAtCaret(inserted: string) {
-    const at = Math.min(caret, text.length);
-    setText(text.slice(0, at) + inserted + text.slice(at));
+    const current = textNow.current;
+    const at = Math.min(caretNow.current, current.length);
+    const next = current.slice(0, at) + inserted + current.slice(at);
+    textNow.current = next;
+    caretNow.current = at + inserted.length;
+    setText(next);
     setCaret(at + inserted.length);
     setPlaceCaret({ start: at + inserted.length, end: at + inserted.length });
   }
@@ -575,7 +584,7 @@ export function Composer({
     setAttached((list) => [...list, ...added]);
     insertAtCaret(
       markersFor(
-        latestText.current.slice(0, Math.min(caret, latestText.current.length)),
+        textNow.current.slice(0, Math.min(caretNow.current, textNow.current.length)),
         first,
         images,
       ),
@@ -851,6 +860,7 @@ export function Composer({
                 value={text}
                 onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
                 onChangeText={(next) => {
+                  smoothKey();
                   setProblem(null);
                   const kept = keptEdit(latestText.current, next, taken.keys());
                   if (kept === null) {
@@ -924,15 +934,9 @@ export function Composer({
               onRoles={onRoles}
             />
             <View style={styles.grow} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
-              onPress={() => togglePanel("quick")}
-              hitSlop={8}
-              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
-            >
-              <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
-            </Pressable>
+            {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): ⚡ and Send/Stop
+                always at the end; Pause and the mic in places of their own to their left, left empty when not
+                offered, so neither moves the others when a reply starts or voice input's settings arrive. */}
             {working || pausedAt !== null ? (
               <Pressable
                 accessibilityRole="button"
@@ -947,10 +951,10 @@ export function Composer({
                   color={colors.text}
                 />
               </Pressable>
-            ) : null}
-            {/* One key at the end, as the web's phone box: the mic for an empty box, else Send; while omp works
-                  with an empty box, the mic beside Stop, so a message can be spoken while the reply runs. */}
-            {voiceOn && !typed ? (
+            ) : (
+              <View style={styles.button} />
+            )}
+            {voiceOn ? (
               <MicButton
                 client={client}
                 owner="chat"
@@ -964,37 +968,46 @@ export function Composer({
                 }}
                 onText={spoken}
               />
-            ) : null}
-            {typed || !voiceOn || working ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                disabled={!action.enabled}
-                onPress={action.run}
-                onLongPress={stopping ? undefined : queueLater}
-                accessibilityHint={
-                  stopping
-                    ? undefined
-                    : working
-                      ? "Touch and hold to send it after this reply, or later"
-                      : "Touch and hold to queue it for later"
+            ) : (
+              <View style={styles.button} />
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={quick ? "Close quick prompts" : "Quick prompts"}
+              onPress={() => togglePanel("quick")}
+              hitSlop={8}
+              style={({ pressed }) => [styles.button, styles.idle, pressed && styles.pressed]}
+            >
+              <Icon name={quick ? "keyboard" : "bolt.fill"} size={14} color={colors.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              disabled={!action.enabled}
+              onPress={action.run}
+              onLongPress={stopping ? undefined : queueLater}
+              accessibilityHint={
+                stopping
+                  ? undefined
+                  : working
+                    ? "Touch and hold to send it after this reply, or later"
+                    : "Touch and hold to queue it for later"
+              }
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.button,
+                stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Icon
+                name={stopping ? "stop.fill" : "arrow.up"}
+                size={stopping ? 13 : 16}
+                color={
+                  stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
                 }
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.button,
-                  stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Icon
-                  name={stopping ? "stop.fill" : "arrow.up"}
-                  size={stopping ? 13 : 16}
-                  color={
-                    stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                  }
-                />
-              </Pressable>
-            ) : null}
+              />
+            </Pressable>
           </View>
         )}
       </Animated.View>

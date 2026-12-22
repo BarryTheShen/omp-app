@@ -4,7 +4,8 @@
  * chat is a "Done" row until you look at it or clear the inbox. The web app feeds it from the chats open in the page;
  * the phone has one chat open, so the server's running list tells it about the others.
  */
-import type { RunningChat, ThreadId } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import { AppPort, type RunningChat, type ThreadId } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
 import { type Inbox, type InboxChat, inbox } from "../../ui/src/inbox/inbox";
 
@@ -55,6 +56,7 @@ export function feedInbox(
  * no news: what it holds was there before.
  */
 export function useInboxFeed(
+  client: AppClient | null,
   running: readonly RunningChat[],
   currentId: ThreadId | null,
   tell: (news: News) => void,
@@ -63,12 +65,58 @@ export function useInboxFeed(
   const told = useRef(tell);
   told.current = tell;
   useEffect(() => {
-    was.current = feedInbox(inbox, was.current ?? new Map(), running, currentId, (news) => {
-      if (was.current !== null) told.current(news);
+    const before = was.current;
+    const banner = new Set<ThreadId>();
+    was.current = feedInbox(inbox, before ?? new Map(), running, currentId, (news) => {
+      if (before === null) return;
+      banner.add(news.chat.threadId);
+      told.current(news);
     });
-  }, [running, currentId]);
+    if (client !== null) traceChanges(client, before, was.current, currentId, banner);
+  }, [client, running, currentId]);
   // Looking at a chat clears what it finished with.
   useEffect(() => {
     inbox.seen(currentId);
   }, [currentId]);
+}
+
+const traced: number[] = [];
+const MOST_TRACED_PER_MINUTE = 30;
+
+/**
+ * Each running chat whose state changed in this list, to the server's log (an `inbox-feed` trace): from and to which
+ * state, whether it was the chat on screen, whether the banner was told, and whether this was the first list (no news).
+ * A banner that never showed (the simulator's f18 flow, Dec 18 on) is found by where its news stopped.
+ */
+function traceChanges(
+  client: AppClient,
+  before: Known | null,
+  now: Known,
+  currentId: ThreadId | null,
+  banner: ReadonlySet<ThreadId>,
+): void {
+  for (const [id, { state }] of now) {
+    const was = before?.get(id)?.state ?? "none";
+    if (was === state) continue;
+    const at = Date.now();
+    while (traced.length > 0 && at - (traced[0] ?? 0) >= 60_000) traced.shift();
+    if (traced.length >= MOST_TRACED_PER_MINUTE) return;
+    traced.push(at);
+    void client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: { listed: now.size },
+        gaps: [],
+        supported: [
+          "inbox-feed",
+          "native",
+          `from-${was}`,
+          `to-${state}`,
+          id === currentId ? "on-screen" : "elsewhere",
+          banner.has(id) ? "banner-told" : "banner-quiet",
+          ...(before === null ? ["first-list"] : []),
+        ],
+      })
+      .catch(() => undefined);
+  }
 }

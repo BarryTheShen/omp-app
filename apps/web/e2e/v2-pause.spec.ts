@@ -117,6 +117,47 @@ realTest.describe("pausing a chat", () => {
   );
 
   realTest(
+    "a chat paused before the server restarts loses its tab's pause mark once it opens again unpaused",
+    async ({ realApp }) => {
+      // A paired device, as the desktop app is: its pairing outlasts the restart, so the same page comes back on its own.
+      const owner = await realApp.open({ path: "/" });
+      await owner.getByRole("button", { name: "Settings", exact: true }).click();
+      const devices = owner.getByRole("region", { name: "Devices" });
+      await devices.getByRole("button", { name: "Pair a new device" }).click();
+      const shown = devices
+        .getByRole("region", { name: "One-time code" })
+        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+      await expect(shown).toBeVisible();
+      const code = ((await shown.textContent()) ?? "").replace("-", "");
+      const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      // A reply first, so the chat is saved and opens again after the restart.
+      await box.fill("say hello");
+      await box.press("Enter");
+      await expect(transcript.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
+      const pausedTab = page.locator(".dv-default-tab", { hasText: "Paused:" });
+      await palette(page, "Pause this chat");
+      await expect(paused(page)).toBeVisible({ timeout: 30_000 });
+      await expect(pausedTab).toHaveCount(1);
+
+      // The restart's refusals: the owner page's link expires, and both pages miss the server while it is down.
+      realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION_REFUSED/i);
+      // The chat's omp ends with the server and starts again unpaused; the window stays open through it.
+      await realApp.restartServer();
+      await expect(paused(page)).toHaveCount(0, { timeout: 120_000 });
+      await expect(pausedTab).toHaveCount(0, { timeout: 30_000 });
+      await box.fill("say hello");
+      await box.press("Enter");
+      await expect(transcript.getByText("pong", { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+    },
+  );
+
+  realTest(
     "Pause all chats in the palette pauses the open chat, and Resume all chats lets it go",
     async ({ realApp }) => {
       const page = await newChat(realApp);

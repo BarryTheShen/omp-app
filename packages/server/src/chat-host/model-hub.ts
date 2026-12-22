@@ -131,6 +131,17 @@ function hubProviders(
 }
 
 /**
+ * Whether the hub's role edits stay with this chat (`modelRoleStorage: session`, or a chat on a model preset), as
+ * omp's hub decides it (`model-browser-source.ts:61-65`, omp 19.8.9).
+ */
+function roleEditsStayWithChat(settings: AgentSession["settings"]): boolean {
+  return (
+    cfgModelRoleStorage.get(settings) === "session" ||
+    sessionModelPresetInEffect(settings) !== undefined
+  );
+}
+
+/**
  * The available model with this provider and id. One that is not in the catalog yet waits for omp's background
  * discovery first (a discovery-backed provider fills in seconds after start), as omp's own lookup does
  * (`rpc-mode.ts:959-965`).
@@ -263,10 +274,9 @@ export function readModelHub(session: AgentSession): ModelHub {
     if (recent.length >= RECENT_LIMIT) break;
   }
   const live = session.model;
-  // A chat on a preset keeps role edits to itself until the preset is saved (`model-browser-source.ts:61-64`).
   const onPreset = sessionModelPresetInEffect(settings);
   return {
-    storage: onPreset ? "session" : cfgModelRoleStorage.get(settings),
+    storage: roleEditsStayWithChat(settings) ? "session" : cfgModelRoleStorage.get(settings),
     current: live ? { provider: live.provider, modelId: live.id } : null,
     roles,
     models,
@@ -319,9 +329,9 @@ export async function assignModelRole(
   const isAuto = thinkingLevel === AUTO_THINKING;
   const concreteThinking = isAuto || thinkingLevel === undefined ? undefined : thinkingLevel;
   try {
-    if (sessionModelPresetInEffect(settings)) {
-      // A chat on a model preset keeps the edit to itself until `/modelpreset save` writes it back. An `auto` pick
-      // stays on the role's selector, so it never reaches the shared `defaultThinkingLevel`.
+    if (roleEditsStayWithChat(settings)) {
+      // The edit stays with the chat (recorded in its session file) until `/modelpreset save` writes it back. An
+      // `auto` pick stays on the role's selector, so it never reaches the shared `defaultThinkingLevel`.
       if (role === "default") {
         const { switched } = await session.setModel(model, role, {
           selector,
@@ -547,7 +557,8 @@ export async function clearModelRole(
   const scopeLabel =
     configuredStorage === "project" ? `${targetScope === "project" ? "Project" : "Global"} ` : "";
   try {
-    if (editSessionModelRole(settings, session, role, undefined)) {
+    if (roleEditsStayWithChat(settings)) {
+      editSessionModelRole(settings, session, role, undefined);
       const roleInfo = getRoleInfo(role, settings);
       return {
         status: `${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared (this session)`,

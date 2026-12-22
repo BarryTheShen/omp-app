@@ -13,7 +13,9 @@ import { writeClipboard } from "./clipboard";
 import { embed, showReference } from "./lite/embed";
 import { applyHostLook, BROWSER_CHECKS, hostLook } from "./lite/hostLook";
 import { isLiteView, liteThemeMode } from "./lite/lite";
+import { listenForPageChanges } from "./pageChanged";
 import { installPageErrorReporting } from "./pageErrors";
+import { registerWorker } from "./push/push";
 import { reviewSetupProposal } from "./setup/open";
 import { liteTheme, startLiteTheme, startTheme } from "./theme/theme";
 import {
@@ -27,6 +29,9 @@ import { FIGURE_DRAWING } from "./visuals/drawing";
 
 // From here on the page's errors go to the app's debug log; those before the connection wait for it (`App`).
 installPageErrorReporting();
+// The service worker's word that the server serves a newer page than the one it answered this load with.
+listenForPageChanges();
+registerWorker();
 
 if (isLiteView()) {
   startLiteTheme(liteThemeMode());

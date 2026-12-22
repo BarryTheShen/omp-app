@@ -298,4 +298,43 @@ describe("a share's gate (#2788)", () => {
     expect(nothing.status).toBe(204);
     expect(nothing.headers.get("content-type")).toBeNull();
   });
+
+  test("a stream the browser leaves ends at the service too, so its connection is not held for good", async () => {
+    // omp's statistics page keeps a live stream (`/api/events`) open; each reload or broken link opened another, held
+    // until all of the server's 256 connections were taken and every request it made timed out (Dec 20).
+    let open = 0;
+    const live = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("data: hello\n\n");
+      const beat = setInterval(() => response.write(": beat\n\n"), 20);
+      response.on("close", () => clearInterval(beat));
+    });
+    live.on("connection", (socket) => {
+      open += 1;
+      socket.on("close", () => {
+        open -= 1;
+      });
+    });
+    await new Promise<void>((done) => live.listen(0, "127.0.0.1", done));
+    stops.push(() => {
+      live.closeAllConnections();
+      live.close();
+    });
+    const port = (live.address() as AddressInfo).port;
+    const gate = await gateFor({ kind: "service", port, address: "127.0.0.1" });
+    const cookie = await signIn(gate);
+
+    for (let reload = 0; reload < 3; reload += 1) {
+      const leave = new AbortController();
+      const stream = await fetch(`${gate.url}events`, {
+        headers: { cookie },
+        signal: leave.signal,
+      });
+      await stream.body?.getReader().read();
+      leave.abort();
+    }
+    const until = Date.now() + 2_000;
+    while (open > 0 && Date.now() < until) await Bun.sleep(20);
+    expect(open).toBe(0);
+  });
 });

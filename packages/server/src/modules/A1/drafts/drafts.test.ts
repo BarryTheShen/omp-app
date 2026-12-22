@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppFailure, type DraftInput } from "@omp-app/contracts";
 import { hashContent } from "../fs";
-import { DraftConflict, DraftStoreService } from "./store";
+import { DraftConflict, DraftStoreService, MAX_DRAFT_TEXT } from "./store";
 
 const temporaryDirectories: string[] = [];
 
@@ -144,6 +144,25 @@ describe("DraftStoreService", () => {
       "failed-attachment",
     ]);
     expect(loaded?.failedSends.at(-1)?.text).toBe("failed-20");
+    store.dispose();
+  });
+
+  test("a draft longer than any typed text is refused and the one kept stays", async () => {
+    const root = await temporaryDirectory();
+    const store = new DraftStoreService({ appDataDir: join(root, "app") });
+    const scope = { kind: "thread", threadId: "runaway" } as const;
+    await store.save({ scope, draft: draftInput("what I typed", []), expectedRevision: null });
+    const kept = await store.get({ scope });
+    const refused = await expectAppFailure(
+      store.save({
+        scope,
+        draft: draftInput("x".repeat(MAX_DRAFT_TEXT + 1), []),
+        expectedRevision: kept.draft?.revision ?? null,
+      }),
+    );
+    expect(refused.appError.code).toBe("invalid_args");
+    expect(refused.appError.message).toContain("500,001 characters");
+    expect((await store.get({ scope })).draft?.text).toBe("what I typed");
     store.dispose();
   });
 

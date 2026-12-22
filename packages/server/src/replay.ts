@@ -15,17 +15,31 @@ export interface ReplayResult {
 export type StreamActivityListener = (stream: StreamKey, active: boolean) => void;
 
 /**
- * How a frame stands in a replay (`publish`): a piece (`whole: false`) of what a frame with the same `key` carries whole
- * (`whole: true`), as a streamed message's updates and its end. A replay that carries the whole leaves its pieces out.
+ * How a frame stands in a replay (`publish`): a piece (`whole: false`) of what a later frame with the same `key` carries
+ * whole (`whole: true`), as a streamed message's updates and its end; a replay that carries the whole leaves the pieces
+ * before it out. With `latest`, each frame of `key` is a whole state (the chat's commands) and only the newest is
+ * replayed. With `turn`, it belongs to a turn of a chat (`in`) or ends one (`end`): a replay from the stream's start
+ * leaves out the turns that ended `TURN_SETTLED_MS` before it, which the chat's file holds.
  */
 export interface ReplayPart {
-  readonly key: string;
-  readonly whole: boolean;
+  readonly key?: string;
+  readonly whole?: boolean;
+  readonly latest?: true;
+  readonly turn?: "in" | "end";
 }
+
+/**
+ * How long after a turn ended its frames still go in a replay from the start: a page reads the chat's file as it
+ * subscribes, and a turn that ended just then may be missing from what it read. Older finished turns are in the file,
+ * and replaying them cost a page from China seconds of every open (about 30 KB on a short chat, Dec 20).
+ */
+export const TURN_SETTLED_MS = 30_000;
 
 interface Kept {
   readonly frame: ReplayEventFrame;
   readonly part?: ReplayPart;
+  /** When it was published (the hub's clock). */
+  readonly at: number;
 }
 
 interface StreamState {
@@ -38,15 +52,17 @@ type Subscriber = (frame: ReplayEventFrame) => void;
 /** Per-stream sequence assignment, bounded replay, and subscriber activity notifications. */
 export class EventReplayHub {
   readonly #limit: number;
+  readonly #clock: () => number;
   readonly #streams = new Map<StreamKey, StreamState>();
   readonly #subscribers = new Map<StreamKey, Set<Subscriber>>();
   readonly #activityWatchers = new Map<string, Set<StreamActivityListener>>();
 
-  constructor(limit = 256) {
+  constructor(limit = 256, clock: () => number = Date.now) {
     if (!Number.isInteger(limit) || limit < 1) {
       throw new Error("Replay limit must be a positive integer");
     }
     this.#limit = limit;
+    this.#clock = clock;
   }
 
   publish(stream: StreamKey, payload: unknown, part?: ReplayPart): ReplayEventFrame {
@@ -59,7 +75,8 @@ export class EventReplayHub {
       payload,
     });
     state.nextSeq = frame.seq;
-    state.frames.push(part === undefined ? { frame } : { frame, part });
+    const at = this.#clock();
+    state.frames.push(part === undefined ? { frame, at } : { frame, part, at });
     if (state.frames.length > this.#limit) state.frames.shift();
     this.#streams.set(validStream, state);
 
@@ -100,7 +117,10 @@ export class EventReplayHub {
         },
       };
     }
-    return { frames: compact(state.frames.filter((kept) => kept.frame.seq > afterSeq)) };
+    const kept = state.frames.filter((kept) => kept.frame.seq > afterSeq);
+    // From the start (a page opening the chat, which reads its file): the turns that ended a while ago stay out. A resume
+    // keeps them: a page that was away when a turn ended still needs its end.
+    return { frames: compact(kept, afterSeq === 0 ? lastSettledEnd(kept, this.#clock()) : -1) };
   }
 
   /** Register a callback for first/last activity of every stream beginning with `prefix`. */
@@ -173,22 +193,52 @@ export class EventReplayHub {
   }
 }
 
+/** Where in `kept` the last turn ended at least `TURN_SETTLED_MS` before `now` (-1: none did). */
+function lastSettledEnd(kept: readonly Kept[], now: number): number {
+  for (let at = kept.length - 1; at >= 0; at--) {
+    const one = kept[at];
+    if (one?.part?.turn === "end" && now - one.at >= TURN_SETTLED_MS) return at;
+  }
+  return -1;
+}
+
 /**
- * A replay's frames without the pieces whose whole it carries: the frame after each run left out says where the run
- * began (`from`), so a client still sees an unbroken sequence.
+ * A replay's frames without the pieces whose whole comes later in it, without the states a newer one of the same key
+ * replaces (`ReplayPart.latest`), and without the turns' frames up to `settled` (the end of the last turn the chat's file
+ * holds for sure, -1: none): the frame after each run left out says where the run began (`from`), so a client still
+ * sees an unbroken sequence.
  */
-function compact(kept: readonly Kept[]): ReplayEventFrame[] {
+function compact(kept: readonly Kept[], settled: number): ReplayEventFrame[] {
+  // Walking back from the newest: a whole seen makes the pieces before it redundant; a state seen, the older states.
+  const left = new Set<number>();
   const wholes = new Set<string>();
-  for (const { part } of kept) if (part?.whole === true) wholes.add(part.key);
+  const states = new Set<string>();
+  for (let at = kept.length - 1; at >= 0; at--) {
+    const part = kept[at]?.part;
+    if (part === undefined) continue;
+    if (part.turn !== undefined && at <= settled) {
+      left.add(at);
+      // Its pieces before it (a tool's updates, not the turn's) go with it: the file holds the whole.
+      if (part.key !== undefined && part.whole === true && part.latest !== true)
+        wholes.add(part.key);
+      continue;
+    }
+    if (part.key === undefined) continue;
+    if (part.latest === true) {
+      if (states.has(part.key)) left.add(at);
+      states.add(part.key);
+    } else if (part.whole) wholes.add(part.key);
+    else if (wholes.has(part.key)) left.add(at);
+  }
   const frames: ReplayEventFrame[] = [];
   let from: number | undefined;
-  for (const { frame, part } of kept) {
-    if (part !== undefined && !part.whole && wholes.has(part.key)) {
+  kept.forEach(({ frame }, at) => {
+    if (left.has(at)) {
       from ??= frame.seq;
-      continue;
+      return;
     }
     frames.push(from === undefined ? frame : { ...frame, from });
     from = undefined;
-  }
+  });
   return frames;
 }

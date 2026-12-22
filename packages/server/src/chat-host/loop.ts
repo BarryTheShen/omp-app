@@ -56,7 +56,10 @@ import {
   listLogoutAccounts,
   logoutCredential,
 } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/logout";
-import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import type {
+  SlashCommandHostFeature,
+  SlashCommandRuntime,
+} from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "@oh-my-pi/pi-coding-agent/tools/todo";
 import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
@@ -83,6 +86,7 @@ import {
   type QueuedInputParams,
   type QueuedMessage,
   type RoleModel,
+  type SessionDump,
   type ShellRunResult,
   SIGN_IN_ADDRESS_PROMPT,
 } from "@omp-app/contracts/chat-host";
@@ -150,6 +154,13 @@ export interface ChatLoopOptions {
  * sign-in that waits for the browser must not hold up the chat, and a host tool's progress must reach its call while
  * other work runs.
  */
+/** The text-mode features omp's builtins may need that this host runs (`buildAvailableSlashCommands`). */
+const HOST_COMMAND_FEATURES: Readonly<Record<SlashCommandHostFeature, boolean>> = {
+  plan: true,
+  goal: true,
+  loop: false,
+};
+
 const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "bash",
   "python",
@@ -306,9 +317,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const live = new LiveVoice(session, emit);
 
   // omp lists only commands with a text-mode handler; its `/pause` has the terminal's pause screen only, and the app
-  // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`).
+  // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`). The host runs plan mode and goals itself
+  // but no loop (omp's `/loop` handler needs the host's `runLoopCommand`), so `/loop` is left out (omp 19.8.9).
   const listCommands = async (): Promise<readonly ChatHostCommand[]> => [
-    ...(await buildAvailableSlashCommands(session)),
+    ...(await buildAvailableSlashCommands(session, HOST_COMMAND_FEATURES)),
     PAUSE_COMMAND,
   ];
   const emitAvailableCommands = async (): Promise<void> => {
@@ -653,6 +665,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return {};
     },
     get_session_stats: async () => session.getSessionStats(),
+    get_session_dump: async () => sessionDump(session),
     export_html: async ({ outputPath }) => ({ path: await session.exportToHtml(outputPath) }),
     handoff: async ({ customInstructions }) => {
       // omp 19's handoff (`rpc-mode.ts`): a compaction of this session, in the background while a reply goes on.
@@ -903,7 +916,13 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       await session.refreshRpcHostTools(hostTools.tools(definitions));
       return { toolNames: definitions.map((tool) => tool.name) };
     },
-    set_thread_tools: async ({ tools }) => ({ toolNames: chat.workThreads.apply(tools) }),
+    set_thread_tools: async ({ tools }) => {
+      const toolNames = chat.workThreads.apply(tools);
+      // omp 19.7+ pins the tool specs its requests send (`Agent.commitWireTools`): a changed spec reaches the model once
+      // the session folds it in, at once on a cold prompt cache, else at its next allowed fold.
+      if (toolNames.length > 0) await session.proposeHeadRefresh();
+      return { toolNames };
+    },
     set_host_uri_schemes: async ({ schemes }) => ({ schemes: hostUris.set(schemes) }),
     host_tool_update: async ({ callId, partialResult }) => ({
       delivered: hostTools.update(callId, partialResult),
@@ -1451,17 +1470,23 @@ function readState(session: AgentSession): ChatHostState {
     slowModeEnabled: session.isSlowModeEnabled(),
     ...(slowModeScope ? { slowModeScope } : {}),
     ...(usageLimit ? { usageLimit } : {}),
+    ...(contextUsage ? { contextUsage } : {}),
+    goal: session.getGoalModeState() ?? null,
+    ...(agentPauseGate.pausedAt !== undefined ? { pausedAt: agentPauseGate.pausedAt } : {}),
+    ...leafState(session),
+  };
+}
+
+/** What the model is given beside the messages: the system prompt and the tools, as omp's session dump lists them. */
+function sessionDump(session: AgentSession): SessionDump {
+  return {
     systemPrompt: session.systemPrompt,
-    dumpTools: session.agent.state.tools.map((tool) => ({
+    tools: session.agent.state.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: toolWireSchema(tool),
       ...(tool.examples !== undefined ? { examples: tool.examples } : {}),
     })),
-    ...(contextUsage ? { contextUsage } : {}),
-    goal: session.getGoalModeState() ?? null,
-    ...(agentPauseGate.pausedAt !== undefined ? { pausedAt: agentPauseGate.pausedAt } : {}),
-    ...leafState(session),
   };
 }
 

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { silentAbort } from "../../lib/abort";
 import { FoldContext } from "../../lib/fold";
+import { WholeEntryContext } from "../../lib/wholeResult";
 import type { ActiveTool, ConnectionPhase } from "../../lib/types";
 import { fmtTokens } from "../../lib/format";
 import {
@@ -108,20 +109,49 @@ function SentImages({ images }: { images: readonly ImageContent[] }): ReactNode 
 	);
 }
 
-export function ThinkingBlock({ text, redacted }: { text: string; redacted?: boolean }): ReactNode {
+export function ThinkingBlock({
+	text,
+	redacted,
+	cutFrom,
+}: {
+	text: string;
+	redacted?: boolean;
+	/** omp-app: the window brought this thinking cut (`thinkingCut`): its entry and its place among the reply's parts. */
+	cutFrom?: { readonly entryId: string; readonly part: number };
+}): ReactNode {
 	// omp-app: a pane's Alt+T shows or hides every thinking block; one drawn later starts as the last request said.
 	const fold = useContext(FoldContext).thinking;
 	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
+	// omp-app: an opened block whose thinking came cut reads its whole entry once, and shows its text.
+	const wholeOf = useContext(WholeEntryContext);
+	const [whole, setWhole] = useState<string | null>(null);
+	const cutEntry = cutFrom?.entryId;
+	const cutPart = cutFrom?.part;
+	useEffect(() => {
+		if (!open || cutEntry === undefined || cutPart === undefined || whole !== null || wholeOf === null) return;
+		let live = true;
+		wholeOf(cutEntry)
+			.then(entry => {
+				const parts = (entry?.message as { content?: unknown } | undefined)?.content;
+				const part = Array.isArray(parts) ? (parts[cutPart] as { thinking?: unknown }) : undefined;
+				if (live && typeof part?.thinking === "string") setWhole(part.thinking);
+			})
+			.catch(() => undefined);
+		return () => {
+			live = false;
+		};
+	}, [open, cutEntry, cutPart, whole, wholeOf]);
+	const shown = whole ?? text;
 	return (
 		<div className="tr-think">
 			<button type="button" className="tr-think-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
 				<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 				thinking{redacted ? " · redacted" : ""}
 			</button>
-			{open && <div className="tr-think-body">{redacted ? "(redacted by provider)" : text}</div>}
+			{open && <div className="tr-think-body">{redacted ? "(redacted by provider)" : shown}</div>}
 		</div>
 	);
 }
@@ -284,8 +314,11 @@ export function AssistantBody({
 	active,
 	pending,
 	host,
+	entryId,
 }: {
 	message: AssistantMessage;
+	/** omp-app: the saved entry the message is (none while it streams), for parts a window brought cut. */
+	entryId?: string;
 	results: ReadonlyMap<string, ToolResultMessage>;
 	active: ReadonlyMap<string, ActiveTool>;
 	/** Still streaming — suppress stop-reason chips on the partial message. */
@@ -295,7 +328,17 @@ export function AssistantBody({
 	const blocks = message.content.map((block, i) => {
 		switch (block.type) {
 			case "thinking":
-				return <ThinkingBlock key={i} text={block.thinking} />;
+				return (
+					<ThinkingBlock
+						key={i}
+						text={block.thinking}
+						cutFrom={
+							entryId !== undefined && (block as { thinkingCut?: unknown }).thinkingCut === true
+								? { entryId, part: i }
+								: undefined
+						}
+					/>
+				);
 			case "redactedThinking":
 				return <ThinkingBlock key={i} text="" redacted />;
 			case "text":
@@ -484,6 +527,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 								active={active}
 								pending={false}
 								host={host}
+								entryId={entry.id}
 							/>
 						</Row>
 					);

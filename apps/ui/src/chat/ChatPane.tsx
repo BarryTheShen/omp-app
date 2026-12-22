@@ -4,6 +4,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,10 +20,17 @@ import { PageShare } from "../panels/files/PageShare";
 import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
 import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
+import {
+  type WholeEntry,
+  WholeEntryContext,
+  type WholeResult,
+  WholeResultContext,
+} from "../vendor/collab-web/lib/wholeResult";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
 import { HostRequests } from "./HostRequests";
+import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -59,7 +68,31 @@ export function ChatPane({
   readonly onComposer?: (handle: ComposerHandle | null) => void;
 }): ReactNode {
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
+  // The open's `drawn_ms`: the frame the chat's first rows paint in (an animation frame runs just before its paint).
+  const rowsShown = snapshot.entries.length > 0;
+  useLayoutEffect(() => {
+    if (!rowsShown) return;
+    const frame = requestAnimationFrame(() => controller.noteDrawn());
+    return () => cancelAnimationFrame(frame);
+  }, [rowsShown, controller]);
+  // The box's model line from its first frame: what the chat last showed whole until its state says otherwise.
+  const { model, role, thinkingLevel } = snapshot;
+  useEffect(() => {
+    if (model !== null && thinkingLevel !== null)
+      keepModelLine(controller.threadId, { model, role, thinkingLevel });
+  }, [controller.threadId, model, role, thinkingLevel]);
+  const kept = model !== null && thinkingLevel !== null ? null : keptModelLine(controller.threadId);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
+  // An opened tool card whose output came cut reads its whole result through the chat.
+  const wholeResult = useCallback<WholeResult>(
+    (toolCallId) => controller.wholeResult(toolCallId),
+    [controller],
+  );
+  // An opened thinking block whose text came cut reads its whole entry through the chat.
+  const wholeEntry = useCallback<WholeEntry>(
+    (entryId) => controller.wholeEntry(entryId),
+    [controller],
+  );
   // Stable, so the role track's timer is not restarted by every render while omp streams.
   const hideRoleTrack = useCallback(
     (id: number) => controller.store.hideRoleTrack(id),
@@ -136,6 +169,7 @@ export function ChatPane({
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
       onStopShell: () => controller.stopShell(),
+      onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
       onDismissNotice: (id) => controller.store.dismissNotice(id),
       onShareOpened: (shareId) => controller.shareLinkUsed(shareId),
       onReopen: () => controller.reopen(),
@@ -265,15 +299,19 @@ export function ChatPane({
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <FoldContext value={folds}>
-        <TranscriptList
-          snapshot={snapshot}
-          onNearTop={loadOlder}
-          actions={actions}
-          welcome={welcome}
-          host={host}
-          edge
-          place={controller.threadId}
-        />
+        <WholeResultContext value={wholeResult}>
+          <WholeEntryContext value={wholeEntry}>
+            <TranscriptList
+              snapshot={snapshot}
+              onNearTop={loadOlder}
+              actions={actions}
+              welcome={welcome}
+              host={host}
+              edge
+              place={controller.threadId}
+            />
+          </WholeEntryContext>
+        </WholeResultContext>
       </FoldContext>
       {/* omp's status line floats above what sits over the message box (omp's requests, the plan, the box itself) and
           never over them: an anchor of no height at their top, as wide and centred as the message box. */}
@@ -299,12 +337,12 @@ export function ChatPane({
         held={snapshot.held}
         disabled={snapshot.phase !== "live"}
         closed={snapshot.phase === "ended"}
-        model={snapshot.model}
-        role={snapshot.role}
+        model={model ?? kept?.model ?? null}
+        role={model !== null ? role : (kept?.role ?? role)}
         roles={snapshot.roles}
         roleTrack={snapshot.roleTrack}
         onRoleTrackDone={hideRoleTrack}
-        thinkingLevel={snapshot.thinkingLevel}
+        thinkingLevel={thinkingLevel ?? kept?.thinkingLevel ?? null}
         queue={snapshot.queue}
         activity={snapshot.activity}
         modelPickerOpen={modelPickerOpen}

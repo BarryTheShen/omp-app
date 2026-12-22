@@ -39,6 +39,12 @@ test("the look's theme block becomes the phone's colours, light or dark as the b
       "--border": "#ffffff26",
       "--bg-raised": "#161619",
       "--panel": "#0f0f12",
+      // The web app's own names too, for code that reads them (the chart under a table).
+      "--t1": "#ededed",
+      "--t2": "#8a8a92",
+      "--t3": "#8a8a92",
+      "--l2": "#ffffff26",
+      "--l3": "#ffffff26",
     },
   });
   const light = nativeTheme(themeTokensIn(CSS, "tern-light"));

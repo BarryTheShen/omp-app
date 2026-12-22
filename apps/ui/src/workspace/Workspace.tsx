@@ -63,6 +63,7 @@ import { matchesHotkey } from "../tour/keys";
 import {
   ChatPanel,
   type ChatPanelParams,
+  PaneControllers,
   PaneFocus,
   type PaneHost,
   PaneHostContext,
@@ -315,7 +316,7 @@ export function Workspace({
    */
   const [readyApis, setReadyApis] = useState(0);
   const focus = useMemo(() => new PaneFocus(), []);
-  const controllers = useMemo(() => new Map<string, ChatController>(), []);
+  const controllers = useMemo(() => new PaneControllers(), []);
   const composers = useMemo(() => new Map<string, ComposerHandle>(), []);
   /** Whether the phone layout zoomed the focused pane, so leaving the phone layout can undo it. */
   const phoneZoomed = useRef(false);
@@ -1100,7 +1101,8 @@ export function Workspace({
             // Focus that was in the pane goes with it, onto the page itself: the chat's box takes it back, as it does
             // when the pane opens beside it (desktop live test, round 13: 328 Tabs to reach the box again).
             requestAnimationFrame(() => {
-              if (document.activeElement === null || document.activeElement === document.body) focusPane(api);
+              if (document.activeElement === null || document.activeElement === document.body)
+                focusPane(api);
             });
             return;
           }

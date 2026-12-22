@@ -44,6 +44,7 @@ function client(state: "open" | "reconnecting") {
   const fake = {
     connectionState: state,
     nudge: () => asked.push("nudge"),
+    raceSpare: () => asked.push("spare"),
     reconnectNow: (cause?: string) => asked.push(`reconnect ${cause}`),
     checkLink: (within: number) => {
       asked.push(`check ${within}`);
@@ -108,14 +109,14 @@ describe("the link watcher", () => {
     stop();
   });
 
-  test("a page back after half a minute checks its link first, with 4 seconds for the answer", () => {
+  test("a page back after half a minute checks its link first, with 4 seconds for the answer, a spare link ready beside it", () => {
     const shown = page();
     const link = client("open");
     const stop = watchLink(link.client);
     shown.hide();
     vi.setSystemTime(Date.now() + 30_000);
     shown.show();
-    expect(link.asked).toEqual(["check 4000"]);
+    expect(link.asked).toEqual(["spare", "check 4000"]);
     stop();
   });
 

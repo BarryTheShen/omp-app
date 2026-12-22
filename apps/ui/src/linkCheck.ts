@@ -1,10 +1,5 @@
-import type { AppClient, OutageReport } from "@omp-app/client";
-import {
-  AppFailure,
-  AppPort,
-  type ClientTraceReport,
-  LINK_SILENCE_LIMIT_SECONDS,
-} from "@omp-app/contracts";
+import { type AppClient, answerWithin, linkTrace } from "@omp-app/client";
+import { AppFailure, AppPort, LINK_SILENCE_LIMIT_SECONDS } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 
 /** How often an open link is checked while the page is shown. */
@@ -75,17 +70,26 @@ export function watchLink(client: AppClient): () => void {
       return;
     checking = true;
     checkedAt = performance.now();
+    const sentAt = checkedAt;
     client
       .port(AppPort)
-      .health({}, { signal: AbortSignal.timeout(ANSWER_WITHIN_MS) })
+      .health(
+        {},
+        { signal: AbortSignal.timeout(answerWithin(ANSWER_WITHIN_MS, client.roundTripMs, 6)) },
+      )
+      // An answer's round trip goes into `roundTripMs` by itself (the client times every small answer).
       .catch((failure: unknown) => {
-        // The time ran out (the call is cancelled then): nothing came back on this link.
+        // The time ran out (the call is cancelled then). A frame that came meanwhile says the link delivers, slowly (a
+        // plane's Wi-Fi, a reply downloading ahead of the answer): only a link that brought nothing is dead.
+        const waitedMs = performance.now() - sentAt;
+        const quiet = client.quietMs();
         if (
           failure instanceof AppFailure &&
           failure.appError.code === "cancelled" &&
-          client.connectionState === "open"
+          client.connectionState === "open" &&
+          (quiet === undefined || quiet >= waitedMs)
         )
-          client.reconnectNow("no-answer");
+          client.reconnectNow("no-answer", { waitedMs });
       })
       .finally(() => {
         checking = false;
@@ -114,7 +118,9 @@ export function watchLink(client: AppClient): () => void {
     }
     if (awayMs >= WAKE_AFTER_MS) {
       checkedAt = performance.now();
-      void client.checkLink(WAKE_ANSWER_WITHIN_MS);
+      // A spare goes beside the check: if the link died while the page was away, it is ready when the check gives up.
+      client.raceSpare();
+      void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
       return;
     }
     again();
@@ -148,7 +154,13 @@ export function watchLink(client: AppClient): () => void {
         : null;
     client
       .port(AppPort)
-      .reportClientTrace(linkTrace(report, recent))
+      .reportClientTrace(
+        linkTrace(
+          report,
+          [...clientTags(), ...(recent === null ? [] : [recent.how])],
+          recent?.awayMs,
+        ),
+      )
       .catch(() => undefined);
   });
   const checks = setInterval(check, CHECK_EVERY_MS);
@@ -163,26 +175,5 @@ export function watchLink(client: AppClient): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("focus", again);
     window.removeEventListener("online", online);
-  };
-}
-
-/** An outage as the server's debug log keeps it: what lost the link, how long each step took, and the return before. */
-export function linkTrace(report: OutageReport, recent: Return | null): ClientTraceReport {
-  return {
-    marks: {
-      outage_ms: report.outageMs,
-      to_welcome_ms: report.toWelcomeMs,
-      tries: report.tries,
-      failed_tries: report.failedTries,
-      stalled_tries: report.stalledTries,
-      open_ms: report.openMs,
-      welcome_ms: report.welcomeMs,
-      streams: report.streams,
-      resume_ms: report.resumeMs,
-      ...(report.closeCode === undefined ? {} : { close_code: report.closeCode }),
-      ...(recent === null ? {} : { away_ms: recent.awayMs }),
-    },
-    gaps: [],
-    supported: ["link", report.cause, ...clientTags(), ...(recent === null ? [] : [recent.how])],
   };
 }

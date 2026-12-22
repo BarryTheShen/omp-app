@@ -1,8 +1,102 @@
 diff --git a/ios/utils/ENRMHorizontalScrollView.m b/ios/utils/ENRMHorizontalScrollView.m
-index b98d10ce82f13d35ae81bfab4dd773a08d31e1e4..3e36579cf210fb991e516304b702d909164960be 100644
+index b98d10ce82f13d35ae81bfab4dd773a08d31e1e4..c53e284767da87e9579fb10822ec067e4a9a95c3 100644
 --- a/ios/utils/ENRMHorizontalScrollView.m
 +++ b/ios/utils/ENRMHorizontalScrollView.m
-@@ -10,7 +10,34 @@
+@@ -1,8 +1,93 @@
+ #import "ENRMHorizontalScrollView.h"
+ 
++#if !TARGET_OS_OSX
++#import <UIKit/UIGestureRecognizerSubclass.h>
++
++/// Takes the touch for a view that can scroll sideways the moment a finger lands on it: the pans of
++/// react-native-gesture-handler on the views around it (a drawer or a side panel opened by a swipe across the screen)
++/// are switched off until the finger lifts. Deciding at touch-down leaves nothing to race: before, those pans and the
++/// view's own pan each decided mid-move, and whichever came first won, so a sideways swipe on a table sometimes opened
++/// the chat list or scrolled nothing (the owner, Dec 21). The recognizer never recognizes and cancels no touches.
++@interface ENRMTouchOwner : UIGestureRecognizer
++@end
++
++@implementation ENRMTouchOwner {
++  NSMutableArray<UIGestureRecognizer *> *_off;
++}
++
++- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
++{
++  UIScrollView *view = (UIScrollView *)self.view;
++  if (_off.count > 0 || ![view isKindOfClass:[UIScrollView class]] ||
++      view.contentSize.width <= view.bounds.size.width + 1) {
++    return;
++  }
++  Class pan = NSClassFromString(@"RNBetterPanGestureRecognizer");
++  if (pan == nil) {
++    return;
++  }
++  _off = [NSMutableArray array];
++  for (UIView *above = view.superview; above != nil; above = above.superview) {
++    for (UIGestureRecognizer *recognizer in above.gestureRecognizers) {
++      if ([recognizer isKindOfClass:pan] && recognizer.enabled) {
++        recognizer.enabled = NO;
++        [_off addObject:recognizer];
++      }
++    }
++  }
++}
++
++- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
++{
++  if (event.allTouches.count <= touches.count) {
++    self.state = UIGestureRecognizerStateFailed;
++  }
++}
++
++- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
++{
++  self.state = UIGestureRecognizerStateFailed;
++}
++
++- (void)reset
++{
++  for (UIGestureRecognizer *recognizer in _off) {
++    recognizer.enabled = YES;
++  }
++  _off = nil;
++  [super reset];
++}
++
++- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)preventedGestureRecognizer
++{
++  return NO;
++}
++
++- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)preventingGestureRecognizer
++{
++  return NO;
++}
++@end
++#endif
++
+ @implementation ENRMHorizontalScrollView
+ 
+ #if !TARGET_OS_OSX
++- (void)didMoveToWindow
++{
++  [super didMoveToWindow];
++  for (UIGestureRecognizer *recognizer in self.gestureRecognizers) {
++    if ([recognizer isKindOfClass:[ENRMTouchOwner class]]) {
++      return;
++    }
++  }
++  ENRMTouchOwner *owner = [[ENRMTouchOwner alloc] initWithTarget:nil action:nil];
++  owner.cancelsTouchesInView = NO;
++  owner.delaysTouchesBegan = NO;
++  owner.delaysTouchesEnded = NO;
++  [self addGestureRecognizer:owner];
++}
++
+ - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
+ {
+   if (gestureRecognizer == self.panGestureRecognizer &&
+@@ -10,7 +95,34 @@
                                  [self.panGestureRecognizer velocityInView:self])) {
      return NO;
    }

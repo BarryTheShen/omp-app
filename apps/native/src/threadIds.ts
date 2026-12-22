@@ -4,10 +4,56 @@
  * threads the app knows: any other word of letters and digits stays text. Code blocks, and the words of links already
  * there, are left as they are.
  */
-import { createContext } from "react";
+import type { AppClient } from "@omp-app/client";
+import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
+import { sharedListOf } from "../../ui/src/panels/workbench/threads";
 
 /** The ids of the threads the app knows, for the texts inside; null: no ids are linked. */
 export const KnownThreadsContext = createContext<ReadonlySet<string> | null>(null);
+
+/**
+ * Thread ids in a reply or a thread's entries: the ids the list knows (`known`), those of threads closed long ago too,
+ * which the app's start list names by id alone; `open` opens one from its summary, and for one named by id alone reads
+ * every thread first, then opens it.
+ */
+export function useThreadLinks(
+  client: AppClient,
+  list: WorkThreadList | null,
+  onOpenThread: (thread: WorkThreadSummary) => void,
+): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
+  const known = useMemo(
+    () =>
+      new Set<string>([
+        ...(list?.threads ?? []).map((thread) => thread.id),
+        ...(list?.left ?? []).flatMap((group) => group.ids),
+      ]),
+    [list],
+  );
+  // A thread named by id alone, opened once every thread has been read.
+  const [waiting, setWaiting] = useState<string | null>(null);
+  useEffect(() => {
+    if (waiting === null) return;
+    const thread = list?.threads.find((one) => one.id === waiting);
+    if (thread === undefined) return;
+    setWaiting(null);
+    onOpenThread(thread);
+  }, [list, waiting, onOpenThread]);
+  const open = useCallback(
+    (id: string) => {
+      const thread = list?.threads.find((one) => one.id === id);
+      if (thread !== undefined) {
+        onOpenThread(thread);
+        return;
+      }
+      if (!(list?.left ?? []).some((group) => group.ids.some((one) => one === id))) return;
+      setWaiting(id);
+      sharedListOf(client).needAll();
+    },
+    [client, list, onOpenThread],
+  );
+  return { known, open };
+}
 
 /** A fenced code block, kept whole. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[^\n]*(?:\n|$)|$)/gm;

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   APP_PROTOCOL,
   AppFailure,
   AppPort,
   type ClientFrame,
+  ClientTraceReport,
   definePort,
   EventFrame,
+  LINK_BEAT_STREAM,
   parseClientFrame,
   type RequestId,
   type ServerFrame,
@@ -19,6 +22,7 @@ import {
   type AppClient,
   type ConnectionStateEvent,
   createAppClient,
+  linkTrace,
   type OutageReport,
   type TimerScheduler,
   type WebSocketFactory,
@@ -104,6 +108,8 @@ class FakeServer {
   /** Connections that take frames and answer nothing, as a link that died without closing. */
   readonly silent = new Set<FakeConnection>();
   instanceId = "instance-1";
+  /** What the welcome says the server can do. */
+  capabilities: Record<string, { readonly state: "available"; readonly via: "host" }> = {};
   private pendingCalls = new Map<string, FakeSocket>();
   private readonly factory: WebSocketFactory = (url) => {
     const socket = new FakeSocket((current, data) => this.receive(current, data));
@@ -179,8 +185,8 @@ class FakeServer {
         instanceId: this.instanceId,
         serverVersion: "test-server",
         omp: null,
-        capabilities: {},
-      });
+        capabilities: this.capabilities,
+      } as ServerFrame);
       return;
     }
     if (frame.type === "cancel") {
@@ -355,6 +361,37 @@ describe("createAppClient", () => {
     ]);
     const panel = [SOCKET_PROTOCOL, `${SOCKET_DEVICE_PROTOCOL_PREFIX}${key}`];
     expect(offered).toEqual([panel, panel]);
+    client.dispose();
+  });
+
+  test("a client whose WebSocket has no compression asks for deflated frames and reads them as binary messages", async () => {
+    const server = new FakeServer();
+    const factory = server.connectFactory();
+    const sockets: WebSocketLike[] = [];
+    const client = createAppClient({
+      url: "ws://127.0.0.1:4317/ws",
+      token: "test-token",
+      webSocketFactory: (url, protocols) => {
+        const socket = factory(url, protocols) as FakeSocket;
+        // The server's frames arrive deflated, each a binary message.
+        socket.deliver = (frame) => {
+          const packed = deflateRawSync(serializeFrame(frame));
+          if (!socket.closed)
+            socket.onmessage?.({
+              data: packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength),
+            });
+        };
+        sockets.push(socket);
+        return socket;
+      },
+      timers: immediateTimers,
+      reconnect: { baseDelayMs: 0, maxDelayMs: 0, maxAttempts: 2 },
+      inflateFrames: (deflated) => inflateRawSync(deflated).toString("utf8"),
+    });
+    await eventually(() => client.connectionState === "open");
+    expect(server.current().url).toBe("ws://127.0.0.1:4317/ws?token=test-token&frames=deflate");
+    expect(sockets[0]?.binaryType).toBe("arraybuffer");
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
     client.dispose();
   });
 
@@ -1079,26 +1116,31 @@ describe("createAppClient", () => {
 
   /**
    * A client on `server` whose timers run when the test says (`fire`), on the test's clock; `stallNext()` makes the next
-   * connection one that takes frames and never answers, as a handshake that stalls.
+   * connection one that opens, takes frames and never answers (a link that stalls after its handshake), and
+   * `stallNext({ opens: false })` one whose socket never opens (a handshake that never gets through).
    */
   async function openStallable(server: FakeServer): Promise<{
     client: AppClient;
     fire: () => void;
-    stallNext: () => void;
+    stallNext: (options?: { readonly opens?: boolean }) => void;
     clock: { now: number };
   }> {
     const due: Array<() => void> = [];
     const clock = { now: 1_000 };
     const factory = server.connectFactory();
-    let stall = false;
+    // How many of the next connections stall (`stallNext` once for each).
+    let stall = 0;
+    let stallOpens = true;
     const client = createAppClient({
       url: "ws://127.0.0.1:4317/ws",
       token: "test-token",
       webSocketFactory: (url) => {
         const socket = factory(url);
-        if (stall) {
-          stall = false;
+        if (stall > 0) {
+          stall -= 1;
           server.silent.add(server.current());
+          // A handshake that never gets through: the socket never opens.
+          if (!stallOpens) (socket as unknown as { open: () => void }).open = () => undefined;
         }
         return socket;
       },
@@ -1121,19 +1163,20 @@ describe("createAppClient", () => {
       fire: () => {
         for (const handler of due.splice(0)) handler();
       },
-      stallNext: () => {
-        stall = true;
+      stallNext: (options = {}) => {
+        stall += 1;
+        stallOpens = options.opens ?? true;
       },
       clock,
     };
   }
 
-  test("a try that is not welcomed in time is dropped, and the next one goes at once", async () => {
+  test("a try whose socket never opens is dropped at its time limit, and the next one goes at once", async () => {
     const server = new FakeServer();
     const { client, fire, stallNext } = await openStallable(server);
-    stallNext();
+    stallNext({ opens: false });
     server.closeCurrent();
-    fire(); // the reconnect's wait: the second connection opens and never answers
+    fire(); // the reconnect's wait: the second connection never opens
     await eventually(() => server.connections.length === 2);
     await turns(20);
     expect(client.connectionState).toBe("reconnecting");
@@ -1141,6 +1184,191 @@ describe("createAppClient", () => {
     expect(server.connections[1]?.socket.closed).toBe(true);
     fire();
     await eventually(() => server.connections.length === 3 && client.connectionState === "open");
+    client.dispose();
+  });
+
+  test("a try whose socket opened waits for its welcome up to 32 s before it is dropped, while its spare stalls too", async () => {
+    const server = new FakeServer();
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    // A bad link: the try and its spare both open and are never welcomed.
+    stallNext();
+    stallNext();
+    server.closeCurrent();
+    fire(); // the reconnect's wait: the second connection opens and never answers
+    await eventually(() => server.connections.length === 2);
+    await turns(20);
+    clock.now += 8_000;
+    fire(); // the try's first limit: its handshake got through, so it is kept; its spare goes beside it
+    await turns(20);
+    expect(server.connections).toHaveLength(3);
+    expect(server.connections[1]?.socket.closed).toBe(false);
+    expect(client.connectionState).toBe("reconnecting");
+    clock.now += 24_000;
+    fire(); // 32 s: dropped, and the next try is due at once: the spare, already on its way
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    // The spare as the try gets a spare of its own, which the server welcomes.
+    for (let at = 0; at < 3 && client.connectionState !== "open"; at += 1) {
+      fire();
+      await turns(20);
+    }
+    expect(client.connectionState).toBe("open");
+    expect(server.connections.filter((one) => !one.socket.closed)).toHaveLength(1);
+    client.dispose();
+  });
+
+  test("a try slow to be welcomed gets a spare beside it, and the first welcomed is the link", async () => {
+    const server = new FakeServer();
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    const reports: OutageReport[] = [];
+    client.onOutage((report) => reports.push(report));
+    stallNext(); // a handshake packet lost: this try's welcome would come late
+    server.closeCurrent();
+    fire();
+    await eventually(() => server.connections.length === 2);
+    await turns(20);
+    clock.now += 1_000;
+    fire(); // too early for a spare
+    await turns(20);
+    expect(server.connections).toHaveLength(2);
+    clock.now += 500;
+    fire(); // 1.5 s: the spare goes, and is welcomed first
+    await eventually(() => client.connectionState === "open");
+    expect(server.connections).toHaveLength(3);
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    expect(server.connections[2]?.socket.closed).toBe(false);
+    await eventually(() => reports.length === 1);
+    expect(reports[0]).toMatchObject({ cause: "closed", spare: true });
+    client.dispose();
+  });
+
+  test("small answers measure the link's round trip before any check, and a slow server call does not move it", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    // No check has run: a chat opened now is read by what the startup calls measured.
+    expect(client.roundTripMs).toBeUndefined();
+    const answered = async (ms: number): Promise<void> => {
+      server.holdNextHealth = true;
+      const call = client.port(AppPort).health({});
+      await turns(5);
+      clock.now += ms;
+      server.answerHeldHealth();
+      await call;
+    };
+    await answered(450);
+    expect(client.roundTripMs).toBe(450);
+    // A server call that took 10 s (a cold stats read) does not mark the link as one of 10 s.
+    await answered(10_000);
+    await answered(440);
+    expect(client.roundTripMs).toBe(450);
+    // A slow link: its answers are all slow, and the usual round trip follows them.
+    for (let at = 0; at < 9; at += 1) await answered(1_200);
+    expect(client.roundTripMs).toBe(1_200);
+    client.dispose();
+  });
+
+  test("on a server that beats, a silent link gets a spare, and is replaced by it once silent past its limit", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const reports: OutageReport[] = [];
+    client.onOutage((report) => reports.push(report));
+    const states: string[] = [];
+    client.onConnectionState((event) => states.push(event.state));
+    const first = server.connections[0];
+    // The link dies without closing: nothing more comes on it, not even a beat.
+    if (first !== undefined) server.silent.add(first);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    await look(6_000);
+    expect(server.connections).toHaveLength(1);
+    await look(1_000); // 7 s silent: a spare, welcomed and kept ready beside the link
+    expect(server.connections).toHaveLength(2);
+    expect(client.connectionState).toBe("open");
+    expect(first?.socket.closed).toBe(false);
+    await look(4_000); // 11 s: the link is taken for dead, and the spare is the link at once
+    expect(first?.socket.closed).toBe(true);
+    expect(server.connections).toHaveLength(2);
+    expect(client.connectionState).toBe("open");
+    await eventually(() => reports.length === 1);
+    expect(reports[0]).toMatchObject({ cause: "no-answer", spare: true, tries: 1 });
+    // The spare was ready: the link is never shown dropping.
+    expect(states).not.toContain("reconnecting");
+    client.dispose();
+  });
+
+  test("a link bringing a large message the server announced is busy, not silent, until it should have come", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    // 200 KB announced on a link whose speed is not measured yet (16 KB/s): about 20 s of bringing it.
+    server.emit(LINK_BEAT_STREAM, 1, { coming: 200 * 1024 }, first);
+    server.silent.add(first);
+    await look(20_000);
+    expect(server.connections).toHaveLength(1);
+    expect(first.socket.closed).toBe(false);
+    // Past its time, silence counts: a spare, and the link is taken for dead once silent past its limit.
+    await look(12_000);
+    expect(first.socket.closed).toBe(true);
+    expect(client.connectionState).toBe("open");
+    client.dispose();
+  });
+
+  test("once an announced message has come, the link's silence counts from it again", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    server.emit(LINK_BEAT_STREAM, 1, { coming: 200 * 1024 }, first);
+    server.emit("A0.app/elsewhere", 1, "x".repeat(70 * 1024), first);
+    await turns(10);
+    server.silent.add(first);
+    await look(12_000); // silent 12 s after the message came: dead
+    expect(first.socket.closed).toBe(true);
+    client.dispose();
+  });
+
+  test("on a bad link a silent link whose spare is not welcomed is kept, and a frame on it closes the spare", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    stallNext(); // the spare stalls as the link does
+    await look(7_000);
+    expect(server.connections).toHaveLength(2);
+    await look(10_000); // 17 s silent, past the limit: still kept, the spare has nothing better
+    expect(server.connections[0]?.socket.closed).toBe(false);
+    expect(client.connectionState).toBe("open");
+    server.emit(LINK_BEAT_STREAM, 1, null, server.connections[0]); // the link was only slow
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    expect(server.connections[0]?.socket.closed).toBe(false);
     client.dispose();
   });
 
@@ -1207,12 +1435,51 @@ describe("createAppClient", () => {
       openMs: 0,
       welcomeMs: 0,
       streams: 2,
+      slowestStream: "A0.testEvents/updated",
+      slowestMs: 0,
       resumeMs: 0,
+      quietMs: 0,
     });
+    // Its trace is one the server takes (its tags in their allowed form), naming the slowest stream.
+    const trace = linkTrace(reports[0] as OutageReport, ["browser", "chromium"]);
+    expect(ClientTraceReport.safeParse(trace).success).toBe(true);
+    expect(trace.supported).toContain("slowest-a0-testevents-updated");
     // A link a check found dead says so.
     client.reconnectNow("no-answer");
     await eventually(() => reports.length === 2);
     expect(reports[1]).toMatchObject({ cause: "no-answer", tries: 1 });
+    client.dispose();
+  });
+
+  test("a check whose answer is late while frames still come keeps the link; one that brings nothing replaces it", async () => {
+    const server = new FakeServer();
+    const { client, fire, clock } = await openStallable(server);
+    await client.subscribe(EventPort, "updated", { scope: ThreadId.parse("thread-1") });
+    const reports: OutageReport[] = [];
+    client.onOutage((report) => reports.push(report));
+    const stream = [...server.current().subscriptions][0];
+    if (stream === undefined) throw new Error("no subscription");
+    const first = server.current();
+    // A slow link (a plane's Wi-Fi, a reply downloading ahead of the answer): frames come, the answer is late.
+    server.holdNextHealth = true;
+    const slow = client.checkLink(4_000);
+    await eventually(() => calls(first, "health").length === 1);
+    clock.now += 3_000;
+    server.emit(stream, 1, { value: "still here" });
+    await turns(10);
+    clock.now += 2_500;
+    fire();
+    expect(await slow).toBe(true);
+    expect(server.current()).toBe(first);
+    // A dead link: nothing at all comes in time. It is replaced, and the report says how long the check waited.
+    server.holdNextHealth = true;
+    const dead = client.checkLink(4_000);
+    await eventually(() => calls(first, "health").length === 2);
+    clock.now += 4_500;
+    fire();
+    expect(await dead).toBe(false);
+    await eventually(() => reports.length === 1);
+    expect(reports[0]).toMatchObject({ cause: "no-answer", quietMs: 7_000, waitedMs: 4_500 });
     client.dispose();
   });
 

@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { ServerFrame } from "@omp-app/contracts";
-
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
+import { join, resolve } from "node:path";
+import { inflateRawSync } from "node:zlib";
 import {
   AppFailure,
   CapabilityMap,
   definePort,
+  LINK_BEAT_EVERY_MS,
+  LINK_BEAT_STREAM,
+  LINK_COMING_MIN_BYTES,
+  ServerFrame,
   serializeFrame,
   streamKey,
   WelcomeFrame,
@@ -13,6 +19,7 @@ import { z } from "zod";
 
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { launchTokenDigest } from "./launch-history";
+import { LINK_BEAT_LOOK_MS } from "./link-beat";
 import {
   createPortRegistry,
   type PortHandlerContext,
@@ -483,6 +490,47 @@ describe("A0.6 upgrade and static serving", () => {
     }
   });
 
+  test("a large download whose reader stalls longer than Bun's default 10 s is not cut", async () => {
+    const scratch = resolve(import.meta.dir, "../../../.data");
+    await mkdir(scratch, { recursive: true });
+    const root = await mkdtemp(join(scratch, "idle-download-"));
+    const size = 20 * 1024 * 1024;
+    const file = new Uint8Array(size);
+    for (let at = 0; at < size; at += 65_536)
+      crypto.getRandomValues(file.subarray(at, at + 65_536));
+    await writeFile(join(root, "big.bin"), file);
+    const app = createAppServer({ port: 0, uiRoot: root, origins: ["http://allowed.test"] });
+    try {
+      const got = await new Promise<number>((resolve) => {
+        let bytes = 0;
+        let paused = false;
+        const socket = connect(app.port, "127.0.0.1", () =>
+          socket.write(
+            `GET /big.bin HTTP/1.1\r\nHost: 127.0.0.1:${app.port}\r\nConnection: close\r\n\r\n`,
+          ),
+        );
+        socket.on("data", (chunk) => {
+          bytes += chunk.length;
+          // All of it (and the headers) came: done, whatever the connection does after.
+          if (bytes > size) {
+            socket.destroy();
+            return;
+          }
+          if (paused || bytes < 2 * 1024 * 1024) return;
+          // A slow link stalls: nothing is read for 12 s.
+          paused = true;
+          socket.pause();
+          setTimeout(() => socket.resume(), 12_000);
+        });
+        socket.on("close", () => resolve(bytes));
+      });
+      expect(got).toBeGreaterThan(size);
+    } finally {
+      await app.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 40_000);
+
   test("binds loopback, serves the new UI at the root and exposes a random token", async () => {
     const fixtures = `${import.meta.dir}/test-fixtures`;
     const app = createAppServer({
@@ -704,6 +752,196 @@ describe("A0.6 upgrade and static serving", () => {
       expect(welcome).toMatchObject({ type: "welcome", protocol: "omp-app/1" });
     } finally {
       if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  });
+  test("a link that carried nothing for a beat's time gets a beat, on a stream no client subscribes to", async () => {
+    const app = createAppServer({ port: 0, token: "right", origins: ["http://allowed.test"] });
+    let socket: WebSocket | undefined;
+    try {
+      const frames: { readonly at: number; readonly frame: unknown }[] = [];
+      socket = await new Promise<WebSocket>((resolve, reject) => {
+        const candidate = new WebSocket(`${app.url}/ws?token=${app.token}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        candidate.onopen = () => resolve(candidate);
+        candidate.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+      socket.onmessage = (event) =>
+        frames.push({ at: Date.now(), frame: JSON.parse(String(event.data)) });
+      socket.send(
+        JSON.stringify({
+          type: "hello",
+          protocols: ["omp-app/1"],
+          client: { name: "test-client", version: "1.0.0" },
+        }),
+      );
+      await Bun.sleep(LINK_BEAT_EVERY_MS + LINK_BEAT_LOOK_MS + 500);
+      const [welcome, beat, ...more] = frames;
+      expect(welcome?.frame).toMatchObject({ type: "welcome" });
+      expect(beat?.frame).toEqual({
+        type: "event",
+        stream: LINK_BEAT_STREAM,
+        seq: 1,
+        payload: null,
+      });
+      expect(ServerFrame.safeParse(beat?.frame).success).toBe(true);
+      // Not before the link was quiet for a beat's time.
+      expect((beat?.at ?? 0) - (welcome?.at ?? 0)).toBeGreaterThanOrEqual(LINK_BEAT_EVERY_MS - 50);
+      expect(more).toEqual([]);
+    } finally {
+      if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  }, 15_000);
+  test("a large frame is announced first by a beat that says its size", async () => {
+    // A welcome past the size the server announces.
+    const serverVersion = `0.0.0-${"long".repeat(17_000)}`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    let socket: WebSocket | undefined;
+    try {
+      const texts: string[] = [];
+      socket = await new Promise<WebSocket>((resolve, reject) => {
+        const candidate = new WebSocket(`${app.url}/ws?token=${app.token}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        candidate.onopen = () => resolve(candidate);
+        candidate.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+      socket.onmessage = (event) => texts.push(String(event.data));
+      socket.send(
+        JSON.stringify({
+          type: "hello",
+          protocols: ["omp-app/1"],
+          client: { name: "test-client", version: "1.0.0" },
+        }),
+      );
+      for (let waited = 0; texts.length < 2 && waited < 5_000; waited += 50) await Bun.sleep(50);
+      const [announced, welcome] = texts;
+      expect(JSON.parse(announced ?? "null")).toEqual({
+        type: "event",
+        stream: LINK_BEAT_STREAM,
+        seq: 1,
+        payload: { coming: welcome?.length },
+      });
+      expect(welcome?.length).toBeGreaterThanOrEqual(LINK_COMING_MIN_BYTES);
+      expect(JSON.parse(welcome ?? "null")).toMatchObject({ type: "welcome", serverVersion });
+    } finally {
+      if (socket !== undefined) socket.close();
+      await app.stop();
+    }
+  });
+  test("deflates larger frames itself, as binary messages, for a client whose WebSocket has no compression and asks", async () => {
+    // A welcome past the size the app deflates from.
+    const serverVersion = `0.0.0-${"long".repeat(200)}`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    const welcome = (query: string) =>
+      new Promise<unknown>((resolve, reject) => {
+        const socket = new WebSocket(`${app.url}/ws?token=right${query}`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        socket.binaryType = "arraybuffer";
+        socket.onopen = () =>
+          socket.send(
+            JSON.stringify({
+              type: "hello",
+              protocols: ["omp-app/1"],
+              client: { name: "test-client", version: "1.0.0" },
+            }),
+          );
+        socket.onmessage = (event) => {
+          socket.close();
+          resolve(event.data);
+        };
+        socket.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+    try {
+      const asked = await welcome("&frames=deflate");
+      if (!(asked instanceof ArrayBuffer)) throw new Error("the welcome was not binary");
+      expect(JSON.parse(inflateRawSync(new Uint8Array(asked)).toString("utf8"))).toMatchObject({
+        type: "welcome",
+        serverVersion,
+      });
+      expect(asked.byteLength).toBeLessThan(serverVersion.length / 4);
+      const plain = await welcome("");
+      expect(typeof plain).toBe("string");
+      expect(JSON.parse(String(plain))).toMatchObject({ type: "welcome", serverVersion });
+    } finally {
+      await app.stop();
+    }
+  });
+  test("compresses the link for a client that asks for it, as browsers do (slow links: a plane's Wi-Fi)", async () => {
+    const app = createAppServer({ port: 0, token: "right", origins: ["http://allowed.test"] });
+    try {
+      const { hostname, port } = new URL(app.url);
+      // The upgrade's answer, then the first byte of the frame that answers the client's hello (the welcome).
+      const { head, welcomeFirstByte } = await new Promise<{
+        head: string;
+        welcomeFirstByte: number;
+      }>((resolve, reject) => {
+        let got = Buffer.alloc(0);
+        let head: string | undefined;
+        const socket = connect({ host: hostname, port: Number(port) }, () => {
+          socket.write(
+            [
+              "GET /ws?token=right HTTP/1.1",
+              `Host: ${hostname}:${port}`,
+              "Origin: http://allowed.test",
+              "Upgrade: websocket",
+              "Connection: Upgrade",
+              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+              "Sec-WebSocket-Version: 13",
+              "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits",
+              "",
+              "",
+            ].join("\r\n"),
+          );
+        });
+        socket.on("data", (chunk: Buffer) => {
+          got = Buffer.concat([got, chunk]);
+          if (head === undefined) {
+            const end = got.indexOf("\r\n\r\n");
+            if (end === -1) return;
+            head = got.subarray(0, end).toString("latin1");
+            got = got.subarray(end + 4);
+            // A client's frames are masked; this one is the hello, uncompressed (RSV1 clear).
+            const hello = Buffer.from(
+              JSON.stringify({
+                type: "hello",
+                protocols: ["omp-app/1"],
+                client: { name: "test-client", version: "1.0.0" },
+              }),
+            );
+            const mask = Buffer.from([7, 1, 9, 3]);
+            socket.write(
+              Buffer.concat([
+                Buffer.from([0x81, 0x80 | hello.length]),
+                mask,
+                Buffer.from(hello.map((byte, index) => byte ^ (mask[index % 4] ?? 0))),
+              ]),
+            );
+          }
+          if (got.length === 0) return;
+          socket.destroy();
+          resolve({ head, welcomeFirstByte: got[0] ?? 0 });
+        });
+        socket.on("error", reject);
+      });
+      expect(head).toStartWith("HTTP/1.1 101");
+      expect(head.toLowerCase()).toContain("sec-websocket-extensions: permessage-deflate");
+      // RSV1 set: the welcome went out deflated, not only offered.
+      expect(welcomeFirstByte & 0x40).toBe(0x40);
+    } finally {
       await app.stop();
     }
   });

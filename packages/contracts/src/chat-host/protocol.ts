@@ -81,7 +81,8 @@ export const CHAT_HOST_PROTOCOL_VERSION = 1;
  * the chat's own omp fills in a secret saved while it runs, when the call runs, so the call is saved with the placeholder.
  * `approval_as_set`: the chat keeps the approval mode set in omp; no page switches it (a browser panel's chat was made to
  * ask first in 0.3.1607, and a host of that build is restarted). `work_threads`: the chat's agent has Workbench's
- * `thread_*` tools (`app.threads`).
+ * `thread_*` tools (`app.threads`). `tool_updates_light`: a running tool's updates go out four times a second at most,
+ * with the end of its output and without bash's script trace (the tool's end carries both whole).
  */
 export const CHAT_HOST_FEATURES = [
   "message_host",
@@ -93,6 +94,7 @@ export const CHAT_HOST_FEATURES = [
   "secrets_in_place",
   "approval_as_set",
   "work_threads",
+  "tool_updates_light",
 ] as const;
 
 /** An app's name as a message's `host` gives it (`MESSAGE_HOST_PATTERN`). */
@@ -307,9 +309,6 @@ export interface ChatHostState {
   readonly slowModeEnabled: boolean;
   readonly slowModeScope?: NonNullable<ReturnType<Session["getSlowModeScope"]>>;
   readonly usageLimit?: NonNullable<ReturnType<Session["getUsageLimitState"]>>;
-  readonly systemPrompt: Session["systemPrompt"];
-  /** The session's tools as omp describes them for a session dump. */
-  readonly dumpTools: readonly ChatHostToolDescriptor[];
   readonly contextUsage?: NonNullable<ReturnType<Session["getContextUsage"]>>;
   /** null when the chat has no goal. */
   readonly goal: NonNullable<ReturnType<Session["getGoalModeState"]>> | null;
@@ -322,6 +321,15 @@ export interface ChatHostState {
   readonly leafId?: LeafId;
   /** The leaf is the file's last entry: false after an Edit moved it back, until the next turn writes on from it. */
   readonly leafAtEnd?: boolean;
+}
+
+/**
+ * `get_session_dump`: what the model is given beside the messages, as omp's session dump has it: the system prompt and
+ * the tools. Asked for on its own, not with the chat's state: the prompt alone was 161 KB, sent with every open.
+ */
+export interface SessionDump {
+  readonly systemPrompt: Session["systemPrompt"];
+  readonly tools: readonly ChatHostToolDescriptor[];
 }
 
 export interface ChatHostToolDescriptor {
@@ -956,6 +964,8 @@ export interface ChatHostMethodMap {
   };
   /** One real search with the engine alone. */
   readonly test_search: { readonly params: SearchEngineParams; readonly result: SearchTest };
+  /** The system prompt and the tools the model is given (`SessionDump`). */
+  readonly get_session_dump: { readonly params: EmptyParams; readonly result: SessionDump };
   /**
    * Holds every agent of the chat (main, subagents, advisor) at its next step, as omp's `/pause` does: a model reply or
    * tool already under way finishes, nothing new starts. Pausing a paused chat keeps the first time.
@@ -1352,7 +1362,8 @@ export interface ChatHostMethodMap {
    */
   readonly live_start: {
     readonly params: LiveStartParams;
-    readonly result: { readonly voice: string };
+    /** The voice asked for or set (`live.voice`); none: the one picked in the person's ChatGPT account. */
+    readonly result: { readonly voice?: string };
   };
   /** Ends the live session once it has stopped; nothing without one. */
   readonly live_stop: { readonly params: EmptyParams; readonly result: EmptyParams };
@@ -1524,6 +1535,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   set_steering_mode: SteeringModeParams,
   set_follow_up_mode: FollowUpModeParams,
   set_interrupt_mode: InterruptModeParams,
+  get_session_dump: EmptyParams,
 };
 
 /** The methods of protocol version 1, in the order `hello` lists them (`method-names.ts`, checked against the map). */

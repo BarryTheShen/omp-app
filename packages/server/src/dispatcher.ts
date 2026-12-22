@@ -31,6 +31,11 @@ export interface DispatcherOptions {
   readonly welcome: DispatcherWelcome;
   /** Where connections and failed calls are recorded; nothing is logged without one. */
   readonly logger?: Logger;
+  /**
+   * Each call's handling time on the server, by kind (`<port>.<method>`, `:<omp method>` for a chat request), for the
+   * slow-load alarm.
+   */
+  readonly timed?: (kind: string, ms: number) => void;
 }
 
 interface PendingCall {
@@ -100,15 +105,24 @@ function streamParts(stream: StreamKey): { port: string; event: string } | undef
   return { port: stream.slice(0, firstSlash), event };
 }
 
-function eventSchema(registry: PortRegistry, stream: StreamKey): z.ZodType | undefined {
+/** The registration of the port a stream belongs to, with the stream's event name. */
+function streamPort(
+  registry: PortRegistry,
+  stream: StreamKey,
+): { readonly registration: PortRegistration; readonly event: string } | undefined {
   const parts = streamParts(stream);
   if (parts === undefined) return undefined;
   const portName = PortNameSchema.safeParse(parts.port);
   if (!portName.success) return undefined;
   const registration = registry.get(portName.data);
-  if (registration === undefined) return undefined;
-  const events = registration.port.events as Record<string, { payload: z.ZodType }>;
-  return events[parts.event]?.payload;
+  return registration === undefined ? undefined : { registration, event: parts.event };
+}
+
+function eventSchema(registry: PortRegistry, stream: StreamKey): z.ZodType | undefined {
+  const found = streamPort(registry, stream);
+  if (found === undefined) return undefined;
+  const events = found.registration.port.events as Record<string, { payload: z.ZodType }>;
+  return events[found.event]?.payload;
 }
 
 /** A stateful dispatcher session for one WebSocket connection. */
@@ -119,6 +133,7 @@ export class DispatcherSession {
   readonly #welcome: DispatcherOptions["welcome"];
   readonly #onClose: (() => void) | undefined;
   readonly #logger: Logger | undefined;
+  readonly #timed: DispatcherOptions["timed"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   #greeted = false;
@@ -131,6 +146,7 @@ export class DispatcherSession {
     this.#welcome = options.welcome;
     this.#onClose = onClose;
     this.#logger = options.logger;
+    this.#timed = options.timed;
   }
 
   receive(text: string | ArrayBuffer | Uint8Array): void {
@@ -354,15 +370,16 @@ export class DispatcherSession {
     } finally {
       clearTimeout(lagTimer);
       const ms = performance.now() - startedAt;
+      // A chat request's method (a fixed name its port checked, never words of the user): which of them it was.
+      const method =
+        typeof args === "object" &&
+        args !== null &&
+        "method" in args &&
+        typeof args.method === "string"
+          ? args.method
+          : undefined;
+      this.#timed?.(method === undefined ? label : `${label}:${method}`, ms);
       if (ms > 250) {
-        // A chat request's method (a fixed name its port checked, never words of the user): which of them was slow.
-        const method =
-          typeof args === "object" &&
-          args !== null &&
-          "method" in args &&
-          typeof args.method === "string"
-            ? args.method
-            : undefined;
         this.#logger?.warn("port.slow", {
           call: label,
           ...(method === undefined ? {} : { method }),
@@ -395,9 +412,19 @@ export class DispatcherSession {
       return;
     }
     this.#subscriptions.get(frame.stream)?.();
-    const dispose = this.#replay.subscribe(frame.stream, (event) => this.#send(event));
+    // The port may send this connection a lighter form of an event than the stream carries (its `shapeEvent`).
+    const shape = streamPort(this.#registry, frame.stream)?.registration.shapeEvent;
+    const connectionId = this.#socket.id;
+    const send =
+      shape === undefined
+        ? (event: ReplayEventFrame) => this.#send(event)
+        : (event: ReplayEventFrame) => {
+            const payload = shape(connectionId, event.stream, event.payload);
+            this.#send(payload === event.payload ? event : { ...event, payload });
+          };
+    const dispose = this.#replay.subscribe(frame.stream, send);
     this.#subscriptions.set(frame.stream, dispose);
-    for (const event of replay.frames) this.#send(event);
+    for (const event of replay.frames) send(event);
     this.#sendResult(frame.id, { stream: frame.stream });
   }
 

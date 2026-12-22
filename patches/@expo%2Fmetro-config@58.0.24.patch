@@ -1,0 +1,18 @@
+diff --git a/build/serializer/exportHermes.js b/build/serializer/exportHermes.js
+index 0a9316a..43eb076 100644
+--- a/build/serializer/exportHermes.js
++++ b/build/serializer/exportHermes.js
+@@ -130,6 +130,13 @@ async function directlyBuildHermesBundleAsync({ projectRoot, code, map, minify =
+         ];
+         if (minify) {
+             args.push('-O');
++            // omp app: an update's bytecode laid out after the bundle phones run now (Hermes' delta optimizing mode),
++            // so the patch a phone downloads is about a fifth of the size (measured 486 KB down to 100 KB). It is a
++            // whole, ordinary bytecode file either way; only the order of its tables follows the base.
++            const base = _process().default.env['OMP_HERMES_BASE_BYTECODE'];
++            if (base) {
++                args.push(`-base-bytecode=${base}`);
++            }
+         }
+         if (map) {
+             args.push('-output-source-map');

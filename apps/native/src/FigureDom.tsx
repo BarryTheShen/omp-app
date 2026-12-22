@@ -6,11 +6,10 @@
  * same placeholder while it streams, the same build-up when drawn live, the same sandbox for a card's program. Its
  * colours are the theme's (`webLook`), and its height goes back to the phone as it changes, so the chat's list makes room.
  */
-import { chartSvg, type TableChart, type VisualFence } from "@omp-app/visuals";
+import { chartSvg, type TableChart, type VisualFence, WEB_CHART_COLORS } from "@omp-app/visuals";
 import type { DOMProps } from "expo/dom";
 import { useEffect, useRef } from "react";
 import "../../ui/node_modules/katex/dist/katex.min.css";
-import { WEB_CHART_COLORS } from "../../ui/src/vendor/collab-web/components/transcript/Markdown";
 import "../../ui/src/vendor/collab-web/components/transcript/transcript.css";
 import { Figure } from "../../ui/src/visuals/Figure";
 import "./figureDom.css";

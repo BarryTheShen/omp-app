@@ -25,9 +25,12 @@ export function needsHomeScreen(): boolean {
   return apple && !standalone;
 }
 
-/** The service worker, registered once the page has loaded (it handles only pushes). */
+/**
+ * The service worker, registered once the page has loaded: it answers the app's loads with the page kept on this device
+ * (`public/sw.js`) wherever a worker can run, and handles pushes where they exist.
+ */
 export function registerWorker(): void {
-  if (!pushSupported()) return;
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
   const register = (): void => {
     void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   };

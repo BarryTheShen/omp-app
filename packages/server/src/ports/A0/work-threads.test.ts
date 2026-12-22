@@ -10,7 +10,7 @@ import {
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { WorkThreadStore } from "../../threads/store";
-import { createWorkThreadsRuntime } from "./work-threads";
+import { createWorkThreadsRuntime, recentOf } from "./work-threads";
 
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
@@ -66,6 +66,166 @@ async function setup(
     Promise.resolve().then(() => handlers[method]?.(args) as T);
   return { store, sent, events, call, hook: runtime.hook };
 }
+
+describe("a page's start list (closed: recent)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY;
+  const thread = (id: string, fields: Partial<WorkThreadSummary>) =>
+    ({
+      id,
+      owner: CHAT,
+      state: "closed",
+      updatedAt: NOW - 10 * DAY,
+      ...fields,
+    }) as WorkThreadSummary;
+
+  test("keeps open threads, recently closed ones and closed ones beside an open one; the rest only by id, by chat", () => {
+    const listed = [
+      thread("open", { state: "open" }),
+      thread("recent", { updatedAt: NOW - DAY }),
+      thread("old", {}),
+      thread("old-elsewhere", { owner: MAIN }),
+      thread("old-unowned", { owner: null }),
+      thread("sub-of-open", { parent: "open" as never }),
+      thread("parent-of-open-sub", {}),
+      thread("open-sub", { state: "open", parent: "parent-of-open-sub" as never }),
+    ];
+    const { threads, left } = recentOf(listed, NOW);
+    expect(threads.map((one) => one.id)).toEqual([
+      "open",
+      "recent",
+      "sub-of-open",
+      "parent-of-open-sub",
+      "open-sub",
+    ] as never);
+    expect(left).toEqual([
+      { owner: CHAT, ids: ["old"] },
+      { owner: MAIN, ids: ["old-elsewhere"] },
+      { owner: null, ids: ["old-unowned"] },
+    ] as never);
+  });
+
+  test("the port answers the recent list when asked, and every thread otherwise", async () => {
+    const { store, call } = await setup({ now: () => Date.now() + 10 * DAY });
+    const person = { kind: "person" } as const;
+    const done = await store.open({ title: "Done", kind: "task", text: "x", owner: CHAT }, person);
+    await store.post(done.id, { type: "state", state: "closed" }, person);
+    await store.open({ title: "Going", kind: "task", text: "y", owner: CHAT }, person);
+    const all = await call<{ threads: unknown[]; left?: unknown }>("list", {});
+    expect(all.threads).toHaveLength(2);
+    expect(all.left).toBeUndefined();
+    const recent = await call<{ threads: { title: string }[]; left?: unknown }>("list", {
+      closed: "recent",
+    });
+    expect(recent.threads.map((one) => one.title)).toEqual(["Going"]);
+    expect(recent.left).toEqual([{ owner: CHAT, ids: [done.id] }]);
+  });
+});
+
+describe("the widget's and watch's glance", () => {
+  test("carries the open threads and only the questions of those asking: no closed thread, no timeline, no briefing", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const asking = await store.open(
+      { title: "Asking", kind: "task", text: "x".repeat(5_000), owner: CHAT },
+      person,
+    );
+    await store.post(asking.id, { type: "message", text: "y".repeat(5_000) }, person);
+    const { entry: ask } = await store.post(
+      asking.id,
+      {
+        type: "question",
+        questions: [
+          { id: "a", question: "A?", options: [], multi: false },
+          { id: "b", question: "B?", options: [], multi: false },
+        ],
+      },
+      { kind: "app" },
+    );
+    await call("answer", {
+      id: asking.id,
+      ask: ask.id,
+      questionId: "a",
+      answer: { picked: [], typed: "yes", skipped: false },
+    });
+    await call("sendAnswers", { id: asking.id, ask: ask.id });
+    await store.open({ title: "Quiet", kind: "task", text: "z", owner: CHAT }, person);
+    const done = await store.open({ title: "Done", kind: "task", text: "w", owner: CHAT }, person);
+    await store.post(done.id, { type: "state", state: "closed" }, person);
+
+    const glance = await call<{
+      list: { threads: { title: string }[]; briefing?: unknown; left?: unknown };
+      reads: Record<string, { entries: { type: string }[] }>;
+    }>("glance", {});
+    expect(glance.list.threads.map((one) => one.title).sort()).toEqual(["Asking", "Quiet"]);
+    expect(glance.list.briefing).toBeUndefined();
+    expect(glance.list.left).toBeUndefined();
+    expect(Object.keys(glance.reads)).toEqual([asking.id]);
+    expect(glance.reads[asking.id]?.entries.map((entry) => entry.type)).toEqual([
+      "question",
+      "sent",
+    ]);
+  });
+});
+
+describe("a chat's open threads read ahead (readOpen)", () => {
+  test("sends that chat's open threads in full, leaving out those the page holds with the same count of entries", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const kept = await store.open({ title: "Kept", kind: "task", text: "x", owner: CHAT }, person);
+    const grown = await store.open(
+      { title: "Grown", kind: "task", text: "y", owner: CHAT },
+      person,
+    );
+    await store.post(grown.id, { type: "message", text: "more" }, person);
+    const closed = await store.open(
+      { title: "Done", kind: "task", text: "z", owner: CHAT },
+      person,
+    );
+    await store.post(closed.id, { type: "state", state: "closed" }, person);
+    await store.open({ title: "Elsewhere", kind: "task", text: "w", owner: MAIN }, person);
+
+    const read = await call<{ threads: { summary: { title: string }; entries: unknown[] }[] }>(
+      "readOpen",
+      { owner: CHAT, have: { [kept.id]: 1, [grown.id]: 1 } },
+    );
+    expect(read.threads.map((thread) => [thread.summary.title, thread.entries.length])).toEqual([
+      ["Grown", 2],
+    ]);
+  });
+
+  test("answers in pieces, newest first, until what the page holds covers them all", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const big = "x".repeat(20_000);
+    for (const title of ["One", "Two", "Three", "Four"])
+      await store.open({ title, kind: "task", text: big, owner: CHAT }, person);
+    const have: Record<string, number> = {};
+    const pieces: string[][] = [];
+    for (let more = true; more; ) {
+      const piece = await call<{
+        threads: { summary: { id: string; title: string }; entries: unknown[] }[];
+        more?: boolean;
+      }>("readOpen", { owner: CHAT, have });
+      pieces.push(piece.threads.map((thread) => thread.summary.title));
+      for (const thread of piece.threads) have[thread.summary.id] = thread.entries.length;
+      more = piece.more === true;
+    }
+    expect(pieces).toEqual([["Four", "Three", "Two"], ["One"]]);
+  });
+
+  test("a change that adds an entry carries it", async () => {
+    const { store, events } = await setup();
+    const person = { kind: "person" } as const;
+    const thread = await store.open({ title: "T", kind: "task", text: "x", owner: CHAT }, person);
+    await store.post(thread.id, { type: "message", text: "hello" }, person);
+    await store.setPinned(thread.id, true);
+    const carried = (events as { entry?: { id: string; type: string } }[]).map((event) =>
+      event.entry === undefined ? null : [event.entry.id, event.entry.type],
+    );
+    expect(carried).toEqual([["e1", "created"], ["e2", "message"], null]);
+  });
+});
 
 describe("a job's word to a thread (omp-app thread)", () => {
   test("ticks the step it names or numbers, posts its words, closes the thread, all as the app; refuses a step it lacks", async () => {
@@ -131,6 +291,27 @@ async function failure(work: Promise<unknown>): Promise<AppFailure> {
 }
 
 describe("Workbench's list", () => {
+  test("a list asked for one chat holds that chat's threads alone, and no briefing", async () => {
+    const { call, store } = await setup({ titleOf: async () => "a chat" });
+    const other = ThreadId.parse("chat-other");
+    await store.open({ title: "Mine", kind: "task", text: "x", owner: CHAT }, { kind: "person" });
+    await store.open(
+      { title: "Theirs", kind: "task", text: "x", owner: other },
+      { kind: "person" },
+    );
+    const all = await call<{ threads: { title: string }[]; briefing?: unknown }>("list", {});
+    expect(all.threads.map((thread) => thread.title).sort()).toEqual(["Mine", "Theirs"]);
+    expect("briefing" in all).toBe(true);
+    const mine = await call<{
+      threads: { title: string }[];
+      chats: { threadId: string }[];
+      briefing?: unknown;
+    }>("list", { owner: CHAT });
+    expect(mine.threads.map((thread) => thread.title)).toEqual(["Mine"]);
+    expect(mine.chats.map((chat) => chat.threadId)).toEqual([CHAT]);
+    expect("briefing" in mine).toBe(false);
+  });
+
   test("lists asked for together share one reading; after a minute a list serves the name it has and reads it again behind", async () => {
     let reads = 0;
     const clock = { now: 1_000 };
@@ -179,8 +360,16 @@ describe("Workbench's port", () => {
     expect(sent[0]?.source).toBe("thread");
     expect(sent[0]?.text).toContain(`Thread ${thread.id} "Slow new chat" (bug)`);
     expect(sent[0]?.text).toContain("It takes 30 s to show");
-    // Every page hears it with the thread as it is now: its list moves without reading the list again.
-    expect(events).toEqual([{ id: thread.id, at: expect.any(Number), summary: thread }]);
+    // Every page hears it with the thread as it is now, and its first entry: its list moves without reading the list
+    // again, and a page holding the chat's threads holds this one at once.
+    expect(events).toEqual([
+      {
+        id: thread.id,
+        at: expect.any(Number),
+        summary: thread,
+        entry: expect.objectContaining({ id: "e1", type: "created" }),
+      },
+    ]);
   });
 
   test("opens a thread with its title only: the notice says the title is the message, and the row shows no text", async () => {
@@ -259,6 +448,53 @@ describe("Workbench's port", () => {
     await call("setMainChat", { threadId: MAIN });
     await call("message", { id: loose.id, text: "now to main" });
     expect(sent.at(-1)?.target).toEqual({ kind: "chat", threadId: MAIN });
+  });
+
+  test("a post sent again with its id after a lost answer is kept and told to its chat once; a new id posts again (host.threads-send-once)", async () => {
+    const { sent, call, store } = await setup();
+    const owned = await store.open(
+      { title: "Owned", kind: "task", text: "a", owner: CHAT },
+      { kind: "person" },
+    );
+    const entries = () => store.read(owned.id)?.entries.length ?? 0;
+    const before = { entries: entries(), sent: sent.length };
+    const first = { id: owned.id, text: "Could u separate these", sendId: "send-abc-123" };
+    const [a, b] = await Promise.all([
+      call<WorkThreadSummary>("message", first),
+      call<WorkThreadSummary>("message", first),
+    ]);
+    await call("message", first);
+    expect(entries()).toBe(before.entries + 1);
+    expect(sent).toHaveLength(before.sent + 1);
+    expect(b).toEqual(a);
+    await call("message", { ...first, sendId: "send-abc-456" });
+    expect(entries()).toBe(before.entries + 2);
+
+    const opened = {
+      title: "Opened once",
+      kind: "new",
+      text: "x",
+      to: { kind: "chat", threadId: CHAT },
+    };
+    const threads = () => store.list().length;
+    const count = threads();
+    await call("open", { ...opened, sendId: "send-open-1" });
+    await call("open", { ...opened, sendId: "send-open-1" });
+    expect(threads()).toBe(count + 1);
+  });
+
+  test("a post whose first try failed goes through when sent again with the same id", async () => {
+    const { call, store } = await setup();
+    const owned = await store.open(
+      { title: "Owned", kind: "task", text: "a", owner: CHAT },
+      { kind: "person" },
+    );
+    const count = store.read(owned.id)?.entries.length ?? 0;
+    await expect(
+      call("message", { id: "no-such-thread", text: "x", sendId: "send-x-1" }),
+    ).rejects.toThrow();
+    await call("message", { id: owned.id, text: "x", sendId: "send-x-1" });
+    expect(store.read(owned.id)?.entries.length).toBe(count + 1);
   });
 
   test("keeps the images the person sends beside the thread, and hands them to its chat with the notice", async () => {

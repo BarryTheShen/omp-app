@@ -59,7 +59,25 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.extension-catalog",
   "host.file-search",
   "host.git-state",
+  /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
+  "host.link-beat",
+  /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
+  "host.send-once",
+  /** A Workbench post (`A0.threads.open`, `message`) with a `sendId` is kept once; its repeats get the first's answer. */
+  "host.threads-send-once",
+  /** The status hub (`A0.status`): the app's and each chat's sections, sent only when they change. */
+  "host.status",
+  /** `A0.threads.glance`: the widget's and watch's Workbench view in one small answer. */
+  "host.threads-glance",
   "host.metadata",
+  /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
+  "host.open-early",
+  /** A chat's window read with `since` brings only the entries after that one (`SessionEntryWindowArgs.since`). */
+  "host.window-since",
+  /** A chat's window read with `thinkingBytes` brings replies' long thinking cut (`SessionEntryWindowArgs.thinkingBytes`). */
+  "host.window-thinking-cut",
+  /** A chat's window read with `detailsCut` leaves out results' details only an opened card draws (`detailsCut`). */
+  "host.window-details-cut",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

@@ -1,0 +1,112 @@
+diff --git a/ios/EXUpdates/AppLoader/FileDownloader.swift b/ios/EXUpdates/AppLoader/FileDownloader.swift
+index 00684d5..413ead0 100644
+--- a/ios/EXUpdates/AppLoader/FileDownloader.swift
++++ b/ios/EXUpdates/AppLoader/FileDownloader.swift
+@@ -74,7 +74,10 @@ private extension Dictionary where Iterator.Element == (key: String, value: Any)
+  * and assets, using NSURLSession.
+  */
+ public final class FileDownloader {
+-  private static let DefaultTimeoutInterval: TimeInterval = 60
++  // omp app: 300 s, not 60. A request ends after this long with no bytes, and a file cannot resume: on a relayed link
++  // from China that stalls for one or two minutes the 3 MB bundle never got through ("Asset download response was
++  // empty" at 99%, 2026-12-20).
++  private static let DefaultTimeoutInterval: TimeInterval = 300
+   private static let MultipartManifestPartName = "manifest"
+   private static let MultipartDirectivePartName = "directive"
+   private static let MultipartExtensionsPartName = "extensions"
+diff --git a/ios/EXUpdates/AppLoader/RemoteAppLoader.swift b/ios/EXUpdates/AppLoader/RemoteAppLoader.swift
+index 2c4dc52..986fb87 100644
+--- a/ios/EXUpdates/AppLoader/RemoteAppLoader.swift
++++ b/ios/EXUpdates/AppLoader/RemoteAppLoader.swift
+@@ -104,6 +104,39 @@ public final class RemoteAppLoader: AppLoader {
+     )
+   }
+ 
++  // omp app: at most three files on the network at a time, the next starting as one ends. All of an update's files
++  // (60 and more) used to start at once: over a slow link that drops they shared its few KB/s, none of the big ones
++  // finished, and when the link dropped every one of them was lost and the next try started them over (2026-12-21:
++  // three tries of 3.0, 2.0 and 1.1 MB). One by one, each file that finishes is kept for the next try.
++  private static let fetchesAtOnce = 3
++  private var fetchesRunning = 0
++  private var fetchesWaiting: [() -> Void] = []
++  private let fetchesLock = NSLock()
++
++  private func whenFetchSlotFree(_ start: @escaping () -> Void) {
++    fetchesLock.lock()
++    if fetchesRunning < Self.fetchesAtOnce {
++      fetchesRunning += 1
++      fetchesLock.unlock()
++      start()
++      return
++    }
++    fetchesWaiting.append(start)
++    fetchesLock.unlock()
++  }
++
++  private func fetchEnded() {
++    fetchesLock.lock()
++    if fetchesWaiting.isEmpty {
++      fetchesRunning -= 1
++      fetchesLock.unlock()
++      return
++    }
++    let next = fetchesWaiting.removeFirst()
++    fetchesLock.unlock()
++    FileDownloader.assetFilesQueue.async { next() }
++  }
++
+   override public func downloadAsset(_ asset: UpdateAsset, extraHeaders: [String: Any]) {
+     guard UpdatesUtils.isSafeFilename(asset.filename) else {
+       self.handleAssetDownload(
+@@ -144,27 +177,31 @@ public final class RemoteAppLoader: AppLoader {
+           self.launchedUpdate!.updateId != self.requestedUpdate!.updateId
+           // swiftlint:enable force_unwrapping
+ 
+-        self.downloader.downloadAsset(
+-          asset: asset,
+-          fromURL: assetUrl,
+-          verifyingHash: asset.expectedHash,
+-          toPath: urlOnDisk.path,
+-          extraHeaders: combinedHeaders,
+-          allowPatch: canApplyPatch,
+-          launchedUpdate: self.launchedUpdate,
+-          requestedUpdate: canApplyPatch ? self.requestedUpdate : nil,
+-          progressBlock: progressBlock,
+-          successBlock: { data, response, _ in
+-            DispatchQueue.global().async {
+-              self.handleAssetDownload(withData: data, response: response, asset: asset)
+-            }
+-          },
+-          errorBlock: { error in
+-            DispatchQueue.global().async {
+-              self.handleAssetDownload(withError: error, asset: asset)
++        self.whenFetchSlotFree {
++          self.downloader.downloadAsset(
++            asset: asset,
++            fromURL: assetUrl,
++            verifyingHash: asset.expectedHash,
++            toPath: urlOnDisk.path,
++            extraHeaders: combinedHeaders,
++            allowPatch: canApplyPatch,
++            launchedUpdate: self.launchedUpdate,
++            requestedUpdate: canApplyPatch ? self.requestedUpdate : nil,
++            progressBlock: progressBlock,
++            successBlock: { data, response, _ in
++              self.fetchEnded()
++              DispatchQueue.global().async {
++                self.handleAssetDownload(withData: data, response: response, asset: asset)
++              }
++            },
++            errorBlock: { error in
++              self.fetchEnded()
++              DispatchQueue.global().async {
++                self.handleAssetDownload(withError: error, asset: asset)
++              }
+             }
+-          }
+-        )
++          )
++        }
+       }
+     }
+   }

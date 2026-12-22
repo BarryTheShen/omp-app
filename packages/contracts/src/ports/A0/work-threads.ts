@@ -396,6 +396,12 @@ export const WorkBriefing = z.strictObject({
 export type WorkBriefing = z.infer<typeof WorkBriefing>;
 
 const ById = { id: WorkThreadId };
+/**
+ * One post's id, the same each time the app sends it (`host.threads-send-once`): a link that died before the answer
+ * leaves the app not knowing whether the post arrived, so it sends it again with the same id, and the server keeps it
+ * once (a message posted three times from China, 2026-12-20).
+ */
+const SendId = z.string().min(8).max(80);
 
 /**
  * The list, the chat that takes a thread no chat owns (null: none set), the names of the chats that own threads, and
@@ -419,8 +425,36 @@ export const WorkThreadList = z.strictObject({
     .optional(),
   /** The latest briefing (null before the first); absent from an older server. */
   briefing: WorkBriefing.nullable().optional(),
+  /**
+   * Asked with `closed: "recent"`: the closed threads left out of `threads`, by owning chat (null: no chat), so a page
+   * still counts them and knows their ids (a thread's id in a reply opens it). Absent when every thread is listed.
+   */
+  left: z
+    .array(z.strictObject({ owner: ThreadId.nullable(), ids: z.array(WorkThreadId) }))
+    .optional(),
 });
 export type WorkThreadList = z.infer<typeof WorkThreadList>;
+
+/** How many threads with questions open a glance carries the questions of, newest first (the watch's and widget's). */
+export const GLANCE_READS = 8;
+
+/**
+ * What the iPhone's widget and watch show, in one small answer (`host.threads-glance`): the open threads (no closed
+ * ones, no briefing), and for the newest `GLANCE_READS` of those with questions open only their questions and what
+ * was sent of them. Read as `list` plus a `read` of each such thread it was 39 MB a day, uncompressed, over the owner's
+ * phone link from China (Dec 20).
+ */
+export const WorkThreadGlance = z.strictObject({
+  list: WorkThreadList,
+  reads: z.record(WorkThreadId, z.strictObject({ entries: z.array(WorkThreadEntry) })),
+});
+export type WorkThreadGlance = z.infer<typeof WorkThreadGlance>;
+
+/**
+ * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads
+ * and these, and the rest only when a view shows closed threads (303 closed threads were 208 KB of a 255 KB list).
+ */
+export const RECENT_CLOSED_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * Workbench (`A0.threads`): the threads, and the person's side of them from any page: opening one for a chat, writing
@@ -431,10 +465,45 @@ export type WorkThreadList = z.infer<typeof WorkThreadList>;
 export const WorkThreadsPort = definePort({
   name: "A0.threads",
   methods: {
-    list: { args: z.strictObject({}), result: WorkThreadList },
+    /**
+     * The list; with `owner`, only that chat's threads, its name, and no briefing (the lite view's questions: every
+     * chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
+     */
+    list: {
+      args: z.strictObject({
+        owner: ThreadId.optional(),
+        /**
+         * "recent": open threads, closed ones active in the last `RECENT_CLOSED_MS`, and closed sub-threads or parents
+         * of open ones; the other closed ones only by id in `left`. Absent: every thread.
+         */
+        closed: z.literal("recent").optional(),
+      }),
+      result: WorkThreadList,
+    },
     read: {
       args: z.strictObject(ById),
       result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+    },
+    /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
+    glance: { args: z.strictObject({}), result: WorkThreadGlance },
+    /**
+     * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
+     * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
+     * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
+     * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
+     * chat's own requests are not held behind one big answer on a slow link.
+     */
+    readOpen: {
+      args: z.strictObject({
+        owner: ThreadId,
+        have: z.record(WorkThreadId, z.int().min(0)).optional(),
+      }),
+      result: z.strictObject({
+        threads: z.array(
+          z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+        ),
+        more: z.boolean().optional(),
+      }),
     },
     /** Opens a thread and hands its first text, and the images sent with it, to the chat it goes to. */
     open: {
@@ -446,12 +515,18 @@ export const WorkThreadsPort = definePort({
         images: Uploads,
         /** The title is the start of the message (the box): the chat that takes the thread names it. */
         fromMessage: z.boolean().optional(),
+        sendId: SendId.optional(),
       }),
       result: WorkThreadSummary,
     },
     /** The person writes in a thread (words, images or both): kept, and sent to its chat. */
     message: {
-      args: z.strictObject({ ...ById, text: FirstText, images: Uploads }),
+      args: z.strictObject({
+        ...ById,
+        text: FirstText,
+        images: Uploads,
+        sendId: SendId.optional(),
+      }),
       result: WorkThreadSummary,
     },
     /** One image a message carried (its entry's `images`), for the page to show. */
@@ -525,13 +600,15 @@ export const WorkThreadsPort = definePort({
     /**
      * A thread changed (null: the main chat did), from any device or chat. `summary` is the thread as it is now, so a
      * page updates its list without reading it again, and reads the thread only when entries were added (its count
-     * moved: a `seen` adds none); absent for the main chat and from an older server.
+     * moved: a `seen` adds none); absent for the main chat and from an older server. `entry`: the entry the change added,
+     * so a page that holds the thread appends it instead of reading the thread again.
      */
     changed: {
       payload: z.strictObject({
         id: WorkThreadId.nullable(),
         at: z.number(),
         summary: WorkThreadSummary.optional(),
+        entry: WorkThreadEntry.optional(),
       }),
     },
   },

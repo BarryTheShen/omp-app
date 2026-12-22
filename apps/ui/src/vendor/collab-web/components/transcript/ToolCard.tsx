@@ -17,7 +17,7 @@ export interface ToolCardProps {
 
 /** Wire-type adapter over the shared per-tool renderer stack. */
 export const ToolCard = memo(function ToolCard(props: ToolCardProps): ReactNode {
-	const { name, intent, args, result, running, partialResult, host } = props;
+	const { toolCallId, name, intent, args, result, running, partialResult, host } = props;
 	const partial =
 		running && !result ? (typeof partialResult === "string" ? partialResult : messageText(partialResult)) : "";
 	return (
@@ -29,6 +29,7 @@ export const ToolCard = memo(function ToolCard(props: ToolCardProps): ReactNode 
 			intent={intent}
 			partial={partial || undefined}
 			host={host}
+			toolCallId={toolCallId}
 		/>
 	);
 });

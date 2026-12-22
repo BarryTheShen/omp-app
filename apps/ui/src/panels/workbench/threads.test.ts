@@ -5,10 +5,16 @@ import {
   afterChange,
   afterSend,
   filtered,
+  freshThreadRead,
+  keptThreadRead,
+  leftOf,
   nested,
+  preloadOpenThreads,
+  setThreadKeep,
   sharedListOf,
   sinceText,
   subsOf,
+  tabName,
   threadFromMessage,
   withChange,
 } from "./threads";
@@ -129,6 +135,194 @@ describe("a page's Workbench list", () => {
     // A thread of a chat the list does not name yet: the list (with that chat's name) is read.
     changed({ id: "other", at: 10, summary: summary({ id: "other", owner: "chat-b" as never }) });
     expect(answers).toHaveLength(2);
+    stop();
+  });
+
+  test("the page starts with the recent list; a view that shows closed threads reads every thread, once, and keeps it", async () => {
+    const asked: unknown[] = [];
+    const answers: ((list: unknown) => void)[] = [];
+    const client = {
+      port: () => ({
+        list: (args: unknown) => {
+          asked.push(structuredClone(args));
+          return new Promise((resolve) => answers.push(resolve));
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: () => () => undefined,
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    answers[0]?.({ threads: [], mainChat: null, left: [{ owner: "chat-a", ids: ["old"] }] });
+    await settle();
+    shared.needAll();
+    shared.needAll();
+    answers[1]?.({ threads: [summary({ id: "old", state: "closed" })], mainChat: null });
+    await settle();
+    expect(asked).toEqual([{ closed: "recent" }, {}]);
+    expect(shared.getSnapshot().list?.left).toBeUndefined();
+    stop();
+  });
+});
+
+describe("a chat's open threads read ahead", () => {
+  const entry = (id: string) => ({ id, type: "message", text: id, at: 1, by: { kind: "person" } });
+  const read = (id: string, entries: string[]) => ({
+    summary: summary({ id, owner: "chat-a" as never, entries: entries.length }),
+    entries: entries.map(entry),
+  });
+
+  test("a change's entry is appended to the thread shown; a gap is read again", () => {
+    const shown = read("t", ["e1"]) as never;
+    const next = afterChange(shown, {
+      id: "t" as never,
+      summary: summary({ id: "t", entries: 2 }),
+      entry: entry("e2") as never,
+    });
+    expect(next?.entries.map((each) => each.id)).toEqual(["e1", "e2"]);
+    expect(
+      afterChange(shown, {
+        id: "t" as never,
+        summary: summary({ id: "t", entries: 3 }),
+        entry: entry("e3") as never,
+      }),
+    ).toBeNull();
+    expect(
+      afterChange(shown, { id: "t" as never, summary: summary({ id: "t", entries: 2 }) }),
+    ).toBeNull();
+  });
+
+  test("sends what the device kept as `have`, keeps what comes, marks them current, and applies their changes", async () => {
+    const asked: unknown[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({
+        readOpen: (args: unknown) => {
+          asked.push(structuredClone(args));
+          return Promise.resolve({ threads: [read("grown", ["e1", "e2"])] });
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const saved: unknown[][] = [];
+    setThreadKeep({
+      load: async () => [read("kept", ["e1"]), read("grown", ["e1"])] as never,
+      save: (_owner, reads) => saved.push([...reads]),
+    });
+    await preloadOpenThreads(client, "chat-a" as never);
+    expect(asked).toEqual([{ owner: "chat-a", have: { kept: 1, grown: 1 } }]);
+    expect(keptThreadRead(client, "grown" as never)?.entries).toHaveLength(2);
+    expect(freshThreadRead(client, "kept" as never)).toBe(true);
+    expect(freshThreadRead(client, "grown" as never)).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed({
+      id: "kept",
+      at: 2,
+      summary: summary({ id: "kept", owner: "chat-a" as never, entries: 2 }),
+      entry: entry("e2"),
+    });
+    expect(keptThreadRead(client, "kept" as never)?.entries.map((each) => each.id)).toEqual([
+      "e1",
+      "e2",
+    ]);
+    expect(freshThreadRead(client, "kept" as never)).toBe(true);
+    // A change it cannot place (an entry missed): no longer current, so its next opening reads it.
+    changed({
+      id: "kept",
+      at: 3,
+      summary: summary({ id: "kept", owner: "chat-a" as never, entries: 4 }),
+    });
+    expect(freshThreadRead(client, "kept" as never)).toBe(false);
+    expect(saved.length).toBeGreaterThan(0);
+    setThreadKeep(null);
+  });
+});
+
+describe("closed threads named only by id", () => {
+  const list = {
+    threads: [summary({ id: "open" }), summary({ id: "closed", state: "closed" })],
+    mainChat: null,
+    chats: [{ threadId: "chat-a", title: "A" }],
+    left: [
+      { owner: "chat-a", ids: ["old-1", "old-2"] },
+      { owner: "chat-b", ids: ["old-3"] },
+    ],
+  } as WorkThreadList;
+
+  test("count on their chat's Closed tab", () => {
+    expect(tabName("Closed", list.threads, leftOf(list, "chat-a" as never))).toBe("Closed 3");
+    expect(tabName("Open", list.threads, leftOf(list, "chat-a" as never))).toBe("Open 1");
+    expect(leftOf(list)).toBe(3);
+  });
+
+  test("one that moves (reopened) is listed whole and named by id no more", () => {
+    const moved = withChange(list, {
+      id: "old-1" as never,
+      summary: summary({ id: "old-1", updatedAt: 9 }),
+    });
+    expect(moved?.threads.map((thread) => thread.id)).toEqual(["old-1", "open", "closed"]);
+    expect(moved?.left).toEqual([
+      { owner: "chat-a", ids: ["old-2"] },
+      { owner: "chat-b", ids: ["old-3"] },
+    ]);
+  });
+});
+
+describe("one chat's Workbench list (the lite view's questions)", () => {
+  test("asks for that chat's threads, and a change to another chat's thread reads nothing; one moved away leaves it", async () => {
+    const asked: unknown[] = [];
+    const answers: ((list: unknown) => void)[] = [];
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      port: () => ({
+        list: (args: unknown) => {
+          asked.push(structuredClone(args));
+          return new Promise((resolve) => answers.push(resolve));
+        },
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shared = sharedListOf(client, "chat-a" as never);
+    expect(sharedListOf(client)).not.toBe(shared);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    expect(asked).toEqual([{ owner: "chat-a", closed: "recent" }]);
+    answers[0]?.({
+      threads: [summary({ id: "mine", updatedAt: 5 })],
+      mainChat: null,
+      chats: [{ threadId: "chat-a", title: "A" }],
+    });
+    await settle();
+    changed({ id: "theirs", at: 9, summary: summary({ id: "theirs", owner: "chat-b" as never }) });
+    expect(answers).toHaveLength(1);
+    expect(shared.getSnapshot().list?.threads.map((thread) => thread.id)).toEqual(["mine"]);
+    changed({ id: "mine", at: 10, summary: summary({ id: "mine", owner: "chat-b" as never }) });
+    expect(answers).toHaveLength(1);
+    expect(shared.getSnapshot().list?.threads).toEqual([]);
     stop();
   });
 });

@@ -15,7 +15,12 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { follow } from "../../ui/src/follow";
-import { keepThreadRead, keptThreadRead } from "../../ui/src/panels/workbench/threads";
+import {
+  afterChange,
+  freshThreadRead,
+  keepThreadRead,
+  keptThreadRead,
+} from "../../ui/src/panels/workbench/threads";
 
 export function useThread(
   client: AppClient,
@@ -80,20 +85,46 @@ export function useThread(
     const kept = keptThreadRead(client, id);
     setSummary(kept?.summary ?? null);
     setEntries(kept?.entries ?? []);
-    let count = kept?.entries.length ?? 0;
-    timing.current = { started: performance.now(), cached: kept === null ? 0 : 1 };
-    void reread().catch(() => undefined);
+    let shown = kept;
+    const markSeen = (read: { readonly entries: readonly WorkThreadEntry[] }): void => {
+      const newest = read.entries[read.entries.length - 1];
+      if (newest !== undefined)
+        void client
+          .port(WorkThreadsPort)
+          .seen({ id, at: newest.at })
+          .catch(() => undefined);
+    };
+    // Read ahead with its chat and kept current since (`preloadOpenThreads`): it shows as it is, with no read.
+    if (kept !== null && freshThreadRead(client, id)) {
+      timing.current = null;
+      markSeen(kept);
+    } else {
+      timing.current = { started: performance.now(), cached: kept === null ? 0 : 1 };
+      void reread().catch(() => undefined);
+    }
     const stops = [
       client.onOutage(() => void reread().catch(() => undefined)),
       follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
-        if (change.id !== id) return;
-        if (change.summary !== undefined) {
-          setSummary(change.summary);
-          // Only a change that added entries needs the timeline read again (a `seen` adds none).
-          if (change.summary.entries === count) return;
-          count = change.summary.entries;
+        if (change.id !== id || change.summary === undefined) {
+          if (change.id === id) void reread().catch(() => undefined);
+          return;
         }
-        void reread().catch(() => undefined);
+        // The preload's follower may have applied it already; else the change's own entry is appended.
+        const current = keptThreadRead(client, id);
+        const next =
+          current !== null && current !== shown && freshThreadRead(client, id)
+            ? current
+            : afterChange(shown, change);
+        if (next === null) {
+          setSummary(change.summary);
+          void reread().catch(() => undefined);
+          return;
+        }
+        shown = next;
+        keepThreadRead(client, id, next);
+        setSummary(next.summary);
+        setEntries(next.entries);
+        if (next.entries.length > (kept?.entries.length ?? 0)) markSeen(next);
       }),
     ];
     return () => {

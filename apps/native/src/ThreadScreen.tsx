@@ -21,8 +21,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { postOnce } from "../../ui/src/chat/sendOnce";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+import { timedSend } from "../../ui/src/perf/sends";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
@@ -33,7 +35,7 @@ import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
-import { KnownThreadsContext } from "./threadIds";
+import { KnownThreadsContext, useThreadLinks } from "./threadIds";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -78,14 +80,11 @@ export function ThreadScreen({
       });
   }, [navigation, title]);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const knownThreads = useMemo(
-    () => new Set((list?.threads ?? []).map((thread) => thread.id)),
-    [list],
+  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
+    client,
+    list,
+    onOpenThread,
   );
-  const openLinkedThread = (linked: string): void => {
-    const thread = list?.threads.find((one) => one.id === linked);
-    if (thread !== undefined) onOpenThread(thread);
-  };
   const insets = useSafeAreaInsets();
   // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
   const room = useKeyboardRoom(insets.bottom, 4);
@@ -103,9 +102,17 @@ export function ThreadScreen({
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
-    await client
-      .port(WorkThreadsPort)
-      .message({ id, text, ...(images.length === 0 ? {} : { images }) });
+    // From the press until the server took it: the lost-send alarm, as the web's reply box (a reply that took 181 s to
+    // be taken showed as stuck, 2026-12-20).
+    await timedSend(
+      client,
+      "workbench reply",
+      postOnce(client, (once) =>
+        client
+          .port(WorkThreadsPort)
+          .message({ id, text, ...(images.length === 0 ? {} : { images }), ...once }),
+      ),
+    );
   };
   // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
   // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
@@ -164,10 +171,7 @@ export function ThreadScreen({
                   answers={answers}
                   sent={asks.get(item.id)?.sent ?? null}
                   onOpenChat={onOpenChat}
-                  onOpenThread={(linked) => {
-                    const thread = list?.threads.find((one) => one.id === linked);
-                    if (thread !== undefined) onOpenThread(thread);
-                  }}
+                  onOpenThread={openLinkedThread}
                 />
               )}
             />
@@ -420,9 +424,13 @@ function QuestionView({
     setSending(true);
     setProblem(null);
     try {
-      await client
-        .port(WorkThreadsPort)
-        .answer({ id: threadId, ask: ask.id, questionId: question.id, answer });
+      await timedSend(
+        client,
+        "workbench answer",
+        client
+          .port(WorkThreadsPort)
+          .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
+      );
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {

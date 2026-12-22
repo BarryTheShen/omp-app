@@ -3,9 +3,10 @@ import { Button } from "@/components/ui/button";
 import { usePhone } from "../phone";
 import { setSetupOpen } from "../setup/open";
 import type { WorkspaceHandle } from "../workspace/Workspace";
+import { useTours } from "./data";
 import { startTours } from "./runner";
 import { markOffered, offeredBefore, unoffered } from "./seen";
-import { TOURS, type Tour, UPDATES } from "./tours";
+import type { Tour, Update } from "./tours";
 
 /** How many new tours the card names before "and n more". */
 const NAMED = 3;
@@ -15,19 +16,35 @@ const NAMED = 3;
  * after an update the tours it brought, by name. "Take the tour" (or "tours") shows them one after another; "Later"
  * leaves them in the What's new list; either way the card does not come back for them. "All updates" opens the list.
  */
-export function WhatsNew({
-  workspace,
-  onAllUpdates,
-}: {
+export function WhatsNew(props: {
   readonly workspace: RefObject<WorkspaceHandle | null>;
   /** Opens the What's new list. */
   readonly onAllUpdates: () => void;
 }): ReactNode {
+  // The card waits for the tours' own script, which loads after the page starts.
+  const tours = useTours();
+  if (tours === undefined) return null;
+  return <WhatsNewCard {...props} tours={tours.TOURS} updates={tours.UPDATES} />;
+}
+
+function WhatsNewCard({
+  workspace,
+  onAllUpdates,
+  tours,
+  updates: allUpdates,
+}: {
+  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly onAllUpdates: () => void;
+  readonly tours: readonly Tour[];
+  readonly updates: readonly Update[];
+}): ReactNode {
   const phone = usePhone();
-  const [pending, setPending] = useState<readonly Tour[]>(() => unoffered(TOURS));
+  const [pending, setPending] = useState<readonly Tour[]>(() => unoffered(tours));
   const [firstVisit] = useState(() => !offeredBefore());
   if (pending.length === 0) return null;
-  const updates = UPDATES.filter((update) => update.tours.some((tour) => pending.includes(tour)));
+  const updates = allUpdates.filter((update) =>
+    update.tours.some((tour) => pending.includes(tour)),
+  );
   // A first visit takes the basics, the first tour; the list keeps the rest.
   const shown = firstVisit ? pending.slice(0, 1) : pending;
   const heading = firstVisit

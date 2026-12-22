@@ -13,13 +13,16 @@ import {
   type ClientLogSaved,
   type ClientTraceReport,
   type DebugReport,
+  type EventsReport,
   OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
+  type TimesReport,
   type UpdateAppArgs,
   UsableModels,
 } from "@omp-app/contracts";
+import { probeEvents, probeTraces } from "../../alerts";
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
@@ -136,6 +139,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           return null;
         }
         written += 1;
+        if (report.kind !== "console")
+          context.alerts?.clientError(report.page ?? "a page", report.message);
         context.logger?.warn("client.error", {
           kind: report.kind,
           message: truncate(report.message, 500),
@@ -154,6 +159,37 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           fields[`mark_${name}`] = value;
         }
         context.logger?.info("trace", fields);
+        // A chat open's steps, or one not live within its wait, for the slow-load alarm; tagged with the device's kind.
+        const [what, ...device] = report.supported;
+        if (what === "chat-open" || what === "chat-open-stuck")
+          context.alerts?.opened(
+            device.join("-") || "a device",
+            report.marks,
+            what !== "chat-open",
+          );
+        // A lost link and its return (`link`, cause, then the device's kind and engine, then how it came back).
+        if (what === "link") {
+          const [cause, kind, engine] = device;
+          if (cause !== undefined)
+            context.alerts?.linked(
+              [kind, engine].filter(Boolean).join("-") || "a device",
+              cause,
+              report.marks,
+            );
+        }
+        return null;
+      },
+      reportTimes: (args: unknown, _call: PortHandlerContext): null => {
+        const report = args as TimesReport;
+        context.alerts?.calls(report.device, report.calls);
+        context.alerts?.sends(report.device, report.sends);
+        context.netLog?.device(report.device, report.calls, report.sends);
+        return null;
+      },
+      reportEvents: (args: unknown, _call: PortHandlerContext): null => {
+        const report = args as EventsReport;
+        context.alerts?.events(report.device, report.events);
+        context.netLog?.waits(report.device, report.events);
         return null;
       },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.
@@ -168,6 +204,12 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         }
         const report = args as ClientLogReport;
         const saved = await saveClientLog(dirname(logFile), report, new Date());
+        // The desktop app's lag spikes, freezes, scrolls and typing are lines of its log: they count in the alarm too,
+        // as do its lost links and chat opens.
+        context.alerts?.events(report.client, probeEvents(report.text));
+        const { links, opens } = probeTraces(report.text);
+        for (const link of links) context.alerts?.linked(report.client, link.cause, link.marks);
+        for (const open of opens) context.alerts?.opened(report.client, open.marks, open.stuck);
         context.logger?.info("client.log", {
           client: report.client,
           version: report.version,

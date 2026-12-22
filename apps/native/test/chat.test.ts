@@ -39,6 +39,10 @@ function fakeLink(options: {
   continuing?: { id: string; continuesAt: number }[];
   /** What a file read answers (none: no entries). */
   windowEntries?: Record<string, unknown>[];
+  /** Whether a file read says older entries remain. */
+  windowHasOlder?: boolean;
+  /** The server lets a chat's requests go beside its open (`host.open-early`). */
+  openEarly?: boolean;
   /** What `readEntryOutput` answers, by entry id. */
   wholeEntries?: Record<string, Record<string, unknown>>;
 }) {
@@ -49,6 +53,8 @@ function fakeLink(options: {
   const states = new Set<(event: ConnectionStateEvent) => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
   let opened = 0;
+  /** Each subscription to the chat's stream, in order: whether it was let go. */
+  const unsubscribed: boolean[] = [];
   const chatPort = {
     open: (args: Record<string, unknown>) => {
       calls.push({ what: "open", args });
@@ -78,6 +84,7 @@ function fakeLink(options: {
     },
   };
   const client = {
+    noteSend: () => undefined,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)
@@ -88,7 +95,10 @@ function fakeLink(options: {
               windowFailures -= 1;
               throw new Error("Connection to the app server closed");
             }
-            return { entries: options.windowEntries ?? [], hasOlder: false };
+            return {
+              entries: options.windowEntries ?? [],
+              hasOlder: options.windowHasOlder ?? false,
+            };
           },
           readEntryOutput: async (args: { entryId: string }) => {
             calls.push({ what: "readEntryOutput", args });
@@ -122,8 +132,17 @@ function fakeLink(options: {
       }
       calls.push({ what: "subscribe", args: {} });
       deliver = subscribing?.onEvent ?? (() => {});
-      return { historyLost: false, onEvent: () => () => {}, unsubscribe: async () => {} };
+      unsubscribed.push(false);
+      const index = unsubscribed.length - 1;
+      return {
+        historyLost: false,
+        onEvent: () => () => {},
+        unsubscribe: async () => {
+          unsubscribed[index] = true;
+        },
+      };
     },
+    hasCapability: (key: string) => key === "host.open-early" && options.openEarly === true,
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
       states.add(listener);
       return () => states.delete(listener);
@@ -137,6 +156,7 @@ function fakeLink(options: {
     client,
     calls,
     count: (what: string) => calls.filter((call) => call.what === what).length,
+    unsubscribed,
     linkDrops: () => {
       for (const listener of [...states])
         listener({ state: "reconnecting" } as unknown as ConnectionStateEvent);
@@ -171,6 +191,88 @@ const opened = (threadId: string) => async () => ({
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
 describe("NativeChat", () => {
+  describe("on a server that takes a chat's requests beside its open (host.open-early)", () => {
+    test("a listed chat subscribes and asks omp's state before its open answers, and an event heard meanwhile waits for the window", async () => {
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const link = fakeLink({
+        opens: [() => new Promise((done) => (answer = done))],
+        openEarly: true,
+        windowEntries: [
+          {
+            type: "message",
+            id: "e1",
+            parentId: null,
+            timestamp: "2026-12-19T00:00:00.000Z",
+            message: {
+              role: "user",
+              content: [{ type: "text", text: "in the file" }],
+              timestamp: Date.parse("2026-12-19T00:00:00.000Z"),
+            },
+          },
+        ],
+      });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      const opening = chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(1);
+      expect(link.count("get_state")).toBe(1);
+      // A reply that ends before the window is read: shown after the window, not wiped by it.
+      link.event({
+        type: "message_end",
+        messageId: "m-early",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "said before the window" }],
+          timestamp: 1,
+        },
+      });
+      await settle();
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      // The file's window first, then what was heard while it was read: the order a subscription after it gave.
+      const shown = chat.store.getSnapshot().entries.map((entry) => JSON.stringify(entry));
+      expect(shown.findIndex((entry) => entry.includes("in the file"))).toBe(0);
+      expect(shown.findIndex((entry) => entry.includes("said before the window"))).toBe(1);
+      expect(chat.store.getSnapshot().phase).toBe("live");
+      expect(link.count("subscribe")).toBe(1);
+      expect(link.unsubscribed).toEqual([false]);
+    });
+
+    test("a chat its open finds moved lets the early subscription go and follows the chat's new id", async () => {
+      const link = fakeLink({ opens: [opened("t-2")], openEarly: true });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      await chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(2);
+      expect(link.unsubscribed).toEqual([true, false]);
+      expect(chat.threadId).toBe("t-2" as never);
+    });
+
+    test("an older server gets the subscription after the open, as before", async () => {
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      const opening = chat.open();
+      await settle();
+      expect(link.count("subscribe")).toBe(0);
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      expect(link.count("subscribe")).toBe(1);
+    });
+  });
+
   test("a message sent while a new chat still opens waits for it, and goes to the chat it opened", async () => {
     let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
     const link = fakeLink({
@@ -214,6 +316,89 @@ describe("NativeChat", () => {
     expect(await sending).toBeInstanceOf(Error);
     expect(chat.store.getSnapshot().entries).toHaveLength(0);
     expect(chat.store.getSnapshot().working).toBe(false);
+  });
+
+  test("a listed chat reads its file's window while its open is still under way, and reads it once", async () => {
+    let answer: () => void = () => {};
+    const link = fakeLink({
+      opens: [
+        () =>
+          new Promise((done) => {
+            answer = () => done({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+          }),
+      ],
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1.jsonl" as never,
+    });
+    const opening = chat.open();
+    await settle();
+    // On a slow link the open can take seconds: the window is asked for before it answers.
+    expect(link.count("readEntryWindow")).toBe(1);
+    answer();
+    await opening;
+    expect(link.count("readEntryWindow")).toBe(1);
+    expect(chat.store.getSnapshot().phase).toBe("live");
+  });
+
+  test("an older window asked for while the chat opens is read once the open is through, not beside it", async () => {
+    let answer = () => {};
+    const link = fakeLink({
+      opens: [
+        () =>
+          new Promise((done) => {
+            answer = () => done({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+          }),
+      ],
+      windowEntries: [
+        { type: "message", id: "e1", parentId: null, message: { role: "user", content: "hi" } },
+      ],
+      windowHasOlder: true,
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1.jsonl" as never,
+    });
+    const opening = chat.open();
+    await settle();
+    // The first window showed, and does not fill the screen: the screen asks for the older ones at once.
+    const older = chat.loadOlder();
+    await settle();
+    // The older windows (the 1 KB probe that counts the entries above for the scroll thumb goes beside the open).
+    const before = () =>
+      link.calls.filter(
+        (call) =>
+          call.what === "readEntryWindow" &&
+          call.args.before !== undefined &&
+          (call.args.byteBudget as number) > 1024,
+      );
+    expect(before()).toHaveLength(0);
+    answer();
+    await opening;
+    await older;
+    // The reader's read, and then the next window read ahead.
+    expect(before()).toHaveLength(2);
+  });
+
+  test("a listed chat whose open names another file reads that file's window", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+      sessionFile: "/chats/t-1-before.jsonl" as never,
+    });
+    await chat.open();
+    expect(
+      link.calls
+        .filter((call) => call.what === "readEntryWindow")
+        .map((call) => call.args.sessionFile),
+    ).toEqual(["/chats/t-1-before.jsonl", "/chats/t-1.jsonl"]);
   });
 
   test("an open that fails after the server gave the chat's view lets the view go, and opening again works", async () => {
@@ -416,5 +601,72 @@ describe("NativeChat", () => {
     ).toEqual([{ sessionFile: "/chats/t-1.jsonl", entryId: "e-result" }]);
     expect(await chat.wholeResult("call-unknown")).toBeUndefined();
     expect(link.count("readEntryOutput")).toBe(1);
+  });
+});
+
+describe("a chat kept on the phone", () => {
+  const said = (id: string, text: string, at: string) => ({
+    type: "message",
+    id,
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text }], timestamp: Date.parse(at) },
+  });
+  const texts = (chat: NativeChat) =>
+    chat.store
+      .getSnapshot()
+      .entries.map((entry) => JSON.stringify(entry))
+      .filter((entry) => entry.includes('"text"'));
+
+  /** An in-memory keeper with one chat's window kept. */
+  function keeper(kept: Record<string, unknown>[] | null) {
+    const saved: { threadId: string; entries: unknown[] }[] = [];
+    return {
+      saved,
+      window: (threadId: string) =>
+        kept === null || threadId !== "t-1"
+          ? null
+          : { window: { entries: kept, hasOlder: false, oldestId: "e1" }, at: null },
+      keepWindow: (threadId: string, window: { entries: readonly unknown[] }) => {
+        saved.push({ threadId, entries: [...window.entries] });
+      },
+    };
+  }
+
+  test("its kept messages show before the open answers, and the server's window replaces them", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({
+      opens: [() => new Promise((done) => (answer = done))],
+      windowEntries: [
+        said("e1", "first", "2026-12-19T00:00:00.000Z"),
+        said("e2", "newer", "2026-12-19T00:01:00.000Z"),
+      ],
+    });
+    const keep = keeper([said("e1", "first", "2026-12-19T00:00:00.000Z")]);
+    const chat = new NativeChat(
+      link.client,
+      { kind: "existing", threadId: "t-1" as never, folder: null },
+      keep as never,
+    );
+    const opening = chat.open();
+    expect(texts(chat).join()).toContain("first");
+    expect(link.count("readEntryWindow")).toBe(0);
+
+    answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+    await opening;
+    const shown = texts(chat);
+    expect(shown.filter((entry) => entry.includes("first"))).toHaveLength(1);
+    expect(shown.join()).toContain("newer");
+    expect(keep.saved.map((each) => [each.threadId, each.entries.length])).toEqual([["t-1", 2]]);
+  });
+
+  test("a new chat shows nothing kept", () => {
+    const link = fakeLink({ opens: [opened("t-new")] });
+    const chat = new NativeChat(
+      link.client,
+      { kind: "new", folder: "/work" as never },
+      keeper([said("e1", "first", "2026-12-19T00:00:00.000Z")]) as never,
+    );
+    expect(chat.store.getSnapshot().entries).toHaveLength(0);
   });
 });

@@ -60,8 +60,9 @@ describe("sessionLeaseProbe", () => {
 describe("leaseProgram", () => {
   let folder: string | undefined;
   afterEach(async () => {
-    if (folder !== undefined) await rm(folder, { recursive: true, force: true });
+    const done = folder;
     folder = undefined;
+    if (done !== undefined) await rm(done, { recursive: true, force: true });
   });
 
   /**
@@ -88,7 +89,9 @@ describe("leaseProgram", () => {
     const lookup = leaseProgram({
       program: [process.execPath, "-e", STAND_IN],
       env: { ...(process.env as Record<string, string>), STARTS: starts },
-      cwd: folder,
+      // Not the test's folder: on Windows a running program's folder cannot be removed (EBUSY), and the stand-in runs
+      // on until its idle end.
+      cwd: tmpdir(),
       ...options,
     });
     const startCount = async () =>

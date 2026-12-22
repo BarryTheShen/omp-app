@@ -13,6 +13,8 @@ export interface ShellRunView {
   readonly truncated: boolean;
   readonly excludeFromContext: boolean;
   readonly running: boolean;
+  /** A saved run whose output the window brought cut (`outputCut`): its entry, from which the whole output is read. */
+  readonly cutEntry?: string;
 }
 
 /**
@@ -122,6 +124,7 @@ function savedShellRun(entry: SessionEntry): ShellRunView | null {
     truncated: message.truncated === true,
     excludeFromContext: message.excludeFromContext === true,
     running: false,
+    ...("outputCut" in message ? { cutEntry: entry.id } : {}),
   };
 }
 

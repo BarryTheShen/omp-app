@@ -3,7 +3,7 @@ import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
 import { ThreadOpenAsks } from "../panels/workbench/ThreadOpenAsks";
-import { useWorkThreadList } from "../panels/workbench/threads";
+import { useChatThreadList } from "../panels/workbench/threads";
 import { LiteContext } from "./LiteContext";
 
 /** How the card shows: docked above the message box, folded to one line, or over the whole chat. */
@@ -16,7 +16,7 @@ type Size = "docked" | "folded" | "full";
  */
 export function LiteQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
   const lite = use(LiteContext);
-  const { list } = useWorkThreadList(controller.client);
+  const { list } = useChatThreadList(controller.client, controller.threadId);
   const mine = (list?.threads ?? []).filter(
     (thread) =>
       thread.owner !== null && thread.owner === controller.threadId && thread.unanswered > 0,

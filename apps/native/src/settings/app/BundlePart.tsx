@@ -8,8 +8,8 @@ import * as Updates from "expo-updates";
 import { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import { UpdateSource } from "../../../modules/update-source";
+import { fetchBundleUpdate, restartIntoUpdate } from "../../bundleUpdates";
 import { Button, kit } from "../../dashboard/kit";
-import { restarting } from "../../diagnostics";
 import { Section } from "../../UsageTab";
 import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../updatePrefs";
 import { failureWords, Line, timeOf } from "./kit";
@@ -17,6 +17,7 @@ import { failureWords, Line, timeOf } from "./kit";
 export function BundlePart() {
   const { currentlyRunning, isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
   const [note, setNote] = useState<string | null>(null);
+  const [restartTapped, setRestartTapped] = useState(false);
   const source = Updates.isEnabled ? UpdateSource.manifestURL() : null;
   const autoDownload = useAutoDownloadUpdates();
 
@@ -28,7 +29,7 @@ export function BundlePart() {
           setNote("This is the newest update.");
           return;
         }
-        await Updates.fetchUpdateAsync();
+        await fetchBundleUpdate();
       })
       .catch((failure: unknown) => setNote(`No update was read: ${failureWords(failure)}`));
   };
@@ -73,11 +74,11 @@ export function BundlePart() {
             <>
               <Text style={[kit.text, kit.grow]}>An update is ready.</Text>
               <Button
-                label="Restart to update"
+                label={restartTapped ? "Restarting…" : "Restart to update"}
                 primary
                 onPress={() => {
-                  restarting("update");
-                  void Updates.reloadAsync();
+                  setRestartTapped(true);
+                  restartIntoUpdate();
                 }}
               />
             </>

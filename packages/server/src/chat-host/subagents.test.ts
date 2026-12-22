@@ -9,7 +9,13 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import type { SubagentEvent } from "@omp-app/contracts/chat-host";
-import { readSubagentTranscript, SubagentRoster } from "./subagents";
+import type { StreamTimer } from "./events";
+import {
+  PROGRESS_EVERY_MS,
+  PROGRESS_TEXT_CHARS,
+  readSubagentTranscript,
+  SubagentRoster,
+} from "./subagents";
 
 /** omp's reports about one subagent, with the fields the roster reads. */
 const started = (id: string, sessionFile: string) => ({
@@ -25,20 +31,63 @@ const ended = (id: string, sessionFile: string) => ({
   ...started(id, sessionFile),
   status: "completed",
 });
-const progress = (id: string) => ({
+const progress = (id: string, more: Record<string, unknown> = {}, status = "running") => ({
   index: 0,
   agent: "task",
   agentSource: "bundled",
   task: "a small task",
   parentToolCallId: `call-${id}`,
-  progress: { id, index: 0, status: "running", description: "Reading the files" },
+  progress: {
+    id,
+    index: 0,
+    agent: "task",
+    agentSource: "bundled",
+    status,
+    task: "a small task",
+    description: "Reading the files",
+    recentTools: [],
+    recentOutput: [],
+    toolCount: 0,
+    requests: 1,
+    tokens: 100,
+    cost: 0.01,
+    durationMs: 1_000,
+    ...more,
+  },
 });
 
-function roster() {
+/** A clock the test moves by hand. */
+function fakeTimer() {
+  let now = 0;
+  const due = new Map<number, { at: number; run: () => void }>();
+  let next = 0;
+  const timer: StreamTimer = {
+    now: () => now,
+    setTimeout: (run, ms) => {
+      due.set(++next, { at: now + ms, run });
+      return next;
+    },
+    clearTimeout: (handle) => due.delete(handle as number),
+  };
+  const advance = (ms: number): void => {
+    now += ms;
+    for (const [handle, { at, run }] of [...due]) {
+      if (at > now) continue;
+      due.delete(handle);
+      run();
+    }
+  };
+  return { timer, advance };
+}
+
+function roster(timer?: StreamTimer) {
   const bus = new EventBus();
   const events: SubagentEvent[] = [];
-  return { bus, events, roster: new SubagentRoster(bus, (event) => events.push(event)) };
+  return { bus, events, roster: new SubagentRoster(bus, (event) => events.push(event), timer) };
 }
+
+const progressOut = (events: SubagentEvent[]) =>
+  events.flatMap((event) => (event.type === "subagent_progress" ? [event.payload.progress] : []));
 
 describe("the subagent roster", () => {
   test("a subagent is listed while it runs; afterwards its transcript stays readable, and events follow the level", () => {
@@ -55,6 +104,109 @@ describe("the subagent roster", () => {
     expect(subagents.list()).toEqual([]);
     expect(subagents.transcriptFile({ subagentId: "a" })).toBe("/sessions/a.jsonl");
     expect(events.map((event) => event.type)).toEqual(["subagent_progress", "subagent_lifecycle"]);
+  });
+
+  test("a report carries a line of the brief and of each call's arguments, and every number the views show", () => {
+    const { bus, events, roster: subagents } = roster();
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
+    subagents.setLevel("progress");
+    const brief = "b".repeat(20_000);
+    const args = "x".repeat(20_000);
+    const report = progress("a", {
+      task: brief,
+      assignment: brief,
+      currentTool: "write",
+      currentToolArgs: args,
+      currentToolIntent: "Writing the report",
+      currentToolStartMs: 5,
+      currentToolCommands: [{ text: args }],
+      lastIntent: "Reading",
+      recentTools: Array.from({ length: 5 }, (_, at) => ({
+        tool: "read",
+        args,
+        endMs: 100 - at,
+        commands: [{ text: args }],
+      })),
+      recentOutput: [args, "short"],
+      extractedToolData: { read: [args] },
+      streaming: { kind: "call", tool: "write", args },
+      contextTokens: 5_000,
+      contextWindow: 200_000,
+      resolvedModel: "openai-codex/gpt-6-luna",
+    });
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, {
+      ...report,
+      task: brief,
+      assignment: brief,
+    });
+    const [sent] = events;
+    if (sent?.type !== "subagent_progress") throw new Error("no progress went out");
+    // omp's report was over 300 KB.
+    expect(JSON.stringify(report).length).toBeGreaterThan(300_000);
+    expect(JSON.stringify(sent).length).toBeLessThan(5_000);
+    expect(sent.payload.task.length).toBe(PROGRESS_TEXT_CHARS + 1);
+    expect(sent.payload.progress).toMatchObject({
+      status: "running",
+      currentTool: "write",
+      currentToolIntent: "Writing the report",
+      currentToolStartMs: 5,
+      lastIntent: "Reading",
+      toolCount: 0,
+      tokens: 100,
+      cost: 0.01,
+      durationMs: 1_000,
+      contextTokens: 5_000,
+      contextWindow: 200_000,
+      resolvedModel: "openai-codex/gpt-6-luna",
+      recentOutput: [`${args.slice(0, PROGRESS_TEXT_CHARS)}…`, "short"],
+    });
+    expect(sent.payload.progress.recentTools.map((tool) => tool.endMs)).toEqual([
+      100, 99, 98, 97, 96,
+    ]);
+    expect(sent.payload.progress.currentToolCommands).toBeUndefined();
+    expect(sent.payload.progress.extractedToolData).toBeUndefined();
+    // The roster the views read on open is as light.
+    expect(JSON.stringify(subagents.list()).length).toBeLessThan(5_000);
+  });
+
+  test("progress goes out at most once a second, the latest of it; a new status and the end go out at once", () => {
+    const { timer, advance } = fakeTimer();
+    const { bus, events, roster: subagents } = roster(timer);
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
+    subagents.setLevel("progress");
+    // omp reports every 150 ms.
+    for (let tokens = 1; tokens <= 6; tokens++) {
+      bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a", { tokens }));
+      advance(150);
+    }
+    // Reports at 0, 150, …, 750 ms: the first at once, the latest of the rest a second after it.
+    expect(progressOut(events).map((sent) => sent.tokens)).toEqual([1]);
+    advance(PROGRESS_EVERY_MS - 900);
+    expect(progressOut(events).map((sent) => sent.tokens)).toEqual([1, 6]);
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a", { tokens: 7 }));
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a", { tokens: 8 }, "completed"));
+    expect(progressOut(events).map((sent) => [sent.tokens, sent.status])).toEqual([
+      [1, "running"],
+      [6, "running"],
+      [8, "completed"],
+    ]);
+    // A report held back goes out before the subagent's end, never after it.
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("b", "/sessions/b.jsonl"));
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("b", { tokens: 1 }));
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("b", { tokens: 2 }));
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("b", "/sessions/b.jsonl"));
+    advance(PROGRESS_EVERY_MS);
+    expect(
+      events
+        .slice(-3)
+        .map((event) =>
+          event.type === "subagent_progress"
+            ? event.payload.progress.tokens
+            : event.type === "subagent_lifecycle"
+              ? event.payload.status
+              : event.type,
+        ),
+    ).toEqual([1, 2, "completed"]);
   });
 
   test("at the events level a subagent's own session events go out too", () => {

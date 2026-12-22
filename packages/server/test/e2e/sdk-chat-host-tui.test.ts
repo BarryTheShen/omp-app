@@ -178,5 +178,31 @@ describe("omp-app tui: omp's own terminal app on the app's chats", () => {
       },
       240_000,
     );
+
+    programTest(
+      `${program.name}: a chat the app reopened stays the app's before it writes: the terminal's turn goes to a chat of its own`,
+      async () => {
+        const setup = await ports.start(command, TERMINAL_READY);
+        const opened = await setup.runtime.open({ folderPath: setup.folder, start: "new" }, call());
+        const threadId = opened.threadId;
+        setup.files.set(threadId, opened.sessionFile);
+        await appTurn(setup, threadId, "count_reply app-first");
+        await appCloses(setup, threadId);
+        // Opened again, as after a restart or an omp switch: the host has the chat and has written nothing to it yet.
+        await setup.runtime.open({ threadId }, call());
+        expect(await appMessages(setup, threadId)).toMatch(reply("app-first"));
+
+        const terminal = await terminalOn(setup, compiled);
+        terminal.open(["--resume", threadId]);
+        await terminal.shows(reply("app-first"));
+        await terminal.type("count_reply terminal-too");
+        await terminal.shows(reply("terminal-too"));
+
+        const files = await chatFiles(setup);
+        expect(files.size).toBe(2);
+        expect(await readFile(files.get(threadId) ?? "", "utf8")).not.toContain("terminal-too");
+      },
+      240_000,
+    );
   }
 });

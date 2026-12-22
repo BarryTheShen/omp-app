@@ -86,6 +86,13 @@ function appCopy(text: string) {
     offline(value: boolean) {
       offline = value;
     },
+    /** The app says what its copy holds now, as it does when a dropped link comes back. */
+    announce() {
+      emit();
+    },
+    get text() {
+      return current?.text ?? null;
+    },
   };
 }
 
@@ -169,6 +176,40 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
   });
 
+  test("a text sent while the link is down is cleared from the app's copy once it is back, and does not come back in the box", async () => {
+    const copy = appCopy("");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    const heard: [string, string][] = [];
+    here.follow((before, next) => heard.push([before, next]));
+    here.change("sent on a bad link");
+    await vi.runAllTimersAsync();
+    // Sent: the box empties while neither the clear nor a read of the app's copy gets through.
+    copy.offline(true);
+    here.change("");
+    await vi.advanceTimersByTimeAsync(1_000);
+    copy.offline(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    copy.announce();
+    expect(copy.text).toBeNull();
+    expect(heard).toEqual([]);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
+  test("a chat opened with text typed here that the app's copy lacks writes it there", async () => {
+    const copy = appCopy("older words");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    copy.offline(true);
+    here.change("typed while offline");
+    await vi.advanceTimersByTimeAsync(1_000);
+    here.dispose();
+    copy.offline(false);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed while offline");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(copy.text).toBe("typed while offline");
+  });
+
   test("a text typed here that the app's copy does not have yet wins over it", async () => {
     const copy = appCopy("older words");
     const here = new ChatDraft(copy.client, threadId);
@@ -187,6 +228,48 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("stale words");
     copy.offline(false);
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("fresh words");
+  });
+
+  test("on a slow link, text typed while a write waits for its answer is written after it, without a conflict", async () => {
+    // The app's copy as the server keeps it: a write must name the revision it replaces, and each answer is held.
+    let revision = "r1";
+    let text = "";
+    const held: (() => void)[] = [];
+    const saves: string[] = [];
+    let reads = 0;
+    const store = {
+      get: async () => {
+        reads += 1;
+        return { draft: { scope, text, revision, attachments: [], failedSends: [] } };
+      },
+      save: (args: { draft: { text: string }; expectedRevision: string | null }) => {
+        saves.push(args.draft.text);
+        if (args.expectedRevision !== revision)
+          return Promise.reject(new Error("the draft changed in another window"));
+        revision = `r${saves.length + 1}`;
+        text = args.draft.text;
+        const saved = { scope, text, revision, attachments: [], failedSends: [] };
+        return new Promise((resolve) => held.push(() => resolve(saved)));
+      },
+    };
+    const client = { port: () => store } as unknown as AppClient;
+    const here = new ChatDraft(client, threadId);
+    await here.load();
+    reads = 0;
+    here.change("plane");
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane"]);
+    // Typed on while the first write's answer is still on its way.
+    here.change("plane wifi");
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane"]);
+    held.shift()?.();
+    await vi.runAllTimersAsync();
+    held.shift()?.();
+    await vi.runAllTimersAsync();
+    expect(saves).toEqual(["plane", "plane wifi"]);
+    expect(text).toBe("plane wifi");
+    expect(reads).toBe(0);
   });
 
   test("a new chat that has sent leaves its pane's key: the next new chat under that key starts empty", async () => {

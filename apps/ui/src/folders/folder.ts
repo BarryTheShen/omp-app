@@ -2,6 +2,8 @@ import { FolderPath } from "@omp-app/contracts";
 
 /** Where this browser keeps the folder chosen last; a launch link's folder counts as a choice. */
 const FOLDER_KEY = "omp-app.ui.folder";
+/** Where this browser keeps the server's launch folder, as its last `serverInfo` said. */
+const LAUNCH_KEY = "omp-app.ui.launch-folder";
 
 /**
  * Keeps the folder the address names (`#folder=<absolute path>`, as a launch link may carry it) as the chosen one, and
@@ -40,6 +42,28 @@ export function storeFolder(folder: FolderPath | null): void {
     else localStorage.setItem(FOLDER_KEY, folder);
   } catch {
     // Storage that refuses only means the launch folder shows next time.
+  }
+}
+
+/**
+ * The server's launch folder as this browser last heard it: the app shows once the link is welcomed with it, not a
+ * round trip later when `serverInfo` answers (0.5 s on a link from China). Null when none was heard.
+ */
+export function keptLaunchFolder(): FolderPath | null {
+  try {
+    const parsed = FolderPath.safeParse(localStorage.getItem(LAUNCH_KEY));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the server's launch folder for the next load. */
+export function keepLaunchFolder(folder: FolderPath): void {
+  try {
+    localStorage.setItem(LAUNCH_KEY, folder);
+  } catch {
+    // Storage that refuses only means the next load waits for `serverInfo`.
   }
 }
 

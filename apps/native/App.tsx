@@ -12,6 +12,7 @@ import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
+import { smoothTap } from "./src/smoothness";
 import { colors, themeMode } from "./src/theme";
 import { useThemeSync } from "./src/useThemeSync";
 
@@ -47,7 +48,14 @@ export default function App() {
 
   return (
     // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.
-    <GestureHandlerRootView style={styles.app}>
+    // Every finger going down, for the rage-tap count (`smoothTap`); the capture answers no, so the touch goes on as before.
+    <GestureHandlerRootView
+      style={styles.app}
+      onStartShouldSetResponderCapture={({ nativeEvent }) => {
+        smoothTap(nativeEvent.pageX, nativeEvent.pageY);
+        return false;
+      }}
+    >
       <SafeAreaProvider>
         {server === undefined || server === null ? (
           <SafeAreaView style={styles.app}>

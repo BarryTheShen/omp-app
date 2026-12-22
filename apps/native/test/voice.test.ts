@@ -1,23 +1,6 @@
 import { beforeEach, describe, expect, mock, test, vi } from "bun:test";
+import { files } from "./fakeFiles";
 
-const files = new Map<string, string>();
-class FakeFile {
-  readonly name: string;
-  readonly key: string;
-  constructor(parent: FakeDirectory, name: string) { this.name = name; this.key = `${parent.name}/${name}`; }
-  get exists(): boolean { return files.has(this.key); }
-  textSync(): string { return files.get(this.key) ?? ""; }
-  write(text: string): void { files.set(this.key, text); }
-  delete(): void { files.delete(this.key); }
-}
-class FakeDirectory {
-  readonly name: string;
-  constructor(_parent: unknown, name: string) { this.name = name; }
-  get exists(): boolean { return [...files.keys()].some((key) => key.startsWith(`${this.name}/`)); }
-  create(): void {}
-  list(): FakeFile[] { return [...files.keys()].filter((key) => key.startsWith(`${this.name}/`)).map((key) => new FakeFile(this, key.slice(this.name.length + 1))); }
-}
-mock.module("expo-file-system", () => ({ Directory: FakeDirectory, File: FakeFile, Paths: { document: "documents" } }));
 mock.module("expo-audio", () => ({
   requestRecordingPermissionsAsync: async () => ({ granted: true }),
   setAudioModeAsync: async () => undefined,

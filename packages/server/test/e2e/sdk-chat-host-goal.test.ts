@@ -10,7 +10,7 @@ const chats = chatHostChats();
 afterEach(() => chats.stopAll(), 60_000);
 
 async function toolNames(chat: Chat): Promise<string[]> {
-  return (await chat.client.request("get_state", {})).dumpTools.map((tool) => tool.name);
+  return (await chat.client.request("get_session_dump", {})).tools.map((tool) => tool.name);
 }
 
 describe("goal mode on the chat host", () => {

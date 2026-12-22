@@ -254,7 +254,7 @@ realTest.describe("new UI voice input", () => {
   );
 
   realTest(
-    "on a phone the mic is in Send's place on an empty box, and Send now, at the bar's end, is a thumb's size",
+    "on a phone the mic and Send keep their places, empty box or not, and Send now, at the bar's end, is a thumb's size",
     async ({ realApp }) => {
       const asr = await transcriber();
       const phone = await browser.newContext({
@@ -269,7 +269,10 @@ realTest.describe("new UI voice input", () => {
         const page = await realApp.open({ path: "/", context: phone });
         // A phone opens on a new chat.
         await expect(box(page)).toHaveAttribute("placeholder", /Fake Model/, { timeout: 120_000 });
-        await expect(page.getByRole("button", { name: "Send" })).toHaveCount(0);
+        // Send is there on an empty box too, off until something is typed: no key moves as text comes and goes.
+        const send = page.getByRole("button", { name: "Send" });
+        await expect(send).toBeDisabled();
+        const sendAt = await send.boundingBox();
         await page.getByRole("button", { name: "Voice input" }).tap();
         const done = bar(page).getByRole("button", { name: /^Done/ });
         const sendNow = bar(page).getByRole("button", { name: "Send now" });
@@ -291,7 +294,9 @@ realTest.describe("new UI voice input", () => {
         await page.waitForTimeout(2_000);
         await done.tap();
         await expect(box(page)).toHaveValue(TEXT, { timeout: 60_000 });
-        await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+        await expect(send).toBeEnabled();
+        expect(await send.boundingBox()).toEqual(sendAt);
+        await expect(page.getByRole("button", { name: "Voice input" })).toBeVisible();
       } finally {
         await phone.close();
         await asr.close();

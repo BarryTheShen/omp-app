@@ -99,7 +99,8 @@ export function SetupDialog({
   const [busy, setBusy] = useState(false);
   const [notifying, setNotifying] = useState(false);
   const [made, setMade] = useState<readonly Change[]>([]);
-  const config = useConfig(client, GLOBAL);
+  // Read only while open: the whole list is ~130 KB, and the dialog stays mounted shut from the page's start.
+  const config = useConfig(client, GLOBAL, open);
   const themeMode = useThemeMode();
   const style = useStyle();
   const groupTools = useGroupTools();

@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { postOnce } from "../../ui/src/chat/sendOnce";
 import {
   emptyQuery,
   hasFilter,
@@ -40,12 +41,14 @@ import {
   type Filter,
   filtered,
   isNew,
+  leftOf,
   litOf,
   nested,
   sinceText,
   subsOf,
   tabName,
   threadFromMessage,
+  useEveryThread,
   useMinute,
   useWorkThreadList,
   waitsOnYou,
@@ -57,6 +60,7 @@ import {
   tagsInUse,
   titleOf,
 } from "../../ui/src/panels/workbench/words";
+import { timedSend } from "../../ui/src/perf/sends";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -113,6 +117,9 @@ export function WorkbenchScreen({
   const every = chatId === null;
   const query = useMemo(() => parseQuery(text), [text]);
   const found = useThreadSearch(client, query.words);
+  // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
+  // dashboard's) reads every thread.
+  useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
   const own = useMemo(
     () =>
       (list?.threads ?? []).filter((thread) =>
@@ -200,15 +207,22 @@ export function WorkbenchScreen({
     if (chatId === null) return;
     const made = threadFromMessage(words);
     const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
-    const summary = await client.port(WorkThreadsPort).open({
-      title,
-      kind: "new",
-      // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
-      fromMessage: true,
-      text: made?.text ?? words.trim(),
-      to: { kind: "chat", threadId: chatId },
-      ...(images.length === 0 ? {} : { images }),
-    });
+    const summary = await timedSend(
+      client,
+      "workbench thread",
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          title,
+          kind: "new",
+          // Its title is the start of the message: the chat that takes it names it (as the web's box sends it).
+          fromMessage: true,
+          text: made?.text ?? words.trim(),
+          to: { kind: "chat", threadId: chatId },
+          ...(images.length === 0 ? {} : { images }),
+          ...once,
+        }),
+      ),
+    );
     onOpen(summary);
   };
 
@@ -366,7 +380,11 @@ export function WorkbenchScreen({
             style={[styles.tab, name === tab && styles.tabOn]}
           >
             <Text style={[styles.tabText, name === tab && styles.tabTextOn]}>
-              {tabName(name, matched)}
+              {tabName(
+                name,
+                matched,
+                list === null || !emptyQuery(query) ? 0 : leftOf(list, every ? only : chatId),
+              )}
             </Text>
           </Pressable>
         ))}

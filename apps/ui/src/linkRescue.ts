@@ -1,4 +1,4 @@
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, answerWithin } from "@omp-app/client";
 import { AppPort, type ClientTraceReport } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 import { reloadKeepingChat } from "./reloadKeepsChat";
@@ -11,6 +11,13 @@ import { reloadKeepingChat } from "./reloadKeepsChat";
  * keeping its chat; and Reconnect now reloads when its new link has not come up this soon.
  */
 export const STUCK_AFTER_MS = 15_000;
+/**
+ * Once the link counts as stuck, a fresh try gets this long (or four of the link's usual round trips) before the page
+ * reloads: on a plane's Wi-Fi a link that came back takes seconds to open, and a reload, which downloads the whole app
+ * again over that link, only made it slower (2026-12-17, a simulated satellite link: the page reloaded two seconds after
+ * its new link opened).
+ */
+export const LAST_TRY_MS = 12_000;
 export const BUTTON_WAITS_MS = 6_000;
 /** A page reloads itself at most once in this long, so a link that fails for another reason never loops. */
 export const RESCUE_AT_MOST_EVERY_MS = 3 * 60_000;
@@ -113,13 +120,22 @@ export function watchStuckLink(client: AppClient): () => void {
     const wait = Math.max(0, downSince + STUCK_AFTER_MS - Date.now());
     timer = window.setTimeout(() => {
       if (client.connectionState === "open" || downSince === null) return;
-      void rescueIfServerAnswers("stuck", Date.now() - downSince).then((reloading) => {
-        // The server did not answer: tried again after another wait.
-        if (!reloading && downSince !== null) {
-          downSince = Date.now();
-          arm();
-        }
-      });
+      // A fresh try first (a try that is merely slow is kept: `nudge` replaces only one past its time); the page reloads
+      // only when that one does not open either while the server answers.
+      client.nudge();
+      timer = window.setTimeout(
+        () => {
+          if (client.connectionState === "open" || downSince === null) return;
+          void rescueIfServerAnswers("stuck", Date.now() - downSince).then((reloading) => {
+            // The server did not answer: tried again after another wait.
+            if (!reloading && downSince !== null) {
+              downSince = Date.now();
+              arm();
+            }
+          });
+        },
+        answerWithin(LAST_TRY_MS, client.roundTripMs, 4),
+      );
     }, wait);
   };
   const stopState = client.onConnectionState((event) => {

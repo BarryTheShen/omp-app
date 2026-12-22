@@ -1,4 +1,6 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
+import { clientTags } from "./perf/frames";
+import { watchSmoothness } from "./perf/smoothness";
 
 /** Where the tab keeps the launch token. */
 const TOKEN_KEY = "omp-app.websocket-token";
@@ -39,10 +41,15 @@ export function readToken(): string | null {
  */
 export function connect(token: string | null, device: string | null = null): AppClient {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return createAppClient({
+  const client = createAppClient({
     url: `${protocol}//${window.location.host}/ws`,
     ...(token === null ? {} : { token }),
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
+    // Every call timed for the server's slow-load alarm, named by kind of page: `browser-gecko`, `desktop-webkit`.
+    timesDevice: clientTags().join("-"),
   });
+  // How smooth the page is, for the same alarm's report: lag spikes and their cause, scrolls, typing, clicks.
+  watchSmoothness(client);
+  return client;
 }

@@ -38,7 +38,11 @@ export function PaneTab({ api, containerApi }: IDockviewPanelHeaderProps): React
     },
     () => api.title ?? "",
   );
-  const store = host?.controllers.get(api.id)?.store;
+  // The pane's current controller: a pane that opens its chat afresh gets a new one (and a new store).
+  const store = useSyncExternalStore(
+    (notify) => host?.controllers.subscribe(notify) ?? (() => undefined),
+    () => host?.controllers.get(api.id)?.store,
+  );
   const paused = useSyncExternalStore(
     (notify) => store?.subscribe(notify) ?? (() => undefined),
     () => (store?.getSnapshot().pausedAt ?? null) !== null,

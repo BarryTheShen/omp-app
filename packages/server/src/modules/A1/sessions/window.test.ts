@@ -207,6 +207,54 @@ describe("session entry windows", () => {
     }
   });
 
+  test("with since, brings only the entries after the reader's newest kept entry, none when nothing is new", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "since.jsonl");
+      await writeFile(file, chain(["one", "two", "three", "four", "five"]), "utf8");
+
+      const newer = await readEntryWindow(file, { since: EntryId.parse("u3") });
+      expect(ids(newer.entries)).toEqual(["u4", "u5"]);
+      expect(newer.since).toBe("found");
+      expect(newer.hasOlder).toBe(true);
+      expect(newer.oldestId).toBe(EntryId.parse("u4"));
+
+      const none = await readEntryWindow(file, { since: EntryId.parse("u5") });
+      expect(none.entries).toEqual([]);
+      expect(none.since).toBe("found");
+
+      expect((await readEntryWindow(file, {})).since).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("with since past the budget or off the branch, brings the usual window and says so", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "since-missing.jsonl");
+      const names = Array.from({ length: 10 }, (_, index) => `e${index}`);
+      const lines = [header("since-missing")];
+      names.forEach((name, index) => {
+        lines.push(
+          message(name, index === 0 ? null : (names[index - 1] ?? null), "x".repeat(1000)),
+        );
+      });
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const tooFar = await readEntryWindow(file, { byteBudget: 3500, since: EntryId.parse("e2") });
+      expect(tooFar.since).toBe("missing");
+      expect(ids(tooFar.entries)).toEqual(["e7", "e8", "e9"]);
+
+      await appendFile(file, `${message("side", "e4", "another branch, written last")}\n`, "utf8");
+      const offBranch = await readEntryWindow(file, { since: EntryId.parse("e8") });
+      expect(offBranch.since).toBe("missing");
+      expect(ids(offBranch.entries)).toEqual(["e0", "e1", "e2", "e3", "e4", "side"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("counts the branch's entries older than a window read before an entry, only when asked", async () => {
     const root = await makeTempRoot();
     try {
@@ -289,7 +337,8 @@ describe("session entry windows", () => {
         expect(page.fileLastId).toBe(EntryId.parse("o5"));
         seen.unshift(...ids(page.entries));
       }
-      expect(seen).toEqual(["o1", "o2", "o3", "o4", "o5"]);
+      // o4, omp's own record, stays out of the windows (no client draws it); the walk still goes through it to o3.
+      expect(seen).toEqual(["o1", "o2", "o3", "o5"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -397,6 +446,111 @@ describe("session entry windows", () => {
     }
   });
 
+  test("cuts a reply's long thinking to its start when asked, keeps short thinking and replies whole, and the whole entry stays readable", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "thinking.jsonl");
+      const long = `START-${"t".repeat(5_000)}-END`;
+      const reply = (id: string, parentId: string, thinking: string) =>
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: "2026-10-04T12:00:00.000Z",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking },
+              { type: "text", text: "the answer" },
+            ],
+          },
+        });
+      await writeFile(
+        file,
+        `${[header("thinking"), message("u1", null, "why?"), reply("a1", "u1", long), reply("a2", "a1", "short")].join("\n")}\n`,
+        "utf8",
+      );
+      const parts = (entries: readonly Record<string, unknown>[], id: string) =>
+        messageField(
+          entries.find((entry) => entry.id === id),
+          "content",
+        ) as Record<string, unknown>[];
+
+      const cut = await readEntryWindow(file, { thinkingBytes: 256 });
+      expect(parts(cut.entries, "a1")).toEqual([
+        { type: "thinking", thinking: long.slice(0, 256), thinkingCut: true },
+        { type: "text", text: "the answer" },
+      ]);
+      expect(parts(cut.entries, "a2")[0]).toEqual({ type: "thinking", thinking: "short" });
+
+      const whole = await readEntryWindow(file, {});
+      expect(parts(whole.entries, "a1")[0]).toEqual({ type: "thinking", thinking: long });
+      const read = await readEntryOutput(file, EntryId.parse("a1"));
+      expect(parts([read], "a1")[0]).toEqual({ type: "thinking", thinking: long });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("leaves out the details only an opened card draws when asked, marks the result, and the whole entry keeps them", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "details.jsonl");
+      const phases = [{ name: "Build", tasks: [{ content: "ship it", status: "pending" }] }];
+      const result = (
+        id: string,
+        parentId: string,
+        toolName: string,
+        details: Record<string, unknown>,
+      ) =>
+        JSON.stringify({
+          type: "message",
+          id,
+          parentId,
+          timestamp: "2026-10-04T12:00:00.000Z",
+          message: {
+            role: "toolResult",
+            toolCallId: `call-${id}`,
+            toolName,
+            content: [{ type: "text", text: "ok" }],
+            details,
+            isError: false,
+            timestamp: 1,
+          },
+        });
+      await writeFile(
+        file,
+        `${[
+          header("details"),
+          message("u1", null, "go"),
+          result("r1", "u1", "todo", { phases }),
+          result("r2", "r1", "edit", { diff: "+a\n-b", perFileResults: [{ path: "x" }] }),
+          result("r3", "r2", "bash", { exitCode: 0 }),
+        ].join("\n")}\n`,
+        "utf8",
+      );
+      const byId = (entries: readonly Record<string, unknown>[], id: string) =>
+        entries.find((entry) => entry.id === id);
+
+      const cut = await readEntryWindow(file, { detailsCut: true });
+      expect(messageField(byId(cut.entries, "r1"), "details")).toEqual({});
+      expect(messageField(byId(cut.entries, "r1"), "detailsCut")).toBe(true);
+      // An edit's diff stays: its closed line counts the lines it added and removed.
+      expect(messageField(byId(cut.entries, "r2"), "details")).toEqual({ diff: "+a\n-b" });
+      expect(messageField(byId(cut.entries, "r2"), "detailsCut")).toBe(true);
+      expect(messageField(byId(cut.entries, "r3"), "details")).toEqual({ exitCode: 0 });
+      expect(messageField(byId(cut.entries, "r3"), "detailsCut")).toBeUndefined();
+
+      const whole = await readEntryWindow(file, {});
+      expect(messageField(byId(whole.entries, "r1"), "details")).toEqual({ phases });
+      expect(messageField(byId(whole.entries, "r1"), "detailsCut")).toBeUndefined();
+      const read = await readEntryOutput(file, EntryId.parse("r1"));
+      expect(messageField(read, "details")).toEqual({ phases });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("cuts outputs to the asked size, head and tail, and leaves them whole by default", async () => {
     const root = await makeTempRoot();
     try {
@@ -462,7 +616,12 @@ describe("session entry windows", () => {
             toolCallId: "c1",
             toolName: "bash",
             content: [{ type: "text", text: "a.txt" }],
-            details: { trace: { units: heavy }, cwd: "/work", wallTimeMs: 3 },
+            details: {
+              trace: { units: heavy },
+              changes: [{ tool: "write", args: { content: heavy } }],
+              cwd: "/work",
+              wallTimeMs: 3,
+            },
           },
         }),
         JSON.stringify({
@@ -494,6 +653,61 @@ describe("session entry windows", () => {
           details: { readFiles: heavy },
           preserveData: { kept: heavy },
         }),
+        // An eval cell's browser steps (each with its whole script) and a command card's long argument.
+        JSON.stringify({
+          type: "message",
+          id: "t7",
+          parentId: "k5",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c4",
+            toolName: "eval",
+            content: [{ type: "text", text: "ok" }],
+            details: {
+              cells: [{ index: 0, output: "ok", statusEvents: [{ op: "browser", detail: heavy }] }],
+            },
+          },
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "t8",
+          parentId: "t7",
+          timestamp: at,
+          message: {
+            role: "toolResult",
+            toolCallId: "c5",
+            toolName: "bash",
+            content: [{ type: "text", text: "wrote" }],
+            details: {
+              toolCommands: [
+                {
+                  tool: "write",
+                  mode: "execute",
+                  exitCode: 0,
+                  args: { path: "a.txt", content: "y".repeat(100_000) },
+                  inner: { content: [{ type: "text", text: "x".repeat(100_000) }] },
+                },
+              ],
+            },
+          },
+        }),
+        // A background job's result: omp's own record, which no client draws.
+        JSON.stringify({
+          type: "custom",
+          customType: "job_result",
+          id: "j6",
+          parentId: "t8",
+          timestamp: at,
+          data: {
+            toolCallId: "c3",
+            toolName: "bash",
+            result: {
+              content: [{ type: "text", text: "done" }],
+              details: { changes: [{ tool: "write", args: { content: heavy } }], cwd: "/work" },
+            },
+          },
+        }),
       ];
       await writeFile(file, `${lines.join("\n")}\n`, "utf8");
 
@@ -523,12 +737,30 @@ describe("session entry windows", () => {
       ]);
       expect(Object.keys(compaction)).not.toContain("details");
       expect(Object.keys(compaction)).not.toContain("preserveData");
-      // Every heavy field gone: the whole window is a few hundred bytes, not the 180 KB the file holds.
-      expect(Buffer.byteLength(JSON.stringify(page.entries), "utf8")).toBeLessThan(4096);
+      expect(messageField(byId("t7"), "details")).toEqual({ cells: [{ index: 0, output: "ok" }] });
+      const card = (
+        messageField(byId("t8"), "details") as {
+          toolCommands: {
+            args: { path: string; content: string };
+            inner: { content: { text: string }[] };
+          }[];
+        }
+      ).toolCommands[0];
+      expect(card?.args.path).toBe("a.txt");
+      expect(card?.inner.content[0]?.text).toContain("bytes left out");
+      expect(card?.args.content).toContain("bytes left out");
+      expect(Buffer.byteLength(card?.args.content ?? "", "utf8")).toBeLessThan(
+        OUTPUT_CUT_BYTES + 200,
+      );
+      expect(page.entries.some((entry) => entry.id === "j6")).toBe(false);
+      // Every heavy field gone: the rest of the window is a few hundred bytes, not the 180 KB the file holds.
+      const others = page.entries.filter((entry) => entry.id !== "t8");
+      expect(Buffer.byteLength(JSON.stringify(others), "utf8")).toBeLessThan(4096);
 
       const full = await readEntryOutput(file, EntryId.parse("t3"));
       expect(messageField(full, "details")).toEqual({
         trace: { units: heavy },
+        changes: [{ tool: "write", args: { content: heavy } }],
         cwd: "/work",
         wallTimeMs: 3,
       });

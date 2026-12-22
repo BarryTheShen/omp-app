@@ -14,11 +14,18 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 export function ShellBlock({
   run,
   onStop,
+  onWhole,
 }: {
   readonly run: ShellRunView;
   readonly onStop: () => Promise<void>;
+  /** The whole output of a saved run whose output came cut (`run.cutEntry`). */
+  readonly onWhole?: (entryId: string) => Promise<string>;
 }): ReactNode {
-  const output = run.output.replace(ANSI, "").trimEnd();
+  // The chat's windows bring a long output cut to its head and tail; Show all reads the whole of it.
+  const [whole, setWhole] = useState<string | null>(null);
+  const [reading, setReading] = useState<"idle" | "reading" | "failed">("idle");
+  const cutEntry = whole === null ? run.cutEntry : undefined;
+  const output = (whole ?? run.output).replace(ANSI, "").trimEnd();
   const ending = run.running
     ? "running…"
     : run.cancelled
@@ -49,6 +56,30 @@ export function ShellBlock({
       >
         <span>{ending}</span>
         {run.truncated && <span>· output cut short</span>}
+        {cutEntry !== undefined && onWhole !== undefined && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="h-5 px-1.5 font-sans text-t2"
+            disabled={reading === "reading"}
+            onClick={() => {
+              setReading("reading");
+              onWhole(cutEntry).then(
+                (text) => {
+                  setWhole(text);
+                  setReading("idle");
+                },
+                () => setReading("failed"),
+              );
+            }}
+          >
+            {reading === "reading"
+              ? "Reading…"
+              : reading === "failed"
+                ? "Could not read it: try again"
+                : "Show all output"}
+          </Button>
+        )}
         {/* omp can stop a running `!` command; a `$` run has no stop in omp's host. */}
         {run.running && run.method === "bash" && (
           <Button

@@ -76,12 +76,18 @@ export interface WindowRequest {
   readonly byteBudget?: number;
   /** A tool or bash output over this many bytes is cut to its head and tail: `OUTPUT_CUT_BYTES` by default. */
   readonly outputBytes?: number;
+  /** A reply's thinking over this many characters is cut to its start (`thinkingCut`); none is cut without it. */
+  readonly thinkingBytes?: number;
+  /** A tool result's `details` that only an opened card draws are left out (`detailsCut`); all kept without it. */
+  readonly detailsCut?: boolean;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
   readonly prepareOlder?: boolean;
   /** omp's blob folder beside the sessions: where the pictures a window's references point at are kept. */
   readonly blobsDir?: string;
+  /** The newest entry the reader kept: only the entries after it, when the branch reaches it within the budget. */
+  readonly since?: EntryId;
 }
 
 export interface WindowResult {
@@ -92,6 +98,8 @@ export interface WindowResult {
   readonly hasOlder: boolean;
   /** The branch's entries older than the window, when asked (`countOlder`) for a window before an entry. */
   readonly olderEntries?: number;
+  /** Only when asked (`since`): whether the entries are those after it ("found") or the usual window ("missing"). */
+  readonly since?: "found" | "missing";
 }
 
 const cache = new Map<string, FileIndex>();
@@ -519,8 +527,11 @@ export function cutOutputs(
 
 /** Per tool: the `details` fields of its result that no card draws and that weigh most. */
 const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
-  // The run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000 entries.
-  bash: ["trace"],
+  // `trace`: the run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000
+  // entries. `changes`: a card per file the command changed, with its whole text; omp 19.4 wrote them uncapped (one
+  // test run: 1,000 files, 7 MB in one entry, a 14.6 MB window that held a China link for a minute, Dec 19).
+  bash: ["trace", "changes"],
+  eval: ["changes"],
   // The card draws `diff` and `perFileResults`; the texts are the call's own arguments again.
   edit: ["newText", "oldText"],
   read: ["displayContent"],
@@ -545,6 +556,89 @@ function withUserPlaceholders(entry: Record<string, unknown>): Record<string, un
   return shown === message ? entry : { ...entry, message: shown };
 }
 
+/** An entry as a window carries it: outputs, thinking and an opened card's details cut as the request asks. */
+function cutForWindow(
+  entry: Record<string, unknown>,
+  request: WindowRequest,
+): Record<string, unknown> {
+  return cutClosedDetails(
+    cutThinking(cutOutputs(entry, request.outputBytes), request.thinkingBytes),
+    request.detailsCut === true,
+  );
+}
+
+/**
+ * Per tool: the `details` fields only an opened card draws (each card's closed line reads none of them: the web's
+ * `Summary`, the iPhone app's `callSummary`). They were 44 % of a long chat's windows (Dec 21): a to-do call's `phases`
+ * (the whole list, 37 KB a call), an edit's `perFileResults` (15 KB). An edit's `diff` stays: its line gives +/− counts.
+ */
+const OPENED_CARD_DETAILS: Readonly<Record<string, readonly string[]>> = {
+  todo: ["phases"],
+  edit: ["perFileResults"],
+};
+
+/**
+ * A tool result without the `details` only an opened card draws, marked `detailsCut` (an opened card reads the whole
+ * result, as for `outputCut`); the same entry when the client did not ask or nothing is left out.
+ */
+export function cutClosedDetails(
+  entry: Record<string, unknown>,
+  enabled: boolean,
+): Record<string, unknown> {
+  if (!enabled) return entry;
+  const message = entry.message;
+  if (
+    !isJsonObject(message) ||
+    message.role !== "toolResult" ||
+    typeof message.toolName !== "string"
+  )
+    return entry;
+  const fields = OPENED_CARD_DETAILS[message.toolName];
+  const details = message.details;
+  if (fields === undefined || !isJsonObject(details) || !fields.some((field) => field in details))
+    return entry;
+  const kept = { ...details };
+  for (const field of fields) delete kept[field];
+  return { ...entry, message: { ...message, details: kept, detailsCut: true } };
+}
+
+/**
+ * A reply's thinking parts over `limit` characters, cut to their start and marked `thinkingCut`: a closed thinking block
+ * shows none of it (9 % of a long chat's windows, Dec 21), and an opened one reads the whole entry. Nothing is cut
+ * without a limit: a client that cannot read the whole entry back does not ask.
+ */
+export function cutThinking(
+  entry: Record<string, unknown>,
+  limit: number | undefined,
+): Record<string, unknown> {
+  if (limit === undefined) return entry;
+  const message = entry.message;
+  if (!isJsonObject(message) || message.role !== "assistant" || !Array.isArray(message.content))
+    return entry;
+  let changed = false;
+  const content = message.content.map((part) => {
+    if (
+      !isJsonObject(part) ||
+      part.type !== "thinking" ||
+      typeof part.thinking !== "string" ||
+      part.thinking.length <= limit
+    )
+      return part;
+    changed = true;
+    return { ...part, thinking: part.thinking.slice(0, limit), thinkingCut: true };
+  });
+  return changed ? { ...entry, message: { ...message, content } } : entry;
+}
+
+/**
+ * omp's own records (`custom` entries: a tool's start, a background job's result), which no client draws: the web, the
+ * iPhone app and the Qt app draw `custom_message` entries and `custom` messages, never these. They were an eighth of a
+ * long chat's windows (63 of 512 KB, Dec 21), and a window leaves them out.
+ */
+function undrawn(entry: Record<string, unknown>): boolean {
+  return entry.type === "custom";
+}
+
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
@@ -567,20 +661,63 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
     return { ...entry, message: next };
   }
   if (message.role === "toolResult" && typeof message.toolName === "string") {
-    const unread = UNREAD_TOOL_DETAILS[message.toolName];
-    const details = message.details;
-    if (
-      unread === undefined ||
-      !isJsonObject(details) ||
-      !unread.some((field) => field in details)
-    ) {
-      return entry;
-    }
-    const nextDetails: Record<string, unknown> = { ...details };
-    for (const field of unread) delete nextDetails[field];
-    return { ...entry, message: { ...message, details: nextDetails } };
+    const details = withoutUnreadDetails(message.toolName, message.details);
+    return details === undefined ? entry : { ...entry, message: { ...message, details } };
   }
   return entry;
+}
+
+/**
+ * A tool's `details` as a window carries them; undefined when nothing changes. Its unread fields are left out; an eval
+ * cell's `statusEvents` too (each browser step with its whole script: 488 KB a step, 3 MB in one result, Nov 28); and a
+ * bash run's command cards (`toolCommands`) are kept with any text in them over the output cut shortened as output is
+ * (a card's nested result held 531 KB, Dec 17).
+ */
+function withoutUnreadDetails(
+  toolName: string,
+  details: unknown,
+): Record<string, unknown> | undefined {
+  if (!isJsonObject(details)) return undefined;
+  const unread = UNREAD_TOOL_DETAILS[toolName] ?? [];
+  let next: Record<string, unknown> | undefined;
+  const edit = (): Record<string, unknown> => {
+    next ??= { ...details };
+    return next;
+  };
+  for (const field of unread) if (field in details) delete edit()[field];
+  if (
+    Array.isArray(details.cells) &&
+    details.cells.some((cell) => isJsonObject(cell) && "statusEvents" in cell)
+  ) {
+    edit().cells = details.cells.map((cell) => {
+      if (!isJsonObject(cell) || !("statusEvents" in cell)) return cell;
+      const { statusEvents: _events, ...rest } = cell;
+      return rest;
+    });
+  }
+  if (Array.isArray(details.toolCommands)) {
+    const commands = withLongTextsCut(details.toolCommands);
+    if (commands !== details.toolCommands) edit().toolCommands = commands;
+  }
+  return next;
+}
+
+/** `value` with every text over the output cut shortened as output is; the same value when none is that long. */
+function withLongTextsCut(value: unknown): unknown {
+  if (typeof value === "string") return cutText(value, OUTPUT_CUT_BYTES)?.text ?? value;
+  if (Array.isArray(value)) {
+    const items = value.map(withLongTextsCut);
+    return items.some((item, index) => item !== value[index]) ? items : value;
+  }
+  if (!isJsonObject(value)) return value;
+  let next: Record<string, unknown> | undefined;
+  for (const [key, item] of Object.entries(value)) {
+    const shown = withLongTextsCut(item);
+    if (shown === item) continue;
+    next ??= { ...value };
+    next[key] = shown;
+  }
+  return next ?? value;
 }
 
 /**
@@ -638,6 +775,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
   let leafFound = false;
   let nextParent: EntryId | null = null;
   let hasOlder = false;
+  let sinceFound = false;
 
   const handle = await open(file, "r");
   try {
@@ -656,9 +794,19 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         if (parsed.id !== nextParent) continue;
       }
 
+      // The reader's newest kept entry: what it has from here back stays, only the entries after it come.
+      if (request.since !== undefined && parsed.id === request.since) {
+        sinceFound = true;
+        hasOlder = true;
+        break;
+      }
       nextParent = parsed.record.parentId;
+      if (undrawn(parsed.entry)) {
+        if (nextParent === null) break;
+        continue;
+      }
       const entry = await withImageBlobs(
-        cutOutputs(leaveOutUnread(withUserPlaceholders(parsed.entry)), request.outputBytes),
+        cutForWindow(leaveOutUnread(withUserPlaceholders(parsed.entry)), request),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -688,6 +836,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       entries: chosen.reverse(),
       oldestId,
       hasOlder,
+      ...(request.since === undefined ? {} : { since: sinceFound ? "found" : "missing" }),
     };
   } finally {
     await handle.close();
@@ -721,15 +870,16 @@ async function readEntryWindowFromIndex(
     const chosen: Record<string, unknown>[] = [];
     let used = 0;
     let oldestId: EntryId | null = null;
+    /** Entries of the branch from `from` through the oldest one kept, those left out among them. */
+    let walked = 0;
     for (let next = from; next < path.length; next += 1) {
       const id = path[next];
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
+      const read = await readEntry(file, id, record);
+      if (undrawn(read)) continue;
       const entry = await withImageBlobs(
-        cutOutputs(
-          leaveOutUnread(withUserPlaceholders(await readEntry(file, id, record))),
-          request.outputBytes,
-        ),
+        cutForWindow(leaveOutUnread(withUserPlaceholders(read)), request),
         request.blobsDir,
       );
       const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
@@ -737,8 +887,9 @@ async function readEntryWindowFromIndex(
       chosen.push(entry);
       used += size;
       oldestId = id;
+      walked = next - from + 1;
     }
-    const olderEntries = path.length - (from + chosen.length);
+    const olderEntries = path.length - (from + walked);
     return {
       leafId,
       fileLastId: index.fileLastId,
@@ -746,6 +897,8 @@ async function readEntryWindowFromIndex(
       oldestId,
       hasOlder: olderEntries > 0,
       ...(request.countOlder === true ? { olderEntries } : {}),
+      // A branch read through the index (an Edit's, or before an entry) is always the whole window.
+      ...(request.since === undefined ? {} : { since: "missing" as const }),
     };
   });
 }

@@ -1,6 +1,14 @@
 import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
 import { Marked, Renderer } from "@oh-my-pi/pi-utils/marked";
-import { chartSize, chartSvg, figureKey, splitFigures, tableChart, type VisualFence } from "@omp-app/visuals";
+import {
+	chartSize,
+	chartSvg,
+	figureKey,
+	splitFigures,
+	tableChart,
+	type VisualFence,
+	WEB_CHART_COLORS,
+} from "@omp-app/visuals";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { MouseEvent, ReactNode } from "react";
 import { createContext, memo, use, useLayoutEffect, useMemo, useRef } from "react";
@@ -53,15 +61,6 @@ export interface FigureDrawing {
 }
 
 export const FigureContext = createContext<FigureDrawing | null>(null);
-
-/** omp-app: the page's colours for charts (CSS variables, which work in the chart's `style`). */
-export const WEB_CHART_COLORS = {
-	series: ["var(--accent)", "var(--ok)", "var(--warn)", "var(--live)"],
-	text: "var(--t1)",
-	muted: "var(--t3)",
-	grid: "var(--l3)",
-	font: "var(--sans)",
-};
 
 /** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;

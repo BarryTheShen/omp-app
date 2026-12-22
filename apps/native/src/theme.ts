@@ -118,6 +118,12 @@ export function webLook(): Readonly<Record<string, string>> {
       "--border": colors.border,
       "--bg-raised": colors.surface,
       "--panel": colors.background,
+      "--t1": colors.text,
+      "--t2": colors.muted,
+      "--t3": colors.muted,
+      "--l2": colors.border,
+      "--l3": colors.border,
+      "--live": colors.accent,
       ...FIRST_CODE[mode],
     }
   );

@@ -27,6 +27,17 @@ if (udid === undefined || outArg === undefined) {
 const OUT = resolve(outArg);
 await mkdir(OUT, { recursive: true });
 
+// A fresh simulator shows iOS's one-time "slide to type" tip over the keyboard the first time it comes up, and the
+// letters a flow types then go nowhere: `queue` failed twice on 2026-12-21 with its message never in the box. The
+// markers that say the tip was shown already (the keys a CI fix for the same tip uses, manaflow-ai/cmux 2c900e1).
+for (const [domain, key] of [
+  ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"],
+  ["com.apple.keyboard.preferences", "DidShowGestureKeyboardIntroduction"],
+  ["com.apple.Preferences", "KeyboardDidShowProductivityTutorial"],
+] as const) {
+  spawnSync("xcrun", ["simctl", "spawn", udid, "defaults", "write", domain, key, "-bool", "true"]);
+}
+
 const log = (...parts: unknown[]) =>
   console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...parts);
 
@@ -546,6 +557,11 @@ await step(
 );
 
 await step(
+  "gestures: a sideways swipe that starts on a wide table is the table's; neither the chat list nor the panel opens",
+  async () => flow("g-table-swipes"),
+);
+
+await step(
   "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens the model row)",
   async () => flow("f5-failure"),
 );
@@ -664,7 +680,8 @@ await step(
 
 await step(
   "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
-  async () => flow("f18-banner"),
+  // On video: the banner stays six seconds, and a slow runner's look at the screen can fall on either side of them.
+  () => recorded("banner", async () => flow("f18-banner")),
 );
 
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------

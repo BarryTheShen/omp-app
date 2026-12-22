@@ -79,6 +79,11 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
             "The thread this one is a sub-thread of (a piece of a bundled request); thread_split opens several at once",
         },
         tags: TAGS,
+        chat: {
+          type: "string",
+          description:
+            "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; its updates, questions and close reach this chat as notices. Leave out for this chat's own work",
+        },
       },
       required: ["title", "kind", "text"],
     },

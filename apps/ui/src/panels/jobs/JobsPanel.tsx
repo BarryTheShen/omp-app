@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
 import { pauseAllChats } from "../../chat/pauseAll";
 import { lastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
+import { useStatusSection } from "../../status/useStatus";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
 import { openInChat } from "../panel-state";
 
@@ -135,8 +137,31 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
   const [openId, setOpenId] = useState<string | null>(null);
   const readNow = useRef<(() => void) | null>(null);
+  // From the status hub (`A0.status`) when the server has one: each change as the server sends it, no read every second.
+  const threadId = chat.threadId;
+  const hub = useStatusSection<JobList | null>(
+    chat.client,
+    threadId === null ? null : `chat:${threadId}`,
+    "jobs",
+  );
+  const fromHub = hub.hub && threadId !== null;
+  useEffect(() => {
+    if (!fromHub || threadId === null || hub.value === undefined) return;
+    const shown = hub.value ?? NO_JOBS;
+    setList(shown);
+    setCurrent(hub.live);
+    keptJobs(threadId).set(shown);
+    setProblem(null);
+    setNow(Date.now());
+  }, [fromHub, threadId, hub.value, hub.live]);
+  useEffect(() => {
+    if (!fromHub) return;
+    const timer = window.setInterval(() => setNow(Date.now()), READ_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [fromHub]);
 
   useEffect(() => {
+    if (fromHub) return;
     let alive = true;
     let reading = false;
     const read = () => {
@@ -179,10 +204,11 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
       readNow.current = null;
       window.clearInterval(timer);
     };
-  }, [chat]);
+  }, [chat, fromHub]);
 
   const jobs = list === undefined ? [] : [...list.running, ...list.recent];
   const opened = openId === null ? undefined : jobs.find((job) => job.id === openId);
+  useWaitProbe(chat.client, "jobs: list", list === undefined && !older, "jobs");
   return (
     <div data-tour="jobs-panel" className="flex min-h-0 flex-1 flex-col">
       {older ? (

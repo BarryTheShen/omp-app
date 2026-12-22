@@ -66,8 +66,11 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
+import { withRestored } from "../../chat/restored";
+import { postOnce } from "../../chat/sendOnce";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
+import { timedSend } from "../../perf/sends";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
@@ -89,6 +92,7 @@ import {
   type Filter,
   filtered,
   isNew,
+  leftOf,
   litColor,
   litOf,
   nested,
@@ -97,6 +101,7 @@ import {
   tabName,
   threadFromMessage,
   traceWorkbench,
+  useEveryThread,
   useMinute,
   useWorkThread,
   useWorkThreadList,
@@ -275,6 +280,16 @@ export function WorkbenchPanel({
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
   const found = useThreadSearch(client, query.words);
+  // The page starts with open threads and recent closed ones: the Closed tab, a search, or a thread closed long ago
+  // (named only by id) reads every thread.
+  useEveryThread(
+    client,
+    filter === "Closed" ||
+      !emptyQuery(query) ||
+      (view.kind === "thread" &&
+        list !== null &&
+        !list.threads.some((thread) => thread.id === view.id)),
+  );
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
@@ -357,7 +372,7 @@ export function WorkbenchPanel({
         <div role="tablist" aria-label="Threads" className="row-scroll flex min-w-0 flex-1 gap-1">
           {FILTERS.map((name) => (
             <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
-              {tabName(name, threads)}
+              {tabName(name, threads, searching ? 0 : leftOf(list, here))}
             </TabButton>
           ))}
         </div>
@@ -444,28 +459,38 @@ function WorkbenchMessage({
     if (message === null || busy) return;
     setBusy(true);
     setProblem(null);
+    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
+    // seconds, and a box still holding the message looked unsent (Dec 19, from China). One that fails comes back.
+    setText(afterSend(latest.current, typed));
+    // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's message
+    // box drops them.
+    const held = images;
+    setImages([]);
     const trace = traceWorkbench(client, "workbench-open");
-    client
-      .port(WorkThreadsPort)
-      .open({
-        ...message,
-        // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-        kind: "new",
-        // Its title is the start of the message: the chat that takes it names it.
-        fromMessage: true,
-        to: { kind: "chat", threadId: here },
-        ...uploadsOf(going),
-      })
+    timedSend(
+      client,
+      "workbench thread",
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          ...message,
+          // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
+          kind: "new",
+          // Its title is the start of the message: the chat that takes it names it.
+          fromMessage: true,
+          to: { kind: "chat", threadId: here },
+          ...uploadsOf(going),
+          ...once,
+        }),
+      ),
+    )
       .then((thread) => {
         trace.done({ images: going.length });
-        setText(afterSend(latest.current, typed));
-        // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's
-        // message box drops them.
-        setImages([]);
         onOpened(thread.id);
       })
       .catch((failure: unknown) => {
         trace.cancel();
+        setText(withRestored([typed], latest.current));
+        setImages((now) => [...held, ...now]);
         setProblem(failureText(failure));
       })
       .finally(() => setBusy(false));
@@ -1019,7 +1044,8 @@ export function ThreadView({
   );
   if (read === null)
     return (
-      <div className="flex flex-col gap-2 px-2 py-1.5">
+      // The button at its own width, at the left, as the thread's head places it: a column stretched it across.
+      <div className="flex flex-col items-start gap-2 px-2 py-1.5">
         {back}
         <p className="px-1 text-sm text-t3">Reading the thread…</p>
       </div>
@@ -1031,12 +1057,27 @@ export function ThreadView({
     if (text === "" && going.length === 0) return;
     // What the box held when sent: those whose markers were deleted are dropped with it, as the chat's message box does.
     const held = replyImages;
+    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
+    // seconds, and a box still holding the reply looked unsent (Dec 19, from China). One that fails comes back, in
+    // front of anything typed since.
+    setReply(afterSend(latestReply.current, typed));
+    setReplyImages((now) => now.filter((each) => !held.includes(each)));
+    // What you wrote shows: the end comes into view, wherever you were reading.
+    atEnd.current = true;
     run(async () => {
-      await client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going) });
-      setReply(afterSend(latestReply.current, typed));
-      setReplyImages((now) => now.filter((each) => !held.includes(each)));
-      // What you wrote shows: the end comes into view, wherever you were reading.
-      atEnd.current = true;
+      try {
+        await timedSend(
+          client,
+          "workbench reply",
+          postOnce(client, (once) =>
+            client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
+          ),
+        );
+      } catch (failure) {
+        setReply(withRestored([typed], latestReply.current));
+        setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
+        throw failure;
+      }
     });
   };
   return (
@@ -1747,23 +1788,27 @@ export function AskCard({
       const port = client.port(WorkThreadsPort);
       for (const record of ready) {
         const draft = drafts.get(record.questionId) as Draft;
-        await port.answer({
-          id: thread,
-          ask: entry.id,
-          questionId: record.questionId,
-          answer: draft.skipped
-            ? { picked: [], skipped: true }
-            : {
-                picked: [...draft.picked],
-                ...(draft.typed === undefined || draft.typed.trim() === ""
-                  ? {}
-                  : { typed: draft.typed.trim() }),
-                ...(draft.note === undefined || draft.note.trim() === ""
-                  ? {}
-                  : { note: draft.note.trim() }),
-                skipped: false,
-              },
-        });
+        await timedSend(
+          client,
+          "workbench answer",
+          port.answer({
+            id: thread,
+            ask: entry.id,
+            questionId: record.questionId,
+            answer: draft.skipped
+              ? { picked: [], skipped: true }
+              : {
+                  picked: [...draft.picked],
+                  ...(draft.typed === undefined || draft.typed.trim() === ""
+                    ? {}
+                    : { typed: draft.typed.trim() }),
+                  ...(draft.note === undefined || draft.note.trim() === ""
+                    ? {}
+                    : { note: draft.note.trim() }),
+                  skipped: false,
+                },
+          }),
+        );
       }
       // Every question answered: the server sent them together. Some left: the ready ones go now.
       if (!all) await port.sendAnswers({ id: thread, ask: entry.id });
@@ -1875,14 +1920,19 @@ function NewThread({
     setBusy(true);
     setProblem(null);
     const trace = traceWorkbench(client, "workbench-open");
-    client
-      .port(WorkThreadsPort)
-      .open({
-        title: title.trim(),
-        kind,
-        text: text.trim(),
-        to: { kind: "chat", threadId: here },
-      })
+    timedSend(
+      client,
+      "workbench thread",
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).open({
+          title: title.trim(),
+          kind,
+          text: text.trim(),
+          to: { kind: "chat", threadId: here },
+          ...once,
+        }),
+      ),
+    )
       .then((thread) => {
         trace.done({ images: 0 });
         forgetForm();

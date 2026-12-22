@@ -1,0 +1,65 @@
+/**
+ * The service worker answers a load of the app with the page kept on this device and fetches the server's meanwhile
+ * (`public/sw.js`). When the server's names another build (the app was updated), it says so here: a page that has just
+ * loaded reloads at once, so a reload after an update shows the new app a moment later; an older one, or one reloaded
+ * for this a minute ago already, offers the reload (`update.ts`).
+ */
+import { reloadPage } from "./pageReload";
+
+/** A page this young when told reloads at once. */
+export const FRESH_MS = 15_000;
+/** Not again within this long of a reload for it: a page the worker failed to keep would otherwise reload for good. */
+export const AGAIN_AFTER_MS = 60_000;
+const RELOADED_KEY = "omp-app:page-changed";
+
+let changed = false;
+const listeners = new Set<() => void>();
+
+/** Whether the server serves another build than this page's, as the worker said. */
+export function pageChanged(): boolean {
+  return changed;
+}
+
+/** Called when the worker says the server serves another build. */
+export function onPageChanged(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Whether a page told so `ageMs` after it loaded reloads now, the last reload for it having been at `lastAt`. */
+export function reloadsNow(ageMs: number, now: number, lastAt: number | null): boolean {
+  return ageMs < FRESH_MS && (lastAt === null || now - lastAt >= AGAIN_AFTER_MS);
+}
+
+function lastReload(): number | null {
+  try {
+    const at = Number(sessionStorage.getItem(RELOADED_KEY));
+    return Number.isFinite(at) && at > 0 ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Listens for the worker's word from the page's first moment (its messages wait until then). */
+export function listenForPageChanges(): void {
+  const workers = "serviceWorker" in navigator ? navigator.serviceWorker : undefined;
+  if (workers === undefined) return;
+  workers.addEventListener("message", (event: MessageEvent) => {
+    if ((event.data as { type?: unknown } | null)?.type !== "omp-app:page-changed") return;
+    changed = true;
+    const now = Date.now();
+    if (reloadsNow(performance.now(), now, lastReload())) {
+      try {
+        sessionStorage.setItem(RELOADED_KEY, String(now));
+      } catch {
+        // No session storage: no reload either, which could not tell itself from the next one.
+        for (const listener of [...listeners]) listener();
+        return;
+      }
+      reloadPage("page-changed");
+      return;
+    }
+    for (const listener of [...listeners]) listener();
+  });
+  workers.startMessages();
+}

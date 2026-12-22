@@ -48,7 +48,8 @@ const LAST_TEXT_MAX = 160;
 /** A change a thread cannot take, in words for the person or the agent who asked. */
 export class WorkThreadRefused extends Error {}
 
-export type WorkThreadListener = (summary: WorkThreadSummary) => void;
+/** A thread changed: its summary now, and the entry the change added, if it added one. */
+export type WorkThreadListener = (summary: WorkThreadSummary, entry?: WorkThreadEntry) => void;
 
 export interface WorkThreadStoreOptions {
   readonly now?: () => number;
@@ -514,7 +515,7 @@ export class WorkThreadStore {
       await writeFile(this.#path(id), `${JSON.stringify(entry)}\n`, { flag: "wx", mode: 0o600 });
       const kept = started(id, entry as WorkThreadEntry & { type: "created" });
       this.#threads.set(id, kept);
-      this.#tell(kept.summary);
+      this.#tell(kept.summary, entry);
       return kept.summary;
     });
   }
@@ -547,7 +548,7 @@ export class WorkThreadStore {
       });
       await appendFile(this.#path(id), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
       fold(kept, entry);
-      this.#tell(kept.summary);
+      this.#tell(kept.summary, entry);
       return { summary: kept.summary, entry };
     });
   }
@@ -657,8 +658,8 @@ export class WorkThreadStore {
     return run;
   }
 
-  #tell(summary: WorkThreadSummary): void {
-    for (const listener of [...this.#listeners]) listener(summary);
+  #tell(summary: WorkThreadSummary, entry?: WorkThreadEntry): void {
+    for (const listener of [...this.#listeners]) listener(summary, entry);
   }
 
   /**

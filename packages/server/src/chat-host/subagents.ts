@@ -6,6 +6,8 @@
  * - Events go out at the subscription level the app chose: none, lifecycle and progress, or also each subagent's own
  *   session events.
  * - Only a running subagent of this session can be killed or steered.
+ * - Progress goes out light and paced (`lightProgress`, `PROGRESS_EVERY_MS`): omp reports each running subagent every
+ *   150 ms with its whole brief and its recent calls' whole arguments, which sent a phone 84 MB in five minutes.
  */
 import * as fs from "node:fs/promises";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -34,9 +36,63 @@ import type {
   SubagentSubscriptionLevel,
   SubagentTranscript,
 } from "@omp-app/contracts/chat-host";
+import { REAL_TIMER, type StreamTimer } from "./events";
 
 /** How many finished subagents' transcripts stay readable, as in omp. */
 const REMEMBERED_TRANSCRIPTS = 256;
+
+/** A subagent's progress goes out at most this often, the latest of it; a new status goes out at once. */
+export const PROGRESS_EVERY_MS = 1_000;
+/** How much of a brief, a tool call's arguments or an output line a report carries: the views show one line of each. */
+export const PROGRESS_TEXT_CHARS = 200;
+
+const cut = (text: string): string =>
+  text.length > PROGRESS_TEXT_CHARS ? `${text.slice(0, PROGRESS_TEXT_CHARS)}…` : text;
+
+type Progress = SubagentProgressPayload["progress"];
+
+/**
+ * A subagent's progress as viewers get it. The views read its numbers (tokens, cost, context, tools, time, model), the
+ * call it runs with its intent and start, and its last intent; the brief and each call's arguments are a line there at
+ * most, and the transcript holds them whole. omp's report carries the brief twice and every recent call's arguments
+ * whole, 30 KB a report for a long brief: this keeps a line of each and leaves out the command tapes and the data
+ * extracted from tools, which no view reads.
+ */
+export function lightProgress(payload: SubagentProgressPayload): SubagentProgressPayload {
+  const {
+    currentToolCommands: _commands,
+    extractedToolData: _extracted,
+    ...progress
+  } = payload.progress;
+  const light: Progress = {
+    ...progress,
+    task: cut(progress.task),
+    ...(progress.assignment === undefined ? {} : { assignment: cut(progress.assignment) }),
+    ...(progress.currentToolArgs === undefined
+      ? {}
+      : { currentToolArgs: cut(progress.currentToolArgs) }),
+    recentTools: progress.recentTools.map(({ commands: _tape, ...tool }) => ({
+      ...tool,
+      args: cut(tool.args),
+    })),
+    recentOutput: progress.recentOutput.map(cut),
+    ...(progress.streaming?.kind === "call" && progress.streaming.args !== undefined
+      ? { streaming: { ...progress.streaming, args: cut(progress.streaming.args) } }
+      : {}),
+  };
+  return {
+    ...payload,
+    task: cut(payload.task),
+    ...(payload.assignment === undefined ? {} : { assignment: cut(payload.assignment) }),
+    progress: light,
+  };
+}
+
+/** A subagent's progress held back by the pace: the latest report, and the timer that sends it. */
+interface HeldProgress {
+  payload: SubagentProgressPayload;
+  timer: unknown;
+}
 
 /** Keeps `value` as the newest entry of a set capped at `limit`. */
 function rememberNewest(set: Set<string>, value: string, limit: number): void {
@@ -119,10 +175,19 @@ export class SubagentRoster {
   readonly #unsubscribe: (() => void)[];
   #unsubscribeEvents: (() => void) | undefined;
   #level: SubagentSubscriptionLevel = "off";
+  readonly #timer: StreamTimer;
+  /** When each subagent's progress last went out, and with which status. */
+  readonly #sent = new Map<string, { readonly at: number; readonly status: string }>();
+  readonly #held = new Map<string, HeldProgress>();
 
-  constructor(bus: EventBus, emit: (event: SubagentEvent) => void) {
+  constructor(
+    bus: EventBus,
+    emit: (event: SubagentEvent) => void,
+    timer: StreamTimer = REAL_TIMER,
+  ) {
     this.#bus = bus;
     this.#emit = emit;
+    this.#timer = timer;
     this.#unsubscribe = [
       bus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, (data) =>
         this.#lifecycle(data as SubagentLifecyclePayload),
@@ -165,6 +230,7 @@ export class SubagentRoster {
     }
     this.#running.clear();
     this.#transcripts.clear();
+    this.#dropHeld();
   }
 
   dispose(): void {
@@ -175,6 +241,48 @@ export class SubagentRoster {
     this.#running.clear();
     this.#transcripts.clear();
     this.#stale.clear();
+    this.#dropHeld();
+  }
+
+  #dropHeld(): void {
+    for (const held of this.#held.values()) this.#timer.clearTimeout(held.timer);
+    this.#held.clear();
+    this.#sent.clear();
+  }
+
+  /** Sends a subagent's progress now, unless it went out less than `PROGRESS_EVERY_MS` ago with the same status. */
+  #sendProgress(payload: SubagentProgressPayload): void {
+    const { id, status } = payload.progress;
+    const now = this.#timer.now();
+    const last = this.#sent.get(id);
+    const held = this.#held.get(id);
+    if (last === undefined || last.status !== status || now - last.at >= PROGRESS_EVERY_MS) {
+      if (held) this.#timer.clearTimeout(held.timer);
+      this.#held.delete(id);
+      this.#sent.set(id, { at: now, status });
+      this.#emit({ type: "subagent_progress", payload });
+      return;
+    }
+    if (held) {
+      held.payload = payload;
+      return;
+    }
+    const entry: HeldProgress = { payload, timer: undefined };
+    entry.timer = this.#timer.setTimeout(
+      () => this.#flushProgress(id),
+      PROGRESS_EVERY_MS - (now - last.at),
+    );
+    this.#held.set(id, entry);
+  }
+
+  /** Sends a subagent's held progress, if any. */
+  #flushProgress(id: string): void {
+    const held = this.#held.get(id);
+    if (!held) return;
+    this.#timer.clearTimeout(held.timer);
+    this.#held.delete(id);
+    this.#sent.set(id, { at: this.#timer.now(), status: held.payload.progress.status });
+    if (this.#level !== "off") this.#emit({ type: "subagent_progress", payload: held.payload });
   }
 
   /** The transcript a read may open: one of this session's subagents', never any other file. */
@@ -235,11 +343,15 @@ export class SubagentRoster {
       });
     } else {
       this.#running.delete(payload.id);
+      // Its last numbers go out before its end.
+      this.#flushProgress(payload.id);
+      this.#sent.delete(payload.id);
     }
     if (this.#level !== "off") this.#emit({ type: "subagent_lifecycle", payload });
   }
 
-  #progress(payload: SubagentProgressPayload): void {
+  #progress(report: SubagentProgressPayload): void {
+    const payload = lightProgress(report);
     const { progress } = payload;
     if (this.#stale.has(progress.id)) return;
     const existing = this.#running.get(progress.id);
@@ -262,7 +374,7 @@ export class SubagentRoster {
       lastUpdate: Date.now(),
       progress,
     });
-    if (this.#level !== "off") this.#emit({ type: "subagent_progress", payload });
+    if (this.#level !== "off") this.#sendProgress(payload);
   }
 
   #event(payload: SubagentEventPayload): void {

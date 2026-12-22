@@ -1,6 +1,6 @@
 import {
   type FolderPath,
-  type ThreadId,
+  ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TEXT_MAX,
   WORK_THREAD_TITLE_MAX,
@@ -14,6 +14,7 @@ import {
   WorkThreadStateWritten,
   type WorkThreadSummary,
   WorkThreadTags,
+  withAppNotice,
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
@@ -55,7 +56,33 @@ const OpenParams = z.object({
   text: z.string().trim().min(1),
   parent: WorkThreadId.optional(),
   tags: WorkThreadTags.optional(),
+  /** Another chat the thread is for: it owns the thread and is told at once; the opener hears of its updates. */
+  chat: ThreadId.optional(),
 });
+
+/** The source of notices one chat's agent sends another about a Workbench thread: a teammate's, not the person's. */
+export const CHAT_THREAD_NOTICE_SOURCE = "chat-thread";
+/** How much of an update's text a notice to the other chat carries; the thread holds the rest. */
+const RELAYED_TEXT = 2_000;
+
+/**
+ * What lets one chat's agent open a thread for another and the two hear of each other's posts in it (the owner, Dec 19:
+ * "have it be possible for agents to create threads for other agents"). Absent: a chat opens threads for itself only.
+ */
+export interface ThreadRelay {
+  /** Hands a notice to a chat: now, or once it is free. Throws when the chat is gone. */
+  readonly tell: (threadId: ThreadId, text: string) => Promise<void>;
+  /** Whether there is such a chat. */
+  readonly known: (threadId: ThreadId) => Promise<boolean>;
+  readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
+}
+
+const named = (threadId: ThreadId, title: string | null): string =>
+  title === null ? `chat ${threadId}` : `chat "${title}" (${threadId})`;
+const cut = (text: string): string =>
+  text.length <= RELAYED_TEXT
+    ? text
+    : `${text.slice(0, RELAYED_TEXT)}… (the rest is in the thread)`;
 const SplitParams = z.object({
   id: WorkThreadId,
   pieces: z
@@ -242,6 +269,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
+  relay?: ThreadRelay,
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -266,22 +294,73 @@ export async function answerThreadCall(
   /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
   const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
     said([text, stillNeeds(thread(id))].filter((line) => line !== null).join("\n"));
+  /**
+   * In a thread one chat opened for another, what one of them posted reaches the other: the owner's updates, asks and
+   * state go to the chat that opened it, the opener's updates to the owner. Never the person's words (the port sends those).
+   * A notice that cannot be handed over leaves the post in the thread.
+   */
+  const relayPost = async (id: WorkThreadId, what: string): Promise<void> => {
+    if (relay === undefined) return;
+    const summary = thread(id);
+    const first = store.read(id)?.entries[0];
+    const opener = first?.type === "created" && first.by.kind === "chat" ? first.by.threadId : null;
+    const owner = summary.owner;
+    if (opener === null || owner === null || opener === owner) return;
+    const to = chat.threadId === owner ? opener : chat.threadId === opener ? owner : null;
+    if (to === null) return;
+    const role =
+      to === opener
+        ? `Thread ${id} "${summary.title}", which this chat opened for ${named(owner, await relay.titleOf(owner))}`
+        : `Thread ${id} "${summary.title}", which ${named(opener, await relay.titleOf(opener))} opened for this chat`;
+    await relay
+      .tell(to, withAppNotice(CHAT_THREAD_NOTICE_SOURCE, `${role}: ${what}`))
+      .catch(() => undefined);
+  };
   try {
     switch (tool) {
       case "thread_open": {
         const parsed = OpenParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { tags, ...opening } = parsed.data;
-        const summary = await store
-          .open({ ...opening, owner: chat.threadId }, by)
-          .catch((error: unknown) => {
-            if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
-            throw error;
-          });
+        const { tags, chat: forChat, ...opening } = parsed.data;
+        const other = forChat !== undefined && forChat !== chat.threadId ? forChat : null;
+        if (forChat !== undefined && other === null)
+          return refused("Leave `chat` out to open a thread for this chat.");
+        if (other !== null && relay === undefined)
+          return refused("This server opens threads for this chat only.");
+        if (other !== null && opening.parent !== undefined)
+          return refused("A thread for another chat stands on its own: leave `parent` out.");
+        if (other !== null && !(await relay?.known(other)))
+          return refused(`There is no chat ${other}; thread_read lists the chats with their ids.`);
+        const owner = other ?? chat.threadId;
+        const summary = await store.open({ ...opening, owner }, by).catch((error: unknown) => {
+          if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
+          throw error;
+        });
         if (tags !== undefined && tags.length > 0)
           await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
+        if (other === null || relay === undefined)
+          return said(
+            `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
+          );
+        const notice = withAppNotice(
+          CHAT_THREAD_NOTICE_SOURCE,
+          [
+            `Thread ${summary.id} "${summary.title}" (${summary.kind}) was opened for this chat by ${named(chat.threadId, chat.title)}:`,
+            "",
+            opening.text,
+            "",
+            `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). ${named(chat.threadId, chat.title)} hears of each update, question and close.`,
+          ].join("\n"),
+        );
+        const reached = await relay.tell(other, notice).then(
+          () => null,
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        const otherName = named(other, await relay.titleOf(other));
         return said(
-          `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
+          reached === null
+            ? `Opened thread ${summary.id} "${summary.title}" for ${otherName}; it was told. Its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`
+            : `Opened thread ${summary.id} "${summary.title}" for ${otherName}, but it could not be told: ${reached}`,
         );
       }
       case "thread_read": {
@@ -293,10 +372,30 @@ export async function answerThreadCall(
             .filter(
               (summary) => parsed.data.state === undefined || summary.state === parsed.data.state,
             );
+          // The chats with threads, latest first: the ids an agent opens a thread for another chat with.
+          const chats: string[] = [];
+          if (relay !== undefined) {
+            const seen = new Set<ThreadId>([chat.threadId]);
+            for (const summary of store.list()) {
+              if (summary.owner === null || seen.has(summary.owner)) continue;
+              seen.add(summary.owner);
+              chats.push(`- ${named(summary.owner, await relay.titleOf(summary.owner))}`);
+              if (chats.length === 20) break;
+            }
+          }
           return said(
-            rows.length === 0
-              ? "No threads."
-              : `${rows.length} thread(s):\n${rows.map((row) => rowOf(row, chat.threadId)).join("\n")}`,
+            [
+              rows.length === 0
+                ? "No threads."
+                : `${rows.length} thread(s):\n${rows.map((row) => rowOf(row, chat.threadId)).join("\n")}`,
+              ...(chats.length === 0
+                ? []
+                : [
+                    "",
+                    "Other chats (thread_open with `chat` opens a thread for one of them):",
+                    ...chats,
+                  ]),
+            ].join("\n"),
           );
         }
         const read = store.read(parsed.data.id);
@@ -348,6 +447,8 @@ export async function answerThreadCall(
           text,
           ...(progress === undefined ? {} : { progress }),
         });
+        if (typeof text === "string" && text.trim() !== "")
+          await relayPost(id, `it posted an update:\n\n${cut(text)}`);
         return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
       }
       case "thread_ask": {
@@ -370,6 +471,10 @@ export async function answerThreadCall(
               )
             : questions,
         });
+        await relayPost(
+          summary.id,
+          `it asks the user (ask ${entry.id}); the thread waits on their answer.`,
+        );
         return withNeeds(
           `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
           summary.id,
@@ -378,7 +483,15 @@ export async function answerThreadCall(
       case "thread_state": {
         const parsed = StateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
+        const was = thread(parsed.data.id).state;
         await post(parsed.data.id, { type: "state", state: parsed.data.state });
+        if (was !== parsed.data.state)
+          await relayPost(
+            parsed.data.id,
+            parsed.data.state === "closed"
+              ? "it closed the thread (thread_read with its id has the whole timeline)."
+              : "it opened the thread again.",
+          );
         return said(`Thread ${parsed.data.id} is ${parsed.data.state} now.`);
       }
       case "thread_resolve": {

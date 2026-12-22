@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { useStatusSection } from "../status/useStatus";
 import { problemWords } from "./problems";
 
 export const TODOS_LATER = "The to-do list comes with the next server update.";
@@ -25,7 +26,10 @@ const kept = lastSeen<TodoBoard>("todos", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
-/** The list and its newest changes, read again each time the server says the list changed. */
+/**
+ * The list and its newest changes: the list from the status hub's `todos` section when the server has one (its changes
+ * as it sends them), else read again each time the server says the list changed; the changes read with each.
+ */
 export function useTodos(client: AppClient): {
   readonly board: TodoBoard | null;
   readonly changes: readonly TodoChange[];
@@ -34,7 +38,28 @@ export function useTodos(client: AppClient): {
   const [board, setBoard] = useState<TodoBoard | null>(() => kept.get() ?? null);
   const [changes, setChanges] = useState<readonly TodoChange[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const hub = useStatusSection<unknown>(client, "app", "todos");
   useEffect(() => {
+    if (!hub.hub || hub.value === undefined) return;
+    const parsed = TodoBoard.safeParse(hub.value);
+    if (!parsed.success) return;
+    kept.set(parsed.data);
+    setBoard(parsed.data);
+    setProblem(null);
+    let active = true;
+    client
+      .port(TodosPort)
+      .history({})
+      .then(
+        (history) => active && setChanges(history.changes),
+        () => undefined,
+      );
+    return () => {
+      active = false;
+    };
+  }, [client, hub.hub, hub.value]);
+  useEffect(() => {
+    if (hub.hub) return;
     let active = true;
     const todos = client.port(TodosPort);
     const read = (): void => {
@@ -59,7 +84,7 @@ export function useTodos(client: AppClient): {
       active = false;
       stop();
     };
-  }, [client]);
+  }, [client, hub.hub]);
   return { board, changes, problem };
 }
 

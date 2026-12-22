@@ -2,7 +2,9 @@
 import type { ModelHub } from "@omp-app/contracts/chat-host";
 import { useCallback, useEffect, useState } from "react";
 import type { NativeChat } from "../../chat";
+import { serverOrigin } from "../../connection";
 import { useFocusedChat } from "../../focusedChat";
+import { modelCache } from "../../modelCache";
 import { failureWords } from "../app/kit";
 
 export interface Hub {
@@ -18,14 +20,17 @@ export interface Hub {
 
 export function useHub(): Hub {
   const chat = useFocusedChat();
-  const [hub, setHub] = useState<ModelHub | null>(null);
+  // The hub the server sent last shows at once; its answer replaces it (over a slow link it takes seconds).
+  const [hub, setHub] = useState<ModelHub | null>(() => modelCache(serverOrigin()).hub());
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const read = useCallback(async (): Promise<void> => {
     if (chat === null) return;
     try {
-      setHub(await chat.modelHub());
+      const read = await chat.modelHub();
+      modelCache(serverOrigin()).keepHub(read);
+      setHub(read);
     } catch (failure) {
       setProblem(`omp's models could not be read: ${failureWords(failure)}`);
     }

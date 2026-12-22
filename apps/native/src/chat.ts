@@ -8,7 +8,7 @@
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import type { AppClient, AppClientSubscription } from "@omp-app/client";
+import { type AppClient, type AppClientSubscription, noteDoing } from "@omp-app/client";
 import {
   AppFailure,
   AppPort,
@@ -23,6 +23,7 @@ import {
   type McpCommandScope,
   type McpCommandServerSummary,
   McpCommandsPort,
+  type SessionEntryWindow,
   SessionFilePath,
   SessionFileStore,
   SharesPort,
@@ -66,17 +67,28 @@ import { endedAgent } from "../../ui/src/agents/endedAgent";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
-import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
+import { sendOnce } from "../../ui/src/chat/sendOnce";
+import {
+  type ChatModel,
+  ChatStore,
+  keptTail,
+  type PlanProposal,
+  toChatModel,
+} from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { follow } from "../../ui/src/follow";
+import { whenLinkQuiet } from "../../ui/src/linkQuiet";
+import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
+import { timedSend } from "../../ui/src/perf/sends";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
+import type { ChatCache } from "./chatCache";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
 
 /** A phone's window of the chat's file, first and each older one: enough for a screen and more, quick on a slow link. */
-const WINDOW_BYTES = 128 * 1024;
+export const WINDOW_BYTES = 128 * 1024;
 /**
  * A window read while the rows do not yet fill the screen, or the reader nears the oldest loaded row: a chat of long
  * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to `OUTPUT_BYTES`, 256 KB holds
@@ -89,11 +101,33 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
  * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
  * what no card draws (2026-12-03).
  */
-const OUTPUT_BYTES = 2 * 1024;
+export const OUTPUT_BYTES = 2 * 1024;
+/** A reply's thinking in a window comes cut to this many characters (`thinkingCut`); an opened block reads it whole. */
+const THINKING_BYTES = 256;
+/**
+ * A chat's subscription and setup on their way (`NativeChat.#goLive`): its events wait in `held` while that is a list,
+ * and are dropped once `dropped` is set.
+ */
+interface OpenLive {
+  readonly threadId: ThreadId;
+  readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
+  readonly setup: Promise<unknown>;
+  held: ChatSessionEvent[] | null;
+  dropped: boolean;
+}
+
+/** How long an open's times wait, once live, for the chat's rows to be on screen before they are sent without them. */
+const DRAWN_WAIT_MS = 3_000;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
-  | { readonly kind: "existing"; readonly threadId: ThreadId; readonly folder: FolderPath | null }
+  | {
+      readonly kind: "existing";
+      readonly threadId: ThreadId;
+      readonly folder: FolderPath | null;
+      /** Its file when the list knows it: its window is read alongside the open, not after it. */
+      readonly sessionFile?: SessionFilePath | null;
+    }
   | { readonly kind: "new"; readonly folder: FolderPath };
 
 /** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
@@ -140,17 +174,54 @@ export class NativeChat {
   #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
+  /**
+   * The next older window, read ahead of the reader: for the entry it is read before. A window shown meanwhile from
+   * elsewhere has another oldest entry, and the read is left unused.
+   */
+  #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
+  readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
+  #stopFirstAhead: (() => void) | undefined;
   readonly #gone = new Set<(unsent: string | null) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
-  /** When the open started, and when each of its steps ended (ms after it): the server's log gets them at the end. */
-  #openedAt = 0;
+  /**
+   * When the open started (the screen made for the tap; a retry starts again), and when each of its steps ended (ms
+   * after it): the server's log gets them at the end.
+   */
+  #openedAt = performance.now();
+  /** Opens tried so far: a retry after a failed one times from its own start. */
+  #opens = 0;
+  /** The open's times wait for the rows to be on screen (`drawn_ms`) a while after it is live. */
+  #timesHeld: ReturnType<typeof setTimeout> | null = null;
+  /** An open not live within 2 minutes is reported stuck (the slow-load alarm). */
+  #openWatch: OpenWatch | null = null;
+  /** The subscription and setup sent beside the open (`host.open-early`), until the open takes them or lets them go. */
+  #early: OpenLive | null = null;
   readonly #marks: Record<string, number> = {};
+  /** What started the window read the store is taking in now, named in a `rows-dropped` trace. */
+  #windowCause = "open";
+  /** A re-take after the link came back that left a read undone, tried again once the link is quiet. */
+  #stopRetakeRetry: (() => void) | undefined;
+
+  /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
+  readonly #windows: Pick<ChatCache, "window" | "keepWindow"> | null;
 
   constructor(
     readonly client: AppClient,
     private readonly target: ChatTarget,
+    windows: Pick<ChatCache, "window" | "keepWindow"> | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
+    this.#windows = windows;
+    // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
+    // minutes); the server's window replaces it, keeping only kept entries older than its own first one.
+    const kept = target.kind === "existing" ? windows?.window(target.threadId) : null;
+    if (kept !== null && kept !== undefined && kept.window.entries.length > 0) {
+      this.store.setWindow(kept.window.entries as unknown as SessionEntry[], kept.window.hasOlder);
+      if (kept.window.oldestId !== null && kept.window.olderEntries !== undefined)
+        this.olderCount = { above: kept.window.oldestId, entries: kept.window.olderEntries };
+      this.#marks.kept_window_ms = 0;
+    }
     // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
     // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
     this.draft =
@@ -158,6 +229,17 @@ export class NativeChat {
         ? new ChatDraft(client, target.threadId)
         : ChatDraft.forNewChat(client, "phone");
     this.#stopLinkWatch = this.#holdAcrossLinks();
+    // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
+    // newest rows off the screen says so, with what read it and why.
+    this.store.onTailLost = (lost) =>
+      this.#trace(["rows-dropped", this.#windowCause], {
+        lost: lost.lost,
+        before: lost.before,
+        after: lost.after,
+        window: lost.window,
+        live_kept: lost.liveKept,
+        working: this.store.getSnapshot().working ? 1 : 0,
+      });
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
     this.#stopResync = client.onResync((event) => {
@@ -165,7 +247,7 @@ export class NativeChat {
       if (!this.#live || this.#disposed || threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
       this.#catchUpLive();
-      this.#refreshWindow();
+      this.#refreshWindow("resync");
       this.#readState()
         .then(() => stepDone("chat_read"))
         .catch(() => undefined);
@@ -213,6 +295,7 @@ export class NativeChat {
    */
   open(): Promise<void> {
     this.#opening = this.#open().catch(async (failure: unknown) => {
+      this.#dropEarly();
       const subscription = this.#subscription;
       this.#subscription = null;
       this.#live = false;
@@ -229,38 +312,58 @@ export class NativeChat {
   }
 
   async #open(): Promise<void> {
-    this.#openedAt = performance.now();
+    noteDoing("chat-open");
+    if (this.#opens++ > 0) this.#openedAt = performance.now();
+    this.#openWatch?.stop();
+    this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
-    const opened = await chat.open(
+    const opening = chat.open(
       this.target.kind === "existing"
         ? { threadId: this.target.threadId }
         : { folderPath: this.target.folder, start: "new" },
     );
+    // A listed chat's window is read beside its open, as the web page does: on a slow link the two round trips went one
+    // after the other (an open of 13 s, then the window). Awaited below; a failure meanwhile is not left unhandled.
+    const early = this.target.kind === "existing" ? (this.target.sessionFile ?? null) : null;
+    let reading: Promise<void> | undefined;
+    if (early !== null) {
+      this.#sessionFile = early;
+      reading = this.#readWindow();
+      reading.catch(() => undefined);
+    }
+    // A chat opened by its id goes live in one round trip where the server lets the chat's requests go beside its open
+    // (`host.open-early`): the subscription and the setup go now; their events wait for the window (`held`).
+    if (this.target.kind === "existing" && this.client.hasCapability("host.open-early"))
+      this.#early = this.#goLive(this.target.threadId, true);
+    const opened = await opening;
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
     if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
-    this.#sessionFile = opened.sessionFile;
-    await this.#readWindow();
+    if (reading !== undefined && opened.sessionFile === early) await reading;
+    else {
+      // The open named another file (the chat moved meanwhile) or none was known: its window is read now.
+      this.#sessionFile = opened.sessionFile;
+      await this.#readWindow();
+    }
     this.#mark("file_window_ms");
     if (this.#disposed) return this.#release();
-    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
-      scope: opened.threadId,
-      afterSeq: 0,
-      onEvent: (payload) => this.#onEvent(payload),
-    });
-    const setup = Promise.all([
-      chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
-      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
-      this.#readState(),
-      this.#readPlanMode().catch(() => undefined),
-      // omp follows it with `goal_updated` from here on.
-      this.#readGoal().catch(() => undefined),
-    ]);
-    setup.catch(() => undefined);
+    // What went beside the open serves when the open kept the chat's id; a chat the open found moved goes live now, under
+    // its new id, and what went early is let go.
+    const pending = this.#early;
+    const kept = pending !== null && pending.threadId === opened.threadId;
+    if (pending !== null && !kept) this.#dropEarly();
+    const { subscribing, setup } = kept ? pending : this.#goLive(opened.threadId, false);
+    if (kept) {
+      // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
+      const held = pending.held ?? [];
+      pending.held = null;
+      for (const payload of held) this.#onEvent(payload);
+      this.#marks.early_events = held.length;
+    }
     this.#subscription = await subscribing;
+    this.#early = null;
     if (this.#disposed) {
       await this.#subscription.unsubscribe();
       return;
@@ -272,12 +375,19 @@ export class NativeChat {
     // omp has it so far.
     if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
-      this.#refreshWindow();
+      this.#refreshWindow("history-lost");
     await setup;
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    this.#openWatch?.live();
     this.#reportTimes();
+    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
+    // what the file holds after the newest entry shown is read once more (`#catchUp`).
+    this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
+      this.#readAhead();
+      void this.#catchUp();
+    });
     this.#followContinue();
     this.#followUsagePause();
     this.#followShares();
@@ -306,7 +416,8 @@ export class NativeChat {
       this.#threadId === null && this.#opening !== undefined && !this.store.getSnapshot().working;
     if (early) this.store.sendStarted(text, images);
     try {
-      await this.#sendOpen(text, mode, images, early);
+      // From the press until omp took it (or it failed, or never came back): the lost-send alarm, as the web's.
+      await timedSend(this.client, "chat message", this.#sendOpen(text, mode, images, early));
     } catch (failure) {
       if (early) this.store.takeBackSent();
       throw failure;
@@ -672,6 +783,10 @@ export class NativeChat {
 
   /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
   async loadOlder(byteBudget = WINDOW_BYTES): Promise<void> {
+    // While the chat opens, its own answers go first: the screen asks for older entries as soon as the first window
+    // shows (256 KB to fill it), and that read beside the open held its answers up on a slow link (the web's, Dec 20).
+    await this.#opening?.catch(() => undefined);
+    if (this.#disposed) return;
     const snapshot = this.store.getSnapshot();
     const before = this.store.oldestId;
     if (
@@ -684,13 +799,9 @@ export class NativeChat {
     this.store.setOlderLoad("loading");
     const asked = performance.now();
     try {
-      const window = await this.client.port(SessionFileStore).readEntryWindow({
-        sessionFile: this.#sessionFile,
-        before: before as EntryId,
-        byteBudget,
-        outputBytes: OUTPUT_BYTES,
-        countOlder: true,
-      });
+      const ahead = this.#ahead?.before === before ? this.#ahead.read : null;
+      this.#ahead = null;
+      const window = await (ahead ?? this.#readOlder(this.#sessionFile, before, byteBudget));
       if (this.#disposed) return;
       const read = performance.now();
       if (window.olderEntries !== undefined && window.oldestId !== null)
@@ -716,9 +827,82 @@ export class NativeChat {
           supported: ["older-load", "native", "react-native"],
         })
         .catch(() => undefined);
+      this.#readAhead();
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
     }
+  }
+
+  #readOlder(
+    sessionFile: string,
+    before: string,
+    byteBudget = WINDOW_BYTES,
+  ): Promise<SessionEntryWindow> {
+    return this.client.port(SessionFileStore).readEntryWindow({
+      sessionFile: sessionFile as SessionFilePath,
+      before: before as EntryId,
+      byteBudget,
+      ...this.#cuts(),
+      countOlder: true,
+    });
+  }
+
+  /**
+   * What a window read asks to leave out until opened: tool outputs, and where the server can, thinking and the details
+   * only an opened card draws.
+   */
+  #cuts(): {
+    readonly outputBytes: number;
+    readonly thinkingBytes?: number;
+    readonly detailsCut?: true;
+  } {
+    return {
+      outputBytes: OUTPUT_BYTES,
+      ...(this.client.hasCapability("host.window-thinking-cut")
+        ? { thinkingBytes: THINKING_BYTES }
+        : {}),
+      ...(this.client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
+    };
+  }
+
+  /** A saved entry as the file holds it, once per entry, for an opened part the window cut (a reply's thinking). */
+  wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
+    const known = this.#wholeEntries.get(entryId);
+    if (known !== undefined) return known;
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null) return Promise.resolve(undefined);
+    const read = this.client
+      .port(SessionFileStore)
+      .readEntryOutput({ sessionFile, entryId: entryId as EntryId })
+      .then(({ entry }) => entry as Record<string, unknown>);
+    // A failed read is not kept: the next open asks again.
+    read.catch(() => this.#wholeEntries.delete(entryId));
+    this.#wholeEntries.set(entryId, read);
+    return read;
+  }
+
+  /**
+   * Reads the window before the oldest entry shown, ahead of the reader (`#ahead`): one at a time, the next once it is
+   * shown. None while an older read is under way or failed; a failed one is dropped, and the reader's scroll reads it.
+   */
+  #readAhead(): void {
+    const sessionFile = this.#sessionFile;
+    const before = this.store.oldestId;
+    const snapshot = this.store.getSnapshot();
+    if (
+      this.#disposed ||
+      sessionFile === null ||
+      before === null ||
+      this.#ahead?.before === before ||
+      !snapshot.hasOlder ||
+      snapshot.olderLoad !== "idle"
+    )
+      return;
+    const read = this.#readOlder(sessionFile, before);
+    read.catch(() => {
+      if (this.#ahead?.read === read) this.#ahead = null;
+    });
+    this.#ahead = { before, read };
   }
 
   /**
@@ -1091,6 +1275,12 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#stopFirstAhead?.();
+    this.#stopRetakeRetry?.();
+    this.#ahead = null;
+    this.#openWatch?.stop();
+    if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
+    this.#dropEarly();
     this.draft.dispose();
     this.#stopLinkWatch();
     this.#stopResync();
@@ -1111,10 +1301,82 @@ export class NativeChat {
   }
 
   /**
-   * The open's steps into the server's log as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the
-   * two apps' opens compare from the same log.
+   * The chat's subscription and setup, sent together for `threadId` (the web app's `#goLive`). Events wait in `held`
+   * while it is a list (sent beside the open, before the window is in the store); a subscription let go hears nothing.
+   */
+  #goLive(threadId: ThreadId, hold: boolean): OpenLive {
+    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+      held: hold ? [] : null,
+      dropped: false,
+    };
+    const subscribing = this.client.subscribe(ChatSessionPort, "event", {
+      scope: threadId,
+      afterSeq: 0,
+      onEvent: (payload) => {
+        if (heard.dropped) return;
+        if (heard.held === null) this.#onEvent(payload);
+        else heard.held.push(payload);
+      },
+    });
+    const setup = Promise.all([
+      this.#chat().setEventOptions({ threadId, messageUpdates: "delta" }),
+      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      this.#readState(),
+      this.#readPlanMode().catch(() => undefined),
+      // omp follows it with `goal_updated` from here on.
+      this.#readGoal().catch(() => undefined),
+    ]);
+    subscribing.catch(() => undefined);
+    setup.catch(() => undefined);
+    return Object.assign(heard, { threadId, subscribing, setup });
+  }
+
+  /** Lets go of what went beside an open that did not take it (the chat moved, or the open failed). */
+  #dropEarly(): void {
+    const early = this.#early;
+    this.#early = null;
+    if (early === null) return;
+    early.dropped = true;
+    void early.subscribing.then(
+      (subscription) => subscription.unsubscribe().catch(() => undefined),
+      () => undefined,
+    );
+  }
+
+  /**
+   * The screen laid out `rows` rows of this chat (FlashList's first layout with rows): the open's `drawn_ms`, when the
+   * reader first saw the chat, from the copy kept on the phone or from the server's window.
+   */
+  noteDrawn(rows: number): void {
+    if (rows === 0 || this.#marks.drawn_ms !== undefined) return;
+    this.#mark("drawn_ms");
+    if (this.#timesHeld === null) return;
+    clearTimeout(this.#timesHeld);
+    this.#timesHeld = null;
+    this.#sendTimes();
+  }
+
+  /**
+   * The open's steps into the server's log, once live. A chat with rows not yet on screen waits for them a while
+   * (`DRAWN_WAIT_MS`), so the line says when the reader saw the chat; an empty one goes at once.
    */
   #reportTimes(): void {
+    if (this.#marks.drawn_ms !== undefined || this.store.getSnapshot().entries.length === 0) {
+      this.#sendTimes();
+      return;
+    }
+    this.#timesHeld = setTimeout(() => {
+      this.#timesHeld = null;
+      this.#sendTimes();
+    }, DRAWN_WAIT_MS);
+  }
+
+  /**
+   * The open's steps as a `trace` line, tagged as the web app's (`chat-open`) and `native`, so the two apps' opens
+   * compare from the same log.
+   */
+  #sendTimes(): void {
     void this.client
       .port(AppPort)
       .reportClientTrace({
@@ -1122,6 +1384,7 @@ export class NativeChat {
           ...this.#marks,
           new_chat: this.target.kind === "new" ? 1 : 0,
           entries: this.store.getSnapshot().entries.length,
+          offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
         },
         gaps: [],
         supported: ["chat-open", "native", "react-native"],
@@ -1171,7 +1434,16 @@ export class NativeChat {
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
-    return this.#chat().request({ threadId, method, params });
+    if (method !== "prompt") return this.#chat().request({ threadId, method, params });
+    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
+    return sendOnce(this.client, (sendId) =>
+      this.#chat().request({
+        threadId,
+        method,
+        params,
+        ...(sendId === undefined ? {} : { sendId }),
+      }),
+    );
   }
 
   async #readState(): Promise<void> {
@@ -1204,28 +1476,94 @@ export class NativeChat {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
-    this.#refreshWindow();
+    this.#refreshWindow("leaf");
   }
 
-  async #readWindow(): Promise<void> {
+  /** Keeps what is shown of the file for the chat's next open: its newest entries, a window's worth at most. */
+  #keepShown(): void {
+    if (this.#threadId === null) return;
+    const all = this.store.fileEntries;
+    const entries = keptTail(all, WINDOW_BYTES);
+    const oldestId = (entries[0]?.id ?? null) as EntryId | null;
+    const above = this.olderCount;
+    const olderEntries =
+      above !== null && above.above === all[0]?.id
+        ? above.entries + all.length - entries.length
+        : undefined;
+    this.#windows?.keepWindow(this.#threadId, {
+      entries: entries as unknown as SessionEntryWindow["entries"],
+      hasOlder: entries.length < all.length || this.store.getSnapshot().hasOlder,
+      oldestId,
+      ...(olderEntries === undefined ? {} : { olderEntries }),
+    });
+  }
+
+  /**
+   * Once a chat is live, what its file holds after the newest entry shown, read once more: nothing on a sound open (a
+   * few bytes), the missing messages when the open showed the chat without them. The owner saw a chat "loaded" without
+   * the message he had just sent and its reply (Dec 21): the open's replay leaves out turns that ended a while ago, which
+   * the file read has only if it was read after they ended. Each time it brings rows the reader did not have, an
+   * `open-catchup` trace says how many.
+   */
+  async #catchUp(): Promise<void> {
+    if (this.#disposed || this.store.getSnapshot().working) return;
+    if (this.#leaf !== undefined || !this.client.hasCapability("host.window-since")) return;
+    const before = this.store.getSnapshot().entries.length;
+    try {
+      await this.#readWindow("catch-up");
+    } catch {
+      return;
+    }
+    const added = this.store.getSnapshot().entries.length - before;
+    if (added <= 0 || this.#disposed) return;
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({
+        marks: { added, since_open_ms: Math.round(performance.now() - this.#openedAt) },
+        gaps: [],
+        supported: ["open-catchup", "native", "react-native"],
+      })
+      .catch(() => undefined);
+  }
+
+  async #readWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
     // Moved back to before the first entry: nothing to show from there.
     if (this.#leaf === null) {
+      this.#windowCause = cause;
       if (!this.#disposed) this.store.setWindow([], false);
       return;
     }
+    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end only
+    // what is after it comes, not the whole 128 KB again (5-20 s over the owner's phone link from China, Dec 20).
+    const since =
+      this.#leaf === undefined && this.client.hasCapability("host.window-since")
+        ? this.store.newestFileId
+        : null;
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: WINDOW_BYTES,
-        outputBytes: OUTPUT_BYTES,
+        ...this.#cuts(),
         prepareOlder: true,
         countOlder: true,
+        ...(since === null ? {} : { since: since as EntryId }),
       });
-      // The file's end: what came by events after it stays until the file holds it too.
       if (this.#disposed) return;
+      this.#windowCause = cause;
+      if (
+        since !== null &&
+        window.since === "found" &&
+        this.store.extendWindow(since, window.entries as unknown as SessionEntry[])
+      ) {
+        this.#keepShown();
+        return;
+      }
+      // The file's end: what came by events after it stays until the file holds it too.
+      if (this.#leaf === undefined && this.#threadId !== null)
+        this.#windows?.keepWindow(this.#threadId, window);
       // A window read again keeps the older entries shown in front of it, and the count they came with.
       const fresh = this.store.oldestId === null || this.store.oldestId === window.oldestId;
       this.store.setWindow(
@@ -1243,6 +1581,7 @@ export class NativeChat {
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      this.#windowCause = `${cause}-not-found`;
       if (!this.#disposed) this.store.setWindow([], false, true);
     }
   }
@@ -1267,11 +1606,20 @@ export class NativeChat {
     };
   }
 
-  #refreshWindow(): void {
-    this.#readWindow().catch(() => undefined);
+  #refreshWindow(cause: string): void {
+    this.#readWindow(cause).catch(() => undefined);
+  }
+
+  /** One trace line in the server's log (`supported` names it, `marks` its numbers). */
+  #trace(supported: readonly string[], marks: Record<string, number>): void {
+    void this.client
+      .port(AppPort)
+      .reportClientTrace({ marks, gaps: [], supported: [...supported, "native", "react-native"] })
+      .catch(() => undefined);
   }
 
   #onEvent(payload: ChatSessionEvent): void {
+    noteDoing("chat-update");
     if (payload.kind === "moved") {
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
@@ -1288,15 +1636,16 @@ export class NativeChat {
       return;
     }
     if (payload.kind !== "event") return;
-    // A new turn is written on from the branch's end, which makes it the file's last entry again.
-    if (payload.event.type === "agent_start") this.#leaf = undefined;
+    // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
+    // history: where omp continues is what its state says at the open (a replayed turn's start undid an Edit's view).
+    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     if (!this.#live) {
       if (payload.event.type === "agent_end") this.#replayEndedTurn = true;
       return;
     }
-    if (payload.event.type === "agent_end") this.#refreshWindow();
+    if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
@@ -1307,7 +1656,9 @@ export class NativeChat {
   /**
    * A link that drops loses the view it held (the server's `releaseConnection`); the client resumes the subscription on
    * the new link by itself. Once open again, the chat takes its view back and reads its file and state again, for what
-   * happened while the link was down.
+   * happened while the link was down. A `chat-retake` trace says how that went; a read that failed (a link that drops
+   * again at once, as the owner's does) is tried again once the link is quiet, not left showing the chat as it was
+   * (2026-12-22: his message and the reply after it were gone, and the box showed Send while the agent worked).
    */
   #holdAcrossLinks(): () => void {
     let away = false;
@@ -1321,19 +1672,49 @@ export class NativeChat {
       const threadId = this.#threadId;
       if (!away || this.#disposed || !this.#live || threadId === null) return;
       away = false;
+      const started = performance.now();
       void this.#chat()
         .open({ threadId })
         .then(() => {
           this.#viewHeld = true;
           if (this.#disposed) return this.#release();
-          this.#refreshWindow();
           this.store.setPhase("live");
           this.#followAgents(threadId).catch(() => undefined);
-          return this.#readState();
+          return this.#retake(Math.round(performance.now() - started));
         })
         .catch((failure: unknown) => {
           if (this.#lostEmpty(failure)) for (const listener of [...this.#gone]) listener(null);
+          else
+            this.#trace(["chat-retake", "open-failed"], {
+              open_ms: Math.round(performance.now() - started),
+            });
         });
+    });
+  }
+
+  /** Reads the window and the state after the view was taken back, reports it, and tries a failed read again. */
+  async #retake(openMs: number, retry = false): Promise<void> {
+    const started = performance.now();
+    const rows = this.store.getSnapshot().entries.length;
+    const [window, state] = await Promise.allSettled([
+      this.#readWindow(retry ? "retake-retry" : "reconnect"),
+      this.#readState(),
+    ]);
+    if (this.#disposed) return;
+    const failed = [
+      ...(window.status === "rejected" ? ["window-failed"] : []),
+      ...(state.status === "rejected" ? ["state-failed"] : []),
+    ];
+    this.#trace(["chat-retake", ...(retry ? ["retry"] : []), ...failed], {
+      open_ms: openMs,
+      read_ms: Math.round(performance.now() - started),
+      added: this.store.getSnapshot().entries.length - rows,
+      working: this.store.getSnapshot().working ? 1 : 0,
+    });
+    if (failed.length === 0 || retry) return;
+    this.#stopRetakeRetry?.();
+    this.#stopRetakeRetry = whenLinkQuiet(this.client, () => {
+      void this.#retake(openMs, true);
     });
   }
 
