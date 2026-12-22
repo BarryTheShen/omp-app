@@ -108,6 +108,26 @@ describe("rowEntryStarts", () => {
     expect(rowEntryStarts([0, 0, 0, 2, 2], 3)).toEqual([0, 2 / 3, 4 / 3, 2, 2.5, 3]);
   });
 
+  test("entries before the first row draw nothing and belong to it: a short scroll from the top moves the thumb a little", () => {
+    // The phone's report (Dec 22): 12 entries, the first row at entry 2, the screen 78 % of the chat; a 6 pt scroll
+    // from the top put the thumb at 76 %.
+    const starts = rowEntryStarts([2, 6, 10], 12);
+    expect(starts[0]).toBe(0);
+    const at = (fraction: number) => {
+      const top = entryAt(starts, 0, fraction);
+      return thumbPlace({
+        top,
+        bottom: top + 0.78 * 12,
+        entries: 12,
+        olderEntries: 0,
+        atEnd: false,
+        atTop: fraction === 0,
+      }).at;
+    };
+    expect(at(0)).toBe(0);
+    expect(at(0.01)).toBeLessThan(0.05);
+  });
+
   test("a row's two ends meet the rows beside it", () => {
     const starts = rowEntryStarts([0, 0, 1, 3], 4);
     expect(entryAt(starts, 0, 1)).toBe(entryAt(starts, 1, 0));

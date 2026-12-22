@@ -44,13 +44,15 @@ export function thumbPlace(input: ThumbInput): ThumbPlace {
 /**
  * Where each row starts, in entries from the first entry read, plus the end of the last row (one more than the rows):
  * from `rowEntryIndices`, with the rows that share an entry index (an entry and the tool groups or notices after it)
- * spread evenly up to the next entry's, so the starts only ever grow.
+ * spread evenly up to the next entry's, so the starts only ever grow. The first row starts at the first entry: the
+ * entries before it draw nothing (the session's own records), and counted above the screen they put the thumb of a
+ * short chat at 76 % after a 6 pt scroll from the top (the phone's bar-jump reports, Dec 21–22).
  */
 export function rowEntryStarts(indices: readonly number[], entries: number): number[] {
   const starts: number[] = [];
   let from = 0;
   while (from < indices.length) {
-    const at = indices[from] ?? 0;
+    const at = from === 0 ? 0 : (indices[from] ?? 0);
     let to = from + 1;
     while (to < indices.length && indices[to] === at) to += 1;
     const next = to < indices.length ? (indices[to] ?? at) : Math.max(entries, at);
