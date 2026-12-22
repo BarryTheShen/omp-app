@@ -811,7 +811,7 @@ export function alertText(alert: Alert): string {
       case "send_slow":
         return `Send slow to show: a ${alert.kind} took ${seconds(alert.ms)} to appear ${where}.`;
       case "send_lost":
-        return `Send never showed: a ${alert.kind} sent ${where} did not appear within its wait.`;
+        return `Send never showed: a ${alert.kind.replace(/ (no connection|no answer|refused)$/, " ($1)")} sent ${where} did not appear within its wait.`;
       case "open_slow":
         return `Slow chat open: ${seconds(alert.ms)} until live ${where}; the slowest step was ${alert.step} (${seconds(alert.stepMs)})${alert.offlineMs > 0 ? `; the link was down ${seconds(alert.offlineMs)} of it` : ""}.`;
       case "open_stuck":

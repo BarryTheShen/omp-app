@@ -55,6 +55,7 @@ function setUp(kept = new Map<string, string>()) {
   const client = {
     hasCapability: () => true,
     noteSend: () => undefined,
+    noteTrace: () => undefined,
     port: () => ({ open: ask("open"), message: ask("message") }),
   } as unknown as AppClient;
   const on = { opened: vi.fn(), failed: vi.fn() };
