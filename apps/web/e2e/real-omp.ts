@@ -776,7 +776,12 @@ export const realTest = test.extend<{
         page.on("console", (message) => {
           if (message.type() === "error") problems.push(`console error: ${message.text()}`);
         });
-        page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+        // With where it was thrown: the words alone ("reading 'filter'") name no place in the page's code.
+        page.on("pageerror", (error) =>
+          problems.push(
+            `page error: ${error.message}${(error.stack ?? "").split("\n").slice(1, 5).join("")}`,
+          ),
+        );
         await options.beforeLoad?.(page);
         const address = new URL(url);
         address.pathname = options.path ?? "/";

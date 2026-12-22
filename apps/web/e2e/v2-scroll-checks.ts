@@ -334,28 +334,42 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
-      "opening a long chat reads none of its older entries until the reader scrolls up",
+      "opening a long chat reads its older entries only once its own answers are in, one window until the reader scrolls up",
       async ({ realApp }) => {
-        let olderReads = 0;
+        const going = new Set<unknown>();
+        /** For each older window asked for: how many calls still waited for their answer then. */
+        const olderReads: number[] = [];
         const page = await realApp.open({
           path: "/",
           beforeLoad: async (opened) => {
-            opened.on("websocket", (socket) =>
-              socket.on("framesent", (frame) => {
-                const text = typeof frame.payload === "string" ? frame.payload : "";
-                if (text.includes('"method":"readEntryWindow"') && text.includes('"before"'))
-                  olderReads += 1;
-              }),
-            );
+            opened.on("websocket", (socket) => {
+              socket.on("framesent", ({ payload }) => {
+                const frame = JSON.parse(String(payload)) as {
+                  type?: string;
+                  id?: unknown;
+                  method?: string;
+                  args?: { before?: unknown };
+                };
+                if (frame.type !== "call") return;
+                if (frame.method === "readEntryWindow" && frame.args?.before !== undefined)
+                  olderReads.push(going.size);
+                going.add(frame.id);
+              });
+              socket.on("framereceived", ({ payload }) => {
+                const frame = JSON.parse(String(payload)) as { type?: string; id?: unknown };
+                if (frame.type === "result") going.delete(frame.id);
+              });
+            });
           },
         });
         await openLongChat(page);
-        await page.waitForTimeout(2_000);
         // An open reads the newest window only: older entries cost a phone's slow link a megabyte before it was live
-        // (#2768).
-        expect(olderReads).toBe(0);
+        // (#2768). One window is read ahead once the link has been quiet for a while, on a fast link.
+        await page.waitForTimeout(5_000);
+        expect(olderReads.filter((waiting) => waiting > 0)).toEqual([]);
+        expect(olderReads.length).toBeLessThanOrEqual(1);
         await readerToTop(page);
-        await expect.poll(() => olderReads, { timeout: 15_000 }).toBeGreaterThan(0);
+        await expect.poll(() => olderReads.length, { timeout: 15_000 }).toBeGreaterThan(0);
         expect(realApp.problems).toEqual([]);
       },
     );

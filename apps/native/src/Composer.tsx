@@ -54,6 +54,7 @@ import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
+import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
@@ -492,7 +493,7 @@ export function Composer({
   }
 
   /** Edit on a queued message: out of omp's queue and back into the box, with its pictures. */
-  function takeBack(message: string, queueName: "steering" | "followUp") {
+  const takeBack = useTakeBack(queue, going, (message, queueName) => {
     setProblem(null);
     chat.takeQueued(message, queueName).then(
       (back) => {
@@ -514,7 +515,7 @@ export function Composer({
           `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
         ),
     );
-  }
+  });
 
   function pauseOrResume() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

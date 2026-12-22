@@ -81,6 +81,7 @@ import type {
   RoleTrack as Track,
 } from "./store";
 import { ThinkingMenu } from "./ThinkingMenu";
+import { lastQueued, useTakeBack } from "./takeBack";
 import { shellRun } from "./triggers";
 import { holdReason } from "./usagePause";
 import { useComposerMenu } from "./useComposerMenu";
@@ -713,7 +714,7 @@ export const Composer = memo(function Composer({
       .catch((failure: unknown) => setError(`Could not stop: ${errorText(failure)}`));
   };
 
-  const takeBack = (message: string, queueName: "steering" | "followUp"): void => {
+  const takeBack = useTakeBack(queue, going, (message, queueName) => {
     controller
       .takeQueued(message, queueName)
       .then((taken) => {
@@ -722,7 +723,7 @@ export const Composer = memo(function Composer({
         boxRef.current?.focus();
       })
       .catch((failure: unknown) => setError(`Could not take it back: ${errorText(failure)}`));
-  };
+  });
 
   // A message whose turn never started because Stop came first comes back to the box, as Stop's queue does.
   const sendDroppedRef = useRef<(sent: SentMessage) => void>(() => undefined);
@@ -864,12 +865,8 @@ export const Composer = memo(function Composer({
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
-        const last = queue.followUp.at(-1);
-        if (last !== undefined) takeBack(last, "followUp");
-        else {
-          const steer = queue.steering.at(-1);
-          if (steer !== undefined) takeBack(steer, "steering");
-        }
+        const last = lastQueued(queue, going);
+        if (last !== null) takeBack(last.message, last.queue);
         return;
       }
     }
